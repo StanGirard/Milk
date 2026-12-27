@@ -26,8 +26,9 @@ const child = spawn(process.env.POSTGREST_BIN || "postgrest", [], {
   },
   stdio: "ignore",
 });
+// Subscribe before yielding. A failed spawn emits error and close without exit.
+const stopped = new Promise((resolve) => child.once("close", resolve));
 await once(child, "spawn");
-const stopped = once(child, "exit");
 const url = `http://${host}:${port}/notes?select=label`;
 
 function token(role) {
@@ -39,7 +40,10 @@ function token(role) {
 
 try {
   let status;
-  for (let i = 0; i < 100 && child.exitCode === null; i++) {
+  for (let i = 0; i < 100; i++) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(`PostgREST exited during startup (${child.signalCode ?? child.exitCode})`);
+    }
     const response = await fetch(url, { signal: AbortSignal.timeout(1000) }).catch(() => null);
     status = response?.status;
     if (status === 401) break;
@@ -57,5 +61,7 @@ try {
   console.log("Loopback PostgREST after restore passed (401, 403, 200).");
 } finally {
   child.kill();
+  const forceStop = setTimeout(() => child.kill("SIGKILL"), 1000);
   await stopped;
+  clearTimeout(forceStop);
 }

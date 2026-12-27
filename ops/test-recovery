@@ -28,6 +28,21 @@ reject() {
     exit 1
   fi
 }
+# A timeout (124) must not count as an expected process failure.
+check_startup_failure() {
+  local status=0
+  POSTGREST_BIN="$1" timeout 3s node ops/check-postgrest.mjs >"$tmp/startup.log" 2>&1 || status=$?
+  if [[ $status != 1 ]] || ! grep -Fq "$2" "$tmp/startup.log"; then
+    echo "Unexpected PostgREST failure status or diagnostic ($status)" >&2
+    exit 1
+  fi
+}
+check_startup_failure "$tmp/missing" ENOENT
+check_startup_failure /bin/false 'PostgREST exited during startup (1)'
+printf '%s\n' '#!/bin/sh' 'kill -TERM $$' > "$tmp/terminated"
+chmod 700 "$tmp/terminated"
+check_startup_failure "$tmp/terminated" 'PostgREST exited during startup (SIGTERM)'
+
 start_cluster "$tmp/source"
 psql -Xq -1 -v ON_ERROR_STOP=1 -U milk -d milk -f "$migration"
 ops/backup milk "$tmp/empty"
