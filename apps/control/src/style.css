@@ -273,7 +273,7 @@ summary { cursor: pointer; }
   text-align: center;
 }
 .auth h1 { font-size: 36px; margin-bottom: 28px; }
-.auth > p, .auth > a { margin: 24px auto 0; font-size: 14px; max-width: 34ch; }
+.auth > p, .auth > a:not(.brand) { margin: 24px auto 0; font-size: 14px; max-width: 34ch; }
 .auth > .brand + h1 { margin-top: 36px; }
 .auth > .callout { margin: -8px 0 24px; max-width: none; padding: 12px 16px; border-radius: 12px; background: var(--soft); color: var(--ink); }
 .auth p + :is(button, .button), .auth form + .button { margin-top: 20px; }

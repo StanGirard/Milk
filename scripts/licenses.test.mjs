@@ -36,7 +36,9 @@ test("report all pinned packages and actual bundle contributions as JSON", () =>
   }
   const entry = name => rows.find(row => row.path === "node_modules/" + name);
   assert.deepEqual(entry("commander").bundledIn, ["cli"]);
-  assert.deepEqual(entry("scheduler").bundledIn, ["portal"]);
+  for (const name of ["scheduler", "three", "@fontsource/bagel-fat-one"]) {
+    assert.deepEqual(entry(name).bundledIn, ["portal"], name);
+  }
   assert.deepEqual(entry("zod").bundledIn, ["cli", "portal"]);
   assert.deepEqual(entry("pg").bundledIn, []);
   assert.equal(entry("pg").devOnly, false);

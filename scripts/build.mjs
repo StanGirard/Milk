@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { brotliCompressSync } from "node:zlib";
 import { build } from "esbuild";
 import { esbuildNotices, notices, portalNotices } from "./notices.mjs";
 import { buildStarters } from "./starters.mjs";
@@ -43,11 +44,23 @@ if (existsSync(sdk)) {
   appendFileSync("dist/sdk.js", esbuildNotices(metafile, "sdk"));
 }
 
+// The server sends these copies to the browsers that accept them.
+const packed = {
+  name: "packed-assets",
+  writeBundle({ dir }, files) {
+    for (const name of Object.keys(files)) {
+      if (!/^assets\/.*\.(js|css|svg)$/.test(name)) continue;
+      const file = join(dir, name);
+      writeFileSync(file + ".br", brotliCompressSync(readFileSync(file)));
+    }
+  },
+};
+
 if (existsSync("apps/control/index.html")) {
   const { build: viteBuild } = await import("vite");
   await viteBuild({
     root: "apps/control",
-    plugins: [portalNotices],
+    plugins: [portalNotices, packed],
     build: { outDir: resolve("dist/web"), emptyOutDir: true },
   });
 }

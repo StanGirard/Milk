@@ -44,7 +44,13 @@ test("signup, sign-in and writes work in " + engines.join(" and "), async t => {
       await expect(page.getByRole("status").filter({ hasText: "Connecté" })).toBeVisible();
 
       await page.context().clearCookies();
+      // The real server applies its content policy to the front page.
+      await page.addInitScript(() => addEventListener("securitypolicyviolation", event => { (window.blocked ??= []).push(event.violatedDirective + " " + event.blockedURI); }));
       await page.goto("/");
+      await expect(page.getByRole("heading", { name: "Tout part du lait." })).toBeVisible();
+      await expect(page.locator("[data-scene=ready], [data-scene=flat]")).toBeVisible({ timeout: 30000 });
+      expect(await page.evaluate(() => [window.blocked ?? [], document.fonts.check("1em 'Bagel Fat One'")])).toEqual([[], true]);
+      await page.getByRole("link", { name: "Se connecter" }).first().click();
       await page.locator("[name=email]").fill(email);
       await page.locator("[name=password]").fill(password);
       await button("Se connecter").click();

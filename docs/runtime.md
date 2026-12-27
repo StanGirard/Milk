@@ -77,8 +77,9 @@ The shell and its assets come from `dist/web`, the SDK from `dist/sdk.js`
 and the CLI download from `dist/milk-cli.tgz`. Serve the gallery at
 `/registry/` from the allowlisted files in `examples/registry`. The shadcn
 index and items at `/r/*.json` come from `dist/registry`. Query parameters
-do not change file selection. Public builds revalidate on use. Private
-responses use no-store.
+do not change file selection. Hashed files under `/assets/` stay cached for
+a year and go out Brotli-compressed to browsers that accept it. Other public
+files revalidate on use. Private responses use no-store.
 
 ## Verification
 
