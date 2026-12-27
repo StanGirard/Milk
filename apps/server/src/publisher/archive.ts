@@ -9,14 +9,24 @@ import { fail } from "./errors.js";
 
 const privateName = /^(?:node_modules|__macosx|__pycache__|id_(?:rsa|ed25519|dsa|ecdsa)|credentials?|secrets?|private|real[-_]data|production[-_]data|service[-_]account|kubeconfig|netrc|passwd|shadow|thumbs\.db)(?:[._-]|$)/i;
 const privateExtension = /\.(?:env|local)(?:\.|$)|\.(?:pem|key|pfx|p12|keystore|sqlite3?|db|sql|dump|bak|zip|tar|gz|tgz|7z|rar|lnk|symlink)$/i;
+// A whole, optionally quoted key keeps JSX values like "new-password" out
+// of the match. A bare identifier after a JS property name can be code.
+const credential = /(["']?)(?:\w+_)?(?:password|passwd|(?:client[-_]?)?secret|(?:access[-_]?|refresh[-_]?|auth[-_]?)?token|api[_-]?key|database_url|authorization|access[_-]?key|private[_-]?key)\1/.source;
+const assignment = credential + /\s*(?::|=(?![=>]))\s*/.source;
 const secretPatterns = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-  /(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|xox[baprs]-)[\w-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}/,
-  /eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|Bearer\s+[\w.+/=-]{12,}|:\/\/[^/\s:@]+:[^/\s@]+@/i,
-  // Require a whole key, including matching quotes. JSX autocomplete values can
-  // otherwise look like assignments when a ternary is minified.
-  /(?:^|[\s{,;&?([.])(["']?)(?:[a-z0-9]+_)*(?:password|passwd|(?:client[-_]?)?secret|(?:access[-_]?|refresh[-_]?|auth[-_]?)?token|api[_-]?key|database_url|authorization|access[_-]?key|private[_-]?key)\1\s*(?::|=(?![=>]))\s*["']?[^\s"',;{}]{4,}/i,
+  /(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|xox[baprs]-|AKIA|ASIA)[\w-]{12,}/,
+  /\bmilk_(?:cli_)?[\w-]{24,}/i,
+  /eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/i,
+  /Bearer\s+[\w.~+/=-]{8,}|:\/\/[^/\s:@]+:[^/\s@]+@/i,
+  /(?:_authToken|_password)\s*=\s*\S+/i,
+  // Nonempty string and numeric literals, including minified object fields.
+  new RegExp(/(?<![\w-])/.source + assignment + /(?:"[^"]|'[^']|`[^`]|\d+\b)/.source, "i"),
+  // Bare config lines and URL parameters can also occur inside scripts.
+  new RegExp(/^[ \t]*(?:export[ \t]+)?/.source + assignment + /[\w./+~-]+=*[ \t]*;?[ \t]*$/.source, "im"),
+  new RegExp(/[?&#]/.source + credential + /=(?![=>])[^\s"',;{}&]+/.source, "i"),
 ];
+const bareAssignment = new RegExp(/(?<![\w-])/.source + assignment + /[^\s"'`,;{}]{4,}/.source, "i");
 
 const magic: Record<string, RegExp> = {
   png: /^89504e470d0a1a0a/, jpg: /^ffd8ff/, jpeg: /^ffd8ff/, gif: /^47494638/,
@@ -47,6 +57,8 @@ function checkTree(files: Files, source: boolean) {
     const bytes = Buffer.from(encoded, "base64");
     const raw = bytes.toString("latin1");
     if (bytes.toString("base64") !== encoded || secretPatterns.some(pattern => pattern.test(raw))) throw Error();
+    // Retain the broader unquoted check for data files and other non-script content.
+    if (!/\.[cm]?[jt]sx?$/i.test(path) && bareAssignment.test(raw)) throw Error();
     // Only identified binary formats may bypass UTF-8 validation in editable trees.
     const signature = bytes.subarray(0, 12).toString("hex");
     const binary = /\.(png|jpe?g|gif|webp|woff2?|wasm|ico)$/i.exec(path)?.[1].toLowerCase();
