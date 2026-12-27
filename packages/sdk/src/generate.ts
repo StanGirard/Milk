@@ -11,7 +11,7 @@ type Tables = Record<
 >;
 type Connections = Record<
   string,
-  { connector?: string; identity?: "viewer"; allow: readonly string[] }
+  { connector?: string; identity?: string; allow: readonly string[] }
 >;
 
 const findTenders = `(input: { deadline_within_days: number }) => Promise<{
@@ -64,15 +64,12 @@ ${tools.join("\n")}
 
 type Metadata = { id: string; user_id: string; created_at: string };
 export type Row<T extends keyof Fields> = Metadata & Fields[T];
-// Require one declared field and reject metadata even on non-literal rows.
-type Write<F> = Partial<F> & {
-  [K in keyof F]: Pick<F, K>
-}[keyof F] & { [K in keyof Metadata]?: never };
-type ExtraKeys<V, F> = V extends unknown ? Exclude<keyof V, keyof F> : never;
-type CheckedInsert<V, F> =
-  V extends readonly [] ? never :
-  V extends readonly (infer Item)[] ? readonly Record<ExtraKeys<Item, F>, never>[] :
-  Record<ExtraKeys<V, F>, never>;
+type Write<F> = Partial<F> & { [K in keyof F]: Pick<F, K> }[keyof F];
+// Check every member of a sparse batch, including variables with metadata.
+type WriteKeys<V> = V extends readonly (infer Item)[] ? WriteKeys<Item> : keyof V;
+type Checked<V, F> = Exclude<WriteKeys<V>, keyof F> extends never
+  ? Exclude<V, readonly []>
+  : never;
 
 export type Result<R> =
   | { data: R[]; error: null }
@@ -86,21 +83,21 @@ type Trim<S extends string> =
   S extends \` \${infer Rest}\` | \`\${infer Rest} \` ? Trim<Rest> : S;
 type Columns<S extends string> =
   S extends \`\${infer First},\${infer Rest}\` ? Trim<First> | Columns<Rest> : Trim<S>;
-type Table<R, Write> = {
+type Table<R, F> = {
   select(columns?: "*"): Query<R>;
   select<S extends string>(
     columns: S & (Columns<S> extends keyof R ? S : never)
   ): Query<R, Pick<R, Columns<S> & keyof R>>;
-  insert<const V extends Write | readonly Write[]>(
-    values: V & CheckedInsert<V, Write>
+  insert<const V extends Write<F> | readonly Write<F>[]>(
+    values: V & Checked<V, F>
   ): Query<R>;
-  update(values: Write): Query<R>;
+  update<V extends Write<F>>(values: V & Checked<V, F>): Query<R>;
   delete(): Query<R>;
 };
 
 export interface MilkClient {
   auth: { getUser(): Promise<{ id: string; name: string; email: string }> };
-  from<T extends keyof Fields>(table: T): Table<Row<T>, Write<Fields[T]>>;
+  from<T extends keyof Fields>(table: T): Table<Row<T>, Fields[T]>;
   connections: Connections;
 }
 

@@ -14,7 +14,7 @@ Keep credentials out of the page.
 ```js
 const { milk } = window;
 const notes = milk.from("notes");
-const status = document.querySelector("output");
+const status = document.body.appendChild(document.createElement("output"));
 status.textContent = "Chargement…";
 try {
   const viewer = await milk.auth.getUser();
@@ -24,7 +24,7 @@ try {
   status.textContent = error
     ? error.message
     : data.length
-      ? data.map((row) => row.texte).join("\n")
+      ? data.map((row) => row.texte ?? "Sans texte").join("\n")
       : "Aucune note";
 } catch (error) {
   status.textContent = error.message;
@@ -53,56 +53,112 @@ Update and delete require at least one equality filter. Database operations
 resolve to `{ data: rows, error: null }` (including an empty array) or
 `{ data: null, error: { code, message } }`.
 
+Full rows have three generated strings, `id`, `user_id` and `created_at`.
+Every declared column is present and may be null, including JSON columns.
+A projection returns only the selected keys. Use `.eq("texte", null)` to
+find missing text.
+
+Pass at least one declared column per write and at least one row per batch.
+On insert, omitted columns default to null. On update, omitted columns keep
+their values and explicit null clears them. Never send generated fields,
+even when copying an existing row.
+
 ## Call a tool
 
+The app declares an alias, connector version and allowed tools in
+`milk.yaml`. For example, `examples/point-du-matin` uses this grant.
+
+```yaml
+connections:
+  crispy:
+    connector: crispy@1
+    identity: viewer
+    allow: [crispy_find_tenders]
+```
+
+Each viewer connects their own Crispy account in Milk's **Connexions**
+page. Disconnecting removes that viewer's binding for this version.
+The alias stays in the generated module. Calls without a working binding
+can reject with `DISCONNECTED`. Reconnect in Milk and retry. Never collect
+credentials in the app.
+
+Run this example in `app.js` after loading the SDK. It labels synthetic
+local and preview results. Set `synthetic` to false for live use.
+
 ```js
+const synthetic = true;
+const output = document.body.appendChild(document.createElement("output"));
+const label = synthetic ? "Données simulées · " : "";
+output.textContent = label + "Chargement…";
 try {
-  const { tenders } = await milk.connections.crispy.crispy_find_tenders({
+  const { tenders } = await window.milk.connections.crispy.crispy_find_tenders({
     deadline_within_days: 7,
   });
-  console.log(tenders.length);
+  output.textContent = label + (tenders.length
+    ? tenders.map(t => t.title ?? t.opportunityId).join(" · ")
+    : "Aucun appel d’offres");
 } catch (error) {
-  console.error(error.code, error.message);
+  output.textContent = label + (error.code === "DISCONNECTED"
+    ? "Vérifiez Crispy dans Connexions, puis rechargez la page."
+    : "Recherche indisponible.");
 }
 ```
 
 Auth and tool failures reject with an Error carrying a stable `code`.
-The parent forwards the current viewer's request and the server enforces
-the configured allow list. Tool input defaults to an empty object.
-The alias and tool namespaces reserve `then` so awaiting them cannot
-trigger a call.
+Crispy requires `deadline_within_days` as its only argument field. The
+server checks the numeric range from 1 through 7. A successful response
+contains a numeric `count` and a `tenders` array. Each tender has a string
+`opportunityId`, nullable strings `externalId`, `title`, `buyer` and
+`deadline`, and a nullable number `daysLeft`.
+
+For an empty synthetic result, commit this optional `milk/fixtures.json`
+as UTF-8 JSON (at most 256 KiB).
+
+```json
+{"crispy":{"crispy_find_tenders":{"count":0,"tenders":[]}}}
+```
+
+Hosted previews require an owner or editor, a current base and a
+never-activated revision. The server checks the exact stored source,
+grant and schema before returning a fixture. A denied preview returns
+`PREVIEW_DENIED` without looking up a binding or calling the provider.
+Production ignores fixtures.
 
 ## Generate a typed app module
 
-From a file directly under `packages/cli/src/`, pass the validated database
-tables and manifest connections to the generator. Write the returned string
-to `milk/client.ts` in the app and regenerate after schema or allow-list changes.
+Run `milk types` from the app root after editing the schema or connections
+and before building. It writes `milk/client.ts`. Load `/sdk.js` first.
+The generated module reads `window.milk` at evaluation and imports no
+runtime dependencies. With the Point du matin schema and grant above,
+use this TypeScript in a module beside the `milk/` directory.
+
+```ts
+import { milk, type Row } from "./milk/client.js";
+
+type Note = Row<"notes">;
+const result = await milk.from("notes").select("id, body").eq("tender", null);
+if (result.error) {
+  console.error(result.error.message);
+} else {
+  for (const note of result.data) console.log(note.id, note.body ?? "Sans texte");
+}
+```
+
+The CLI passes validated tables and manifest connections directly.
 
 ```ts
 import { generateClient } from "../../sdk/src/generate.js";
 
-const source = generateClient(schema?.tables ?? {}, manifest.connections ?? {});
+const source = generateClient(schema?.tables, manifest.connections);
 ```
 
-The generated module has no package imports. It reads `window.milk` at
-module evaluation. In an app module next to the `milk/` directory, use
-the named or default export.
-
-```ts
-import { milk, type Row } from "./milk/client";
-
-type Note = Row<"notes">;
-const result = await milk.from("notes").select("id, texte");
-if (result.data) {
-  for (const note of result.data) console.log(note.texte);
-}
-```
-
-The module checks table names, comma-separated column literals, equality
-values, writes, aliases and allowed tool names. Generated `id`, `user_id`
-and `created_at` are strings excluded from write fields. Tool results are
-`unknown` because the allow list only describes names. Validate each tool's
-output before using it.
+The generator checks table and column names, projections, equality
+values and writes. It uses each alias's `connector` and `allow` to type
+only the granted tools. Only `crispy_find_tenders` on `crispy@1` gets
+the signature above, under any alias. Other tools and allow lists without
+connector metadata accept an optional JSON object (default `{}`) and
+return `Promise<unknown>`. Validate those results before use. The alias
+and tool namespaces reserve `then` for promise handling.
 
 ## Frame integration
 
