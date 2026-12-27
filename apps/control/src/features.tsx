@@ -36,6 +36,4 @@ export function Connections({ navigate }: PanelProps) {
   return <Unavailable title="Connexions" navigate={navigate} />;
 }
 
-export function Player({ slug, previewRevisionId, navigate }: PlayerProps) {
-  return <Unavailable title={previewRevisionId ? `Aperçu · ${slug}` : slug} navigate={navigate} />;
-}
+export { Player } from "./panels/Player.js";
