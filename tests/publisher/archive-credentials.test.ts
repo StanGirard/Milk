@@ -35,6 +35,34 @@ for (const tree of ["source", "assets"] as const) {
     }
   });
 
+  test(tree + " accepts standalone runtime references and TypeScript field declarations", () => {
+    const runtime = [
+      "token = currentToken;",
+      "password = fields.password;",
+      "accessToken = session?.token",
+      "token=currentToken;",
+      "token=currentToken",
+      "password=fields.password",
+    ].join("\n");
+    const types = [
+      "interface Login {",
+      "  password: string;",
+      "  token: Session.Token;",
+      "  accessToken: string",
+      "}",
+    ].join("\n");
+    for (const [path, text] of [["runtime.js", runtime], ["runtime.ts", runtime], ["types.ts", types]]) {
+      assert.equal(check(path, text).input[tree][path], encode(text));
+    }
+    rejects("runtime.ts", runtime + '\ntoken = "example";');
+    rejects("runtime.js", runtime + "\npassword = 123456;");
+    rejects("types.ts", types + '\nconst config = { password: "example" };');
+    rejects("runtime.js", "export API_KEY=example");
+    rejects("runtime.ts", "token=" + "x".repeat(24));
+    rejects("settings.yaml", "password: example");
+    rejects("config.txt", "token = abc");
+  });
+
   test(tree + " rejects credential literals alongside valid expressions", () => {
     const value = "x".repeat(24);
     for (const literal of [

@@ -14,6 +14,7 @@ const privateExtension = /\.(?:env|local)(?:\.|$)|\.(?:pem|key|pfx|p12|keystore|
 // of the match. A bare identifier after a JS property name can be code.
 const credential = /(["']?)(?:\w+_)?(?:password|passwd|(?:client[-_]?)?secret|(?:access[-_]?|refresh[-_]?|auth[-_]?)?token|api[_-]?key|database_url|authorization|access[_-]?key|private[_-]?key)\1/.source;
 const assignment = credential + /\s*(?::|=(?![=>]))\s*/.source;
+const bareValue = /[^\s"'`,;{}()]+[ \t]*;?[ \t]*$/.source;
 const literal = /\s*(?:"[^"]|'[^']|`[^`]|\d+\b)/.source;
 const secretPatterns = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
@@ -25,10 +26,13 @@ const secretPatterns = [
   // A colon after a member access can be a ternary (e.g. ok ? user.token : "missing").
   new RegExp(/(?<![\w-])/.source + credential + /(?:\s*\])?\s*=/.source + literal, "i"),
   new RegExp(/(?:^[ \t]*|[,{]\s*)/.source + credential + /\s*:/.source + literal, "im"),
-  // Bare config lines and URL parameters can also occur inside scripts.
-  new RegExp(/^[ \t]*(?:export[ \t]+)?/.source + assignment + /[^\s"'`,;{}()]+[ \t]*;?[ \t]*$/.source, "im"),
+  // In scripts, only flag bare shell exports or compact KEY=value records
+  // with long token-like values. A type or member reference can occupy a whole line.
+  new RegExp(/^[ \t]*export[ \t]+/.source + credential + "=" + bareValue, "im"),
+  new RegExp(/^[ \t]*/.source + credential + /=[\w+\/-]{16,}=*[ \t]*$/.source, "im"),
   new RegExp(/[?&#]/.source + credential + /=(?![=>]|\$\{)[^\s"',;{}&]+/.source, "i"),
 ];
+const configLine = new RegExp(/^[ \t]*(?:export[ \t]+)?/.source + assignment + bareValue, "im");
 const dataAssignment = new RegExp(/(?<![\w-])/.source + assignment + /["'`]?[^\s"'`,;{}]{4,}/.source, "i");
 
 // Minifiers emit YAML's parser markers verbatim as one-character string
@@ -65,7 +69,7 @@ function checkTree(files: Files, source: boolean) {
     const raw = bytes.toString("latin1");
     if (bytes.toString("base64") !== encoded || secretPatterns.some(pattern => pattern.test(raw))) throw Error();
     // Retain the broader unquoted check for data files and other non-script content.
-    if (!/\.[cm]?[jt]sx?$/i.test(path) && dataAssignment.test(raw)) throw Error();
+    if (!/\.[cm]?[jt]sx?$/i.test(path) && (configLine.test(raw) || dataAssignment.test(raw))) throw Error();
     // Only identified binary formats may bypass UTF-8 validation in editable trees.
     const signature = bytes.subarray(0, 12).toString("hex");
     const binary = /\.(png|jpe?g|gif|webp|woff2?|wasm|ico)$/i.exec(path)?.[1].toLowerCase();
