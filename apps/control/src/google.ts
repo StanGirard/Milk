@@ -30,23 +30,31 @@ export function resumeGoogle() {
       history.replaceState(null, "", "/join");
       return saved.invitation;
     }
-    if (googleFailed) history.replaceState(null, "", destination(saved.path));
+    const path = destination(saved.path);
+    if (googleFailed || (path.includes("/preview/") && location.pathname === "/")) {
+      history.replaceState(null, "", path);
+    }
   } catch {
     // Unavailable storage or malformed entry. The original link still works.
   }
 }
 
 export async function googleSignIn(invitation?: string) {
-  const returnTo = invitation ? "/join" : destination(location.pathname.replace(/\/+$/, ""));
+  const path = invitation ? "/join" : destination(location.pathname.replace(/\/+$/, ""));
+  // Google accepts live slugs only. Restore the preview locally so a
+  // preview link can never open production by mistake.
+  const returnTo = path.includes("/preview/") ? "/" : path;
   const result = await request<unknown>("/auth/google", "POST", { returnTo });
   const url = new URL(z.object({ url: z.string() }).parse(result).url);
-  if (url.origin !== "https://accounts.google.com" || url.username || url.password) throw new Error();
+  if (url.origin !== "https://accounts.google.com" || url.protocol !== "https:" || url.username || url.password) {
+    throw new Error();
+  }
   try {
     sessionStorage.setItem(storageKey, JSON.stringify({
-      path: returnTo, invitation, expires: Date.now() + 10 * 60_000,
+      path, invitation, expires: Date.now() + 10 * 60_000,
     }));
   } catch {
-    if (invitation) throw new Error();
+    if (invitation || path !== returnTo) throw new Error();
   }
   location.assign(url);
 }

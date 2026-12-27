@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChevronDown, KeyRound, LayoutGrid, LogOut, Plug, Ticket, Users } from "lucide-react";
-import { OrganizationScope, OrganizationSwitcher } from "./organizations.js";
+import { OrganizationScope, OrganizationSwitcher, useOrganization } from "./organizations.js";
 import { PasswordDialog } from "./account.js";
 import { Auth } from "./auth.js";
+import { resumeGoogle } from "./google.js";
 import { appRoute } from "./routes.js";
 import { sessionEvents, request, useAction, useResource } from "./api.js";
 import { Brand, Dialog, Failure, Loading } from "./ui.js";
@@ -12,8 +13,6 @@ import { Members, Tokens } from "./workspace.js";
 import { Connections, Player, Studio } from "./features.js";
 import type { Actor, Me } from "./model.js";
 import "./style.css";
-
-import { resumeGoogle } from "./google.js";
 
 let resumedInvitation = resumeGoogle();
 const path = location.pathname.replace(/\/+$/, "") || "/";
@@ -173,7 +172,8 @@ function Portal({ invitation }: { invitation?: string }) {
   return <OrganizationScope>{workspace}</OrganizationScope>;
 }
 
-function Workspace({ user, isAdmin }: { user: Actor; isAdmin: boolean }) {
+function Workspace({ user, isAdmin: legacyAdmin }: { user: Actor; isAdmin: boolean }) {
+  const isAdmin = useOrganization()?.isAdmin ?? legacyAdmin;
   const props = { user, isAdmin, navigate, refresh: () => location.reload() };
   const route = appRoute(path);
   if (route?.panel === "player") {

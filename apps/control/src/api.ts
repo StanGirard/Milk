@@ -34,14 +34,11 @@ export async function request<T = { ok: true }>(
       ...organizationHeaders(),
       ...(method === "GET" ? {} : { "Content-Type": "application/json" }),
     },
-    ...(method === "GET"
-      ? {}
-      : {
-          body: JSON.stringify(body),
-        }),
+    body: method === "GET" ? undefined : JSON.stringify(body),
   });
   if (!response.ok) {
-    if (response.status === 401 && !signal?.aborted && !["/login", "/join", "/me", "/register", "/auth/google", "/options"].includes(path)) {
+    const publicRoute = ["/login", "/join", "/me", "/register", "/auth/google", "/options"].includes(path);
+    if (response.status === 401 && !signal?.aborted && !publicRoute) {
       sessionEvents.dispatchEvent(new Event("expired"));
     }
     if (path === "/password" && response.status === 400) {

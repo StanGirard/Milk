@@ -110,7 +110,7 @@ export function OrganizationSwitcher() {
               <p>{rename ? "Le nouveau nom sera visible par tous les membres."
                 : "Vous administrerez ce nouvel espace. Ses applications et ses membres seront séparés de l’espace actuel."}</p>
               <label>Nom de l’organisation
-                <input name="name" required pattern=".*\S.*" defaultValue={rename ? active.name : ""} />
+                <input name="name" maxLength={120} required pattern=".*\S.*" defaultValue={rename ? active.name : ""} />
               </label>
               <div className="actions">
                 <button type="button" className="button" disabled={pending} onClick={() => show("list")}>Retour</button>

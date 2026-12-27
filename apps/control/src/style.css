@@ -287,23 +287,24 @@ dialog .guide .copy.row { margin: 0; }
   .fan { margin-block: 44px 34px; }
 }
 
+.top .brand { white-space: nowrap; }
 .top .wrap:has(.organization) { gap: clamp(10px, 2vw, 24px); }
 .top .organization { margin-left: auto; min-width: 0; padding-inline: 10px; }
 .organization span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 22ch; }
-.organization + .account { margin-left: 0; }
+.organization ~ .account { margin-left: 0; }
 .org-list button { width: 100%; text-align: left; border-radius: 12px; padding: 12px; font-weight: 600; }
 .org-list button:hover, .org-list button[aria-current=true] { background: var(--soft); }
 .org-list button[aria-current=true] { opacity: 1; cursor: default; }
 .org-list small { font-weight: 400; }
 @media (max-width: 1080px) {
-  .organization + .account span:nth-child(2), .organization > svg:first-child { display: none; }
+  .organization ~ .account span:nth-child(2), .organization > svg:first-child { display: none; }
 }
 @media (max-width: 840px) {
   .top .wrap:has(.organization) nav svg { display: none; }
 }
 @media (max-width: 740px) {
   .top .wrap:has(.organization) nav svg { display: block; }
-  .organization + .account svg { display: none; }
+  .organization ~ .account svg { display: none; }
 }
 .auth .auth-link { padding: 12px 0; margin-top: 8px; font-size: 15px; }
 .divider { display: flex; align-items: center; gap: 12px; }

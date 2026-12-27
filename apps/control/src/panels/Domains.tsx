@@ -6,8 +6,8 @@ import { useLoad } from "./api.js";
 import { Confirm } from "./shared.js";
 import "./domains.css";
 
-const hostname = z.string().max(253).regex(
-  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/i,
+const hostname = z.string().max(247).regex(
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}(?:[a-z]{2,63}|xn--[a-z0-9-]+)$/i,
 );
 const domain = z.object({
   host: hostname, target: z.string().min(1), challenge: z.string().min(1), verified: z.boolean(),
@@ -92,6 +92,7 @@ export function Domains({ slug }: { slug: string }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const host = String(new FormData(event.currentTarget).get("host")).trim().toLowerCase();
+    if (!hostname.safeParse(host).success) return;
     void add.run(async () => {
       domain.parse(await request(path, "POST", { host }));
       refresh(`Domaine ${host} ajouté. Configurez le DNS ci-dessous.`);
@@ -106,7 +107,7 @@ export function Domains({ slug }: { slug: string }) {
         <div className="stack">
           <form className="row flow domain-form" onSubmit={submit}>
             <label>Sous-domaine
-              <input name="host" placeholder="outil.exemple.fr" required maxLength={253}
+              <input name="host" placeholder="outil.exemple.fr" required maxLength={247}
                 autoCapitalize="none" spellCheck={false} autoComplete="off"
                 onChange={(event) => {
                   const field = event.currentTarget;

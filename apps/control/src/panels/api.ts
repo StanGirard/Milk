@@ -72,11 +72,7 @@ export async function call<K extends Operation>(
       ...organizationHeaders(),
       ...(route.method === "GET" ? {} : { "Content-Type": "application/json", ...headers }),
     },
-    ...(route.method === "GET"
-      ? {}
-      : {
-          body: JSON.stringify(parsed.data),
-        }),
+    body: route.method === "GET" ? undefined : JSON.stringify(parsed.data),
   });
   if (!response.ok) {
     if (response.status === 401 && !signal?.aborted) sessionEvents.dispatchEvent(new Event("expired"));

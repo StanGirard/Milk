@@ -31,8 +31,7 @@ export function Auth({ invitation, signedIn, onSuccess }: AuthProps) {
         const body = joining && create ? { ...fields, token: invitation } : fields;
         const me = MeSchema.parse(await request(path, "POST", body));
         if (!me.user) throw new Error();
-        if (joining && !create) onSuccess(me);
-        else if (joining) location.replace("/");
+        if (joining && create) location.replace("/");
         else onSuccess(me);
       },
       register ? "Inscription impossible. Vérifiez vos informations ou connectez-vous à votre compte."
@@ -95,13 +94,13 @@ export function Auth({ invitation, signedIn, onSuccess }: AuthProps) {
           )}
           {register && (
             <label>Nom de l’organisation
-              <input name="organization" required autoComplete="organization" pattern=".*\S.*" />
+              <input name="organization" maxLength={120} required autoComplete="organization" pattern=".*\S.*" />
             </label>
           )}
           {create && (
             <label>
               Nom complet
-              <input name="name" required autoComplete="name" pattern=".*\S.*" />
+              <input name="name" maxLength={120} required autoComplete="name" pattern=".*\S.*" />
             </label>
           )}
           <label>
