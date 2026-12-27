@@ -1,13 +1,13 @@
 services:
   postgres:
-    image: postgres:17-bookworm
+    image: postgres:18-bookworm
     restart: unless-stopped
     environment:
       POSTGRES_DB: milk
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run ./ops/init}
       MILK_DB_PASSWORD: ${MILK_DB_PASSWORD:?Run ./ops/init}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata18:/var/lib/postgresql
       - ./ops/init-db.sql:/docker-entrypoint-initdb.d/10-milk.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "milk"]
@@ -51,6 +51,6 @@ services:
       - caddy_config:/config
 
 volumes:
-  pgdata:
+  pgdata18:
   caddy_data:
   caddy_config:

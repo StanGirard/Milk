@@ -71,8 +71,11 @@ export async function selectRevision(pool: Pool, slug: string, actorId: string,
 }
 
 export function checkPlayer(c: Context, selection: Awaited<ReturnType<typeof selectRevision>>) {
+  // Only compare against the actor already authenticated and authorized by the gateway.
+  const actor = c.req.header("X-Milk-Actor");
   const version = c.req.header("X-Milk-Version");
   const environment = c.req.header("X-Milk-Environment");
-  if ((version !== undefined && version !== String(selection.version)) ||
+  if ((actor !== undefined && actor !== selection.scope.actorId) ||
+      (version !== undefined && version !== String(selection.version)) ||
       (environment !== undefined && environment !== selection.scope.environment)) fail(409);
 }

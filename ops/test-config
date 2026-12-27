@@ -6,7 +6,7 @@ compose=(docker compose)
 if [[ -n ${COMPOSE_BIN-} ]]; then compose=("$COMPOSE_BIN"); fi
 tmp=$(mktemp -d)
 trap 'find "$tmp" -delete' EXIT
-cp "$root"/{compose.yaml,Caddyfile} "$tmp"
+cp "$root"/{compose.yaml,Caddyfile,.env.example} "$tmp"
 cd "$tmp"
 reject() {
   if "$@" >/dev/null 2>&1; then
@@ -14,8 +14,12 @@ reject() {
     exit 1
   fi
 }
-unset POSTGRES_PASSWORD MILK_DB_PASSWORD MILK_SECRET MILK_BOOTSTRAP_TOKEN PUBLIC_ORIGIN PORT MILK_CRISPY_URL
+unset POSTGRES_PASSWORD MILK_DB_PASSWORD MILK_SECRET MILK_BOOTSTRAP_TOKEN PUBLIC_ORIGIN PORT MILK_CRISPY_URL MILK_DB_NAME
 reject "${compose[@]}" config --quiet
+reject "${compose[@]}" --env-file .env.example config --quiet
+for key in POSTGRES_PASSWORD MILK_DB_PASSWORD MILK_SECRET MILK_BOOTSTRAP_TOKEN; do
+  [[ $(grep "^$key=" .env.example) == "$key=" ]]
+done
 reject "$root/ops/init" http://milk.example.org
 reject "$root/ops/init" https://milk.example.org:8443
 reject "$root/ops/init" https://milk.example.org/path
@@ -33,6 +37,41 @@ reject script -qec ./invite /dev/null
 chmod 0600 .env
 "${compose[@]}" config --quiet
 [[ $("${compose[@]}" config --services | sort) == $'milk\npostgres' ]]
+# No fallback credentials, even when every other required value is present.
+for key in POSTGRES_PASSWORD MILK_DB_PASSWORD MILK_SECRET; do
+  reject env "$key=" "${compose[@]}" config --quiet
+  sed "/^$key=/d" .env > .env.missing
+  reject "${compose[@]}" --env-file .env.missing config --quiet
+done
+
+# Never print rendered credentials, even on assertion failures.
+check_database() {
+  "${compose[@]}" config --format json | node -e '
+    const { name, volumes, services: { postgres, milk } } = JSON.parse(require("fs").readFileSync(0));
+    const data = postgres.volumes.filter(v => v.target.startsWith("/var/lib/postgresql"));
+    const password = postgres.environment.MILK_DB_PASSWORD;
+    const url = "postgresql://milk:" + password + "@postgres:5432/" + process.argv[1];
+    if (postgres.image !== "postgres:18-bookworm" || "PGDATA" in postgres.environment ||
+        data.length !== 1 || data[0].type !== "volume" ||
+        data[0].source !== "pgdata18" || data[0].target !== "/var/lib/postgresql" ||
+        volumes.pgdata18.external || volumes.pgdata18.name !== name + "_pgdata18" || "pgdata" in volumes ||
+        !postgres.volumes.some(v => v.type === "bind" && v.source.endsWith("/ops/init-db.sql") &&
+          v.target === "/docker-entrypoint-initdb.d/10-milk.sql" && v.read_only))
+      throw Error("Unexpected PostgreSQL image, storage or initialization");
+    if (postgres.ports?.length || postgres.network_mode === "host" || milk.ports.length !== 1 ||
+        milk.ports[0].host_ip !== "127.0.0.1" || milk.ports[0].target !== 3000 ||
+        String(milk.ports[0].published) !== "3000")
+      throw Error("Unexpected port exposure");
+    if (postgres.environment.POSTGRES_DB !== "milk" || milk.environment.DATABASE_URL !== url ||
+        !/^[a-f0-9]{64}$/.test(password) || password === postgres.environment.POSTGRES_PASSWORD ||
+        "POSTGRES_PASSWORD" in milk.environment ||
+        (milk.environment.MILK_BOOTSTRAP_TOKEN || "").length !== Number(process.argv[2]))
+      throw Error("Unexpected database or bootstrap configuration");
+  ' "$1" "$2"
+}
+check_database milk 64
+sed -i '/^MILK_BOOTSTRAP_TOKEN=/d' .env
+MILK_DB_NAME=milk_recovered check_database milk_recovered 0
 mv .env .env.local
 "$root/ops/init" https://milk.example.org
 "${compose[@]}" --profile https config --quiet

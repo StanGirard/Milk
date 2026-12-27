@@ -2,6 +2,9 @@
 
 ## Start on localhost
 
+**Existing PostgreSQL 17 installation?** Follow the [migration procedure](#move-from-postgresql-17)
+before starting this Compose file. It starts a separate empty cluster.
+
 Use a clean checkout on Linux with Docker Compose v2, Bash, OpenSSL and
 GNU coreutils. Use a private operator account. Access to Docker is privileged.
 Keep backups and personal files outside the checkout.
@@ -30,11 +33,13 @@ config output shows credentials. Unset conflicting shell variables before
 using Compose. Changing password variables doesn't change users in an
 existing PostgreSQL volume.
 
-Only the Milk HTTP port binds to host loopback. PostgreSQL 17 stores metadata,
-published assets, source, revisions and application data in the `pgdata`
-volume. Keep the Compose project name stable across restarts and upgrades.
-Never use `down -v` on a live installation. Back up before upgrading, run
-`docker compose up -d --build --wait` and check readiness and sign-in.
+Only the Milk HTTP port binds to host loopback. PostgreSQL has no published
+port. Compose runs `postgres:18-bookworm` with the project volume `pgdata18`
+mounted at `/var/lib/postgresql`. The image manages its versioned data
+directory there. This volume holds metadata, published assets, source,
+revisions and application data. Keep the project name stable and never use
+`down -v` on a live installation. Before a same-major update, back up, then
+run `docker compose up -d --build --wait` and check readiness and sign-in.
 
 ## HTTPS on a custom domain
 
@@ -83,14 +88,41 @@ Set runtime variables in the service's private configuration.
 | `POSTGREST_BIN` | Defaults to `/usr/local/bin/postgrest` in the image |
 | `PORT` | Node listener, default 3000 |
 
-On Railway use the repository Dockerfile and a persistent PostgreSQL service.
-Use the private database address. Set the public domain target port to match
+### Private PostgreSQL 18 and Railway
+
+Use a dedicated persistent PostgreSQL 18 service (tested with 18.7). Keep
+the database on the private network with no public port or TCP proxy.
+On Railway, use the repository Dockerfile for the separate Milk service.
+Give only Milk a public domain. Set the public domain target port to match
 `PORT` (3000 if explicitly configured to 3000). Leave the start command to
 the image. The readiness check is `/healthz` and depends on both PostgreSQL
 and the data API. Set the canonical HTTPS origin to the public domain.
-Generate the invite locally with `ops/init` in a private directory and
-transfer the required values through a secret manager. Use `ops/invite`
-there and remove the bootstrap token from the service after signup.
+
+Before starting Milk, provision the database from a private maintenance
+session with PostgreSQL 18 tools and administrator access. Set `PGHOST`,
+`PGPORT` and `PGUSER` for that service and use secure libpq authentication.
+Confirm the target is a fresh cluster. Have a secret manager inject a new
+independent random hex password as `MILK_DB_PASSWORD` for this session.
+With tracing off, run from the checkout and stop on any error.
+
+```sh
+createdb -T template0 milk
+psql -X -1 -v ON_ERROR_STOP=1 -d milk -f ops/init-db.sql
+unset MILK_DB_PASSWORD
+```
+
+If the service already provides an **empty** database named `milk`, omit
+`createdb`. The SQL runs once and requires a new login name. If provisioning
+is managed externally, require the same owner and permissions described
+below. Set Milk's private `DATABASE_URL` to use login `milk`, its password,
+the private service hostname and port, and database `milk`. Keep the
+administrator URI out of Milk. Compose already runs the SQL on first
+initialization.
+
+For first enrollment generate the invite locally with `ops/init` and the
+canonical HTTPS origin in a private directory. Transfer the server secret
+and invite through a secret manager. Use `ops/invite` there and remove the
+bootstrap token from the service after signup.
 
 ## Database permissions
 
@@ -142,11 +174,13 @@ Adjust the schedule to your acceptable loss and recovery time.
 
 Use only trusted backups. Checksums detect corruption, not forgery. Restore
 executes SQL with administrative rights. Use the same PostgreSQL major
-version and Milk release, a new Compose project with fresh volumes on an
-isolated host, and sufficient private temporary storage for the decoded
-SQL. Keep traffic and writers off the destination.
+version (18 for current installations) and Milk release, a new Compose
+project with fresh volumes on an isolated host, and sufficient private
+temporary storage for the decoded SQL. Keep traffic and writers off the destination.
 
-1. Run `./ops/init` in the new checkout. Use a private editor to replace
+1. In a new checkout run `./ops/init`. In a private editor add
+   `COMPOSE_PROJECT_NAME=milk18recovery` to `.env`, choosing an unused
+   project name. Keep that name for all recovery commands. Replace
    `MILK_SECRET` with the escrowed original. Clear the bootstrap token.
    Keep the new database passwords. Start **only** PostgreSQL.
 2. Restore under a new name. Even an empty existing database is refused.
@@ -169,19 +203,75 @@ recreated without a password when present. Milk must rotate its password
 at startup. Existing provisioned roles cause a failure. A failed transaction
 can leave a new empty database for inspection. Retry in a fresh environment.
 
-For native PostgreSQL omit `--compose`. Use matching PostgreSQL utilities
-on PATH, libpq connection settings (`PGHOST`, `PGPORT`, `PGUSER`) and secure
-client authentication. Pre-create the original owner login with a new
-password on the destination. Restore as an administrator able to create
-databases and roles, assign owners and reproduce original grantors. Ensure
-any external grant recipients already exist. Point `DATABASE_URL` to the
-new database only after recovery succeeds.
+## Private service maintenance and recovery
+
+For native or Railway PostgreSQL, use a private maintenance host with the
+checkout, matching PostgreSQL 18 tools on PATH, secure libpq authentication
+and enough private space for the backup and decoded SQL. Keep administrator
+access available independently of the Milk service. The recovery operator
+must be able to create databases and roles, assign owners and reproduce
+original grantors. Ensure any external grant recipients already exist.
+
+1. Stop Milk and all other writers. From a session targeting the source
+   via `PGHOST`, `PGPORT` and `PGUSER`, confirm the server and database.
+   Substitute the current database name and a fresh backup path.
+
+   ```sh
+   psql -X -d milk -c 'SHOW server_version'
+   ./ops/backup milk /secure/backups/milk-maintenance
+   ```
+
+2. For recovery, keep traffic off. In a separate session targeting a **fresh**
+   private cluster, provision the original owner with a fresh password as in
+   [private setup](#private-postgresql-18-and-railway). Confirm the destination
+   and restore the trusted backup under an unused name.
+
+   ```sh
+   psql -X -d milk -c 'SHOW server_version'
+   ./ops/restore /secure/backups/milk-maintenance milk_recovered
+   ```
+
+3. After success set the replacement Milk service's `DATABASE_URL` to the
+   new private host and `milk_recovered` using the new `milk` login password.
+   Restore the original `MILK_SECRET` and origin, leave the invite unset,
+   then start Milk in isolation and run the same readiness, data and access
+   checks as for Compose. Switch traffic only after verification. If a
+   check fails before cutover, stop the replacement and restart the original
+   service against the unchanged source.
+
+## Move from PostgreSQL 17
+
+The old `pgdata` volume remains untouched. Starting the new Compose file
+does **not** upgrade it. To stay on 17, keep the previous checkout with its
+Compose file, original project name and private `.env`. Run
+`docker compose up -d --wait` there with the original profile. Never rename,
+copy or mount a 17 data directory as `pgdata18`.
+
+For a deliberate logical migration, rehearse on an isolated host first.
+
+1. In the old project stop Milk and other writers. Run
+   `./ops/backup --compose milk /secure/backups/milk17` with PostgreSQL 17
+   running. Substitute the actual source database name. Require success
+   and keep the source offline for writes through cutover.
+2. Use the [isolated restore steps](#restore-to-an-isolated-cluster) in a
+   separate checkout and project with the new PostgreSQL 18 Compose file.
+   For this major upgrade use the 17 logical archive as input to the 18
+   tools. Start only the new PostgreSQL service before running
+   `./ops/restore --compose /secure/backups/milk17 milk_recovered`.
+3. Complete the restore checks before allowing writes. Preserve the old
+   project and volume for rollback. Before accepting new writes, rollback
+   means stopping the new project and restarting the old one. After writes
+   resume, plan for reconciling changes before switching back.
 
 ## Regression checks
 
-Run `./ops/test-config` with Node, Compose v2, Caddy and util-linux `script` on PATH. Run
-`./ops/test-recovery` as an unprivileged user with native PostgreSQL tools
-(including `initdb` and `pg_ctl`), Node 24 or 22.22+, and PostgREST v18.0
-on PATH or specified by `POSTGREST_BIN`. The test uses the repository metadata
-migration by default or accepts its absolute path as an argument. It uses disposable loopback-only
-clusters with trust authentication. Use an isolated development sandbox.
+Run `./ops/test-config` with Node, Compose v2, Caddy and util-linux `script`
+on PATH. Set `COMPOSE_BIN` to the full path of a standalone Compose v2
+binary if needed. Run `./ops/test-recovery` as an unprivileged user with
+native PostgreSQL 18 tools (including `initdb` and `pg_ctl`), Node 24 or
+22.22+, and PostgREST v18.0 on PATH or specified by `POSTGREST_BIN`.
+The test uses the repository metadata migration by default or accepts its
+absolute path as an argument. It uses disposable loopback-only clusters
+with trust authentication. Use an isolated development sandbox.
+To also exercise the logical upgrade, rerun with `PG17_BIN` set to the
+PostgreSQL 17 binary directory and PostgreSQL 18 still first on PATH.
