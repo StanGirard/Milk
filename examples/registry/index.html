@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Milk · Deux vues des mêmes échéances</title>
+  <link rel="stylesheet" href="src/brief.css">
+  <link rel="stylesheet" href="src/triage.css">
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body { font: 14px/1.4 var(--font-sans, system-ui); color: var(--foreground, CanvasText); margin: 0; }
+    main { max-width: 760px; margin: 24px auto; padding-inline: 16px; }
+    .tools, .choices, footer, .filter { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .tools, footer { justify-content:space-between; }
+    .tools { margin: 0 0 12px; }
+    .choices { border:1px solid var(--border, #d6d6d6); border-radius:var(--radius, 10px); padding:3px; gap:2px; }
+    button { font: 550 12px/1.4 var(--font-sans, system-ui); cursor:pointer; padding:7px 12px; border:0; border-radius:calc(var(--radius, 10px) * .75); color:inherit; background:none; }
+    button[aria-pressed=true] { color:var(--background, Canvas); background:var(--foreground, CanvasText); }
+    button[aria-pressed=false]:hover { background:var(--secondary, #ddd); }
+    button:focus-visible { outline:2px solid var(--ring, Highlight); }
+    .filter { font-size:12px; gap:6px; cursor:pointer; font-weight:500; }
+    .filter input { margin:0; width:15px; height:15px; accent-color:var(--primary, Highlight); }
+    #view { border-radius:var(--radius, 10px); overflow:hidden; }
+    footer { margin-top:10px; color:color-mix(in srgb, currentColor 74%, var(--background, Canvas)); font-size:11.5px; }
+    code { font: 12px/1.4 var(--font-mono, monospace); background:var(--code-background, #f3f3f3); padding:4px 7px; border-radius:5px; }
+    @media(max-width:425px){ .choices button {font-size:11.5px; padding:6px 9px;} .filter {font-size:11px;} footer{font-size:11px;} }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="tools">
+      <div class="choices" role="group" aria-label="Vue des dossiers">
+        <button id="review" aria-pressed="true">Revue</button>
+        <button id="board" aria-pressed="false">Tableau</button>
+      </div>
+      <label class="filter"><input type="checkbox" id="urgent"> D’ici 2 jours</label>
+    </div>
+    <div id="view" aria-live="polite"></div>
+    <footer><code id="name"></code><span>Registre local · Données fictives</span></footer>
+  </main>
+  <script type="module">
+    import { brief } from "./src/brief.js"
+    import { triage } from "./src/triage.js"
+    const rows = [
+      { title: "Identité des musées", client: "Ville de Lille", days: 1 },
+      { title: "Portail des médiathèques", client: "Métropole de Lyon", days: 2 },
+      { title: "Cartographie des mobilités", client: "Rennes Métropole", days: 4 },
+      { title: "Archives photographiques", client: "Ville de Nantes", days: 7 }
+    ]
+    const review = document.getElementById("review")
+    const board = document.getElementById("board")
+    const urgent = document.getElementById("urgent")
+    function show(useBoard) {
+      review.setAttribute("aria-pressed", String(!useBoard))
+      board.setAttribute("aria-pressed", String(useBoard))
+      const render = useBoard ? triage : brief
+      document.getElementById("view").replaceChildren(render(rows, urgent.checked))
+      document.getElementById("name").textContent = "@milk/" + (useBoard ? "triage" : "brief")
+    }
+    review.onclick = () => show(false)
+    board.onclick = () => show(true)
+    urgent.onchange = () => show(board.getAttribute("aria-pressed") === "true")
+    show(false)
+  </script>
+</body>
+</html>

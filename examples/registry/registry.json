@@ -1,0 +1,77 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "milk-example",
+  "homepage": "https://milk.example.org",
+  "items": [
+    {
+      "name": "deadlines",
+      "type": "registry:lib",
+      "title": "Échéances",
+      "description": "Classe les dossiers ouverts par délai et gère le filtre de priorité. JavaScript sans dépendance.",
+      "files": [
+        {
+          "type": "registry:file",
+          "path": "src/deadlines.js",
+          "target": "src/milk-ui/deadlines.js"
+        }
+      ],
+      "meta": {
+        "framework": "vanilla",
+        "access": [],
+        "input": "Array<{ title: string, client: string, days: number }>"
+      }
+    },
+    {
+      "name": "brief",
+      "type": "registry:block",
+      "title": "La revue",
+      "description": "Revue éditoriale des échéances en JavaScript et CSS. Affiche le titre, le client et le délai de chaque dossier.",
+      "registryDependencies": [
+        "@milk/deadlines"
+      ],
+      "files": [
+        {
+          "type": "registry:file",
+          "path": "src/brief.js",
+          "target": "src/milk-ui/brief.js"
+        },
+        {
+          "type": "registry:file",
+          "path": "src/brief.css",
+          "target": "src/milk-ui/brief.css"
+        }
+      ],
+      "meta": {
+        "framework": "vanilla",
+        "access": [],
+        "input": "Array<{ title: string, client: string, days: number }>"
+      }
+    },
+    {
+      "name": "triage",
+      "type": "registry:block",
+      "title": "Le tri",
+      "description": "Tableau des échéances en JavaScript et CSS. Sépare les dossiers urgents des dossiers à planifier.",
+      "registryDependencies": [
+        "@milk/deadlines"
+      ],
+      "files": [
+        {
+          "type": "registry:file",
+          "path": "src/triage.js",
+          "target": "src/milk-ui/triage.js"
+        },
+        {
+          "type": "registry:file",
+          "path": "src/triage.css",
+          "target": "src/milk-ui/triage.css"
+        }
+      ],
+      "meta": {
+        "framework": "vanilla",
+        "access": [],
+        "input": "Array<{ title: string, client: string, days: number }>"
+      }
+    }
+  ]
+}
