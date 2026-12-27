@@ -113,7 +113,9 @@ export function compose(config: Config, pool: Pool, data: DataService) {
 
   const { requireActor, requireAdmin } = registerAuth(app, { pool, publicOrigin, secret, bootstrapToken });
   const connections = registerConnections(app, { pool, secret, requireActor, requireAdmin, crispyUrl });
-  registerPublisher(app, { pool, publicOrigin, requireActor, requireAdmin, provisionDatabase });
+  registerPublisher(app, {
+    pool, publicOrigin, requireActor, requireAdmin, provisionDatabase, connectionStatus: connections.status,
+  });
   registerGallery(app);
   registerRuntime(app, { pool, publicOrigin, secret, requireActor, query: data.query, connections });
   return app;

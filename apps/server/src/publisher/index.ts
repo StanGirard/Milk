@@ -13,6 +13,7 @@ export type PublisherDependencies = {
   requireActor(c: Context): Promise<Actor>;
   requireAdmin(c: Context): Promise<Actor>;
   provisionDatabase: ProvisionDatabase;
+  connectionStatus?: import("./catalog.js").ConnectionStatusReader;
 };
 
 async function body(c: Context, limit = 16384): Promise<unknown> {
@@ -90,7 +91,7 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
         const scope = await access(client, id, slug);
         if (operation === "audit") return audit(client, scope);
         if (operation === "checkout") return checkout(client, scope);
-        return detail(client, scope, id);
+        return detail(client, scope, id, deps.connectionStatus);
       });
       return c.json(data);
     });
