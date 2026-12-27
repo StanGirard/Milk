@@ -32,3 +32,13 @@ Browser mutations require an exact Origin match. CLI clients send only
 Authorization Bearer, without cookies. Token management requires a browser
 session. CLI tokens expire after 30 days. Save newly issued secrets immediately,
 as the API never lists them again.
+
+Login and join have separate in-memory limits per server process. Each
+accepts up to 10 attempts per normalized email and 100 total per minute.
+Disabling a member invalidates their browser sessions and CLI tokens.
+Re-enabling requires a fresh login. Existing app grants remain in storage.
+
+Run `node --import tsx --test tests/auth/auth.test.ts` from the root after
+`npm ci`. It starts HTTP listeners on loopback and a disposable PostgreSQL
+cluster on a private socket, then shuts them down. It needs native initdb
+and pg_ctl (on PATH or via pg_config) and an unprivileged OS account.
