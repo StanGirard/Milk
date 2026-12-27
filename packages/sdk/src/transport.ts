@@ -30,7 +30,29 @@ export class MilkError extends Error {
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return Object.prototype.toString.call(value) === "[object Object]";
+}
+
+// MessagePort can carry more than the JSON values allowed on the wire.
+// Walk iteratively so a cyclic or deeply nested reply cannot exhaust the stack.
+function isJson(value: unknown) {
+  const stack = [value];
+  const seen = new Set<object>();
+  while (stack.length) {
+    const item = stack.pop();
+    if (
+      item === null ||
+      typeof item === "string" ||
+      typeof item === "boolean" ||
+      Number.isFinite(item)
+    )
+      continue;
+    if (!Array.isArray(item) && !isRecord(item)) return false;
+    if (seen.has(item)) return false;
+    seen.add(item);
+    for (const child of Object.values(item)) stack.push(child);
+  }
+  return true;
 }
 
 export function invalidResponse() {
@@ -48,6 +70,15 @@ export function createPortTransport({
   timeoutMs = 30000,
   maxPending = 128,
 } = {}) {
+  if (
+    !Number.isSafeInteger(maxPending) ||
+    maxPending < 1 ||
+    !Number.isSafeInteger(timeoutMs) ||
+    timeoutMs < 1 ||
+    timeoutMs > 2147483647
+  ) {
+    throw new RangeError("Invalid Milk transport limits");
+  }
   let port: MessagePort | undefined;
   let closed = false;
   let sequence = 0;
@@ -63,23 +94,29 @@ export function createPortTransport({
     return entry;
   }
 
-  function receive({ data }: MessageEvent<unknown>) {
-    if (!isRecord(data) || typeof data.id !== "string") return;
-    const entry = take(data.id);
+  function receive({ data: response }: MessageEvent<unknown>) {
+    if (!isRecord(response)) return;
+    const { id, ok, data, error } = response;
+    if (typeof id !== "string") return;
+    const entry = take(id);
     if (!entry) return;
-    if (data.ok === true && Object.hasOwn(data, "data") && !("error" in data)) {
-      entry.resolve(data.data);
-    } else if (
-      data.ok === false &&
-      !("data" in data) &&
-      isRecord(data.error) &&
-      typeof data.error.code === "string" &&
-      typeof data.error.message === "string"
-    ) {
-      entry.reject(new MilkError(data.error.code, data.error.message));
-    } else {
-      entry.reject(invalidResponse());
+    if (ok === true && Object.keys(response).length === 3 && isJson(data)) {
+      entry.resolve(data);
+      return;
     }
+    if (
+      ok === false &&
+      Object.keys(response).length === 3 &&
+      isRecord(error) &&
+      Object.keys(error).length === 2
+    ) {
+      const { code, message } = error;
+      if (typeof code === "string" && code && typeof message === "string") {
+        entry.reject(new MilkError(code, message));
+        return;
+      }
+    }
+    entry.reject(invalidResponse());
   }
 
   function close() {
@@ -134,8 +171,9 @@ export function connectParent(frame: Window): Transport {
       frame.parent === frame ||
       event.source !== frame.parent ||
       !isRecord(event.data) ||
-      event.data.type !== "milk:connect" ||
-      event.data.v !== 1 ||
+      event.data["type"] !== "milk:connect" ||
+      event.data["v"] !== 1 ||
+      Object.keys(event.data).length !== 2 ||
       event.ports.length !== 1
     )
       return;
