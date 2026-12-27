@@ -1,4 +1,4 @@
-// Run after npm run build with node --import tsx --test tests/auth/account.browser.ts
+// Run after npm run build with node --import tsx --test apps/control/tests/account.browser.ts
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -9,9 +9,9 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { chromium, expect } from "@playwright/test";
 import { Hono } from "hono";
-import { registerAuth } from "../../apps/server/src/auth/index.js";
-import { migrate } from "../../apps/server/src/base/index.js";
-import { cluster } from "./cluster.js";
+import { registerAuth } from "../../server/src/auth/index.js";
+import { migrate } from "../../server/src/base/index.js";
+import { cluster } from "../../../tests/auth/cluster.js";
 
 test("a member changes their password in the built portal on desktop and mobile", async t => {
   const pool = cluster(t);
@@ -85,6 +85,8 @@ test("a member changes their password in the built portal on desktop and mobile"
     const open = async () => {
       if (mobile) await account.tap();
       else await account.press("Enter");
+      await expect(page.getByRole("link", { name: "Jetons CLI", exact: true })).toHaveAttribute("href", "/tokens");
+      await expect(button("Se déconnecter")).toBeEnabled();
       await button("Changer mon mot de passe").click();
       await expect(current).toBeFocused();
     };

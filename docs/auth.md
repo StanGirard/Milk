@@ -56,6 +56,6 @@ Run `node --import tsx --test tests/auth/auth.test.ts` from the root after
 cluster on a private socket, then shuts them down. It needs native initdb
 and pg_ctl (on PATH or via pg_config) and an unprivileged OS account.
 
-After `npm run build`, run `node --import tsx --test tests/auth/account.browser.ts`
+After `npm run build`, run `node --import tsx --test apps/control/tests/account.browser.ts`
 with Playwright Chromium installed to exercise the built portal with real
 auth routes and a disposable database on desktop and mobile.
