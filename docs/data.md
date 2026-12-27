@@ -73,8 +73,18 @@ Each preview revision gets its own schema and role. Only the first creation
 of a preview can seed rows, attributed to the preview author. Production
 ignores seed rows. Promotions use the production environment. Call the
 same provisioner on rollback with the previously activated revision ID
-and its exact historical schema to reset grants. Do this in the activation
-transaction, before or after appending the activation record.
+and its exact historical schema to reset grants.
+
+For each production transition, hold the app lock and append exactly one
+activation at the previous version plus one. Provisioning, appending the
+activation and moving the live pointer may occur in any order in that
+transaction. The provisioner reads the previous activation from the log.
+If the newest entry already names the incoming production revision, it
+steps back one version. Only earlier activations qualify a revision for
+rollback. An existing production environment without a predecessor fails
+closed with 409. A disabled predecessor imposes no required fields when
+re-enabling, but installed types and visibility remain protected.
+
 The production definition records every installed table and column.
 New previews and promotions must preserve the active revision's tables
 and columns. After rollback they can omit fields added in a later release.

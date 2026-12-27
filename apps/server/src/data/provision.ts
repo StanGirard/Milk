@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { escapeIdentifier as ident, type PoolClient } from "pg";
 import type { DatabaseSchema, Seed } from "../../../../packages/core/src/index.js";
 import type { ProvisionDatabase } from "../base/index.js";
-import { definition, extendsSchema, invalid, revisionSchema, validateSeed } from "./validation.js";
+import { conflict, definition, extendsSchema, invalid, revisionSchema, validateSeed } from "./validation.js";
 
 const sqlType = { text: "text", boolean: "boolean", number: "double precision", json: "jsonb" };
 const subject = "(current_setting('request.jwt.claims', true)::jsonb ->> 'sub')";
@@ -111,14 +111,24 @@ export const provisionDatabase: ProvisionDatabase = async (client, request) => {
   let installed = schema;
   if (live) {
     const physical = definition(live.definition);
+    // The app pointer may already name the candidate. Use the activation
+    // log under the publisher's app lock, excluding the incoming activation
+    // from both the comparison and the test for a prior release of this ID.
     const { rows: [active] } = await client.query(`
+      WITH latest AS (
+        SELECT version, revision_id FROM milk.activations
+        WHERE app_id = $1 ORDER BY version DESC LIMIT 1
+      )
       SELECT r.manifest #> '{services,database}' IS NOT NULL AS enabled,
         r.source ->> (r.manifest #>> '{services,database,schema}') AS file,
-        EXISTS (SELECT FROM milk.activations
-          WHERE app_id = $1 AND revision_id = $2
-            AND version < (SELECT max(version) FROM milk.activations WHERE app_id = $1)) AS historical
-      FROM milk.apps a JOIN milk.revisions r ON r.app_id = a.id AND r.id = a.revision_id
-      WHERE a.id = $1`, [appId, revisionId]);
+        EXISTS (SELECT FROM milk.activations h
+          WHERE h.app_id = $1 AND h.revision_id = $2 AND h.version <= prev.version) AS historical
+      FROM latest
+      JOIN milk.activations prev ON prev.app_id = $1 AND prev.version = latest.version
+        - CASE WHEN $3 = 'production' AND latest.revision_id = $2 THEN 1 ELSE 0 END
+      JOIN milk.revisions r ON r.app_id = prev.app_id AND r.id = prev.revision_id`,
+    [appId, revisionId, environment]);
+    if (!active) conflict();
     if (environment === "production" && active.historical) {
       // Keep all physical columns through rollback, including their types.
       extendsSchema(schema, physical);

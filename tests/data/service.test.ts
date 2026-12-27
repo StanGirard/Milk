@@ -31,7 +31,7 @@ test("private PostgREST with a CREATEROLE database owner", async t => {
   `);
   const seed = { notes: [{ body: "fixture" }] };
   async function publish(appId: string, revisionId: string, environment: "production" | "preview",
-    next: DatabaseSchema | null = schema) {
+    next: DatabaseSchema | null = schema, order = { pointerFirst: false, activationFirst: false }) {
     return store.transaction(async c => {
       const app = await c.query("SELECT version FROM milk.apps WHERE id=$1 FOR UPDATE", [appId]);
       const version = app.rows[0]?.version ?? 0;
@@ -45,13 +45,17 @@ test("private PostgREST with a CREATEROLE database owner", async t => {
       await c.query(`INSERT INTO milk.revisions (id,app_id,author_id,base_version,manifest,source,assets)
         VALUES ($1,$2,'alice',$3,$4,$5,'{}') ON CONFLICT DO NOTHING`,
       [revisionId, appId, version, { app: appId, frontend: "web", services }, source]);
+      const release = [appId, version + 1, revisionId];
+      const movePointer = () => c.query("UPDATE milk.apps SET version=$2, revision_id=$3 WHERE id=$1", release);
+      const activate = () => c.query("INSERT INTO milk.activations VALUES ($1,$2,$3,'alice')", release);
+      const production = environment === "production";
+      if (production && order.pointerFirst) await movePointer();
+      if (production && order.activationFirst) await activate();
       if (next) await provisionDatabase(c, {
         appId, environment, revisionId, actorId: "alice", schema: next, seed,
       });
-      if (environment === "production") {
-        await c.query("INSERT INTO milk.activations VALUES ($1,$2,$3,'alice')", [appId, version + 1, revisionId]);
-        await c.query("UPDATE milk.apps SET version=$2, revision_id=$3 WHERE id=$1", [appId, version + 1, revisionId]);
-      }
+      if (production && !order.activationFirst) await activate();
+      if (production && !order.pointerFirst) await movePointer();
     });
   }
 
@@ -326,6 +330,54 @@ test("private PostgREST with a CREATEROLE database owner", async t => {
     await publish("a", "four", "production", added);
     assert.equal((await api.query(newer))[0].stage, "later");
   });
+
+  for (const pointerFirst of [false, true]) {
+    for (const activationFirst of [false, true]) {
+      const order = { pointerFirst, activationFirst };
+      const label = `pointer ${pointerFirst ? "before" : "after"}, activation ${activationFirst ? "before" : "after"}`;
+      await t.test(`production compatibility with ${label} provisioning`, async () => {
+        const prefix = `order-${Number(pointerFirst)}${Number(activationFirst)}-`;
+        const expanded = prefix + "expanded";
+        const reenabled = prefix + "reenabled";
+        const promote = (id: string, next: DatabaseSchema | null) =>
+          publish("b", id, "production", next, order);
+        const request = (revisionId: string, query: DbQuery) => api.query({
+          ...primary, appId: "b", revisionId, query,
+        });
+        const read = (id: string, columns = "stage") => request(id, {
+          ...select, columns, filters: [{ column: "body", value: prefix }],
+        });
+
+        await promote(expanded, added);
+        await request(expanded, { ...select, action: "insert", values: { body: prefix, stage: "saved" } });
+        const missingColumn = structuredClone(added);
+        delete missingColumn.tables.notes.columns.stage;
+        const missingTable = structuredClone(added);
+        delete missingTable.tables.tasks;
+        for (const incomplete of [missingColumn, missingTable, schema]) {
+          await assert.rejects(promote(prefix + "new", incomplete), { status: 409, code: "INCOMPATIBLE_SCHEMA" });
+          assert.deepEqual(await read(expanded), [{ stage: "saved" }]);
+        }
+
+        // Same schema as the rejected new revision, but "two" was live at version 1.
+        await promote("two", schema);
+        await assert.rejects(read("two"), { status: 400 });
+        await promote(expanded, added);
+        assert.deepEqual(await read(expanded), [{ stage: "saved" }]);
+
+        await promote(prefix + "disabled", null);
+        await assert.rejects(read(prefix + "disabled"), { code: "NO_DATABASE" });
+        const incompatible = structuredClone(schema);
+        incompatible.tables.notes.columns.stage = "boolean";
+        await assert.rejects(promote(prefix + "bad-type", incompatible), { status: 409 });
+        await promote(reenabled, schema);
+        assert.deepEqual(await read(reenabled, "body"), [{ body: prefix }]);
+        await assert.rejects(read(reenabled), { status: 400 });
+        await promote(expanded, added);
+        assert.deepEqual(await read(expanded), [{ stage: "saved" }]);
+      });
+    }
+  }
 
   await t.test("readiness overlap and failed candidate preserve the serving login", async () => {
     const secret = randomBytes(32).toString("hex");
