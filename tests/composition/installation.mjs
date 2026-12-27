@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+export const random = () => randomBytes(32).toString("hex");
+
+async function freePort() {
+  const socket = createServer().listen(0);
+  await once(socket, "listening");
+  const { port } = socket.address();
+  socket.close();
+  await once(socket, "close");
+  return String(port);
+}
+
+// No supplied origin, database, bootstrap, connector or CLI configuration.
+export async function installation(t) {
+  const root = mkdtempSync(join(tmpdir(), "milk-server-"));
+  let running = false;
+  let server;
+  let exited;
+  t.after(async () => {
+    try { await stop(); } finally {
+      stopDatabase();
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+  const bin = spawnSync("pg_config", ["--bindir"], { encoding: "utf8" }).stdout?.trim();
+  const env = { PATH: [bin, process.env.PATH].filter(Boolean).join(":"), HOME: root };
+  const pg = { ...env, PGHOST: root, PGPORT: await freePort(), PGUSER: "postgres", PGDATABASE: "postgres",
+    MILK_DB_PASSWORD: random() };
+  function run(file, ...args) {
+    const result = spawnSync(file, args, { env: pg, stdio: "ignore" });
+    assert.equal(result.status, 0, file);
+  }
+  const cluster = join(root, "db");
+  run("initdb", "-D", cluster, "-U", "postgres", "-A", "trust", "--auth-host=scram-sha-256",
+    "--no-locale", "-E", "UTF8");
+  run("pg_ctl", "-D", cluster, "-l", join(root, "postgres.log"), "-o",
+    `-h 127.0.0.1 -k .. -p ${pg.PGPORT}`, "-w", "start");
+  running = true;
+  function stopDatabase() {
+    if (running) run("pg_ctl", "-D", cluster, "-m", "fast", "-w", "stop");
+    running = false;
+  }
+  run("createdb", "milk");
+  run("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", "milk", "-f", "ops/init-db.sql");
+
+  const port = await freePort();
+  const origin = "http://localhost:" + port;
+  const bootstrap = random();
+  const settings = {
+    ...env, PORT: port, PUBLIC_ORIGIN: origin, NODE_ENV: "production",
+    DATABASE_URL: `postgresql://milk:${pg.MILK_DB_PASSWORD}@127.0.0.1:${pg.PGPORT}/milk`,
+    MILK_SECRET: random(), MILK_BOOTSTRAP_TOKEN: bootstrap,
+  };
+  async function stop() {
+    if (!server) return;
+    server.kill("SIGTERM");
+    const timeout = setTimeout(() => server.kill("SIGKILL"), 15000);
+    const [code] = await exited;
+    clearTimeout(timeout);
+    server = undefined;
+    assert.equal(code, 0, "graceful server exit");
+  }
+  async function start() {
+    server = spawn(process.execPath, ["dist/server.mjs"], { env: settings, stdio: ["ignore", "pipe", "pipe"] });
+    exited = once(server, "exit");
+    // Only make requests once our own child confirms the bind succeeded.
+    const ready = await Promise.race([
+      once(server.stdout, "data", { signal: AbortSignal.timeout(45000) })
+        .then(([chunk]) => chunk.toString().trim() === "Milk ready"),
+      exited.then(() => false),
+    ]);
+    assert.ok(ready, "built server startup");
+    server.stdout.resume();
+    server.stderr.resume();
+  }
+  await start();
+  function cli(cwd, token, ...args) {
+    const result = spawnSync(process.execPath, [resolve("dist/cli.mjs"), ...args, "--json"], {
+      cwd, env: { ...env, MILK_ORIGIN: origin, MILK_TOKEN: token }, encoding: "utf8", timeout: 30000,
+    });
+    assert.equal(result.status, 0, "milk " + args[0]);
+    return JSON.parse(result.stdout);
+  }
+  return { root, origin, bootstrap, cli, stopDatabase, async restart() {
+    await stop();
+    delete settings.MILK_BOOTSTRAP_TOKEN;
+    await start();
+  } };
+}
