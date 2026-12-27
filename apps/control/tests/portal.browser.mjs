@@ -1,0 +1,321 @@
+// Run from the repository root after building dist/web.
+import { randomUUID } from "node:crypto";
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { test } from "node:test";
+import { chromium, expect } from "@playwright/test";
+import { preview } from "vite";
+
+const actor = { id: "a", name: "Alice Martin", email: "alice@example.test" };
+const guest = { id: "b", name: "Léo Petit", email: "leo@example.test" };
+const now = new Date().toISOString();
+const expiresAt = new Date(Date.now() + 86400000).toISOString();
+
+function fixtures() {
+  const apps = [
+    ["point-du-matin", "Point du matin", "owner", "Alice Martin"],
+    ["signal", "Signal", "editor", "Émile Laurent"],
+    ["pistes", "Pistes", "viewer", "Lou Bernard"],
+  ].map(([slug, name, role, ownerName], i) => ({
+    slug,
+    name,
+    ownerName,
+    role,
+    version: i + 1,
+    description: "",
+    updatedAt: now,
+    revisionId: String(i),
+    favorite: i === 0,
+  }));
+  const state = {
+    apps,
+    user: null,
+    isAdmin: false,
+    tokens: [],
+    members: [
+      { ...actor, isAdmin: true, disabled: false },
+      { ...guest, isAdmin: false, disabled: false },
+    ],
+    invitation: "",
+    password: randomUUID(),
+    token: randomUUID(),
+    unavailable: false,
+    refuse: false,
+  };
+  const me = () => ({ user: state.user, isAdmin: state.isAdmin });
+  const ok = { ok: true };
+  function respond(operation, body) {
+    switch (operation) {
+      case "GET /api/me":
+        return me();
+      case "POST /api/login":
+        if (body.email !== actor.email || body.password !== state.password) return 401;
+        state.user = actor;
+        state.isAdmin = true;
+        return me();
+      case "POST /api/logout":
+        state.user = null;
+        state.isAdmin = false;
+        return ok;
+      case "POST /api/join":
+        if (
+          !state.invitation ||
+          body.token !== state.invitation ||
+          body.email !== guest.email ||
+          body.name !== guest.name ||
+          body.password !== state.password
+        )
+          return 400;
+        state.invitation = "";
+        state.user = guest;
+        return me();
+      case "GET /api/apps":
+        return state.expired ? 401 : state.unavailable ? 503 : { apps: state.apps };
+      case "PUT /api/apps/signal/favorite":
+        if (state.refuse) return 403;
+        apps[1].favorite = body.favorite;
+        return ok;
+      case "GET /api/members":
+        return { members: state.members };
+      case "PATCH /api/members/b":
+        Object.assign(state.members[1], body);
+        return ok;
+      case "GET /api/admin/apps":
+        return { apps: [{ ...apps[2], name: "Archives", slug: "archives" }] };
+      case "POST /api/invites":
+        if (body.email !== guest.email) return 400;
+        state.invitation = randomUUID() + "+/=";
+        return { token: state.invitation, expiresAt };
+      case "GET /api/tokens":
+        return { tokens: state.tokens };
+      case "POST /api/tokens":
+        state.tokens = [{ id: "one", name: body.name, createdAt: now, expiresAt }];
+        return { token: state.token, id: "one", expiresAt };
+      case "DELETE /api/tokens/one":
+        state.tokens = [];
+        return ok;
+      default:
+        throw new Error("Unexpected operation: " + operation);
+    }
+  }
+  return { state, respond };
+}
+
+test("Control Center browser contract", async (t) => {
+  const server = await preview({
+    configFile: false,
+    build: { outDir: resolve("dist/web") },
+    preview: { host: "127.0.0.1", port: 0 },
+  });
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const origin = server.resolvedUrls.local[0];
+  const { state, respond } = fixtures();
+  const errors = [];
+  const requests = [];
+  async function openPage(mobile) {
+    const page = await browser.newPage({
+      baseURL: origin,
+      locale: "fr-FR",
+      viewport: mobile ? { width: 390, height: 844 } : { width: 1360, height: 880 },
+      isMobile: mobile,
+      hasTouch: mobile,
+      permissions: ["clipboard-read", "clipboard-write"],
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(5000);
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("**/api/**", async (route) => {
+      const request = route.request();
+      const operation = request.method() + " " + new URL(request.url()).pathname;
+      requests.push(operation);
+      const result = respond(operation, request.postDataJSON());
+      return typeof result === "number"
+        ? route.fulfill({ status: result, json: { error: { code: "fixture", message: "fixture" } } })
+        : route.fulfill({ json: result });
+    });
+    return page;
+  }
+  let page = await openPage(false);
+  const role = (kind, name) => page.getByRole(kind, { name, exact: true });
+  const button = (name) => role("button", name);
+  const link = (name) => role("link", name);
+  const heading = (name) => role("heading", name);
+  const field = (name) => page.getByLabel(name, { exact: true });
+  const logout = async () => {
+    await button("Compte de " + actor.name).click();
+    await button("Se déconnecter").click();
+    await expect(heading("Se connecter")).toBeVisible();
+  };
+  async function screenshot(name) {
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+    if (process.env.CONTROL_SCREENSHOTS) {
+      await mkdir(process.env.CONTROL_SCREENSHOTS, { recursive: true });
+      await page.screenshot({
+        path: resolve(process.env.CONTROL_SCREENSHOTS, name + ".png"),
+        fullPage: page.viewportSize().width > 740,
+      });
+    }
+  }
+
+  await page.goto("/login");
+  await expect(heading("Se connecter")).toBeVisible();
+  await screenshot("login");
+  await field("Adresse e-mail").fill(actor.email);
+  await field("Mot de passe").fill(randomUUID());
+  await button("Se connecter").click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await field("Mot de passe").fill(state.password);
+  await button("Se connecter").click();
+  await expect(link("Signal")).toBeVisible();
+  await expect(link("Studio de Pistes")).toHaveCount(0);
+  await screenshot("shelf");
+  await button("Publier une application").click();
+  await expect(page.getByText("milk deploy --json", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(button("Publier une application")).toBeFocused();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await screenshot("shelf-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+
+  const search = field("Rechercher une application");
+  await page.keyboard.press("Control+k");
+  await expect(search).toBeFocused();
+  await search.fill("emile");
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await search.fill("absent");
+  await expect(heading("Aucun résultat")).toBeVisible();
+  await search.press("Escape");
+  await expect(page.getByRole("article")).toHaveCount(3);
+  state.refuse = true;
+  await button("Épingler Signal").click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(button("Épingler Signal")).toHaveAttribute("aria-pressed", "false");
+  state.refuse = false;
+  await button("Épingler Signal").click();
+  await expect(button("Désépingler Signal")).toBeVisible();
+  await page.reload();
+  await button("Épinglées").click();
+  await expect(page.getByRole("article")).toHaveCount(2);
+  await button("Désépingler Signal").click();
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await search.fill("matin");
+  await search.press("Enter");
+  await page.waitForURL("**/apps/point-du-matin");
+  await page.goto("/");
+  await link("Studio de Signal").click();
+  await page.waitForURL("**/studio/signal");
+  await link("Connexions").click();
+  await page.waitForURL("**/connections");
+  await link("Équipe").click();
+  await expect(button("Désactiver")).toBeVisible();
+  await screenshot("members");
+  await button("Désactiver").click();
+  await button("Annuler").click();
+  expect(requests).not.toContain("PATCH /api/members/b");
+  await button("Désactiver").click();
+  await page.getByRole("dialog").getByText("Désactiver", { exact: true }).click();
+  await expect(button("Réactiver")).toBeVisible();
+  await button("Réactiver").click();
+  await page.getByRole("dialog").getByText("Réactiver", { exact: true }).click();
+  await button("Nommer admin").click();
+  await button("Accorder les droits").click();
+  await expect(button("Retirer les droits admin")).toBeVisible();
+  await button("Inventaire").click();
+  await expect(page.getByText("Archives", { exact: true })).toBeVisible();
+  await expect(link("Archives")).toHaveCount(0);
+
+  await button("Compte de " + actor.name).click();
+  await link("Jetons CLI").click();
+  await button("Nouveau jeton").click();
+  await field("Nom du jeton").fill("Portable");
+  await button("Créer le jeton").click();
+  await button("Copier le jeton").click();
+  await expect(page.getByText("Copié", { exact: true })).toBeVisible();
+  expect((await page.evaluate(() => navigator.clipboard.readText())) === state.token).toBe(true);
+  await button("Terminé").click();
+  await page.reload();
+  await expect(page.getByText("Portable")).toBeVisible();
+  expect((await page.locator("body").innerText()).includes(state.token)).toBe(false);
+  await button("Révoquer").click();
+  await page.getByRole("dialog").getByText("Révoquer", { exact: true }).click();
+  await expect(page.getByText(/pas encore de jeton/)).toBeVisible();
+
+  await page.close();
+  page = await openPage(true);
+  await page.goto("/tokens");
+  await link("Applications").tap();
+  await expect(link("Pistes")).toBeVisible();
+  await screenshot("mobile");
+  await button("Épinglées").tap();
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await link("Équipe").click();
+  await expect(button("Désactiver")).toBeVisible();
+  await screenshot("members-mobile");
+  await button("Inviter").tap();
+  await field("Adresse e-mail").fill(guest.email);
+  await button("Créer le lien").click();
+  await button("Copier le lien d’invitation").click();
+  await expect(page.getByText("Copié", { exact: true })).toBeVisible();
+  const invite = await page.evaluate(() => navigator.clipboard.readText());
+  await button("Terminé").click();
+  await logout();
+  await screenshot("login-mobile");
+  await page.goto("/join");
+  await expect(page.getByText(/lien est incomplet/)).toBeVisible();
+  await page.goto(invite);
+  await expect(heading("Rejoindre Milk")).toBeVisible();
+  await expect.poll(() => new URL(page.url()).hash === "").toBe(true);
+  await screenshot("join-mobile");
+  await field("Nom complet").fill(guest.name);
+  await field("Adresse e-mail").fill(guest.email);
+  await field("Mot de passe").fill(state.password);
+  state.unavailable = true;
+  await button("Créer mon compte").click();
+  await expect(button("Réessayer")).toBeVisible();
+  state.unavailable = false;
+  state.apps = [];
+  await button("Réessayer").click();
+  await expect(heading("Votre première application")).toBeVisible();
+  await screenshot("empty-mobile");
+  await button("Copier la commande d’installation").click();
+  await expect(page.getByText("Copié", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "npm install -g " + origin + "downloads/milk-cli.tgz",
+  );
+  await expect(link("Équipe")).toHaveCount(0);
+  const before = requests.length;
+  await page.goto("/members");
+  await expect(heading("Page indisponible")).toBeVisible();
+  expect(requests.slice(before)).toEqual(["GET /api/me"]);
+  // Expired sessions must leave the workspace, even if /me previously succeeded.
+  state.expired = true;
+  await page.goto("/");
+  await expect(heading("Se connecter")).toBeVisible();
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  state.user = null;
+  state.expired = false;
+  await page.goto("/apps/signal/preview/r-1");
+  await field("Adresse e-mail").fill(actor.email);
+  await field("Mot de passe").fill(state.password);
+  await button("Se connecter").click();
+  await expect(page).toHaveTitle("signal · Milk");
+  await expect(page).toHaveURL(/\/apps\/signal\/preview\/r-1$/);
+  await expect(page.getByRole("banner")).toHaveCount(0);
+
+  await page.goto(invite);
+  await expect(button("Se déconnecter")).toBeVisible();
+  expect(new URL(page.url()).hash === "").toBe(true);
+  await button("Se déconnecter").click();
+  await field("Nom complet").fill(guest.name);
+  await field("Adresse e-mail").fill(guest.email);
+  await field("Mot de passe").fill(state.password);
+  await button("Créer mon compte").click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
