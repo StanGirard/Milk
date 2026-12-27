@@ -14,7 +14,7 @@ node --test scripts/licenses.test.mjs
 
 Le [générateur](../scripts/licenses.mjs) lit le [verrou npm](../package-lock.json) sans interroger le registre. Le tableau JSON est trié par chemin d’installation. Il conserve les versions imbriquées et les variantes facultatives des autres plateformes. Chaque objet JSON donne le nom, la version, la source npm et la licence déclarée. `missingLicense` signale une licence absente, `UNLICENSED` ou une référence à un fichier à examiner. Le processus sort alors avec le code 1.
 
-- `devOnly`, `optional` et `devOptional` reprennent les indicateurs npm. L’[image](../Dockerfile) installe les dépendances de production avec `npm ci --omit=dev`, puis retire React, ses types et lucide-react, déjà compilés dans le portail.
+- `devOnly`, `optional` et `devOptional` reprennent les indicateurs npm. L’[image](../Dockerfile) installe les dépendances de production avec `npm ci --omit=dev`, puis retire React et ses types, que npm garde comme dépendance facultative de Better Auth. Tout ce qui sert au portail est déjà compilé dans `dist/web`.
 - `bundledIn` identifie les modules qui contribuent au code de la CLI téléchargeable, du portail ou du SDK via des compilations en mémoire avec esbuild et Vite. Une liste vide reste compatible avec une dépendance externe du serveur.
 - Le rapport couvre les paquets npm. Les composants système, les dépendances internes des images de base et les outils facultatifs ont leurs propres inventaires. Conservez les fichiers de licence et d’attribution des distributions concernées.
 

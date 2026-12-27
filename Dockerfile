@@ -15,10 +15,10 @@ COPY packages ./packages
 COPY examples ./examples
 RUN npm run build && chmod -R a+rX LICENSE dist apps/server/migrations examples/registry
 
-# React and its icons are compiled into dist/web. The server never loads them.
+# npm keeps React as an optional peer of Better Auth. The server never loads it.
 FROM base AS dependencies
 RUN npm ci --omit=dev && cd node_modules \
-    && rm -rf lucide-react react react-dom scheduler @types csstype
+    && rm -rf react react-dom scheduler @types csstype
 
 FROM base AS production
 COPY --from=postgrest /bin/postgrest /usr/local/bin/postgrest
