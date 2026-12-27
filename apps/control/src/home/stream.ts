@@ -1,5 +1,5 @@
 import {
-  BufferGeometry, Float32BufferAttribute, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, Vector3,
+  BufferGeometry, Float32BufferAttribute, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3,
 } from "three";
 import { milk } from "./tank.js";
 
@@ -30,11 +30,12 @@ export function createStream(scale: number, gravity: number) {
   drops.frustumCulled = false;
   drops.count = 0;
   const flying: { at: Vector3; speed: Vector3; size: number }[] = [];
-  const matrix = new Matrix4();
+  const matrix = new Matrix4(), aim = new Quaternion(), heading = new Vector3(), shape = new Vector3(), up = new Vector3(0, 1, 0);
   const start = new Vector3(), speed = new Vector3();
 
   return {
-    parts: [mesh, drops],
+    // The stream moves in the scene, the drops in the tank they fall into.
+    mesh, drops,
     // `from` and `to` are the ages of the newest and oldest milk in the air.
     // Returns where it lands, or nothing while it is still falling.
     flow(lip: Vector3, direction: Vector3, from: number, to: number, floor: (x: number) => number, time: number) {
@@ -75,15 +76,14 @@ export function createStream(scale: number, gravity: number) {
       at.needsUpdate = facing.needsUpdate = true;
       return to >= landing ? start.x + speed.x * landing : undefined;
     },
-    splash(x: number, y: number, z: number, count: number) {
-      for (let i = 0; i < count && flying.length < most; i++) {
-        const angle = Math.random() * 7, out = scale * (.35 + Math.random() * 1.15);
-        flying.push({
-          at: new Vector3(x + Math.cos(angle) * scale * .1, y + 2, z + Math.sin(angle) * scale * .08),
-          speed: new Vector3(Math.cos(angle) * out, scale * (1.6 + Math.random() * 2.6), Math.sin(angle) * out * .4),
-          size: scale * (.012 + Math.random() ** 2 * .038),
-        });
-      }
+    splash(x: number, y: number, z: number) {
+      if (flying.length === most) return;
+      const angle = Math.random() * 7, out = scale * (.35 + Math.random() * 1.15);
+      flying.push({
+        at: new Vector3(x + Math.cos(angle) * scale * .1, y + 2, z + Math.sin(angle) * scale * .08),
+        speed: new Vector3(Math.cos(angle) * out, scale * (1.6 + Math.random() * 2.6), Math.sin(angle) * out * .4),
+        size: scale * (.007 + Math.random() ** 3 * .022),
+      });
     },
     fly(dt: number, half: number, depth: number, level: (x: number) => number) {
       for (let i = flying.length - 1; i >= 0; i--) {
@@ -94,7 +94,12 @@ export function createStream(scale: number, gravity: number) {
         if (Math.abs(place.z + depth / 2) > depth / 2 - size) velocity.z *= -.4;
         if (velocity.y < 0 && place.y < level(place.x) - size) flying.splice(i, 1);
       }
-      flying.forEach(({ at: place, size }, i) => drops.setMatrixAt(i, matrix.makeScale(size, size, size).setPosition(place)));
+      flying.forEach(({ at: place, speed: velocity, size }, i) => {
+        // Fast drops stretch along their path.
+        const stretch = 1 + Math.min(1.6, velocity.length() / (scale * 2.4));
+        aim.setFromUnitVectors(up, heading.copy(velocity).normalize());
+        drops.setMatrixAt(i, matrix.compose(place, aim, shape.set(size, size * stretch, size)));
+      });
       drops.count = flying.length;
       drops.instanceMatrix.needsUpdate = true;
       return flying.length;

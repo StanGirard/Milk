@@ -153,6 +153,14 @@ test("the apps stay usable when the graphics context is lost", async t => {
 
 const withoutScene = {
   "WebGL is unavailable": page => page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null; }),
+  "the graphics context is lost at once": page => page.addInitScript(() => {
+    const { getContext } = HTMLCanvasElement.prototype;
+    HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+      const context = getContext.call(this, type, ...rest);
+      if (type === "webgl2") setTimeout(() => context.getExtension("WEBGL_lose_context").loseContext());
+      return context;
+    };
+  }),
   "the scene fails to load": page => page.route("**/assets/scene-*.js", route => route.abort()),
 };
 for (const [reason, before] of Object.entries(withoutScene)) {

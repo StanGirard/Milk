@@ -113,7 +113,8 @@ function createSet(place: Place, environment: Texture, soft: Texture, anisotropy
     scale = slot.height / cartonHeight;
     gravity = scale * 17;
     stream = createStream(scale, gravity);
-    stage.add(tank.group, ...stream.parts);
+    tank.group.add(stream.drops);
+    stage.add(tank.group, stream.mesh);
     scene.add(stage);
     carton.group.scale.setScalar(scale);
     const ground = -bottom - 14;
@@ -176,8 +177,8 @@ function createSet(place: Place, environment: Texture, soft: Texture, anisotropy
       const goal = tank.height * (progress * .82 + progress ** 2 * .18);
       tank.step(dt, goal, spot, pouring ? scale * 60 : 0);
       if (time > end) tank.settle(clamp(dt * 7), progress >= 1 ? tank.height : undefined);
-      if (pouring && progress < .93) stream.splash(spot, tank.at(spot), -tank.depth / 2, Math.random() < dt * 90 ? 2 : 1);
-      stream.fly(dt, tank.group.scale.x && (place.pane.clientWidth / 2), tank.depth, tank.at);
+      if (pouring && progress < .93 && Math.random() < dt * 40) stream.splash(spot, tank.at(spot), -tank.depth / 2);
+      stream.fly(dt, place.pane.clientWidth / 2, tank.depth, tank.at);
       tank.update();
     },
     before() {

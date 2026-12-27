@@ -12,11 +12,12 @@ export function useStudio() {
   const [scene, setScene] = useState<Scene>("loading");
 
   useEffect(() => {
-    let gone = false, timer = 0;
+    let gone = false, flat = false, timer = 0;
     const stages = [...root.current!.querySelectorAll<HTMLElement>(".stage")];
     const flatten = () => {
       studio.current?.dispose();
       studio.current = undefined;
+      flat = true;
       if (!gone) setScene("flat");
     };
     async function load() {
@@ -28,7 +29,8 @@ export function useStudio() {
       });
       const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
       const created = await createStudio(places, reduced, flatten);
-      if (gone) return created.dispose();
+      // The graphics context can be lost while the studio is being built.
+      if (gone || flat) return created.dispose();
       studio.current = created;
       setScene("ready");
     }
