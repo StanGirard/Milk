@@ -1,8 +1,9 @@
 import assert from "node:assert/strict"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { copyFile, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
+import { pathToFileURL } from "node:url"
 import { buildRegistry } from "./build.mjs"
 import { deadlines, remaining } from "./src/deadlines.js"
 
@@ -39,4 +40,54 @@ test("each catalog entry ships editable sources at matching relative targets", a
       assert.equal(file.content, await readFile(new URL(file.path, import.meta.url), "utf8"))
     }
   }
+})
+
+test("rebuild removes only obsolete generated items inside the registry", async t => {
+  const root = await mkdtemp(join(tmpdir(), "milk-rebuild-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const output = join(root, "registry")
+  await mkdir(join(root, "src"))
+  for (const path of ["build.mjs", "src/deadlines.js"]) {
+    await copyFile(new URL(path, import.meta.url), join(root, path))
+  }
+  const { buildRegistry: build } = await import(pathToFileURL(join(root, "build.mjs")))
+  const catalog = JSON.parse(await readFile(new URL("registry.json", import.meta.url), "utf8"))
+  const entry = catalog.items.find(item => item.name === "deadlines")
+  const setItems = async names => {
+    catalog.items = names.map(name => ({ ...entry, name }))
+    await writeFile(join(root, "registry.json"), JSON.stringify(catalog))
+  }
+
+  await setItems(["old", "removed", "replaced", "link", "kept"])
+  await build(output)
+  const unrelated = join(output, "custom.json")
+  const replaced = join(output, "replaced.json")
+  const link = join(output, "link.json")
+  await writeFile(unrelated, "{}")
+  await writeFile(replaced, '{"name":"replaced"}')
+  const target = join(root, "target.json")
+  await copyFile(link, target)
+  await rm(link)
+  await symlink(target, link)
+
+  // Even a matching item outside the output is never a cleanup candidate.
+  const outside = join(root, "outside.json")
+  const generated = JSON.parse(await readFile(target, "utf8"))
+  await writeFile(outside, JSON.stringify({ ...generated, name: "../outside" }))
+  catalog.items.push({ ...entry, name: "../outside" })
+  await writeFile(join(output, "registry.json"), JSON.stringify(catalog))
+
+  await setItems(["new", "kept"])
+  await build(output)
+  await build(output)
+  for (const name of ["old", "removed"]) {
+    await assert.rejects(readFile(join(output, name + ".json")), { code: "ENOENT" })
+  }
+  for (const name of ["new", "kept"]) {
+    assert.equal(JSON.parse(await readFile(join(output, name + ".json"))).name, name)
+  }
+  assert.equal(await readFile(unrelated, "utf8"), "{}")
+  assert.equal(await readFile(replaced, "utf8"), '{"name":"replaced"}')
+  assert.equal(await readlink(link), target)
+  assert.equal(JSON.parse(await readFile(outside, "utf8")).name, "../outside")
 })
