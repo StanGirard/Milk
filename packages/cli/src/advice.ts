@@ -4,7 +4,7 @@ import type { DeployInput, Files } from "../../core/src/index.js";
 // The player runs a page in an opaque sandbox that only loads the app's own
 // files. These problems show up as a blank page or a dead button, without an
 // error the author would see. Warn before publishing; never block.
-const served = /\.(?:html?|css|m?js|json|png|jpe?g|gif|webp|avif|svg|ico|woff2?|[ot]tf|mp[34]|webm|ogg|wasm)$/i;
+const served = /\.(?:html?|css|m?js|json|png|jpe?g|gif|webp|avif|svg|ico|woff2?|[ot]tf|mp[34]|webm|ogg|wasm|csv|txt|md)$/i;
 const external = /^(?:https?:)?\/\//i;
 const text = (data: string) => Buffer.from(data, "base64").toString("utf8");
 // Keep offsets, so line numbers survive.
@@ -156,7 +156,7 @@ export function advise({ manifest, source, assets }: DeployInput, hidden: string
     mentions.some(content => content.includes(posix.basename(path))));
   if (refused.length) {
     warnings.push("The player answers 404 for these file types: " + list(refused) +
-      ". It serves HTML, CSS, JavaScript, JSON, images, fonts, audio, video and WebAssembly. Convert data to .json or a module.");
+      ". It serves HTML, CSS, JavaScript, JSON, CSV, text, images, fonts, audio, video and WebAssembly. Convert the content to one of these.");
   }
   return [...warnings, ...behaviour(source)];
 }

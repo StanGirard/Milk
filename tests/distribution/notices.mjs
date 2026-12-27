@@ -45,7 +45,7 @@ test("hosted JS, offline CLI install and nested dev assets carry the locked lice
   const options = { cwd: root, env: { PATH: process.env.PATH, HOME: root }, encoding: "utf8" };
   execFileSync("npm", ["install", "--offline", "-g", "--prefix", root, archive], options);
   const milkBin = join(root, "bin/milk");
-  assert.equal(execFileSync(milkBin, ["--version"], options).trim(), "1.1.0");
+  assert.equal(execFileSync(milkBin, ["--version"], options).trim(), "1.2.0");
   const pkg = join(root, "lib/node_modules/milk-cli");
   const cli = read(join(pkg, "cli.mjs"));
   assert.ok(cli.startsWith("#!/usr/bin/env node\n"));

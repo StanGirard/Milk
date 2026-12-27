@@ -25,6 +25,10 @@ Readers open the live player.
    into a fresh checkout. Restoring an earlier publication uses the current
    version as a precondition and preserves current memberships and data.
 
+**Versions** also lists the errors met in browsers by the live version and by
+each open preview, as described in [the SDK guide](sdk.md). Copy them to the agent
+that will fix the app.
+
 ## Hand over or delete
 
 **Accès → Propriété et suppression** is available to the owner. Transfer picks

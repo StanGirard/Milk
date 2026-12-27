@@ -4,7 +4,7 @@ import { digest } from "../auth/credentials.js";
 import { attemptLimit, body, fail } from "../auth/http.js";
 import { displayOrganizationName } from "../base/index.js";
 import type { IdentityOptions } from "./index.js";
-import { delivery } from "./delivery.js";
+import { delivery, mailFailure } from "./delivery.js";
 
 function escapeHtml(value: string) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
@@ -24,6 +24,7 @@ function message(name: string, link: string) {
 
 export function registerMail(app: Hono, { pool, publicOrigin, requireAdmin }: IdentityOptions) {
   const send = delivery(process.env);
+  if (!send && process.env.MILK_EMAIL_FROM?.trim()) console.error("E-mail disabled: incomplete or conflicting settings");
   const limitSender = attemptLimit();
   const limitRecipient = attemptLimit();
 
@@ -61,7 +62,8 @@ export function registerMail(app: Hono, { pool, publicOrigin, requireAdmin }: Id
       await send({ to: email, id, ...message(displayOrganizationName(rows[0].name), link) });
       await pool.query(`UPDATE public.verification SET value = 'sent', "expiresAt" = $2 WHERE id = $1`,
         [id, rows[0].expires_at]);
-    } catch {
+    } catch (error) {
+      mailFailure(error);
       // Release the claim to permit a retry with the same provider key.
       await pool.query("DELETE FROM public.verification WHERE id = $1", [id]).catch(() => {});
       fail(503);

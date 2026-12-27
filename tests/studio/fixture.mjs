@@ -82,6 +82,7 @@ export async function fixture(t, mobile = false, history = false) {
     headers: [],
     runtime: [],
     fail: {},
+    problems: [],
     frames: [],
     connected: false,
   };
@@ -157,6 +158,8 @@ export async function fixture(t, mobile = false, history = false) {
         const item = { slug, name, description, version, revisionId, updatedAt, ownerName };
         return { apps: [{ ...item, ...(ownerDisabled && { ownerDisabled }) }] };
       }
+      case "GET " + path + "/problems":
+        return { problems: state.problems };
       case "GET " + path + "/audit":
         return {
           events: [{ id: "event", action: "promote", actorId: "a", createdAt: now, details: { version: 2 } }],

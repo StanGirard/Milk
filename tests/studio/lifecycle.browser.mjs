@@ -22,7 +22,6 @@ test("owner deletes with the keyboard after typing the slug", async (t) => {
   await page.keyboard.press("Enter");
   const input = dialog.getByLabel("Saisissez signal pour confirmer");
   const submit = dialog.getByRole("button", { name: "Supprimer définitivement" });
-  await page.keyboard.press("Tab");
   await expect(input).toBeFocused();
   await page.keyboard.type("Signal");
   await expect(submit).toBeDisabled();

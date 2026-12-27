@@ -4,7 +4,7 @@ import { routes } from "../../../../packages/core/src/index.js";
 import { digest, issue, revokeCredentials } from "../auth/credentials.js";
 import { attemptLimit, body, fail, requireBrowser } from "../auth/http.js";
 import { MetadataStore } from "../base/index.js";
-import { delivery } from "./delivery.js";
+import { delivery, mailFailure } from "./delivery.js";
 import type { IdentityOptions } from "./index.js";
 
 export function registerRecovery(app: Hono, { pool, publicOrigin }: IdentityOptions) {
@@ -39,7 +39,8 @@ export function registerRecovery(app: Hono, { pool, publicOrigin }: IdentityOpti
       to: email, id, subject: "Réinitialiser votre mot de passe Milk",
       text: "Choisir un nouveau mot de passe Milk\n\n" + link + "\n\n" + note,
       html: '<p><a href="' + link + '">Choisir un nouveau mot de passe Milk</a></p><p>' + note + '</p>',
-    }).catch(async () => {
+    }).catch(async error => {
+      mailFailure(error);
       await pool.query("DELETE FROM public.verification WHERE identifier = 'milk-reset' AND id = $1", [id]);
     });
   }
@@ -51,7 +52,7 @@ export function registerRecovery(app: Hono, { pool, publicOrigin }: IdentityOpti
     const { email } = await body(c, routes.requestReset.input);
     limitRequest(email);
     // Neither response time nor content should reflect account existence
-    // or a relay failure. Never log the message, address or provider error.
+    // or a relay failure. The log only gets a short code.
     void sendLink(email).catch(() => {});
     return c.json({ ok: true });
   });

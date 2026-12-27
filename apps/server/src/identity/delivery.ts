@@ -9,6 +9,14 @@ type Message = {
   html: string;
 };
 
+// Name what failed for the operator, never the recipient or the settings.
+export function mailFailure(error: unknown) {
+  const { code, responseCode, status } = error as { code?: unknown; responseCode?: unknown; status?: unknown };
+  const answer = [responseCode, status].find(value => Number.isInteger(value));
+  const reason = typeof code === "string" && /^[A-Z][A-Z_]{1,40}$/.test(code) ? code : answer ? "" : "no answer";
+  console.error("E-mail not sent: " + [reason, answer && "HTTP or SMTP " + answer].filter(Boolean).join(", "));
+}
+
 // An incomplete configuration must never silently select a different relay.
 // Only server-owned templates can call this function. Apps have no general
 // purpose outbound mail endpoint.
@@ -46,6 +54,6 @@ export function delivery(env: NodeJS.ProcessEnv) {
       body: JSON.stringify({ from, to: [to], subject, text, html }),
     });
     await response.body?.cancel();
-    if (!response.ok) throw new Error("Mail provider unavailable");
+    if (!response.ok) throw Object.assign(new Error("Mail provider unavailable"), { status: response.status });
   };
 }

@@ -70,38 +70,38 @@ export default function Home() {
         <Brand href="/" />
         <a className="login" href="/login">Se connecter</a>
       </header>
-      <div ref={root} data-scene={scene}>
-        <section className="demo sky">
-          <div className="words">
-            <h1>La brique de base de vos outils internes.</h1>
-            <p>Dites à Claude Code, à Codex ou à un autre agent ce qui manque à l’équipe. Milk met l’application en
-              ligne, avec les comptes, les accès et la base de données.</p>
-            <Start />
-          </div>
-          <Stage index={0} demo="conges" name="Congés" said="Fais-nous un planning des congés."
-            scene={scene} studio={studio} />
-        </section>
-        <section className="demo rose">
-          <div className="words">
-            <h2>Le déjeuner du jeudi</h2>
-            <p>Chacun propose une adresse et vote. Le jeudi suivant, les votes repartent de zéro et les adresses
-              restent.</p>
-          </div>
-          <Stage index={1} demo="dejeuner" name="Déjeuner du jeudi" said="On vote pour le resto du jeudi, une voix par personne."
-            scene={scene} studio={studio} />
-        </section>
-        <section className="demo mint">
-          <div className="words">
-            <h2>Le stock de l’atelier</h2>
-            <p>Un clic quand on prend une pièce. L’application garde qui a pris quoi et montre ce qu’il faut
-              commander.</p>
-          </div>
-          <Stage index={2} demo="stock" name="Stock de l’atelier" said="Compte les pièces de l’atelier vélo et signale ce qui manque."
-            scene={scene} studio={studio} />
-        </section>
-      </div>
-
       <main>
+        <div ref={root} data-scene={scene}>
+          <section className="demo sky">
+            <div className="words">
+              <h1>La brique de base de vos outils internes.</h1>
+              <p>Dites à Claude Code, à Codex ou à un autre agent ce qui manque à l’équipe. Milk met l’application en
+                ligne, avec les comptes, les accès et la base de données.</p>
+              <Start />
+            </div>
+            <Stage index={0} demo="conges" name="Congés" said="Fais-nous un planning des congés."
+              scene={scene} studio={studio} />
+          </section>
+          <section className="demo rose">
+            <div className="words">
+              <h2>Le déjeuner du jeudi</h2>
+              <p>Chacun propose une adresse et vote. Le jeudi suivant, les votes repartent de zéro et les adresses
+                restent.</p>
+            </div>
+            <Stage index={1} demo="dejeuner" name="Déjeuner du jeudi" said="On vote pour le resto du jeudi, une voix par personne."
+              scene={scene} studio={studio} />
+          </section>
+          <section className="demo mint">
+            <div className="words">
+              <h2>Le stock de l’atelier</h2>
+              <p>Un clic quand on prend une pièce. L’application garde qui a pris quoi et montre ce qu’il faut
+                commander.</p>
+            </div>
+            <Stage index={2} demo="stock" name="Stock de l’atelier" said="Compte les pièces de l’atelier vélo et signale ce qui manque."
+              scene={scene} studio={studio} />
+          </section>
+        </div>
+
         <section className="begin" id="brancher" tabIndex={-1}>
           <h2>La vôtre commence par une phrase.</h2>
           <ol>

@@ -47,7 +47,7 @@ test("owner review, typed reads, empty tables, copy, access, conflicts, activati
   await expect(page.getByText("Accès retiré.")).toBeVisible();
   expect(state.app.members).toHaveLength(1);
   await button("Journal").click();
-  await expect(page.getByText("promote")).toBeVisible();
+  await expect(page.getByText("Aperçu publié")).toBeVisible();
   await button("Versions").click();
   state.fail["/api/revisions/proposal/promote"] = 409;
   await button("Publier").click();
@@ -65,6 +65,30 @@ test("owner review, typed reads, empty tables, copy, access, conflicts, activati
   await expect(page.getByText("Version 4 en ligne.")).toBeVisible();
   await page.reload();
   await expect(page.getByText("Ouvrir la v4")).toBeVisible();
+});
+
+test("each version shows the errors met in browsers, ready to hand to an agent", async (t) => {
+  const { page, state, button, shot } = await fixture(t);
+  const seen = { lastSeenAt: "2026-03-06T09:30:00Z" };
+  state.problems = [
+    { ...seen, revisionId: "current", message: "Uncaught TypeError: x is undefined", file: "web/app.js", line: 12, count: 3 },
+    { ...seen, revisionId: "current", message: "Blocked by the player: https://cdn.example.org", count: 1 },
+    { ...seen, revisionId: "original", message: "Old error", count: 1 },
+  ];
+  await page.goto("/studio/signal");
+  await page.getByText("2 erreurs relevées").click();
+  await expect(page.getByText("Old error")).toHaveCount(0);
+  await expect(page.getByText(/erreurs? relevée/)).toHaveCount(1);
+  await shot("problems");
+  await button("Copier les erreurs").click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "Uncaught TypeError: x is undefined (web/app.js:12) · 3 fois\nBlocked by the player: https://cdn.example.org",
+  );
+  // The list is a help. Its failure leaves the versions usable.
+  state.fail["/api/apps/signal/problems"] = 503;
+  await page.reload();
+  await expect(page.getByText("Ouvrir la v2")).toBeVisible();
+  await expect(page.getByText(/relevée/)).toHaveCount(0);
 });
 
 test("mobile editor, obsolete preview, admin reader and expired access", async (t) => {
