@@ -24,6 +24,16 @@ reject "$root/ops/init" http://milk.example.org
 reject "$root/ops/init" https://milk.example.org:8443
 reject "$root/ops/init" https://milk.example.org/path
 reject "$root/ops/init" 'https://milk.example.org?x'
+for port in 80 03000 65536 3000/; do reject "$root/ops/init" "http://localhost:$port"; done
+# Another local port reaches the origin, the listener and the published port.
+"$root/ops/init" http://localhost:38400
+script -qec "$root/ops/invite" /dev/null | tr -d '\r' |
+  grep -Ex 'http://localhost:38400/join#token=[0-9a-f]{64}' >/dev/null
+"${compose[@]}" config --format json | node -e '
+  const { milk } = JSON.parse(require("fs").readFileSync(0)).services;
+  if (milk.environment.PUBLIC_ORIGIN !== "http://localhost:38400" || milk.environment.PORT !== "38400" ||
+      milk.ports[0].target !== 38400 || String(milk.ports[0].published) !== "38400") process.exit(1)'
+unlink .env
 "$root/ops/init"
 [[ $(stat -c %a .env) == 600 ]]
 reject "$root/ops/init"

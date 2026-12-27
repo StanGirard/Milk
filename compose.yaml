@@ -2,6 +2,8 @@ services:
   postgres:
     image: postgres:18-bookworm
     restart: unless-stopped
+    # Leave time for the shutdown checkpoint.
+    stop_grace_period: 1m
     environment:
       POSTGRES_DB: milk
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run ./ops/init}
@@ -18,6 +20,8 @@ services:
   milk:
     build: .
     restart: unless-stopped
+    # The server drains requests for up to 10 seconds, then stops PostgREST.
+    stop_grace_period: 20s
     depends_on:
       postgres:
         condition: service_healthy
@@ -61,6 +65,7 @@ services:
     ports:
       - "80:80"
       - "443:443"
+      - "443:443/udp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
