@@ -1,0 +1,228 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Client } from "pg";
+import { MetadataStore } from "../../apps/server/src/base/index.js";
+import { provisionDatabase, startData } from "../../apps/server/src/data/index.js";
+import type { DatabaseSchema, DbQuery } from "../../packages/core/src/index.js";
+import { cluster } from "./cluster.js";
+
+const schema: DatabaseSchema = { tables: {
+  notes: { visibility: "personal", columns: { body: "text" } },
+  votes: { visibility: "team", columns: { score: "number", ok: "boolean", payload: "json" } },
+} };
+const primary = { appId: "a", environment: "production", revisionId: "one", actorId: "alice" } as const;
+const select: DbQuery = { table: "notes", action: "select" };
+
+test("private PostgREST with a CREATEROLE database owner", async t => {
+  const { owner, api, config, restart, restore } = await cluster(t);
+  const store = new MetadataStore(owner);
+  await t.test("metadata only, no apps", async () => {
+    assert.equal(await api.ready(), true);
+    await assert.rejects(api.query({ ...primary, query: select }), { status: 404 });
+    const { rows } = await owner.query(`SELECT rolsuper, rolcreaterole FROM pg_roles WHERE rolname = current_user`);
+    assert.deepEqual(rows, [{ rolsuper: false, rolcreaterole: true }]);
+  });
+  await owner.query(`
+    INSERT INTO public."user" (id,name,email) VALUES
+      ('alice','Alice','a@example.org'), ('bob','Bob','b@example.org');
+    INSERT INTO milk.workspace_members(user_id) VALUES ('alice'), ('bob');
+  `);
+  const seed = { notes: [{ body: "fixture" }] };
+  async function publish(appId: string, revisionId: string, environment: "production" | "preview",
+    next: DatabaseSchema | null = schema) {
+    return store.transaction(async c => {
+      const app = await c.query("SELECT version FROM milk.apps WHERE id=$1 FOR UPDATE", [appId]);
+      const version = app.rows[0]?.version ?? 0;
+      if (!version) {
+        await c.query(`INSERT INTO milk.apps (id,slug,name,owner_id,revision_id)
+          VALUES ($1,$1,$1,'alice',$2)`, [appId, revisionId]);
+        await c.query("INSERT INTO milk.app_members VALUES ($1,'bob','viewer')", [appId]);
+      }
+      const services = next ? { database: { schema: "schema.yaml" } } : {};
+      const source = { "schema.yaml": Buffer.from(JSON.stringify(next)).toString("base64") };
+      await c.query(`INSERT INTO milk.revisions (id,app_id,author_id,base_version,manifest,source,assets)
+        VALUES ($1,$2,'alice',$3,$4,$5,'{}') ON CONFLICT DO NOTHING`,
+      [revisionId, appId, version, { app: appId, frontend: "web", services }, source]);
+      if (next) await provisionDatabase(c, {
+        appId, environment, revisionId, actorId: "alice", schema: next, seed,
+      });
+      if (environment === "production") {
+        await c.query("INSERT INTO milk.activations VALUES ($1,$2,$3,'alice')", [appId, version + 1, revisionId]);
+        await c.query("UPDATE milk.apps SET version=$2, revision_id=$3 WHERE id=$1", [appId, version + 1, revisionId]);
+      }
+    });
+  }
+
+  await t.test("publisher rollback includes DDL and membership changes", async () => {
+    await assert.rejects(store.transaction(async client => {
+      await client.query("INSERT INTO milk.apps (id,slug,name,owner_id,revision_id) VALUES ('a','a','a','alice','one')");
+      await client.query(`INSERT INTO milk.revisions (id,app_id,author_id,base_version,manifest,source,assets)
+        VALUES ('one','a','alice',0,'{}','{}','{}')`);
+      await provisionDatabase(client, { ...primary, schema });
+      throw new Error("abort publish");
+    }), /abort publish/);
+    assert.equal((await owner.query("SELECT FROM milk.environments")).rowCount, 0);
+    assert.equal((await owner.query("SELECT FROM pg_roles WHERE rolname LIKE 'milk_role_%'")).rowCount, 0);
+    assert.equal((await owner.query("SELECT FROM pg_namespace WHERE nspname LIKE 'milk_data_%'")).rowCount, 0);
+  });
+  await publish("a", "one", "production");
+  await publish("b", "two", "production");
+  await publish("c", "three", "production", null);
+  const query = (input: DbQuery, actorId = "alice") => api.query({ ...primary, actorId, query: input });
+  await t.test("hot provision and personal CRUD", async () => {
+    assert.deepEqual(await query(select), []);
+    const [row] = await query({ ...select, action: "insert", values: { body: "mine" } });
+    assert.equal(row.user_id, "alice");
+    assert.ok(row.created_at);
+    assert.ok(row.id);
+    const filters = [{ column: "id", value: row.id }];
+    assert.deepEqual(await query(select, "bob"), []);
+    assert.deepEqual(await query({ ...select, action: "update", values: { body: "bad" }, filters }, "bob"), []);
+    assert.deepEqual(await query({ ...select, action: "delete", filters }, "bob"), []);
+    assert.deepEqual(await query({ ...select, columns: "id, body", filters }), [{ id: row.id, body: "mine" }]);
+  });
+
+  await t.test("team CRUD, sparse batches and literal filters", async () => {
+    const votes: DbQuery = { table: "votes", action: "select" };
+    const payload = { x: ["&or=(score.gt.0)", 42] };
+    const rows = await query({ ...votes, action: "insert", values: [{ score: 0, payload }, { ok: false }] });
+    assert.equal(rows.length, 2);
+    const filters = [{ column: "payload", value: payload }];
+    const [edited] = await query({ ...votes, action: "update", filters, values: { score: 3 } }, "bob");
+    assert.equal(edited.score, 3);
+    assert.equal(edited.user_id, "alice");
+    assert.equal((await query({ ...votes, action: "delete", filters }, "bob")).length, 1);
+    assert.deepEqual(await query({ ...votes, columns: "ok", filters: [{ column: "score", value: null }] }), [{ ok: false }]);
+    const literal = "x&select=*&or=(body.eq.mine)";
+    await query({ ...select, action: "insert", values: { body: literal } });
+    const deleted = await query({ ...select, action: "delete", filters: [{ column: "body", value: literal }] });
+    assert.deepEqual(deleted.map(row => row.body), [literal]);
+  });
+
+  await t.test("reject unsafe queries before execution", async () => {
+    for (const input of [
+      { table: "milk.apps" }, { table: "unknown" }, { table: "constructor" },
+      { columns: "id,*,votes(*)" }, { columns: "body::jsonb" },
+      { action: "delete" }, { action: "update", values: { body: "mass" }, filters: [] },
+      { action: "insert", values: [] }, { action: "insert", values: { body: 1 } },
+      { action: "insert", values: { body: "x", extra: "x" } },
+      ...["user_id", "id", "created_at"].map(key => ({ action: "insert", values: { [key]: "x" } })),
+      ...["order", "limit", "extra", "id.in"].map(column => ({ action: "delete", filters: [{ column, value: "x" }] })),
+    ] as Partial<DbQuery>[]) await assert.rejects(query({ ...select, ...input }), { status: 400 });
+    assert.equal((await query(select)).length, 1);
+  });
+
+  await t.test("app, disabled database, actor and preview isolation", async () => {
+    assert.deepEqual(await api.query({ ...primary, appId: "b", revisionId: "two", query: select }), []);
+    await assert.rejects(api.query({ ...primary, appId: "c", revisionId: "three", query: select }), { status: 404 });
+    await assert.rejects(query(select, "unknown"), { status: 404 });
+    await owner.query("UPDATE milk.workspace_members SET disabled=true WHERE user_id='bob'");
+    await assert.rejects(query(select, "bob"), { status: 404 });
+    await owner.query("UPDATE milk.workspace_members SET disabled=false WHERE user_id='bob'");
+
+    const preview = { ...primary, environment: "preview", revisionId: "p1", query: select } as const;
+    for (const key of ["user_id", "order", "id", "xmin", "created_at", "unsafe;sql"]) {
+      const bad = structuredClone(schema);
+      bad.tables.notes.columns[key] = "text";
+      await assert.rejects(publish("a", "p1", "preview", bad), { status: 400 });
+    }
+    await publish("a", "p1", "preview");
+    await publish("a", "p2", "preview");
+    await publish("a", "p2", "preview");
+    await assert.rejects(api.query({ ...preview, actorId: "bob" }), { status: 404 });
+    await assert.rejects(api.query({ ...preview, revisionId: "one" }), { status: 404 });
+    await assert.rejects(api.query({ ...preview, appId: "b" }), { status: 404 });
+    await Promise.all(["p1", "p2"].map(async revisionId => {
+      const rows = await api.query({ ...preview, revisionId });
+      assert.deepEqual(rows.map(row => row.body), ["fixture"]);
+      assert.equal(rows[0].user_id, "alice");
+    }));
+    await api.query({ ...preview, query: { ...select, action: "insert", values: { body: "only p1" } } });
+    assert.equal((await api.query(preview)).length, 2);
+    assert.equal((await api.query({ ...preview, revisionId: "p2" })).length, 1);
+    assert.equal((await query(select)).length, 1);
+  });
+
+  async function checkRoles(connection: typeof config) {
+    const login = new Client({ ...connection, user: "milk_authenticator" });
+    await login.connect();
+    try {
+      const { rows } = await login.query(`SELECT rolname FROM pg_roles
+        WHERE rolname LIKE 'milk_role_%' ORDER BY rolname`);
+      assert.equal(rows.length, 4);
+      const first = rows[0].rolname;
+      const path = "milk_data_" + first.slice("milk_role_".length) + ".notes";
+      await assert.rejects(login.query("SELECT * FROM " + path), { code: "42501" });
+      await assert.rejects(login.query("SELECT * FROM milk.environments"), { code: "42501" });
+      await assert.rejects(login.query("SET ROLE milk"), { code: "42501" });
+      for (const { rolname } of rows) {
+        await login.query("SET ROLE " + rolname);
+        await assert.rejects(login.query('SELECT * FROM public."user"'), { code: "42501" });
+        await assert.rejects(login.query("SELECT * FROM milk.revisions"), { code: "42501" });
+        if (rolname === first) {
+          assert.deepEqual((await login.query("SELECT * FROM " + path)).rows, []);
+          await assert.rejects(login.query("UPDATE " + path + " SET user_id='other'"), { code: "42501" });
+          await assert.rejects(login.query("INSERT INTO " + path + " (id) VALUES (gen_random_uuid())"), { code: "42501" });
+          await assert.rejects(login.query("ALTER TABLE " + path + " DISABLE ROW LEVEL SECURITY"), { code: "42501" });
+        } else await assert.rejects(login.query("SELECT * FROM " + path), { code: "42501" });
+      }
+    } finally {
+      await login.end();
+    }
+  }
+  await t.test("authenticator and tenant ACLs", () => checkRoles(config));
+
+  const added = structuredClone(schema);
+  added.tables.notes.columns.stage = "text";
+  added.tables.tasks = { visibility: "team", columns: { label: "text" } };
+  const newer = { ...primary, revisionId: "four", query: select };
+  await t.test("compatible release, rollback projection and reactivation", async () => {
+    await publish("a", "four", "production", added);
+    await assert.rejects(query(select), { status: 404 });
+    const filters = [{ column: "body", value: "mine" }];
+    await Promise.all([
+      api.query({ ...newer, query: { ...select, action: "update", filters, values: { stage: "later" } } }),
+      api.query({ ...newer, query: { table: "tasks", action: "insert", values: { label: "new" } } }),
+    ]);
+    assert.equal((await api.query(newer))[0].stage, "later");
+    const unsafe = structuredClone(added);
+    unsafe.tables.notes.visibility = "team";
+    await assert.rejects(publish("a", "bad", "preview", unsafe), { status: 409 });
+    unsafe.tables.notes.visibility = "personal";
+    unsafe.tables.notes.columns.stage = "boolean";
+    await assert.rejects(publish("a", "bad", "production", unsafe), { status: 409 });
+    await assert.rejects(publish("a", "bad", "production", schema), { status: 409 });
+    await publish("a", "one", "production");
+    const acl = await owner.query(`SELECT
+      has_column_privilege(role_name, schema_name || '.notes', 'stage', 'SELECT,INSERT,UPDATE') AS hidden,
+      has_table_privilege(role_name, schema_name || '.tasks', 'DELETE') AS removed
+      FROM milk.environments WHERE app_id = 'a' AND environment = 'production'`);
+    assert.deepEqual(acl.rows, [{ hidden: false, removed: false }]);
+    assert.equal("stage" in (await query({ ...select, columns: "*" }))[0], false);
+    const [edited] = await query({ ...select, action: "update", filters, values: { body: "mine" } });
+    assert.equal("stage" in edited, false);
+    await assert.rejects(query({ ...select, columns: "stage" }), { status: 400 });
+    await assert.rejects(query({ ...select, filters: [{ column: "stage", value: "later" }] }), { status: 400 });
+    await assert.rejects(query({ ...select, action: "update", filters, values: { stage: "bad" } }), { status: 400 });
+    await assert.rejects(query({ ...select, table: "tasks" }), { status: 400 });
+    await publish("a", "four", "production", added);
+    assert.equal((await api.query(newer))[0].stage, "later");
+  });
+
+  await t.test("restart, pg_dump and role-aware restore on a fresh cluster", async () => {
+    const relaunched = await restart();
+    assert.equal(await api.ready(), false);
+    assert.equal((await relaunched.query(newer))[0].stage, "later");
+    const recovered = await restore();
+    assert.equal(await recovered.api.ready(), true);
+    assert.equal((await recovered.api.query(newer))[0].stage, "later");
+    assert.deepEqual(await recovered.api.query({ ...newer, actorId: "bob" }), []);
+    await checkRoles(recovered.config);
+    await recovered.api.close();
+    await assert.rejects(startData({
+      pool: recovered.owner, databaseUrl: recovered.databaseUrl, postgrestBin: "/missing/postgrest",
+    }), { status: 503 });
+    await recovered.owner.query("ALTER ROLE milk_authenticator INHERIT");
+    await assert.rejects(recovered.restart(), { status: 503 });
+  });
+});

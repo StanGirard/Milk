@@ -48,7 +48,7 @@ export function extendsSchema(previous: DatabaseSchema, next: DatabaseSchema) {
 function validateValue(columns: Table["columns"], key: string, value: unknown) {
   if (!Object.hasOwn(columns, key)) invalid();
   const type = columns[key];
-  if (value !== null && type !== "json" && typeof value !== type) invalid();
+  if (value !== null && type !== "json" && typeof value !== (type === "text" ? "string" : type)) invalid();
 }
 
 function validateRow(table: Table, row: Record<string, unknown>) {
@@ -93,10 +93,10 @@ export function requestFor(schema: DatabaseSchema, input: DbQuery) {
     const rows = Array.isArray(values) ? values : [values];
     if (!rows.length) invalid();
     for (const row of rows) validateRow(target, row);
-    // PostgREST bulk inserts require a uniform set of keys.
-    const keys = new Set(rows.flatMap(row => Object.keys(row)));
-    for (const row of rows) {
-      for (const key of keys) if (!Object.hasOwn(row, key)) row[key] = null;
+    // Specify bulk columns explicitly so sparse rows work without expanding
+    // the payload to a potentially huge dense matrix in memory.
+    if (Array.isArray(values)) {
+      params.set("columns", [...new Set(rows.flatMap(row => Object.keys(row)))].join(","));
     }
   } else if (values !== undefined) invalid();
   return { path: "/" + table + "?" + params, method: methods[action], body: JSON.stringify(values) };
