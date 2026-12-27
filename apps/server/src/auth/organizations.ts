@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import type { Actor } from "../../../../packages/core/src/index.js";
+import { SlugSchema, type Actor, type Memberships, type Organization } from "../../../../packages/core/src/index.js";
 import { MetadataStore } from "../base/index.js";
 import { selectedOrganization } from "./access.js";
 import { claimInvite, createOrganization, organizationName } from "./credentials.js";
@@ -10,8 +10,8 @@ import { attemptLimit, body, fail, param } from "./http.js";
 const named = z.strictObject({ name: organizationName });
 const invitation = z.strictObject({ token: z.string().min(1).max(256) });
 
-async function list(db: Pool | PoolClient, user: string, current: string) {
-  const { rows } = await db.query(`
+async function list(db: Pool | PoolClient, user: string, current: string): Promise<Memberships> {
+  const { rows } = await db.query<Organization>(`
     SELECT o.id, o.name, m.is_admin AS "isAdmin"
       FROM milk.workspace_members m JOIN milk.organizations o ON o.id = m.organization_id
      WHERE m.user_id = $1 AND NOT m.disabled ORDER BY m.created_at, o.id`, [user]);
@@ -42,7 +42,25 @@ export function registerOrganizations(app: Hono, store: MetadataStore, sessionAc
 
   app.get("/api/organizations", async c => {
     const user = await sessionActor(c);
-    return c.json(await list(store.pool, user.id, c.get("milkOrganizationId")));
+    const result = await list(store.pool, user.id, c.get("milkOrganizationId"));
+    const requested = c.req.query("app");
+    if (requested !== undefined && result.organizations.length > 1) {
+      // Deep links can offer a switch, never perform it on GET. Slugs are
+      // global. Return no hint at all for inaccessible or unknown apps.
+      const slug = SlugSchema.safeParse(requested);
+      if (!slug.success) fail(400);
+      const { rows } = await store.pool.query<{ organization_id: string }>(`
+        SELECT a.organization_id FROM milk.apps a
+        JOIN milk.workspace_members m ON m.organization_id = a.organization_id
+          AND m.user_id = $1 AND NOT m.disabled
+        LEFT JOIN milk.app_members g ON g.app_id = a.id AND g.user_id = m.user_id
+        WHERE a.slug = $2 AND a.organization_id <> $3
+          AND (a.owner_id = m.user_id OR g.role IS NOT NULL OR a.organization_access)`,
+        [user.id, slug.data, result.current]);
+      const target = rows[0]?.organization_id;
+      if (target && result.organizations.some(org => org.id === target)) result.destination = target;
+    }
+    return c.json(result);
   });
 
   app.post("/api/organizations", async c => {

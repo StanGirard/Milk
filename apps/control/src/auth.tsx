@@ -17,7 +17,7 @@ export function Auth({ invitation, signedIn, onSuccess }: AuthProps) {
   const joining = invitation !== undefined;
   const options = useOptions();
   const organization = useOrganization();
-  const [alternate, setAlternate] = useState(false);
+  const [alternate, setAlternate] = useState(() => /^\/register\/?$/.test(location.pathname));
   const register = !joining && alternate && options?.signup;
   const create = joining ? !alternate : register;
   const [visible, setVisible] = useState(false);

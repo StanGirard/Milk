@@ -10,6 +10,7 @@ import { ConnectionError, registerConnections } from "../connections/index.js";
 import { DataError, provisionDatabase, type DataService } from "../data/index.js";
 import { registerDomains } from "../domains/index.js";
 import type { DomainResolver } from "../domains/dns.js";
+import { registerIdentity } from "../identity/index.js";
 import { registerPublisher } from "../publisher/index.js";
 import { registerRuntime } from "../runtime/index.js";
 import { mime } from "../runtime/static.js";
@@ -146,8 +147,7 @@ export function compose(config: Config, pool: Pool, data: DataService, resolver?
   });
 
   const { requireActor, requireAdmin } = registerAuth(app, { pool, publicOrigin, secret, bootstrapToken });
-  // When ../identity/index.js lands, import registerIdentity and call it here
-  // with (app, { pool, publicOrigin, secret, requireActor, requireAdmin }).
+  registerIdentity(app, { pool, publicOrigin, secret, requireActor, requireAdmin });
   app.get("/api/options", c => c.json(options));
   const domainDestination = registerDomains(app, { pool, requireActor, publicOrigin, previousHost, target, resolver });
   const connections = registerConnections(app, { pool, secret, requireActor, requireAdmin, crispyUrl });

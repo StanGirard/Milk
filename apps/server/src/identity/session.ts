@@ -4,6 +4,7 @@ import { createAuthEndpoint } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import { PostgresDialect } from "kysely";
 import type { PoolClient } from "pg";
+import { claimInvitationHash, createOrganization } from "../auth/credentials.js";
 import { MetadataStore } from "../base/index.js";
 import type { IdentityOptions } from "./index.js";
 
@@ -13,7 +14,7 @@ interface Profile {
   name?: string;
 }
 
-async function resolveUser(client: PoolClient, profile: Profile, signup: boolean) {
+async function resolveUser(client: PoolClient, profile: Profile, signup: boolean, invitationHash?: string) {
   const { rows } = await client.query<{ userId: string; email: string }>(`
     SELECT a."userId", u.email FROM public.account a
     JOIN public."user" u ON u.id = a."userId"
@@ -32,32 +33,37 @@ async function resolveUser(client: PoolClient, profile: Profile, signup: boolean
         UPDATE public."user" SET email = $1, "emailVerified" = true, "updatedAt" = now()
          WHERE id = $2`, [email, userId]);
     }
-    return userId;
+    return { id: userId, joined: false };
   }
 
-  if (!signup || !(await client.query("SELECT 1 FROM milk.workspace_members LIMIT 1")).rowCount) {
+  if ((!signup && !invitationHash) || !(await client.query("SELECT 1 FROM milk.workspace_members LIMIT 1")).rowCount) {
     throw new Error("Registration unavailable");
   }
   // Unique constraints on email and (providerId, accountId) also guard racing
   // callbacks. Never attach a new subject to an existing Milk user.
   const id = randomUUID();
-  const org = randomUUID();
+  // Only a new identity consumes the invitation here. An existing account
+  // returns to the portal and explicitly accepts after checking the address.
+  const org = invitationHash
+    ? await claimInvitationHash(client, invitationHash, email)
+    : await createOrganization(client, "Mon organisation");
+  if (!org) throw new Error("Invitation unavailable");
   await client.query(`
     INSERT INTO public."user" (id, name, email, "emailVerified") VALUES ($1, $2, $3, true)`,
     [id, profile.name?.trim() || "Membre", email]);
   await client.query(`
     INSERT INTO public.account (id, "accountId", "userId", "providerId")
     VALUES ($1, $2, $3, 'google')`, [randomUUID(), profile.sub, id]);
-  await client.query("INSERT INTO milk.organizations(id, name) VALUES ($1, 'Mon organisation')", [org]);
   await client.query(`
     INSERT INTO milk.workspace_members (organization_id, user_id, is_admin)
-    VALUES ($1, $2, true)`, [org, id]);
-  return id;
+    VALUES ($1, $2, $3)`, [org, id, !invitationHash]);
+  return { id, joined: !!invitationHash };
 }
 
-export function signIn({ pool, publicOrigin, secret }: IdentityOptions, profile: Profile, signup: boolean) {
+export function signIn({ pool, publicOrigin, secret }: IdentityOptions, profile: Profile, signup: boolean,
+  invitationHash?: string) {
   return new MetadataStore(pool).transaction(async client => {
-    const id = await resolveUser(client, profile, signup);
+    const { id, joined } = await resolveUser(client, profile, signup, invitationHash);
     // As in password login, keep the adapter inside the membership transaction.
     const dialect = new PostgresDialect({
       pool: {
@@ -94,6 +100,6 @@ export function signIn({ pool, publicOrigin, secret }: IdentityOptions, profile:
     const { headers } = await auth.api.finishGoogle({
       headers: new Headers({ origin: publicOrigin }), returnHeaders: true,
     });
-    return headers.getSetCookie();
+    return { cookies: headers.getSetCookie(), joined };
   });
 }

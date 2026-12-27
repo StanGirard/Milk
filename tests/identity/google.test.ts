@@ -35,13 +35,18 @@ test("Google code exchange, account isolation and portal session", async t => {
     return Response.json({ id_token, access_token: "unused", refresh_token: "unused" });
   });
 
-  async function begin(overrides: JWTPayload = {}, call = request, returnTo = "/apps/notes") {
-    const res = await call(start, { returnTo });
+  async function begin(overrides: JWTPayload = {}, call = request, returnTo = "/apps/notes", invitation?: string) {
+    const res = await call(start, { returnTo, invitation });
     assert.equal(res.status, 200);
     assert.match(res.headers.getSetCookie()[0], /HttpOnly/i);
     assert.match(res.headers.getSetCookie()[0], /Secure/i);
     assert.match(res.headers.getSetCookie()[0], /SameSite=Lax/i);
     const url = new URL((await res.json()).url);
+    if (invitation) {
+      assert.equal(url.href.includes(invitation), false);
+      assert.equal((await pool.query("SELECT 1 FROM public.verification WHERE position($1 in value)>0",
+        [invitation])).rowCount, 0);
+    }
     assert.equal(url.origin + url.pathname, "https://accounts.google.com/o/oauth2/v2/auth");
     const q = url.searchParams;
     assert.equal(q.get("redirect_uri"), origin + callback);
@@ -146,6 +151,21 @@ test("Google code exchange, account isolation and portal session", async t => {
   denied(await (await begin({ sub: "another", email: updated }))());
   assert.deepEqual(await currentUser(), { ...me.user, email: updated });
   assert.equal((await (await request("/api/me", undefined, ownerCookie)).json()).user.email, owner);
+  const guest = { sub: "invited", email: "guest@milk.example" };
+  const invite = await request("/api/invites", { email: guest.email }, ownerCookie);
+  const { token } = await invite.json();
+  assert.equal((await request(start, { returnTo: "/", invitation: token })).status, 400);
+  denied(await (await begin({ sub: "mismatch", email: "wrong@milk.example" }, closed, "/join", token))());
+  const welcomed = await (await begin(guest, closed, "/join", token))();
+  assert.equal(welcomed.headers.get("location"), "/");
+  const guestCookie = cookies(welcomed);
+  const session = await (await request("/api/me", undefined, guestCookie)).json();
+  assert.equal(session.user.email, guest.email);
+  assert.equal(session.isAdmin, false);
+  const membership = await (await request("/api/organizations", undefined, guestCookie)).json();
+  assert.equal(membership.current, "default");
+  assert.equal(membership.organizations.length, 1);
+  assert.equal((await request("/api/invites/accept", { token }, guestCookie)).status, 403);
   await pool.query("UPDATE milk.workspace_members SET disabled=true WHERE user_id=$1", [me.user.id]);
   denied(await (await begin())());
   assert.equal((await pool.query('SELECT email FROM public."user" WHERE id=$1', [me.user.id])).rows[0].email, updated);

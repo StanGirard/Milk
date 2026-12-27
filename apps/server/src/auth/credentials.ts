@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { hashPassword } from "better-auth/crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
-import { routes, type Input } from "../../../../packages/core/src/index.js";
+import { OrganizationNameSchema, routes, type Input } from "../../../../packages/core/src/index.js";
 import { fail } from "./http.js";
 
 export function issue() {
@@ -18,7 +18,7 @@ export function bearerHash(header: string) {
   return match ? digest(match[1]) : fail(401);
 }
 
-export const organizationName = z.string().trim().min(1).max(120).regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u);
+export const organizationName = OrganizationNameSchema;
 export const registration = routes.login.input.extend({
   name: organizationName.regex(/\p{L}/u).regex(/^[\p{L}\p{M}\p{Zs}.'’·\p{Pd}]+$/u),
   email: z.email().max(254),
@@ -33,10 +33,14 @@ export async function createOrganization(client: PoolClient, name: string) {
 }
 
 export async function claimInvite(client: PoolClient, token: string, email: string) {
+  return claimInvitationHash(client, digest(token), email);
+}
+
+export async function claimInvitationHash(client: PoolClient, hash: string, email: string) {
   const claim = await client.query<{ organization_id: string }>(`
     UPDATE milk.invites SET used_at = now()
      WHERE token_hash = $1 AND used_at IS NULL AND expires_at > clock_timestamp()
-       AND (email IS NULL OR email = $2) RETURNING organization_id`, [digest(token), email.toLowerCase()]);
+       AND (email IS NULL OR email = $2) RETURNING organization_id`, [hash, email.toLowerCase()]);
   return claim.rows[0]?.organization_id;
 }
 

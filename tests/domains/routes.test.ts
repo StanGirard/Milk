@@ -92,7 +92,7 @@ test("only safe previous portal GETs redirect and only Google top-level callback
   const callback = "/api/auth/callback/google";
   const nav = { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
   // Without an OAuth state, either the identity handler or the normal 404 handles this request.
-  assert.ok([302, 404].includes((await request(host, callback + "?error=access_denied", "GET", nav)).status));
+  assert.equal((await request(host, callback + "?error=access_denied", "GET", nav)).status, 302);
   for (const path of ["/api/me", "/api/options", callback + "/", callback + "/other"]) {
     assert.equal((await request(host, path, "GET", nav)).status, 403);
   }

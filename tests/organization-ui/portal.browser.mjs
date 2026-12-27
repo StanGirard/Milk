@@ -47,7 +47,8 @@ async function fixture(t, mobile = false) {
     switch (operation) {
       case "GET /api/me": return me();
       case "GET /api/options": return state.options;
-      case "GET /api/organizations": return selection();
+      case "GET /api/organizations": return state.destination && state.current !== state.destination
+        ? { ...selection(), destination: state.destination } : selection();
       case "GET /api/apps": return { apps: [] };
       case "GET /api/tokens": return { tokens: [] };
       case "GET /api/members": return { members: [{ ...user, isAdmin: true, disabled: false }] };
@@ -81,7 +82,8 @@ async function fixture(t, mobile = false) {
         state.signedIn = true;
         return me();
       case "POST /api/auth/google":
-        if (Object.keys(body).join() !== "returnTo") return 400;
+        if (body.returnTo === "/join" ? body.invitation !== state.token :
+          Object.keys(body).join() !== "returnTo") return 400;
         state.returns.push(body.returnTo);
         return { url: state.googleUrl };
       case "GET /api/apps/signal":
@@ -150,6 +152,28 @@ async function fixture(t, mobile = false) {
   }
   return { page, state, shot, button, click, fill, active };
 }
+
+test("a link to a different organization waits for confirmation and keeps the requested app", async t => {
+  const { page, state, click, active } = await fixture(t, true);
+  state.organizations.push({ id: "new", name: "Les îles", isAdmin: false });
+  state.current = "new";
+  state.destination = "default";
+  await page.goto("/studio/signal");
+  await expect(page.getByRole("heading", { name: "Changer d’organisation ?" })).toBeVisible();
+  expect(state.current).toBe("new");
+  expect(state.requests).not.toContain("GET /api/apps/signal");
+  await click("Ouvrir dans Atelier Indigo");
+  await expect(active("Atelier Indigo")).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/studio/signal");
+  expect(state.current).toBe("default");
+});
+
+test("a direct signup URL opens the organization form", async t => {
+  const { page, state } = await fixture(t);
+  state.signedIn = false;
+  await page.goto("/register");
+  await expect(page.getByLabel("Nom de l’organisation")).toBeVisible();
+});
 
 for (const mobile of [false, true]) {
   test(`organizations, email, existing account invitation, Studio and DNS at ${mobile ? 320 : 1360}px`, async t => {

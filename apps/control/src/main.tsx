@@ -16,6 +16,7 @@ import "./style.css";
 
 let resumedInvitation = resumeGoogle();
 const path = location.pathname.replace(/\/+$/, "") || "/";
+const authPage = path === "/login" || path === "/register";
 function captureInvitation() {
   if (path !== "/join") return undefined;
   const token = new URLSearchParams(location.hash.slice(1)).get("token");
@@ -140,7 +141,7 @@ function Portal({ invitation }: { invitation?: string }) {
     return () => sessionEvents.removeEventListener("expired", expire);
   }, [setData]);
   useEffect(() => {
-    if (data?.user && path === "/login") location.replace("/");
+    if (data?.user && authPage) location.replace("/");
   }, [data]);
   if (!data)
     return (
@@ -158,7 +159,7 @@ function Portal({ invitation }: { invitation?: string }) {
           invitation={invitation}
           signedIn={user?.email}
           onSuccess={(me) => {
-            if (me.user && path === "/login") location.replace("/");
+            if (me.user && authPage) location.replace("/");
             else setData(me);
           }}
         />
@@ -166,9 +167,8 @@ function Portal({ invitation }: { invitation?: string }) {
     );
     return user ? <OrganizationScope>{auth}</OrganizationScope> : auth;
   }
-  if (path === "/login") return null;
+  if (authPage) return null;
   const workspace = <Workspace user={user} isAdmin={isAdmin} />;
-  if (path === "/members" && !isAdmin) return workspace;
   return <OrganizationScope>{workspace}</OrganizationScope>;
 }
 
