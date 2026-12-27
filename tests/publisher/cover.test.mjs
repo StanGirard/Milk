@@ -67,6 +67,17 @@ test("member access and the shelf follow live activations, never previews or sou
   const path = "/apps/notes";
   const url = revision => path + "/cover/" + revision;
   const summary = async () => routes.apps.output.parse(await ok("/apps", owner)).apps[0];
+  async function coverError(path, cookie, status = 404) {
+    const res = await request(path, cookie);
+    assert.equal(res.status, status);
+    assert.equal(res.headers.get("cache-control"), "private, no-store");
+    assert.equal(res.headers.get("content-type"), "application/json");
+    assert.deepEqual(await res.json(), {
+      error: status === 401
+        ? { code: "unauthorized", message: "Authentication failed" }
+        : { code: "NOT_FOUND", message: "App or revision not found" },
+    });
+  }
   async function image(revision, cookie, mime, encoded) {
     const res = await request(url(revision), cookie);
     assert.equal(res.status, 200);
@@ -84,9 +95,9 @@ test("member access and the shelf follow live activations, never previews or sou
   assert.equal(initial.hasCover, true);
   assert.equal(routes.detail.output.parse(await ok(path, owner)).hasCover, true);
   assert.deepEqual((await ok(path + "/checkout", owner)).source, original.source);
-  assert.equal((await request(url(first))).status, 401);
-  assert.equal((await request(url(first), admin)).status, 404);
-  assert.equal((await request(url(first), viewer)).status, 404);
+  await coverError(url(first), admin);
+  await coverError(url(first), "", 401);
+  await coverError(url(first), viewer);
   await ok(path + "/members/" + id, owner, { role: "viewer" }, "PUT");
   await image(first, viewer, "image/png", png);
   assert.equal((await request(path + "/checkout", viewer)).status, 403);
@@ -95,27 +106,30 @@ test("member access and the shelf follow live activations, never previews or sou
     ...project("notes", "Notes", { "milk-cover.webp": webp }), version: 1, preview: true,
   });
   assert.deepEqual(await summary(), initial);
-  assert.equal((await request(url(second), owner)).status, 404);
+  await coverError(url(second), owner);
   await image(first, owner, "image/png", png);
   await ok("/revisions/" + second + "/promote", owner, { version: 1 });
   assert.notEqual((await summary()).updatedAt, initial.updatedAt);
-  assert.equal((await request(url(first), viewer)).status, 404);
+  await coverError(url(first), viewer);
   await image(second, viewer, "image/webp", webp);
   await ok("/revisions/" + first + "/rollback", owner, { version: 2 });
   assert.equal((await summary()).version, 3);
-  assert.equal((await request(url(second), owner)).status, 404);
+  await coverError(url(second), owner);
   await image(first, viewer, "image/png", png);
   const { revisionId: bare } = await ok("/deploy", owner, {
     ...project("notes", "Notes"), version: 3, preview: true,
   });
   await ok("/revisions/" + bare + "/promote", owner, { version: 3 });
   assert.equal("hasCover" in await summary(), false);
-  assert.equal((await request(url(first), viewer)).status, 404);
-  assert.equal((await request(url(bare), viewer)).status, 404);
+  await coverError(url(first), viewer);
+  await coverError(url(bare), viewer);
   await ok("/revisions/" + first + "/rollback", owner, { version: 4 });
   await image(first, viewer, "image/png", png);
   await ok(path + "/members/" + id, owner, undefined, "DELETE");
-  assert.equal((await request(url(first), viewer)).status, 404);
+  await coverError(url(first), viewer);
+  await ok(path + "/members/" + id, owner, { role: "viewer" }, "PUT");
+  await image(first, viewer, "image/png", png);
+  assert.equal((await request(path + "/checkout", viewer)).status, 403);
 
   for (const [slug, assets] of [
     ["plain", {}],
@@ -126,7 +140,7 @@ test("member access and the shelf follow live activations, never previews or sou
   ]) {
     const input = project(slug, slug);
     const { revisionId } = await ok("/deploy", owner, { ...input, assets: { ...input.assets, ...assets } });
-    assert.equal((await request("/apps/" + slug + "/cover/" + revisionId, owner)).status, 404);
+    await coverError("/apps/" + slug + "/cover/" + revisionId, owner);
     assert.equal("hasCover" in (await ok("/apps/" + slug, owner)), false);
   }
   assert.deepEqual((await ok("/apps", owner)).apps.filter(a => a.hasCover).map(a => a.slug), ["notes"]);

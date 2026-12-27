@@ -62,14 +62,17 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
     const { id } = await deps.requireActor(c);
     return c.json(await run(id, client => catalog(client, id)));
   });
-  app.get(routes.cover.path, async c => {
+  app.get(routes.cover.path, async (c, next) => {
+    // A grant or rollback can make a 404 valid again. Include Hono's error responses.
+    await next();
+    c.header("Cache-Control", "private, no-store");
+  }, async c => {
     const { id } = await deps.requireActor(c);
     const slug = parameter(c, "slug");
     const revision = parameter(c, "revisionId");
     const image = await run(id, async client => liveCover(client, await access(client, id, slug), revision));
     return c.body(image.bytes, 200, {
       "Content-Type": image.mime,
-      "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
       "Cross-Origin-Resource-Policy": "same-origin",
     });
