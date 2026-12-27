@@ -69,7 +69,7 @@ function isJson(value: unknown) {
 }
 
 export function invalidResponse() {
-  return new MilkError("INVALID_RESPONSE", "Invalid response from Milk");
+  return new MilkError("INVALID_RESPONSE", "Réponse inattendue de Milk.");
 }
 
 type Pending = {
@@ -78,6 +78,10 @@ type Pending = {
   reject: (error: MilkError) => void;
   timer: ReturnType<typeof setTimeout>;
 };
+
+// Apps often show these messages directly, like the ones from the server.
+const disconnected = () =>
+  new MilkError("DISCONNECTED", "Connexion à Milk interrompue. Rechargez la page.");
 
 export function createPortTransport({
   timeoutMs = 30000,
@@ -93,7 +97,7 @@ export function createPortTransport({
     throw new RangeError("Invalid Milk transport limits");
   }
   let port: MessagePort | undefined;
-  let closed = false;
+  let closed: MilkError | undefined;
   let sequence = 0;
   // The same limit and deadline apply while waiting for the parent.
   const pending = new Map<string, Pending>();
@@ -140,12 +144,10 @@ export function createPortTransport({
     entry.reject(invalidResponse());
   }
 
-  function close() {
-    closed = true;
+  function close(reason: unknown = undefined) {
+    closed ??= reason instanceof MilkError ? reason : disconnected();
     port?.close();
-    for (const id of pending.keys()) {
-      take(id)?.reject(new MilkError("DISCONNECTED", "Milk port closed"));
-    }
+    for (const id of pending.keys()) take(id)?.reject(closed);
   }
 
   function bind(channel: MessagePort) {
@@ -160,10 +162,9 @@ export function createPortTransport({
 
   const request: Transport["request"] = (op, args) =>
     new Promise((resolve, reject) => {
-      if (closed)
-        return reject(new MilkError("DISCONNECTED", "Milk port closed"));
+      if (closed) return reject(closed);
       if (pending.size >= maxPending) {
-        return reject(new MilkError("BUSY", "Too many pending Milk requests"));
+        return reject(new MilkError("BUSY", "Trop de demandes en cours. Réessayez."));
       }
       const id = String(++sequence);
       const deadline = performance.now() + timeoutMs;
@@ -179,7 +180,7 @@ export function createPortTransport({
         }
       }
       function expire() {
-        take(id)?.reject(new MilkError("TIMEOUT", "Milk request timed out"));
+        take(id)?.reject(new MilkError("TIMEOUT", "Milk ne répond pas. Réessayez."));
       }
       const timer = setTimeout(expire, Math.ceil(deadline - performance.now()));
       function send() {
@@ -202,9 +203,13 @@ export function createPortTransport({
 
 export function connectParent(frame: Window): Transport {
   const transport = createPortTransport();
+  if (frame.parent === frame) {
+    transport.close(new MilkError("NOT_EMBEDDED",
+      "Open this app through Milk. Run milk dev and use the url it returns."));
+    return transport;
+  }
   function connect(event: MessageEvent<unknown>) {
     if (
-      frame.parent === frame ||
       event.source !== frame.parent ||
       !isRecord(event.data) ||
       event.data["type"] !== "milk:connect" ||

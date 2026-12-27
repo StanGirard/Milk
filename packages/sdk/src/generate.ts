@@ -63,7 +63,10 @@ ${tools.join("\n")}
 };
 
 type Metadata = { id: string; user_id: string; created_at: string };
+/** A complete row, as read. Every declared column can be null. */
 export type Row<T extends keyof Fields> = Metadata & Fields[T];
+/** Values for insert() or update(). Milk fills id, user_id and created_at. */
+export type Values<T extends keyof Fields> = Write<Fields[T]>;
 type Write<F> = Partial<F> & { [K in keyof F]: Pick<F, K> }[keyof F];
 // Check every member of a sparse batch, including variables with metadata.
 type WriteKeys<V> = V extends readonly (infer Item)[] ? WriteKeys<Item> : keyof V;
@@ -73,10 +76,30 @@ type Checked<V, F> = Exclude<WriteKeys<V>, keyof F> extends never
 
 export type Result<R> =
   | { data: R[]; error: null }
-  | { data: null; error: { code: string; message: string } };
+  | Failure;
 
-interface Query<R, Selected = R> extends PromiseLike<Result<Selected>> {
-  eq<K extends keyof R>(column: K, value: R[K]): Query<R, Selected>;
+type Failure = { data: null; error: { code: string; message: string } };
+interface Returned<Selected> extends PromiseLike<Result<Selected>> {
+  /** Exactly one row, or a NO_ROWS or MULTIPLE_ROWS error. */
+  single(): PromiseLike<{ data: Selected; error: null } | Failure>;
+  /** One row, or null when nothing matches. */
+  maybeSingle(): PromiseLike<{ data: Selected | null; error: null } | Failure>;
+}
+/** Rows come back in no particular order. Sorting and limiting apply to the loaded rows (1,000 at most). */
+interface Selection<R, Selected = R> extends Returned<Selected> {
+  eq<K extends keyof R>(column: K, value: R[K]): Selection<R, Selected>;
+  order<K extends keyof R>(column: K, options?: { ascending?: boolean }): Selection<R, Selected>;
+  limit(count: number): Selection<R, Selected>;
+}
+/** Writes return the affected rows. Updates and deletes need at least one eq(). */
+interface Filtered<R, Selected = R> extends Mutation<R, Selected> {
+  eq<K extends keyof R>(column: K, value: R[K]): Filtered<R, Selected>;
+}
+interface Mutation<R, Selected = R> extends Returned<Selected> {
+  select(columns?: "*"): Mutation<R>;
+  select<S extends string>(
+    columns: S & (Columns<S> extends keyof R ? S : never)
+  ): Mutation<R, Pick<R, Columns<S> & keyof R>>;
 }
 
 type Trim<S extends string> =
@@ -84,15 +107,15 @@ type Trim<S extends string> =
 type Columns<S extends string> =
   S extends \`\${infer First},\${infer Rest}\` ? Trim<First> | Columns<Rest> : Trim<S>;
 type Table<R, F> = {
-  select(columns?: "*"): Query<R>;
+  select(columns?: "*"): Selection<R>;
   select<S extends string>(
     columns: S & (Columns<S> extends keyof R ? S : never)
-  ): Query<R, Pick<R, Columns<S> & keyof R>>;
+  ): Selection<R, Pick<R, Columns<S> & keyof R>>;
   insert<const V extends Write<F> | readonly Write<F>[]>(
     values: V & Checked<V, F>
-  ): Query<R>;
-  update<V extends Write<F>>(values: V & Checked<V, F>): Query<R>;
-  delete(): Query<R>;
+  ): Mutation<R>;
+  update<V extends Write<F>>(values: V & Checked<V, F>): Filtered<R>;
+  delete(): Filtered<R>;
 };
 
 export interface MilkClient {
@@ -102,6 +125,9 @@ export interface MilkClient {
 }
 
 export const milk = (window as unknown as { milk: MilkClient }).milk;
+if (!milk) {
+  throw new Error('Load <script src="/sdk.js"></script> in index.html before this module, then open the app with milk dev.');
+}
 export default milk;
 `;
 }

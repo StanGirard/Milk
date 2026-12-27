@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { build } from "esbuild";
 import type { MilkClient } from "../src/client.js";
+import { connectParent } from "../src/transport.js";
 
 test(
   "browser IIFE retries ready and accepts exactly one port only from the parent",
@@ -86,3 +87,10 @@ test(
     assert.equal(ready.length, 2);
   },
 );
+
+test("a page opened outside Milk fails at once with the way to run it", async () => {
+  const frame: Record<string, unknown> = new EventTarget() as never;
+  frame.parent = frame;
+  const transport = connectParent(frame as unknown as Window);
+  await assert.rejects(transport.request("auth.user", {}), { code: "NOT_EMBEDDED", message: /milk dev/ });
+});
