@@ -9,13 +9,15 @@ function invalidatesPlayer(reason: unknown) {
   return reason instanceof FailureResponse && [401, 403, 404, 409].includes(reason.status);
 }
 
+type PlayerError = { status?: number; text: string };
+
 function mount(
   host: HTMLElement,
   slug: string,
   preview: string | undefined,
   userId: string,
   status: (text: string) => void,
-  fail: (text: string) => void,
+  fail: (error: PlayerError) => void,
 ) {
   const controller = new AbortController();
   const { signal } = controller;
@@ -35,7 +37,7 @@ function mount(
   function end(reason: unknown) {
     if (signal.aborted) return;
     stop();
-    fail(message(reason));
+    fail({ status: reason instanceof FailureResponse ? reason.status : undefined, text: message(reason) });
   }
   async function checkSession() {
     const { user } = await call("me", {}, {}, signal);
@@ -151,14 +153,58 @@ function mount(
   return stop;
 }
 
+type RecoveryProps = Pick<PlayerProps, "slug" | "previewRevisionId" | "refresh"> & { error: PlayerError };
+
+function Recovery({ error, slug, previewRevisionId, refresh }: RecoveryProps) {
+  const preview = previewRevisionId !== undefined;
+  const denied = error.status === 403 || error.status === 404;
+  let title = preview ? "Aperçu indisponible" : "Application indisponible";
+  let description = error.text;
+  let action;
+  if (error.status === 409) {
+    title = "Conflit de version";
+    description = preview
+      ? "Cet aperçu n’est plus à jour. La version publiée utilise les données réelles."
+      : "Ouvrez la version en ligne pour retrouver les dernières modifications.";
+    action = (
+      <a className="button primary" href={`/apps/${encodeURIComponent(slug)}`} referrerPolicy="no-referrer">
+        Ouvrir la version en ligne
+      </a>
+    );
+  } else if (error.status === 401) {
+    title = "Session expirée";
+    description = "Reconnectez-vous pour continuer.";
+    action = <button className="button primary" onClick={refresh}>Se reconnecter</button>;
+  } else if (!denied) {
+    action = <button className="button primary" onClick={refresh}>Recharger la page</button>;
+  }
+
+  return (
+    <div className="player-recovery" role="alert">
+      <div>
+        <h1>{title}</h1>
+        <p>{description}</p>
+        <div className="actions">
+          {action}
+          {error.status !== 401 && (
+            <a className={denied ? "button primary" : "button"} href="/" referrerPolicy="no-referrer">
+              Mes applications
+            </a>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Player({ slug, previewRevisionId, user, refresh }: PlayerProps) {
   const host = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<PlayerError>();
   const [open, setOpen] = useState(true);
   const [attempt, setAttempt] = useState(0);
   useLayoutEffect(() => {
-    setError("");
+    setError(undefined);
     setStatus("Chargement…");
     return mount(host.current!, slug, previewRevisionId, user.id, setStatus, setError);
   }, [slug, previewRevisionId, user.id, attempt]);
@@ -192,14 +238,9 @@ export function Player({ slug, previewRevisionId, user, refresh }: PlayerProps) 
         </button>
       </nav>
       {error && (
-        <div className="notice" role="alert">
-          <p>{error}</p>
-          <button className="button" onClick={refresh}>
-            Recharger la page
-          </button>
-        </div>
+        <Recovery error={error} slug={slug} previewRevisionId={previewRevisionId} refresh={refresh} />
       )}
-      <div ref={host} />
+      <div ref={host} hidden={!!error} />
     </main>
   );
 }

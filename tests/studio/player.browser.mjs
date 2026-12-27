@@ -100,9 +100,75 @@ for (const mobile of [false, true]) {
       await expect(page.getByRole("alert")).toContainText(/Conflit/);
       await expect(frame).toHaveCount(0);
       expect(await page.evaluate(() => window.shutdowns.length)).toBe(2);
+
+      const alert = page.getByRole("alert");
+      const live = alert.getByRole("link", { name: "Ouvrir la version en ligne" });
+      await expect(live).toHaveAttribute("href", "/apps/signal");
+      await expect(alert).not.toContainText("diagnostic interne");
+      await expect(alert.getByRole("button")).toHaveCount(0);
+      if (mobile) {
+        await expect(page.getByText("Données fictives")).toBeVisible();
+        await expect(alert).toContainText("données réelles");
+        await page.setViewportSize({ width: 320, height: 568 });
+      }
+      await shot("conflict");
+      expect(new URL(page.url()).pathname).toBe(mobile ? "/apps/signal/preview/proposal" : "/apps/signal");
+      expect(state.frames).toEqual([{ revisionId }, { revisionId }]);
+
+      delete state.fail["/api/apps/signal/runtime"];
+      state.app.version++;
+      state.app.revisionId = "next";
+      await live.click();
+      await expect(page.getByRole("status")).toContainText("En ligne · v3");
+      await expect(page.frameLocator("iframe").locator("output")).toHaveText("Bonjour Lou Bernard");
+      expect(new URL(page.url()).pathname).toBe("/apps/signal");
+      expect(state.frames.at(-1)).toEqual({ revisionId: "next" });
+      expect(state.headers.at(-1)).toEqual(["production", "3", state.user.id]);
     },
   );
 }
+
+test("closed previews and revoked access lead back to the shelf without opening production", async (t) => {
+  const { page, state, shot } = await player(t, true);
+  state.app.version++;
+  for (const path of ["/apps/signal/preview/proposal", "/apps/signal"]) {
+    if (path === "/apps/signal") state.fail["/api/apps/signal"] = 404;
+    await page.goto(path);
+    const alert = page.getByRole("alert");
+    await expect(alert).toContainText("Accès refusé");
+    await expect(alert.getByRole("link")).toHaveCount(1);
+    await expect(alert.getByRole("button")).toHaveCount(0);
+    await shot(path.endsWith("proposal") ? "closed" : "revoked");
+    expect(new URL(page.url()).pathname).toBe(path);
+    await alert.getByRole("link", { name: "Mes applications" }).click();
+    await expect(page.getByRole("heading", { name: "Mes applications" })).toBeVisible();
+    expect(state.frames).toEqual([]);
+  }
+});
+
+test("retry a temporary failure on the same preview, then reconnect through the session gate", async (t) => {
+  const { page, state, button, shot } = await player(t, true);
+  const path = "/apps/signal/preview/proposal";
+  state.fail["/api/apps/signal/frame"] = 503;
+  await page.goto(path);
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("Service indisponible");
+  await expect(alert).not.toContainText("diagnostic interne");
+  await shot("temporary");
+  delete state.fail["/api/apps/signal/frame"];
+  await button("Recharger la page").click();
+  await expect(page.frameLocator("iframe").locator("output")).toHaveText("Bonjour Lou Bernard");
+  expect(state.frames).toEqual([{ revisionId: "proposal" }]);
+  state.user = null;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(alert).toContainText("Session expirée");
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await shot("expired");
+  await button("Se reconnecter").click();
+  await expect(page.getByRole("heading", { name: "Se connecter" })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(path);
+  expect(state.frames).toHaveLength(1);
+});
 
 test("reject unrelated, non-opaque and invalid ready events, never rebind a navigated frame", async (t) => {
   const { page, state } = await fixture(t);
