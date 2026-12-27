@@ -43,7 +43,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          browser: "true"
+          browsers: chromium firefox webkit
       - run: npm run build
       # The registry round trip runs this version offline.
       - run: npx -y shadcn@4.24.1 --version
@@ -61,7 +61,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          browser: "true"
+          browsers: chromium
       - name: Install operator tools
         run: |
           sudo apt-get install -y --no-install-recommends age rclone >/dev/null

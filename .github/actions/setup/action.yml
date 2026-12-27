@@ -4,9 +4,9 @@ inputs:
   node-version:
     description: Node release line
     default: "22"
-  browser:
-    description: Set to true to install Chromium for the locked Playwright
-    default: "false"
+  browsers:
+    description: Playwright engines to install, separated by spaces
+    default: ""
 runs:
   using: composite
   steps:
@@ -32,10 +32,12 @@ runs:
         docker cp "$container:/bin/postgrest" "$RUNNER_TEMP/bin/postgrest"
         docker rm "$container" >/dev/null
         echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-    - name: Install Chromium
-      if: inputs.browser == 'true'
+    - name: Install browsers
+      if: inputs.browsers
       shell: bash
+      env:
+        BROWSERS: ${{ inputs.browsers }}
       run: |
-        npx --no-install playwright install --with-deps chromium >/dev/null
+        npx --no-install playwright install --with-deps $BROWSERS >/dev/null
         # Ubuntu 24.04 blocks the user namespaces of Chromium's own sandbox.
         sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0

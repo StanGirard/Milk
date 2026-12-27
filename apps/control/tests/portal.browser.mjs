@@ -324,7 +324,7 @@ test("Control Center browser contract", async (t) => {
   await expect(heading("Rejoindre Milk")).toBeVisible();
   await expect.poll(() => new URL(page.url()).hash === "").toBe(true);
   await screenshot("join-mobile");
-  await field("Nom complet").fill(guest.name);
+  await field("Pseudo").fill(guest.name);
   await field("Adresse e-mail").fill(guest.email);
   await field("Mot de passe").fill(state.password);
   state.unavailable = true;
@@ -367,7 +367,7 @@ test("Control Center browser contract", async (t) => {
   await expect(button("Se déconnecter")).toBeVisible();
   expect(new URL(page.url()).hash === "").toBe(true);
   await button("Se déconnecter").click();
-  await field("Nom complet").fill(guest.name);
+  await field("Pseudo").fill(guest.name);
   await field("Adresse e-mail").fill(guest.email);
   await field("Mot de passe").fill(state.password);
   await button("Créer mon compte").click();

@@ -9,7 +9,7 @@ listener on an ephemeral port. Keep inbound traffic blocked.
 
 ```sh
 npm ci
-npx --no-install playwright install chromium
+npx --no-install playwright install chromium firefox webkit
 SHADCN_TELEMETRY_DISABLED=1 npx -y shadcn@4.24.1 --version
 npm run check
 npm run build
@@ -22,7 +22,7 @@ below except the image, Compose and recovery checks. To run only the workspace
 journeys described in the next section, use
 
 ```sh
-node --test tests/e2e/acceptance.browser.mjs tests/e2e/organizations.browser.mjs
+node --test tests/e2e/acceptance.browser.mjs tests/e2e/organizations.browser.mjs tests/e2e/engines.browser.mjs
 ```
 
 The SDK check keeps Chromium's own sandbox on. On Ubuntu 23.10 and later, it
@@ -59,6 +59,11 @@ The organization scenario exercises self-service signup, three editable
 templates, a checkout, invitations, scoped tokens and switching on deep links.
 A user in another organization cannot read the private app. Shared users
 can open the app but cannot download its source.
+
+The engines scenario repeats signup, sign-in, app creation and opening in
+Firefox and WebKit. They send `Origin: null` for requests that Chromium sends
+with the page origin, and the server only accepts its own origin. Set
+`MILK_ENGINES=firefox` when WebKit is unavailable on the host.
 
 ## Continuous integration
 

@@ -66,7 +66,8 @@ export async function call<K extends Operation>(
     method: route.method,
     signal,
     cache: "no-store",
-    mode: "same-origin",
+    // See request() in ../api.ts for the origin sent by Firefox and Safari.
+    mode: "cors",
     redirect: "error",
     headers: {
       ...organizationHeaders(),
