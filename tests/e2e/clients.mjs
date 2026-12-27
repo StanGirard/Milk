@@ -49,7 +49,7 @@ export async function joinWorkspace(site, browser, viewport, name, admin) {
   page.on("console", message => guard.observe(message.text()));
   page.on("pageerror", () => { site.pageError = true; });
   await page.goto(invite);
-  await field(page, "Nom complet").fill(name);
+  await field(page, "Pseudo").fill(name);
   assert.ok(!new URL(page.url()).hash);
   await field(page, "Adresse e-mail").fill(email);
   await field(page, "Mot de passe").fill(password);

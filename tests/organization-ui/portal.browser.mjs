@@ -329,7 +329,7 @@ test("signup, safe Google destination and one-time tab return", async t => {
   await click("Créer mon organisation");
   await shot("signup");
   await fill("Nom de l’organisation", "Les îles");
-  await fill("Nom complet", user.name);
+  await fill("Pseudo", user.name);
   await fill("Adresse e-mail", user.email);
   await fill("Mot de passe", state.password);
   await click("Créer mon organisation");
