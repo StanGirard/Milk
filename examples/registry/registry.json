@@ -1,7 +1,7 @@
 {
   "$schema": "https://ui.shadcn.com/schema/registry.json",
-  "name": "milk-example",
-  "homepage": "https://milk.example.org",
+  "name": "milk",
+  "homepage": "https://github.com/StanGirard/Milk/tree/main/examples/registry",
   "items": [
     {
       "name": "deadlines",
