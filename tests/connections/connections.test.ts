@@ -153,6 +153,16 @@ test("personal MCP connections with real workspace sessions", async t => {
     state.mode = "normal";
   });
 
+  await t.test("status checks the exact approved version locally, including after key rotation", async () => {
+    const before = state.requests;
+    const rotated = mount(new Hono(), { ...deps, secret: random(), crispyUrl: url }, open);
+    const statuses = async (service: typeof runtime) =>
+      (await service.status(owner.id, manifest)).map(item => item.status);
+    assert.deepEqual(await statuses(runtime), ["error", "ready", "disconnected"]);
+    assert.deepEqual(await statuses(rotated), ["error", "disconnected", "disconnected"]);
+    assert.equal(state.requests, before);
+  });
+
   await t.test("no network for previews, stale revisions, wrong tools or invalid input", async () => {
     const before = state.requests;
     await assert.rejects(runtime.call({ ...scope, environment: "preview" }), { code: "PREVIEW_DENIED" });

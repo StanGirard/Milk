@@ -21,6 +21,7 @@ test("authorized app detail follows personal bindings and the current operator e
   const secret = random();
   const bootstrapToken = random();
   const token = random();
+  const memberToken = random();
   function server(crispyUrl: string) {
     return compose({
       publicOrigin, secret, bootstrapToken, crispyUrl, databaseUrl: "", port: 443, postgrestBin: "",
@@ -42,7 +43,7 @@ test("authorized app detail follows personal bindings and the current operator e
     });
     assert.equal(response.status, expected, op);
     const text = await response.text();
-    assert.ok(![secret, token, endpoint, "ciphertext"].some(value => text.includes(value)));
+    assert.ok(![secret, token, memberToken, endpoint, "ciphertext"].some(value => text.includes(value)));
     const data = response.ok ? route.output.parse(JSON.parse(text)) : undefined;
     return {
       data: data as Output<K>,
@@ -90,7 +91,7 @@ test("authorized app detail follows personal bindings and the current operator e
   assert.equal(viewer.role, "viewer");
   assert.deepEqual(viewer.members, []);
   assert.deepEqual(viewer.revisions, []);
-  await request("connect", member, { credentials: { token: random() } });
+  await request("connect", member, { credentials: { token: memberToken } });
   await check(member, "ready");
   await request("grant", owner, { role: "editor" }, 200, id);
   assert.equal((await check(member, "ready")).role, "editor");
@@ -102,7 +103,7 @@ test("authorized app detail follows personal bindings and the current operator e
 
   app = server(endpoint + "/moved");
   await check(owner, "disconnected", true);
-  assert.deepEqual((await request("connections", member)).data.connections, []);
+  assert.deepEqual((await request("connections", member)).data, { connections: [] });
   app = server("");
   await check(owner, "disabled", true);
   app = server(endpoint);
