@@ -28,7 +28,9 @@ export async function request<T = { ok: true }>(
     method,
     signal,
     cache: "no-store",
-    mode: "same-origin",
+    // Firefox and Safari send "Origin: null" in same-origin mode when the page
+    // sets no-referrer, and the server only accepts its own origin.
+    mode: "cors",
     redirect: "error",
     headers: {
       ...organizationHeaders(),

@@ -102,8 +102,8 @@ export function Auth({ invitation, signedIn, onSuccess }: AuthProps) {
           )}
           {create && (
             <label>
-              Nom complet
-              <input name="name" maxLength={120} required autoComplete="name" pattern=".*\S.*" />
+              Pseudo
+              <input name="name" maxLength={120} required autoComplete="nickname" pattern=".*\S.*" />
             </label>
           )}
           <label>
