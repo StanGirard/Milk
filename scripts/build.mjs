@@ -25,7 +25,7 @@ if (existsSync(sdk)) {
   await build({
     stdin: {
       contents: `import * as sdk from "./${sdk}";
-        window.milk = sdk.default ?? sdk.milk ?? window.milk;
+        window.milk = Reflect.get(sdk, "default") ?? Reflect.get(sdk, "milk") ?? window.milk;
         if (!window.milk) throw new Error("Missing Milk SDK");`,
       resolveDir: process.cwd(),
     },

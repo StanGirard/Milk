@@ -15,6 +15,9 @@ versions positive integers. Path parameters are separate from bodies.
 - `apps/server/src/base/index.ts` exports migrate(pool: Pool): Promise<void>,
   MetadataStore (new MetadataStore(pool), .pool, .transaction(async client => ...),
   .getRevision(slug, revisionId)), and type ProvisionDatabase.
+  getRevision returns Promise<StoredRevision | null>, where StoredRevision
+  contains id, appId, authorId, baseVersion, manifest, source, assets,
+  changes and createdAt (Date). Authorize source access before lookup.
   Call migrate before serving. Run from repository root with
   `apps/server/migrations/001_metadata.sql` present.
 - Integration entry `apps/server/src/main.ts` composes Hono. Suggested module
@@ -27,10 +30,11 @@ versions positive integers. Path parameters are separate from bodies.
   `(client: PoolClient, request: {appId:string, environment:'production'|'preview', revisionId:string, actorId:string, schema:DatabaseSchema, seed?:Seed}) => Promise<void>`.
   Publisher holds the app lock and owns BEGIN/COMMIT. Data uses that client,
   writes milk.environments, applies compatible changes and initial seed only,
-  and throws on unsafe changes. Each preview has a distinct role and schema isolated from production and other previews. Match
-  preview revision to environments.revision_id before data access.
+  and throws on unsafe changes. Each preview has a distinct role and schema
+  isolated from production and other previews. Match preview revision to
+  environments.revision_id before data access.
 - Server-only DemoConfig {enabled:boolean, fixturesDir?:string} defaults to
-  disabled. Only an explicit isolated demo process can opt into local synthetic
+  disabled. Enabling requires fixturesDir. Only an isolated demo can use synthetic
   fixtures. Never select fixtures by request or fall back to them on failure.
 
 ## HTTP
@@ -136,7 +140,10 @@ created_at are reserved. Seed maps table names to arrays of JSON rows.
 ## Storage
 
 Private schema milk. IDs text, timestamps timestamptz, JSON fields jsonb.
-PK first field unless noted. User IDs reference public."user". Better Auth
+PK first field unless noted. IDs on invites, cli_tokens, apps, revisions and
+audit default to UUID strings. Supply the first revision ID when creating an
+app. SQL timestamps created_at and updated_at default to now(). Set updated_at
+explicitly on changes. User IDs reference public."user". Better Auth
 uses default public."user", "session", "account", "verification" tables.
 Expose only explicitly provisioned app schemas to PostgREST, never public
 or milk. Use separate unprivileged data roles, never the metadata owner.
@@ -150,11 +157,13 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
 - revisions(id,app_id,author_id,base_version,manifest,source,assets,changes,created_at)
   unique (app_id,id). JSON manifest, source, assets, changes.
 - activations(app_id,version,revision_id,actor_id,created_at) PK (app_id,version).
-  Insert app, revision and activation together with deferred live FK.
+  Unique (app_id,version,revision_id). Insert app, revision and activation
+  together with deferred live FK from apps(id,version,revision_id).
 - environments(app_id,environment,revision_id,schema_name unique,role_name unique,
   definition) PK (app_id,environment,revision_id), unique app_id where
   environment = 'production'. JSON definition.
 - connectors(id,name,url,tools,created_by,created_at) JSON array of Tool.
+  Revisions, activations, connectors and audit are append-only.
 - user_connections(user_id,connector,ciphertext,updated_at) PK (user_id,connector).
   Ciphertext is a text envelope including encryption parameters.
 - audit(id,actor_id,app_id,action,details,created_at) JSON details, no secrets.

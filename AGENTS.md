@@ -19,3 +19,12 @@ For assigned tasks, connect using
 with your own worker identity. Check ob whoami, claim and read your task,
 respect owned paths, renew before expiry and report the branch, PR and
 verification on that task. Keep board links and private context out of git.
+
+## Build
+
+Node entry points bundle relative imports and keep package dependencies
+external. Include runtime dependencies when packaging the CLI. The SDK
+entry installs window.milk or exports the API as milk or default. Copy
+apps/server/migrations into the runtime image and launch from the root.
+Better Auth references bun:sqlite in its declarations. The root tsconfig
+includes only that declaration from bun-types so library checks stay on.

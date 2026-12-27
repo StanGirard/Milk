@@ -11,7 +11,11 @@ const directory = z.string().refine((value) => path.safeParse(value.replace(/\/$
 export const identifier = z.string().max(63).regex(/^[a-z][a-z0-9_]*$/);
 export const toolName = z.string().max(128).regex(/^[a-zA-Z0-9_.-]+$/);
 export const connectorId = z.string().regex(/^[a-z][a-z0-9_-]*@[1-9]\d*$/);
-export const FilesSchema = z.record(path, z.base64());
+// Zod records silently discard __proto__. Reject it before parsing so a
+// checkout can never silently lose a submitted file.
+export const FilesSchema = z.custom<Record<string, string>>((value) =>
+  typeof value === "object" && value !== null && !Object.hasOwn(value, "__proto__")
+).pipe(z.record(path, z.base64()));
 export type Files = z.infer<typeof FilesSchema>;
 
 export const ManifestSchema = z.strictObject({
