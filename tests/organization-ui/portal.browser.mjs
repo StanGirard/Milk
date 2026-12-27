@@ -295,6 +295,21 @@ test("Google restores a preview without launching production, and failed login k
   expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
 });
 
+test("organization failures distinguish access and rate limits and support retry", async t => {
+  const { page, click, active } = await fixture(t);
+  const route = "**/api/organizations";
+  let status = 403;
+  await page.route(route, r => r.fulfill({ status, json: { error: { code: "test", message: "test" } } }));
+  await page.goto("/");
+  await expect(page.getByText("Accès refusé ou ressource indisponible.")).toBeVisible();
+  status = 429;
+  await click("Réessayer");
+  await expect(page.getByText("Trop de requêtes. Patientez un instant.")).toBeVisible();
+  await page.unroute(route);
+  await click("Réessayer");
+  await expect(active("Atelier Indigo")).toBeVisible();
+});
+
 test("disabled options hide controls and avoid domain requests", async t => {
   const { page, state, button } = await fixture(t);
   state.options = { signup: false, google: false, email: false, domains: false };
