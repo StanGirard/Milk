@@ -22,6 +22,11 @@ export function fail(status: keyof typeof errors, reason?: "invalid_current_pass
   });
 }
 
+export function requireBrowser(c: Context, publicOrigin: string) {
+  if (c.req.header("Authorization") !== undefined) fail(403);
+  if (!["GET", "HEAD"].includes(c.req.method) && c.req.header("Origin") !== publicOrigin) fail(403);
+}
+
 export function param(c: Context, key: string) {
   const value = c.req.param(key);
   if (!value || value.includes("\0")) fail(400);

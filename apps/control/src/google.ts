@@ -26,7 +26,7 @@ export function resumeGoogle() {
       expires: z.number(), path: z.string(), invitation: z.string().optional(),
     }).parse(JSON.parse(raw));
     if (saved.expires < Date.now()) return;
-    if (saved.invitation && (googleFailed || location.pathname === "/join" || location.pathname === "/")) {
+    if (saved.invitation && (googleFailed || location.pathname === "/join")) {
       history.replaceState(null, "", "/join");
       return saved.invitation;
     }
@@ -44,7 +44,7 @@ export async function googleSignIn(invitation?: string) {
   // Google accepts live slugs only. Restore the preview locally so a
   // preview link can never open production by mistake.
   const returnTo = path.includes("/preview/") ? "/" : path;
-  const result = await request<unknown>("/auth/google", "POST", { returnTo });
+  const result = await request<unknown>("/auth/google", "POST", { returnTo, invitation });
   const url = new URL(z.object({ url: z.string() }).parse(result).url);
   if (url.origin !== "https://accounts.google.com" || url.protocol !== "https:" || url.username || url.password) {
     throw new Error();

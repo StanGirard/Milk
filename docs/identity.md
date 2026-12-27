@@ -17,36 +17,79 @@ d’authentification et paramètres de la requête de retour OAuth sur le proxy.
    la création de comptes, définissez aussi `MILK_SIGNUP_ENABLED=true`.
    Cette option ouvre les inscriptions de toute l’installation.
 
-La première connexion crée une organisation personnelle indépendante.
+Hors invitation, la première connexion crée une organisation indépendante.
+Les applications utilisent la session du portail. Dans **Studio → Accès**,
+le propriétaire peut ouvrir une application à toute l’organisation ou
+accorder des droits individuels. L’application peut lire le profil du
+membre avec `milk.auth.getUser()`. Elle ne reçoit aucun jeton Google.
 Une adresse déjà utilisée avec un mot de passe ne permet pas de relier les
 comptes. Les connexions suivantes utilisent l’identifiant stable Google.
 Quand Google confirme un changement d’adresse, Milk conserve les accès et
 met à jour l’adresse. Si elle appartient déjà à un autre compte Milk, la
 connexion échoue et les deux comptes restent distincts.
 Fermer les inscriptions laisse les comptes Google actifs se reconnecter.
-Pour rejoindre une autre organisation, acceptez son invitation après connexion.
+Une personne invitée peut créer son compte Google directement dans
+l’organisation qui l’invite, même si les inscriptions sont fermées. Un
+compte existant accepte explicitement l’invitation après connexion.
 
 Le portail envoie `POST /api/auth/google` avec un objet JSON et ouvre le champ
 `url` de la réponse. Pour une invitation, conservez le jeton dans l’onglet
-et envoyez uniquement `{"returnTo":"/join"}`. Le retour Google doit pouvoir
+le temps de la connexion et joignez-le au POST vers Milk avec
+`{"returnTo":"/join","invitation":"<jeton>"}`. Milk associe son empreinte
+à cette demande. Le jeton reste absent des paramètres envoyés à Google. Le retour Google doit pouvoir
 arriver par navigation GET intersite sur le chemin exact ci-dessus. Conservez
 les contrôles d’hôte et les protections d’origine des POST. Enregistrez
 `registerIdentity` avec les fonctions d’autorisation de Milk et la même
 origine, le même pool et le même secret que le portail. Ne montez aucun
 gestionnaire HTTP générique de Better Auth.
 
-## Invitations
+## Choisir un relais d’envoi
 
-Définissez `RESEND_API_KEY` avec une clé d’envoi et `MILK_EMAIL_FROM` avec
-une adresse d’expéditeur vérifiée. Par défaut, Milk utilise
+Définissez `MILK_EMAIL_FROM` avec une adresse d’expéditeur vérifiée.
+Sélectionnez un seul fournisseur. Laissez les variables de l’autre vides.
+Les applications ne reçoivent ni la configuration, ni un accès libre au
+relais. Le serveur compose les messages d’invitation et de récupération.
+
+### SMTP
+
+Renseignez `MILK_SMTP_HOST` avec un nom d’hôte sans protocole.
+Le port 465 utilise TLS dès la connexion. Les autres ports, par exemple
+`MILK_SMTP_PORT=587`, exigent STARTTLS. Milk vérifie le certificat.
+Fournissez à la fois `MILK_SMTP_USER` et `MILK_SMTP_PASSWORD` si le relais
+exige une connexion. Pour un relais privé autorisé par le réseau,
+laissez les deux champs vides. Vérifiez que l’hébergeur autorise le port
+sortant choisi.
+
+### API HTTPS
+
+Définissez `RESEND_API_KEY` avec une clé d’envoi dédiée. Par défaut, Milk utilise
 `https://api.resend.com/emails`. Pour un service compatible auto-hébergé,
 définissez `MILK_EMAIL_ENDPOINT` avec l’URL HTTPS complète de son point
 d’envoi. Ce service reçoit la clé, l’adresse du destinataire et le lien
 privé. Utilisez une clé dédiée et un service de confiance qui respecte
 l’en-tête `Idempotency-Key`. Désactivez le suivi des liens.
 
+## Invitations
+
 Créer une invitation ne déclenche aucun envoi. Après création avec une
 adresse, l’administrateur qui l’a créée peut demander explicitement l’envoi
 par `POST /api/invites/email` avec les champs JSON `token` et `email`.
 Le lien à copier reste disponible même si l’envoi échoue. Le jeton se trouve
-dans le fragment du lien et reste à usage unique.
+dans le fragment du lien et reste à usage unique. **Équipe → Invitations**
+liste les liens actifs pendant 24 heures au maximum. Vous pouvez les
+révoquer. La mention **E-mail envoyé** confirme que le relais a accepté
+le message. Elle ne confirme pas la réception dans la boîte du destinataire.
+
+## Mot de passe oublié
+
+Lorsque la messagerie est configurée, le lien **Mot de passe oublié ?**
+apparaît à la connexion. La réponse reste identique pour toute adresse
+valide. Seuls les comptes avec mot de passe ayant au moins une adhésion
+active reçoivent un lien `/reset#token=…`. Le portail retire le fragment de
+l’adresse dès l’ouverture. Le lien expire après 15 minutes. Milk limite
+les demandes et ne crée qu’un lien par minute et par compte.
+
+Une réinitialisation réussie révoque les sessions, les jetons CLI et les
+autres liens de récupération du compte dans toutes les organisations.
+Reconnectez-vous et créez de nouveaux jetons pour les terminaux concernés.
+Un membre connecté via Google utilise le parcours de récupération de Google.

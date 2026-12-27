@@ -18,6 +18,33 @@ prompt. The portal displays it once. Login verifies the token with
 `GET /api/me` and saves it for that origin. The first deploy creates a
 private app. Open the returned `url` as a signed-in member.
 
+## Choose an organization and start from a template
+
+Version 1.1 uses the organization selected when a CLI token was created.
+Changing the portal selection leaves that token in its original organization.
+Check the account and organization before publishing, especially on a shared workstation.
+
+```sh
+milk whoami --json
+milk apps --json
+milk create pistes festival --json
+milk checkout https://milk.example.org/apps/festival
+cd festival
+milk access --json
+```
+
+Replace the origin and use an available slug. `milk create` immediately
+publishes a private first version from `pistes`, `signal` or `point-du-matin`.
+It returns the live URL and a checkout command. Each copy includes the
+editable project, its design notes and an independent database schema.
+Use `milk init` for a local project without publishing.
+
+The owner can run `milk access organization --json` inside a linked checkout
+to let every active member use that app. Members can submit data and use
+the tools declared in its manifest. `milk access private --json` removes
+this organization-wide permission. Both commands keep individual grants.
+Use Studio to review or revoke individual access.
+
 ## Author locally
 
 With Docker running locally and Compose installed, run `milk dev` in the directory

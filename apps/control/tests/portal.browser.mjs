@@ -344,7 +344,7 @@ test("Control Center browser contract", async (t) => {
   const before = requests.length;
   await page.goto("/members");
   await expect(heading("Page indisponible")).toBeVisible();
-  expect(requests.slice(before)).toEqual(["GET /api/me"]);
+  expect(requests.slice(before)).toEqual(["GET /api/me", "GET /api/organizations"]);
   // Expired sessions must leave the workspace, even if /me previously succeeded.
   state.expired = true;
   await page.goto("/");

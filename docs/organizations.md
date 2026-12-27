@@ -40,10 +40,15 @@ configured Origin. CLI tokens cannot enumerate or switch organizations.
 | POST | `/api/organizations` | `{name}` | Memberships after creating and selecting a new organization |
 | PATCH | `/api/organizations/:id` | `{name}` | Memberships after renaming the current organization as its admin |
 | POST | `/api/organizations/:id/switch` | `{}` | Memberships after selecting an active membership |
+| GET | `/api/invites` | — | Pending invitations and mail status for admins |
+| DELETE | `/api/invites/:id` | `{}` | Revoke a pending invitation as an admin |
 | POST | `/api/invites/accept` | `{token}` | Memberships after joining and selecting the inviting organization |
 
 The membership response is `{current, organizations: [{id, name, isAdmin}]}`.
-Encode IDs as path segments. Reload after creating, accepting or switching.
+A Google account also receives `loginProvider: "google"`. Add `?app=<slug>`
+to look up an accessible app in another membership. An optional `destination`
+identifies the organization to offer in the switch dialog. This lookup
+does not change the selection. Encode IDs as path segments. Reload after creating, accepting or switching.
 Use `X-Milk-Organization` with the tab's last known ID on scoped requests.
 A mismatch returns 403. Refresh the list without this header to recover.
 The server derives the selection from the authenticated session or token.

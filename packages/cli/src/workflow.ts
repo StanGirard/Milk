@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { SlugSchema, type DeployResult } from "../../core/src/index.js";
+import { routes, SlugSchema, type DeployResult } from "../../core/src/index.js";
 import { appUrl, defaultOrigin, originOf, request } from "./api.js";
 import { fail } from "./errors.js";
 import { directory, inspect, jsonFile, localRoot, optional, protectState, save } from "./files.js";
@@ -40,6 +40,45 @@ export function link(value: string) {
     writeLink({ origin, slug });
   }
   return { origin, slug };
+}
+
+// Respect the current directory's pin even if another login was more recent.
+function currentOrigin() {
+  return optional(stateFile) ? project(manifestFrom().app).origin : defaultOrigin();
+}
+
+export async function whoami() {
+  const origin = currentOrigin();
+  return { origin, ...await request(origin, "context", {}) };
+}
+
+export async function listApps() {
+  const origin = currentOrigin();
+  const { apps } = await request(origin, "apps", {});
+  return { origin, apps: apps.map(app => ({ ...app, url: origin + "/apps/" + app.slug })) };
+}
+
+export async function access(mode?: string) {
+  if (mode !== undefined && mode !== "private" && mode !== "organization") {
+    fail("INVALID_AUDIENCE", "Choose private or organization.");
+  }
+  const { origin, slug, base } = project(manifestFrom().app);
+  if (!base) fail("CHECKOUT_REQUIRED", "Check out an existing app or deploy before managing access.");
+  const audience = mode === undefined
+    ? await request(origin, "audience", {}, slug)
+    : await request(origin, "setAudience", { organization: mode === "organization" }, slug);
+  return { origin, slug, ...audience };
+}
+
+export async function create(template: string, slug: string) {
+  const parsed = routes.starter.input.safeParse({ template, slug });
+  if (!parsed.success) fail("INVALID_STARTER", "Choose pistes, signal or point-du-matin and a valid slug.");
+  const origin = currentOrigin();
+  const result = await request(origin, "starter", parsed.data);
+  if (result.slug !== slug || result.preview || result.version !== 1 || result.url !== origin + "/apps/" + slug) {
+    fail("BAD_RESPONSE", "Unexpected deployment result. Check live state before retrying.");
+  }
+  return { ...result, checkout: "milk checkout " + result.url };
 }
 
 export async function checkout(value: string, into?: string) {

@@ -1,8 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
 import type { PoolClient } from "pg";
-import { z } from "zod";
-import { routes, type Input } from "../../../../packages/core/src/index.js";
+import type { Input } from "../../../../packages/core/src/index.js";
 import { fail } from "./http.js";
 
 export function issue() {
@@ -18,14 +17,6 @@ export function bearerHash(header: string) {
   return match ? digest(match[1]) : fail(401);
 }
 
-export const organizationName = z.string().trim().min(1).max(120).regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u);
-export const registration = routes.login.input.extend({
-  name: organizationName.regex(/\p{L}/u).regex(/^[\p{L}\p{M}\p{Zs}.'’·\p{Pd}]+$/u),
-  email: z.email().max(254),
-  password: z.string().min(8).max(128),
-  organization: organizationName,
-});
-
 export async function createOrganization(client: PoolClient, name: string) {
   const id = randomUUID();
   await client.query("INSERT INTO milk.organizations(id, name) VALUES ($1, $2)", [id, name]);
@@ -33,14 +24,18 @@ export async function createOrganization(client: PoolClient, name: string) {
 }
 
 export async function claimInvite(client: PoolClient, token: string, email: string) {
+  return claimInvitationHash(client, digest(token), email);
+}
+
+export async function claimInvitationHash(client: PoolClient, hash: string, email: string) {
   const claim = await client.query<{ organization_id: string }>(`
     UPDATE milk.invites SET used_at = now()
      WHERE token_hash = $1 AND used_at IS NULL AND expires_at > clock_timestamp()
-       AND (email IS NULL OR email = $2) RETURNING organization_id`, [digest(token), email.toLowerCase()]);
+       AND (email IS NULL OR email = $2) RETURNING organization_id`, [hash, email.toLowerCase()]);
   return claim.rows[0]?.organization_id;
 }
 
-export type Enrollment = Input<"join"> | z.infer<typeof registration>;
+export type Enrollment = Input<"join"> | Input<"register">;
 
 export async function enroll(client: PoolClient, bootstrapToken: string | undefined, input: Enrollment) {
   const email = input.email.toLowerCase();
@@ -74,4 +69,12 @@ export async function enroll(client: PoolClient, bootstrapToken: string | undefi
     VALUES ($1, $2, $2, 'credential', $3)`, [randomUUID(), id, await hashPassword(input.password)]);
   await client.query("INSERT INTO milk.workspace_members(user_id, is_admin, organization_id) VALUES ($1, $2, $3)",
     [id, admin, organization]);
+}
+
+// Both password changes and recovery invalidate every outstanding recovery
+// link and CLI credential, including those for other organizations.
+export async function revokeCredentials(client: PoolClient, userId: string) {
+  await client.query(`DELETE FROM public.verification WHERE identifier = 'milk-reset' AND value = $1`, [userId]);
+  await client.query(`UPDATE milk.cli_tokens SET revoked_at = now()
+    WHERE user_id = $1 AND revoked_at IS NULL`, [userId]);
 }

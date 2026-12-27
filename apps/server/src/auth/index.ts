@@ -1,16 +1,17 @@
-import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import type { Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { PostgresDialect } from "kysely";
+import { sessionDatabase, sessionSettings } from "./session.js";
 import type { Pool, PoolClient } from "pg";
-import { MetadataStore } from "../base/index.js";
+import { displayOrganizationName, MetadataStore } from "../base/index.js";
 import {
   routes, type Actor, type Input, type WorkspaceMember,
 } from "../../../../packages/core/src/index.js";
 import { activeMember, listMembers, lookupRole, selectedOrganization, setMember, share, type Membership } from "./access.js";
-import { bearerHash, digest, enroll, issue, registration, type Enrollment } from "./credentials.js";
-import { attemptLimit, body, fail, param } from "./http.js";
+import { bearerHash, digest, enroll, issue, revokeCredentials, type Enrollment } from "./credentials.js";
+import { attemptLimit, body, fail, param, requireBrowser } from "./http.js";
+import { registerInvites } from "./invites.js";
 import { registerOrganizations } from "./organizations.js";
 
 declare module "hono" {
@@ -36,40 +37,12 @@ function cookies(c: Context, headers: Headers) {
 }
 
 export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthOptions) {
-  const url = new URL(publicOrigin);
-  const secure = url.protocol === "https:";
-  const local = url.protocol === "http:" && url.hostname === "localhost";
-  if (url.origin !== publicOrigin || (!secure && !local)) {
-    throw new Error("Expected canonical HTTPS or localhost origin");
-  }
-  if (secret.length < 32) throw new Error("MILK_SECRET must be at least 32 characters");
+  const settings = sessionSettings(publicOrigin, secret);
   const store = new MetadataStore(pool);
-  const settings = {
-    baseURL: publicOrigin,
-    trustedOrigins: [publicOrigin],
-    secret,
-    logger: { disabled: true },
-    emailAndPassword: { enabled: true, disableSignUp: true },
-    advanced: {
-      useSecureCookies: secure,
-      defaultCookieAttributes: { httpOnly: true, sameSite: "lax", secure },
-    },
-  } satisfies BetterAuthOptions;
   const { api } = betterAuth({ ...settings, database: pool });
 
-  // Bind Better Auth to the outer transaction so credentials, sessions and
-  // CLI revocation commit together. The caller owns BEGIN and COMMIT.
   function transactionalApi(client: PoolClient) {
-    const dialect = new PostgresDialect({
-      pool: {
-        options: {},
-        async connect() {
-          return { query: client.query.bind(client), release() {} };
-        },
-        async end() {},
-      },
-    });
-    return betterAuth({ ...settings, database: { dialect, type: "postgres", transaction: false } }).api;
+    return betterAuth({ ...settings, database: sessionDatabase(client) }).api;
   }
 
   const limitPassword = attemptLimit();
@@ -78,8 +51,7 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
   const limitJoin = attemptLimit();
 
   function browser(c: Context) {
-    if (c.req.header("Authorization") !== undefined) fail(403);
-    if (!["GET", "HEAD"].includes(c.req.method) && c.req.header("Origin") !== publicOrigin) fail(403);
+    requireBrowser(c, publicOrigin);
   }
 
   function readSession(c: Context) {
@@ -164,12 +136,21 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
       browser(c);
       return requireActor(c);
     });
-    app.post("/api/register", async c => {
+    app.post(routes.register.path, async c => {
       browser(c);
       if (process.env.MILK_SIGNUP_ENABLED !== "true") fail(403);
-      const input = await body(c, registration);
+      const input = await body(c, routes.register.input);
       limitRegister(input.email);
       return signIn(c, input);
+    });
+    app.get(routes.context.path, async c => {
+      const member = await required(c);
+      const { rows } = await pool.query<{ name: string }>(
+        "SELECT name FROM milk.organizations WHERE id = $1", [member.organizationId]);
+      if (!rows.length) fail(403);
+      return c.json({ user: actor(member), organization: {
+        id: member.organizationId, name: displayOrganizationName(rows[0].name), isAdmin: member.isAdmin,
+      } });
     });
     app.get(routes.me.path, async c => {
       const member = await current(c);
@@ -205,8 +186,7 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
           returnHeaders: true,
         });
         await pinSession(client, result.response.token, c.get("milkOrganizationId"));
-        await client.query(`UPDATE milk.cli_tokens SET revoked_at = now()
-          WHERE user_id = $1 AND revoked_at IS NULL`, [user.id]);
+        await revokeCredentials(client, user.id);
         return result.headers;
       }).catch(error => {
         if (error instanceof APIError) {
@@ -228,20 +208,7 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
       return c.json({ ok: true });
     });
 
-    app.post(routes.invite.path, async c => {
-      const admin = await requireAdmin(c);
-      const { email } = await body(c, routes.invite.input);
-      const token = issue();
-      const { rows } = await pool.query(`
-        INSERT INTO milk.invites(token_hash, email, created_by, organization_id, expires_at)
-        SELECT $1, $2, user_id, organization_id, now() + interval '24 hours'
-          FROM milk.workspace_members WHERE user_id = $3 AND organization_id = $4
-           AND is_admin AND NOT disabled FOR SHARE
-        RETURNING expires_at AS "expiresAt"`,
-        [digest(token), email?.toLowerCase(), admin.id, c.get("milkOrganizationId")]);
-      if (!rows.length) fail(403);
-      return c.json({ token, expiresAt: rows[0].expiresAt });
-    });
+    registerInvites(app, pool, requireAdmin);
     app.get(routes.members.path, async c => {
       return c.json({ members: await listMembers(pool, await required(c)) });
     });

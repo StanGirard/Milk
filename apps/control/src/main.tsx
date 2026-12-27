@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChevronDown, KeyRound, LayoutGrid, LogOut, Plug, Ticket, Users } from "lucide-react";
-import { OrganizationScope, OrganizationSwitcher, useOrganization } from "./organizations.js";
+import { OrganizationScope, OrganizationSwitcher, useLoginProvider, useOrganization } from "./organizations.js";
 import { PasswordDialog } from "./account.js";
+import { Recovery } from "./recovery.js";
 import { Auth } from "./auth.js";
 import { resumeGoogle } from "./google.js";
 import { appRoute } from "./routes.js";
@@ -16,6 +17,7 @@ import "./style.css";
 
 let resumedInvitation = resumeGoogle();
 const path = location.pathname.replace(/\/+$/, "") || "/";
+const authPage = path === "/login" || path === "/register";
 function captureInvitation() {
   if (path !== "/join") return undefined;
   const token = new URLSearchParams(location.hash.slice(1)).get("token");
@@ -36,6 +38,7 @@ function navigate(target: string) {
 }
 
 function Account({ user, isAdmin }: { user: Actor; isAdmin: boolean }) {
+  const google = useLoginProvider() === "google";
   const [open, setOpen] = useState<"menu" | "password" | null>(null);
   const { run, pending, error } = useAction();
   const initials = user.name
@@ -73,10 +76,12 @@ function Account({ user, isAdmin }: { user: Actor; isAdmin: boolean }) {
             {user.email}
           </p>
           <div className="stack">
-            <button className="button" disabled={pending} onClick={() => setOpen("password")}>
-              <KeyRound />
-              Changer mon mot de passe
-            </button>
+            {google ? <p>Votre connexion est gérée par Google.</p> : (
+              <button className="button" disabled={pending} onClick={() => setOpen("password")}>
+                <KeyRound />
+                Changer mon mot de passe
+              </button>
+            )}
             <a className="button" href="/tokens">
               <Ticket />
               Jetons CLI
@@ -140,7 +145,7 @@ function Portal({ invitation }: { invitation?: string }) {
     return () => sessionEvents.removeEventListener("expired", expire);
   }, [setData]);
   useEffect(() => {
-    if (data?.user && path === "/login") location.replace("/");
+    if (data?.user && authPage) location.replace("/");
   }, [data]);
   if (!data)
     return (
@@ -158,7 +163,7 @@ function Portal({ invitation }: { invitation?: string }) {
           invitation={invitation}
           signedIn={user?.email}
           onSuccess={(me) => {
-            if (me.user && path === "/login") location.replace("/");
+            if (me.user && authPage) location.replace("/");
             else setData(me);
           }}
         />
@@ -166,9 +171,8 @@ function Portal({ invitation }: { invitation?: string }) {
     );
     return user ? <OrganizationScope>{auth}</OrganizationScope> : auth;
   }
-  if (path === "/login") return null;
+  if (authPage) return null;
   const workspace = <Workspace user={user} isAdmin={isAdmin} />;
-  if (path === "/members" && !isAdmin) return workspace;
   return <OrganizationScope>{workspace}</OrganizationScope>;
 }
 
@@ -223,8 +227,14 @@ function Workspace({ user, isAdmin: legacyAdmin }: { user: Actor; isAdmin: boole
 const root = createRoot(document.getElementById("root")!);
 let visit = 0;
 function renderVisit() {
+  if (path === "/reset") {
+    const token = new URLSearchParams(location.hash.slice(1)).get("token") ?? "";
+    history.replaceState(null, "", "/reset");
+    root.render(<Recovery key={visit++} token={token} />);
+    return;
+  }
   root.render(<Portal key={visit++} invitation={captureInvitation()} />);
 }
 
-if (path === "/join") window.addEventListener("hashchange", renderVisit);
+if (path === "/join" || path === "/reset") window.addEventListener("hashchange", renderVisit);
 renderVisit();

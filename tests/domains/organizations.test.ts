@@ -1,4 +1,4 @@
-// With the organizations migration installed, run node --import tsx --test tests/domains/*.ts
+// Test both operator-controlled wildcard addresses and individual customer DNS.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
@@ -17,14 +17,18 @@ test("owner session, org isolation, global collision, proof rotation and host ga
   const pool = cluster(t);
   await migrate(pool);
   process.env.MILK_DOMAINS_ENABLED = "true";
-  process.env.MILK_DOMAIN_TARGET = target;
+  process.env.MILK_DOMAIN_TARGET = "default-edge.example.org";
+  process.env.MILK_DOMAIN_TARGETS = JSON.stringify({ [alias]: target });
+  process.env.MILK_APP_DOMAIN = host;
+  const managed = "brief." + host;
   process.env.MILK_PREVIOUS_ORIGIN = "https://old.example.org";
   const bootstrapToken = random();
   let txt = "";
   let cname = target;
   let duringLookup = async () => {};
-  const app = compose({
-    publicOrigin, secret: random(), bootstrapToken, crispyUrl: undefined,
+  const secret = random();
+  const instance = () => compose({
+    publicOrigin, secret, bootstrapToken, crispyUrl: undefined,
     databaseUrl: "", port: 443, postgrestBin: "",
   }, pool, {
     async ready() { return true; }, async close() {}, async query() { assert.fail(); },
@@ -36,6 +40,7 @@ test("owner session, org isolation, global collision, proof rotation and host ga
     },
     async resolveCname() { return [cname]; },
   });
+  let app = instance();
   async function api(path: string, cookie: string, input?: object, status = 200, method = input ? "POST" : "GET") {
     const res = await app.request(publicOrigin + path, {
       method, headers: { host, origin: publicOrigin, cookie, "content-type": "application/json" },
@@ -60,14 +65,23 @@ test("owner session, org isolation, global collision, proof rotation and host ga
   }
   const body = { host: alias };
   const verify = domains + "/verify";
-  for (const reserved of [host, target, "old.example.org", "localhost", "*.example.org"]) {
+  for (const reserved of [host, target, managed, "old.example.org", "localhost", "*.example.org"]) {
     await api(domains, owner, { host: reserved }, 400);
   }
   await api(domains, owner, { ...body, app_id: "other" }, 400);
   const { json: pending } = await api(domains, owner, { host: alias.toUpperCase() });
   assert.match(pending.challenge, /^[0-9a-f]{64}$/);
   assert.deepEqual(pending, { host: alias, verified: false, target, challenge: pending.challenge });
-  assert.deepEqual((await api(domains, owner)).json, { domains: [pending] });
+  assert.deepEqual((await api(domains, owner)).json, { domains: [pending], managed });
+  const managedVisit = (name: string, path = "/") =>
+    app.request("https://" + name + path, { headers: { host: name } });
+  for (const slug of ["brief", "unknown-app"]) {
+    const visit = await managedVisit(slug + "." + host);
+    assert.equal(visit.headers.get("location"), publicOrigin + "/apps/" + slug + "#");
+    assert.equal(visit.headers.get("set-cookie"), null);
+  }
+  assert.equal((await managedVisit("two." + managed)).status, 421);
+  assert.equal((await managedVisit(managed, "/api/me")).status, 421);
   await api(domains, member, undefined, 403);
   await api(domains, member, body, 403);
   await api(verify, member, body, 403);
@@ -139,8 +153,14 @@ test("owner session, org isolation, global collision, proof rotation and host ga
   const reclaimed = (await api(other, member, body)).json;
   assert.notEqual(reclaimed.challenge, pending.challenge);
   assert.equal(reclaimed.verified, false);
-  assert.deepEqual((await api(domains, owner)).json, { domains: [] });
+  assert.deepEqual((await api(domains, owner)).json, { domains: [], managed });
   assert.equal((await api(other + "/verify", member, body)).json.verified, false);
+  delete process.env.MILK_DOMAIN_TARGET;
+  app = instance();
+  const onlyManaged = { domains: [], managed: "other." + host, allowCustom: false };
+  assert.deepEqual((await api(other, member)).json, { ...onlyManaged, inactive: [alias] });
+  await api(domains, owner, body, 404, "DELETE");
+  await api(other, member, body, 503);
   await api(other, member, body, 200, "DELETE");
-  assert.deepEqual((await api(other, member)).json, { domains: [] });
+  assert.deepEqual((await api(other, member)).json, onlyManaged);
 });

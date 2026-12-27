@@ -7,7 +7,7 @@ COPY package.json package-lock.json tsconfig.json LICENSE ./
 COPY scripts ./scripts
 COPY apps ./apps
 COPY packages ./packages
-COPY examples/registry ./examples/registry
+COPY examples ./examples
 RUN npm ci && npm run build
 
 FROM node:24-bookworm-slim AS production
@@ -22,6 +22,7 @@ ENV NODE_ENV=production PORT=3000 POSTGREST_BIN=/usr/local/bin/postgrest
 USER 1000:1000
 RUN postgrest --version && test -s dist/server.mjs && test -s dist/cli.mjs \
     && test -s dist/web/index.html && test -s dist/sdk.js && test -s dist/milk-cli.tgz \
+    && test -s dist/starters/pistes.json && test -s dist/starters/signal.json && test -s dist/starters/point-du-matin.json \
     && test -s apps/server/migrations/001_metadata.sql && test -s examples/registry/registry.json
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=6 \

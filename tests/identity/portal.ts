@@ -22,7 +22,6 @@ export function cookies(res: Response) {
 export async function portal(t: TestContext) {
   const pool = cluster(t);
   await migrate(pool);
-  const organizations = Boolean((await pool.query("SELECT to_regclass('milk.organizations') AS org")).rows[0].org);
   const options = { pool, publicOrigin: origin, secret: random(), bootstrapToken: random() };
 
   async function listen(signup: boolean, configured = true) {
@@ -30,6 +29,7 @@ export async function portal(t: TestContext) {
     process.env.GOOGLE_CLIENT_ID = configured ? clientId : "";
     process.env.GOOGLE_CLIENT_SECRET = configured ? random() : "";
     process.env.MILK_SIGNUP_ENABLED = String(signup);
+    for (const key of ["HOST", "PORT", "USER", "PASSWORD"]) delete process.env["MILK_SMTP_" + key];
     process.env.RESEND_API_KEY = configured ? random() : "";
     process.env.MILK_EMAIL_FROM = "invites@milk.example";
     process.env.MILK_EMAIL_ENDPOINT = "https://mail.example/emails";
@@ -57,5 +57,5 @@ export async function portal(t: TestContext) {
     assert.equal(response.status, 200);
     return cookies(response);
   }
-  return { request, bootstrap, listen, pool, organizations };
+  return { request, bootstrap, listen, pool };
 }

@@ -3,18 +3,18 @@ import type { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
-import { SlugSchema } from "../../../../packages/core/src/index.js";
+import { GoogleReturnSchema, routes } from "../../../../packages/core/src/index.js";
 import { digest, issue } from "../auth/credentials.js";
-import { attemptLimit, body, fail } from "../auth/http.js";
+import { attemptLimit, body, fail, requireBrowser } from "../auth/http.js";
 import type { IdentityOptions } from "./index.js";
 import { signIn } from "./session.js";
 
 const callback = "/api/auth/callback/google";
 const randomValue = z.string().regex(/^[\w-]{43}$/);
-const destination = z.string().refine(path => path === "/" || path === "/join" ||
-  (path.startsWith("/apps/") && SlugSchema.safeParse(path.slice(6).replace(/\/$/, "")).success));
-const start = z.strictObject({ returnTo: destination.default("/") });
-const flow = z.strictObject({ returnTo: destination, verifier: randomValue, nonce: randomValue });
+const flow = z.strictObject({
+  returnTo: GoogleReturnSchema, verifier: randomValue, nonce: randomValue,
+  invitationHash: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+});
 const profile = z.object({
   sub: z.string().min(1).max(255), email: z.email().max(254), email_verified: z.literal(true),
   name: z.string().max(256).optional(),
@@ -32,11 +32,12 @@ export function registerGoogle(app: Hono, options: IdentityOptions) {
   const keys = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
   const limit = attemptLimit();
 
-  app.post("/api/auth/google", async c => {
+  app.post(routes.google.path, async c => {
     c.header("Cache-Control", "no-store");
-    if (c.req.header("Origin") !== publicOrigin || c.req.header("Authorization") !== undefined) fail(403);
+    requireBrowser(c, publicOrigin);
     if (!clientId || !secret) fail(503);
-    const { returnTo } = await body(c, start);
+    const { returnTo = "/", invitation } = await body(c, routes.google.input);
+    const invitationHash = invitation && digest(invitation);
     const state = issue();
     const binding = issue();
     const nonce = issue();
@@ -53,7 +54,7 @@ export function registerGoogle(app: Hono, options: IdentityOptions) {
         WHERE identifier = 'milk-google' AND "expiresAt" <= now())
       INSERT INTO public.verification (id, identifier, value, "expiresAt")
       VALUES ($1, 'milk-google', $2, now() + interval '10 minutes')`,
-      [digest(state + binding), JSON.stringify({ verifier, nonce, returnTo })]).catch(() => fail(503));
+      [digest(state + binding), JSON.stringify({ verifier, nonce, returnTo, invitationHash })]).catch(() => fail(503));
     setCookie(c, cookie, binding, { ...attributes, maxAge: 600 });
     return c.json({ url: url.href });
   });
@@ -75,7 +76,7 @@ export function registerGoogle(app: Hono, options: IdentityOptions) {
           AND "expiresAt" > clock_timestamp() RETURNING value`, [digest(state + binding)]);
       if (!rows.length) return denied();
       setCookie(c, cookie, "", { ...attributes, maxAge: 0 });
-      const { verifier, nonce, returnTo } = flow.parse(JSON.parse(rows[0].value));
+      const { verifier, nonce, returnTo, invitationHash } = flow.parse(JSON.parse(rows[0].value));
       if (query.has("error") || query.getAll("code").length !== 1) return denied();
       const code = z.string().min(1).max(4096).parse(query.get("code"));
       const response = await fetch("https://oauth2.googleapis.com/token", {
@@ -93,9 +94,9 @@ export function registerGoogle(app: Hono, options: IdentityOptions) {
       });
       if (payload.nonce !== nonce || payload.aud !== clientId ||
         (payload.azp !== undefined && payload.azp !== clientId)) return denied();
-      const cookies = await signIn(options, profile.parse(payload), signup);
+      const { cookies, joined } = await signIn(options, profile.parse(payload), signup, invitationHash);
       for (const value of cookies) c.header("Set-Cookie", value, { append: true });
-      return c.redirect(returnTo);
+      return c.redirect(joined ? "/" : returnTo);
     } catch {
       return denied();
     }

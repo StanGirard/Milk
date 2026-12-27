@@ -19,7 +19,14 @@ test("switching a session isolates even the same app owner, admin and data actor
   await request(grant, "PUT", { role: "editor" }, 404);
   await request(path + "/audience", "PUT", { organization: true });
   await viewer.request(path, "GET", undefined, 404);
+  assert.equal((await viewer.request("organizations?app=notes")).destination, undefined);
   await viewer.request("invites/accept", "POST", { token: (await request("invites", "POST", {})).token });
+  await viewer.request("organizations/default/switch", "POST", {});
+  assert.equal((await viewer.request("organizations?app=notes")).destination, current);
+  await request(path + "/audience", "PUT", { organization: false });
+  assert.deepEqual(await viewer.request("organizations?app=notes"), await viewer.request("organizations?app=absent"));
+  await request(path + "/audience", "PUT", { organization: true });
+  await viewer.request("organizations/" + current + "/switch", "POST", {});
   const { url } = await viewer.request(path + "/frame", "POST", { revisionId });
   assert.equal((await app.request(url)).status, 200);
   assert.deepEqual(await viewer.request(path + "/runtime", "POST", runtime), { id: "read", ok: true, data: [] });
@@ -36,6 +43,10 @@ test("switching a session isolates even the same app owner, admin and data actor
   assert.equal(cli.status, 404);
 
   await request("organizations/default/switch", "POST", {});
+  const link = await request("organizations?app=notes");
+  assert.equal(link.destination, current);
+  assert.equal(link.current, "default");
+  await request("organizations?app=not.valid", "GET", undefined, 400);
   for (const list of ["apps", "admin/apps"]) assert.deepEqual(await request(list), { apps: [] });
   for (const suffix of ["", "/checkout", "/audit", "/audience", "/cover/" + revisionId, "/data/notes"]) {
     await request(path + suffix, "GET", undefined, 404);

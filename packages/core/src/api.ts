@@ -2,6 +2,9 @@ import { z } from "zod";
 import { jsonObject, record } from "./records.js";
 import { connectionAlias, connectorId, FilesSchema, identifier, ManifestSchema, SlugSchema, validateFiles, toolName } from "./project.js";
 import { PortRequestSchema, PortResponseSchema } from "./port.js";
+import {
+  AudienceSchema, MembershipsSchema, OrganizationNameSchema, OrganizationSchema, PortalOptionsSchema,
+} from "./organizations.js";
 
 const id = z.string().min(1);
 const name = z.string().min(1);
@@ -97,6 +100,12 @@ function route<
 }
 
 const login = z.strictObject({ email, password: z.string().min(1) });
+const organization = z.strictObject({ name: OrganizationNameSchema });
+const host = z.strictObject({ host: z.string().min(1).max(247) });
+const domain = host.extend({ verified: z.boolean(), target: name, challenge: name });
+const singleUseToken = z.string().regex(/^[\w-]{43}$/);
+export const GoogleReturnSchema = z.string().refine(path => path === "/" || path === "/join" ||
+  (path.startsWith("/apps/") && SlugSchema.safeParse(path.slice(6).replace(/\/$/, "")).success));
 const issued = z.strictObject({ token: id, expiresAt: time });
 const change = z.strictObject({ version });
 const discovery = z.strictObject({
@@ -108,6 +117,22 @@ const discovery = z.strictObject({
 });
 export const routes = {
   me: route("GET", "/api/me", empty, MeSchema),
+  context: route("GET", "/api/context", empty, z.strictObject({ user: ActorSchema, organization: OrganizationSchema })),
+  options: route("GET", "/api/options", empty, PortalOptionsSchema),
+  register: route("POST", "/api/register", login.extend({
+    name: OrganizationNameSchema.regex(/\p{L}/u).regex(/^[\p{L}\p{M}\p{Zs}.'’·\p{Pd}]+$/u),
+    email: email.max(254),
+    password: z.string().min(8).max(128),
+    organization: OrganizationNameSchema,
+  }), MeSchema),
+  google: route("POST", "/api/auth/google", z.strictObject({
+    returnTo: GoogleReturnSchema.optional(), invitation: singleUseToken.optional(),
+  }).refine(value => !value.invitation || value.returnTo === "/join"),
+    z.strictObject({ url: z.url({ protocol: /^https$/ }) })),
+  organizations: route("GET", "/api/organizations", empty, MembershipsSchema),
+  createOrganization: route("POST", "/api/organizations", organization, MembershipsSchema),
+  renameOrganization: route("PATCH", "/api/organizations/:id", organization, MembershipsSchema),
+  switchOrganization: route("POST", "/api/organizations/:id/switch", empty, MembershipsSchema),
   login: route("POST", "/api/login", login, MeSchema),
   join: route("POST", "/api/join", login.extend({ token: id, name }), MeSchema),
   changePassword: route("POST", "/api/password", z.strictObject({
@@ -115,8 +140,21 @@ export const routes = {
     newPassword: z.string().min(8).max(128),
   }).refine(({ currentPassword, newPassword }) =>
     currentPassword.normalize("NFKC") !== newPassword.normalize("NFKC")), OkSchema),
+  requestReset: route("POST", "/api/password/request", z.strictObject({
+    email: email.max(254).toLowerCase(),
+  }), OkSchema),
+  resetPassword: route("POST", "/api/password/reset", z.strictObject({
+    token: singleUseToken, newPassword: z.string().min(8).max(128),
+  }), OkSchema),
   logout: route("POST", "/api/logout", empty, OkSchema),
   invite: route("POST", "/api/invites", z.strictObject({ email: email.optional() }), issued),
+  pendingInvites: route("GET", "/api/invites", empty, z.strictObject({
+    invites: z.array(z.strictObject({ id, email: email.nullable(), createdAt: time, expiresAt: time, sent: z.boolean() })),
+  })),
+  revokeInvite: route("DELETE", "/api/invites/:id", empty, OkSchema),
+  acceptInvite: route("POST", "/api/invites/accept", z.strictObject({ token: id.max(256) }), MembershipsSchema),
+  emailInvite: route("POST", "/api/invites/email",
+    z.strictObject({ email: email.max(254).toLowerCase(), token: singleUseToken }), OkSchema),
   members: route("GET", "/api/members", empty, z.strictObject({ members: z.array(WorkspaceMemberSchema) })),
   setMember: route("PATCH", "/api/members/:userId", z.strictObject({
     isAdmin: z.boolean().optional(), disabled: z.boolean().optional(),
@@ -125,6 +163,15 @@ export const routes = {
   mintToken: route("POST", "/api/tokens", z.strictObject({ name }), issued.extend({ id })),
   revokeToken: route("DELETE", "/api/tokens/:tokenId", empty, OkSchema),
   apps: route("GET", "/api/apps", empty, z.strictObject({ apps: z.array(AppSummarySchema) })),
+  audience: route("GET", "/api/apps/:slug/audience", empty, AudienceSchema),
+  setAudience: route("PUT", "/api/apps/:slug/audience", AudienceSchema, AudienceSchema),
+  domains: route("GET", "/api/apps/:slug/domains", empty, z.strictObject({
+    domains: z.array(domain), managed: name.optional(), allowCustom: z.literal(false).optional(),
+    inactive: z.array(name).optional(),
+  })),
+  addDomain: route("POST", "/api/apps/:slug/domains", host, domain),
+  verifyDomain: route("POST", "/api/apps/:slug/domains/verify", host, domain),
+  removeDomain: route("DELETE", "/api/apps/:slug/domains", host, OkSchema),
   inventory: route("GET", "/api/admin/apps", empty, z.strictObject({ apps: z.array(InventoryItemSchema) })),
   detail: route("GET", "/api/apps/:slug", empty, AppDetailSchema),
   cover: route("GET", "/api/apps/:slug/cover/:revisionId", empty, z.instanceof(Uint8Array)),
@@ -134,6 +181,9 @@ export const routes = {
   }), OkSchema),
   remove: route("DELETE", "/api/apps/:slug/members/:userId", empty, OkSchema),
   deploy: route("POST", "/api/deploy", DeployInputSchema, DeployResultSchema),
+  starter: route("POST", "/api/starters", z.strictObject({
+    template: z.enum(["pistes", "point-du-matin", "signal"]), slug: SlugSchema,
+  }), DeployResultSchema),
   checkout: route("GET", "/api/apps/:slug/checkout", empty, CheckoutSchema),
   promote: route("POST", "/api/revisions/:revisionId/promote", change, DeployResultSchema),
   rollback: route("POST", "/api/revisions/:revisionId/rollback", change, DeployResultSchema),

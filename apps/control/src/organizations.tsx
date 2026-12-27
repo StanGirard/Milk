@@ -1,33 +1,28 @@
 import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from "react";
 import { Building2, Check, ChevronsUpDown, Pencil, Plus } from "lucide-react";
-import { z } from "zod";
+import { MembershipsSchema, PortalOptionsSchema, type Organization } from "../../../packages/core/src/index.js";
 import { expectOrganization, request, RequestError, useAction, useResource } from "./api.js";
 import { useLoad } from "./panels/api.js";
-import { Dialog, Failure, Loading } from "./ui.js";
-
-const options = z.object({
-  signup: z.boolean(), google: z.boolean(), email: z.boolean(), domains: z.boolean(),
-});
+import { appRoute } from "./routes.js";
+import { Brand, Dialog, Failure, Loading } from "./ui.js";
 
 export function useOptions() {
   const { data } = useResource<unknown>("/options");
-  return options.safeParse(data).data;
+  return PortalOptionsSchema.safeParse(data).data;
 }
 
-const organization = z.object({
-  id: z.string().regex(/^[a-zA-Z0-9_-]+$/),
-  name: z.string().trim().min(1),
-  isAdmin: z.boolean(),
-});
-const selection = z.object({
-  current: z.string(),
-  organizations: z.array(organization),
-}).transform(({ current, organizations }) => ({
+const selection = MembershipsSchema.transform(({ current, organizations, destination, loginProvider }) => ({
+  loginProvider,
   active: organizations.find((org) => org.id === current),
+  target: organizations.find((org) => org.id === destination && org.id !== current),
   organizations,
-})).refine(({ active }) => !!active);
+}));
 
-const Organizations = createContext<z.infer<typeof selection> | null>(null);
+const Organizations = createContext<ReturnType<typeof selection.parse> | null>(null);
+
+export function useLoginProvider() {
+  return useContext(Organizations)?.loginProvider;
+}
 
 export function useOrganization() {
   return useContext(Organizations)?.active;
@@ -36,7 +31,9 @@ export function useOrganization() {
 export function OrganizationScope({ children }: { children: ReactNode }) {
   const { data, error, retry } = useLoad(async (signal) => {
     try {
-      return selection.parse(await request("/organizations", "GET", {}, signal));
+      const link = appRoute(location.pathname.replace(/\/+$/, ""));
+      const path = "/organizations" + (link ? "?app=" + encodeURIComponent(link.slug) : "");
+      return selection.parse(await request(path, "GET", {}, signal));
     } catch (reason) {
       if (reason instanceof RequestError && reason.status === 404) return null;
       throw reason;
@@ -47,7 +44,30 @@ export function OrganizationScope({ children }: { children: ReactNode }) {
     return () => expectOrganization();
   }, [data]);
   if (data === undefined) return <Loading error={error} retry={retry} />;
+  if (data?.target && data.active) return <OpenLinkedApp active={data.active} target={data.target} />;
   return <Organizations.Provider value={data}>{children}</Organizations.Provider>;
+}
+
+function OpenLinkedApp({ active, target }: { active: Organization; target: Organization }) {
+  const { run, pending, error } = useAction();
+  return (
+    <main className="auth">
+      <Brand />
+      <h1>Changer d’organisation ?</h1>
+      <p>Cette application appartient à <strong>{target.name}</strong>.
+        Vous êtes dans <strong>{active.name}</strong>.</p>
+      <button className="button primary" disabled={pending} onClick={() => run(async () => {
+        const path = "/organizations/" + encodeURIComponent(target.id) + "/switch";
+        const switched = MembershipsSchema.parse(await request(path, "POST"));
+        if (switched.current !== target.id) throw new Error();
+        location.reload();
+      }, "L’accès a changé. Rechargez la page pour réessayer.")}>
+        Ouvrir dans {target.name}
+      </button>
+      <Failure error={error} />
+      <a className="text-link" href="/">Retour à mes applications</a>
+    </main>
+  );
 }
 
 export async function selectOrganization(path: string, body: object, method = "POST") {

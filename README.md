@@ -6,6 +6,12 @@ Un lundi, vous publiez un tableau de suivi. Le mardi, une collègue récupère l
 
 [Publier ma première application](docs/quickstart.md) · [Héberger Milk](docs/quickstart.md#héberger-milk) · [Travailler avec un agent](docs/agent.md)
 
+## Démarrer depuis le portail
+
+Sur une instance qui accepte les inscriptions, ouvrez **Créer mon organisation**. Une invitation vous permet aussi de rejoindre une équipe avec votre compte existant. Sélectionnez une organisation en haut de la page, puis un modèle dans **Mes applications**. Chaque copie est privée et possède ses propres données. Retrouvez son code dans **Studio → Code**.
+
+Le portail, Studio, le SDK et les outils d’exploitation font partie de la distribution MIT. Les mêmes fonctions sont disponibles sur une instance auto-hébergée. L’administrateur peut ouvrir les inscriptions, configurer [Google et les e-mails](docs/identity.md) et raccorder [des sous-domaines](docs/domains.md). Les services externes restent facultatifs.
+
 ## Développer en local
 
 Prévoyez Node.js 22.x dès 22.22 ou 24.x, npm et [Docker local avec Compose v2.24+](docs/development.md). Remplacez `https://milk.example.org` par l’origine de votre instance de confiance. Depuis le dossier parent, lancez votre première application sans jeton de publication.
@@ -36,7 +42,7 @@ milk deploy --dry-run --json
 milk deploy --json
 ```
 
-Ouvrez l’adresse indiquée dans `url`. **Vous seul avez accès à cette première version.** Dans **Studio → Accès**, choisissez les membres qui pourront utiliser l’application ou en proposer une nouvelle version.
+Ouvrez l’adresse indiquée dans `url`. **Vous seul avez accès à cette première version.** Dans **Studio → Accès**, choisissez les membres qui pourront utiliser l’application ou en proposer une nouvelle version. Pour donner accès à tous les membres actifs en une seule fois, activez **Toute l’organisation**. La session Milk suit le membre dans les applications auxquelles il a accès.
 
 ## Trois projets à reprendre
 
@@ -53,6 +59,7 @@ Les [trois exemples](docs/pilots.md) sont fournis en source. Pour composer votre
 Milk héberge des fichiers statiques et fournit l’identité, les tables PostgreSQL et les connexions personnelles facultatives via le [SDK navigateur](docs/sdk.md). Vous gardez votre éditeur, votre agent et la compilation sur votre machine. Le serveur n’exécute ni agent de programmation ni code serveur fourni par les applications.
 
 - **Créer et réviser** · [Guide et tests locaux](docs/quickstart.md) · [CLI](docs/cli.md) · [Studio](docs/studio.md)
+- **Administrer** · [Organisations](docs/organizations.md) · [Connexion et invitations](docs/identity.md) · [Domaines](docs/domains.md)
 - **Intégrer** · [Contrat](docs/contract.md) · [Données](docs/data.md) · [Connecteurs](docs/connections.md)
 - **Exploiter** · [Installation et sauvegardes](docs/operations.md) · [Vérification du serveur](docs/server.md) · [Dépendances et licences](docs/open-source.md)
 

@@ -6,7 +6,7 @@ const send = "/api/invites/email";
 const email = "recipient@milk.example";
 
 test("admin-only explicit invitation delivery, retry, revocation and replay", async t => {
-  const { request, bootstrap, listen, pool, organizations } = await portal(t);
+  const { request, bootstrap, listen, pool } = await portal(t);
   const outbound: Array<{ url: string; key: string | null; content: string; redirect?: string }> = [];
   let status = 503;
   t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
@@ -36,13 +36,6 @@ test("admin-only explicit invitation delivery, retry, revocation and replay", as
   assert.equal(member.status, 200);
   assert.equal((await request(send, invitation, cookies(member))).status, 403);
   assert.equal(outbound.length, 0);
-  if (!organizations) {
-    // The v1 schema cannot prove organization scope. Fail closed until migrated.
-    assert.equal((await request(send, invitation, admin)).status, 503);
-    assert.equal(outbound.length, 0);
-    return;
-  }
-
   const name = 'Atelier <img src=x> & "voisins"';
   await pool.query("UPDATE milk.organizations SET name=$1 WHERE id='default'", [name]);
   const expired = await issue({ email: "expired@milk.example" });

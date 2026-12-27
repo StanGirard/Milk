@@ -9,7 +9,7 @@ const callback = "/api/auth/callback/google";
 const email = "member@milk.example";
 
 test("Google code exchange, account isolation and portal session", async t => {
-  const { request, bootstrap, listen, pool, organizations } = await portal(t);
+  const { request, bootstrap, listen, pool } = await portal(t);
   const closed = await listen(false);
   const disabled = await listen(false, false);
   const { publicKey, privateKey } = await generateKeyPair("RS256");
@@ -35,13 +35,18 @@ test("Google code exchange, account isolation and portal session", async t => {
     return Response.json({ id_token, access_token: "unused", refresh_token: "unused" });
   });
 
-  async function begin(overrides: JWTPayload = {}, call = request, returnTo = "/apps/notes") {
-    const res = await call(start, { returnTo });
+  async function begin(overrides: JWTPayload = {}, call = request, returnTo = "/apps/notes", invitation?: string) {
+    const res = await call(start, { returnTo, invitation });
     assert.equal(res.status, 200);
     assert.match(res.headers.getSetCookie()[0], /HttpOnly/i);
     assert.match(res.headers.getSetCookie()[0], /Secure/i);
     assert.match(res.headers.getSetCookie()[0], /SameSite=Lax/i);
     const url = new URL((await res.json()).url);
+    if (invitation) {
+      assert.equal(url.href.includes(invitation), false);
+      assert.equal((await pool.query("SELECT 1 FROM public.verification WHERE position($1 in value)>0",
+        [invitation])).rowCount, 0);
+    }
     assert.equal(url.origin + url.pathname, "https://accounts.google.com/o/oauth2/v2/auth");
     const q = url.searchParams;
     assert.equal(q.get("redirect_uri"), origin + callback);
@@ -90,15 +95,6 @@ test("Google code exchange, account isolation and portal session", async t => {
   denied(await cancelled());
   assert.equal(exchanges, before);
 
-  if (!organizations) {
-    // Standalone v1 must roll back registration without the shared migration.
-    denied(await (await begin())());
-    assert.equal((await pool.query('SELECT 1 FROM public."user"')).rowCount, 1);
-    await pool.query(`INSERT INTO public."user" (id,name,email,"emailVerified") VALUES ('u','Member',$1,true)`, [email]);
-    await pool.query(`INSERT INTO public.account(id,"providerId","accountId","userId") VALUES ('a','google','subject','u')`);
-    await pool.query("INSERT INTO milk.workspace_members(user_id,is_admin) VALUES ('u',true)");
-  }
-
   const finish = await begin();
   const count = exchanges;
   denied(await finish(""));
@@ -115,26 +111,22 @@ test("Google code exchange, account isolation and portal session", async t => {
   const tokens = await pool.query(`SELECT "accessToken", "refreshToken", "idToken" FROM public.account
     WHERE "providerId" = 'google'`);
   assert.deepEqual(tokens.rows, [{ accessToken: null, refreshToken: null, idToken: null }]);
-  if (organizations) {
-    const result = await pool.query("SELECT organization_id FROM milk.workspace_members WHERE user_id=$1", [me.user.id]);
-    assert.equal(result.rowCount, 1);
-    assert.notEqual(result.rows[0].organization_id, "default");
-  }
+  const result = await pool.query("SELECT organization_id FROM milk.workspace_members WHERE user_id=$1", [me.user.id]);
+  assert.equal(result.rowCount, 1);
+  assert.notEqual(result.rows[0].organization_id, "default");
   const again = await (await begin({}, closed, "/join"))();
   assert.equal(again.headers.get("location"), "/join");
   assert.equal((await pool.query("SELECT 1 FROM milk.workspace_members")).rowCount, 2);
-  if (organizations) {
-    const invite = await request("/api/invites", { email }, ownerCookie);
-    assert.equal(invite.status, 200);
-    const { token } = await invite.json();
-    const accepted = await request("/api/invites/accept", { token }, cookies(again));
-    assert.equal(accepted.status, 200);
-    const list = await accepted.json();
-    assert.equal(list.current, "default");
-    assert.equal(list.organizations.length, 2);
-    assert.equal((await (await request("/api/me", undefined, cookies(again))).json()).isAdmin, false);
-    assert.equal((await (await request("/api/me", undefined, cookie)).json()).isAdmin, true);
-  }
+  const existing = await request("/api/invites", { email }, ownerCookie);
+  assert.equal(existing.status, 200);
+  const { token: existingToken } = await existing.json();
+  const accepted = await request("/api/invites/accept", { token: existingToken }, cookies(again));
+  assert.equal(accepted.status, 200);
+  const list = await accepted.json();
+  assert.equal(list.current, "default");
+  assert.equal(list.organizations.length, 2);
+  assert.equal((await (await request("/api/me", undefined, cookies(again))).json()).isAdmin, false);
+  assert.equal((await (await request("/api/me", undefined, cookie)).json()).isAdmin, true);
   // A Workspace rename preserves grants even on a closed instance. A collision
   // must not change either account, and a new subject cannot inherit the email.
   const updated = "renamed@milk.example";
@@ -146,6 +138,22 @@ test("Google code exchange, account isolation and portal session", async t => {
   denied(await (await begin({ sub: "another", email: updated }))());
   assert.deepEqual(await currentUser(), { ...me.user, email: updated });
   assert.equal((await (await request("/api/me", undefined, ownerCookie)).json()).user.email, owner);
+  const guest = { sub: "invited", email: "guest@milk.example" };
+  const invite = await request("/api/invites", { email: guest.email }, ownerCookie);
+  const { token } = await invite.json();
+  assert.equal((await request(start, { returnTo: "/", invitation: token })).status, 400);
+  denied(await (await begin({ sub: "mismatch", email: "wrong@milk.example" }, closed, "/join", token))());
+  const welcomed = await (await begin(guest, closed, "/join", token))();
+  assert.equal(welcomed.headers.get("location"), "/");
+  const guestCookie = cookies(welcomed);
+  const session = await (await request("/api/me", undefined, guestCookie)).json();
+  assert.equal(session.user.email, guest.email);
+  assert.equal(session.isAdmin, false);
+  const membership = await (await request("/api/organizations", undefined, guestCookie)).json();
+  assert.equal(membership.current, "default");
+  assert.equal(membership.loginProvider, "google");
+  assert.equal(membership.organizations.length, 1);
+  assert.equal((await request("/api/invites/accept", { token }, guestCookie)).status, 403);
   await pool.query("UPDATE milk.workspace_members SET disabled=true WHERE user_id=$1", [me.user.id]);
   denied(await (await begin())());
   assert.equal((await pool.query('SELECT email FROM public."user" WHERE id=$1', [me.user.id])).rows[0].email, updated);

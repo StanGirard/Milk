@@ -51,6 +51,7 @@ test("v1 upgrade preserves records, legacy inserts and organization-specific key
     INSERT INTO milk.user_connections VALUES ('u','legacy','another');
     INSERT INTO milk.app_domains(host,app_id,challenge) VALUES ('app.example.org','a','proof');
   `);
+  setting(t, "MILK_ORGANIZATION_NAME", "x".repeat(130));
   await migrate(pool);
   for (const table of ["workspace_members","invites","cli_tokens","apps","connectors","user_connections"]) {
     const rows = await pool.query(`SELECT 1 FROM milk.${table} WHERE organization_id='default'`);
@@ -136,6 +137,13 @@ test("session switches isolate roles, invitations, administration and deployment
   const { session: alice, data } = await bootstrap();
   const id = data.user.id;
   const orgs = "/api/organizations";
+  const legacy = "Previously accepted\n" + "x".repeat(130);
+  await pool.query("UPDATE milk.organizations SET name=$1 WHERE id='default'", [legacy]);
+  await migrate(pool);
+  assert.equal((await call(orgs, alice)).data.organizations[0].name, "Mon organisation");
+  assert.equal((await call("/api/context", alice)).data.organization.name, "Mon organisation");
+  assert.equal((await pool.query("SELECT name FROM milk.organizations WHERE id='default'")).rows[0].name, legacy);
+  await call(orgs + "/default", alice, { name: "Team" }, 200, "PATCH");
   const current = async (session: Headers) => (await call(orgs, session)).data.current;
   const mint = async (session: Headers) => (await call("/api/tokens", session, { name: "Build" })).data;
   const bearer = (token: string) => ({ authorization: "Bearer " + token });
@@ -174,10 +182,26 @@ test("session switches isolate roles, invitations, administration and deployment
   assert.equal((await call("/role", bearer(second.token))).data, null);
 
   const email = "bob@example.org";
+  const pending = "/api/invites";
+  const firstLink = await invite(alice, email);
+  const invitations = (await call(pending, alice)).data.invites;
+  assert.equal(invitations.length, 1);
+  assert.equal(invitations[0].email, email);
+  assert.equal(invitations[0].sent, false);
+  assert.equal(JSON.stringify(invitations).includes(firstLink), false);
+  assert.deepEqual((await call(pending, other)).data.invites, []);
+  const revoke = pending + "/" + invitations[0].id;
+  await call(revoke, other, {}, 404, "DELETE");
+  await call(revoke, alice, {}, 200, "DELETE");
+  await call(revoke, alice, {}, 404, "DELETE");
+  await call("/api/join", {}, { token: firstLink, name: "Bob", email, password: random() }, 401);
   const token = await invite(alice, email);
   const password = random();
   const bob = await call("/api/join", {}, { token, name: "Bob", email, password });
   const bobId = bob.data.user.id;
+  assert.deepEqual((await call(pending, alice)).data.invites, []);
+  await call(pending, bob.session, undefined, 403);
+  await call(revoke, bob.session, {}, 403, "DELETE");
   assert.equal(await current(bob.session), design);
   await call(orgs + "/default/switch", bob.session, {}, 404);
   await call(orgs + "/" + design, bob.session, { name: "Wrong" }, 403, "PATCH");

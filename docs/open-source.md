@@ -26,6 +26,7 @@ Les sources sont indiquées par dépôt GitHub. Les versions exactes figurent da
 | --- | --- | --- | --- |
 | Hono, @hono/node-server | Yusuke Wada · `honojs/hono`, `honojs/node-server` | MIT | Serveur HTTP |
 | Better Auth | Bereket Engida · `better-auth/better-auth` | MIT | Comptes et sessions |
+| Nodemailer | Andris Reinman et contributeurs · `nodemailer/nodemailer` | MIT-0 | Serveur, envoi SMTP chiffré |
 | pg | Brian Carlson · `brianc/node-postgres` | MIT | Serveur, PostgreSQL |
 | jose | Filip Skokan · `panva/jose` | MIT | Serveur, jetons et chiffrement |
 | Ajv | Evgeny Poberezkin · `ajv-validator/ajv` | MIT | Serveur, validation des connecteurs |

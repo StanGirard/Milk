@@ -1,14 +1,11 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { z } from "zod";
+import { routes } from "../../../../packages/core/src/index.js";
 import { digest } from "../auth/credentials.js";
 import { attemptLimit, body, fail } from "../auth/http.js";
-import { MetadataStore } from "../base/index.js";
+import { displayOrganizationName, MetadataStore } from "../base/index.js";
 import type { IdentityOptions } from "./index.js";
-
-const request = z.strictObject({
-  email: z.email().max(254).toLowerCase(), token: z.string().regex(/^[\w-]{43}$/),
-});
+import { delivery } from "./delivery.js";
 
 function escapeHtml(value: string) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
@@ -27,21 +24,18 @@ function message(name: string, link: string) {
 }
 
 export function registerMail(app: Hono, { pool, publicOrigin, requireAdmin }: IdentityOptions) {
-  const key = process.env.RESEND_API_KEY?.trim();
-  const from = process.env.MILK_EMAIL_FROM?.trim();
-  const endpoint = URL.parse(process.env.MILK_EMAIL_ENDPOINT ?? "https://api.resend.com/emails");
+  const send = delivery(process.env);
   const store = new MetadataStore(pool);
   const limitSender = attemptLimit();
   const limitRecipient = attemptLimit();
 
-  app.post("/api/invites/email", async c => {
+  app.post(routes.emailInvite.path, async c => {
     c.header("Cache-Control", "no-store");
     const admin = await requireAdmin(c);
-    const org = (c.var as { milkOrganizationId?: string }).milkOrganizationId ?? "default";
+    const org = c.get("milkOrganizationId");
     if (!org) fail(403);
-    if (!key || !from || /[\r\n]/.test(from) || endpoint?.protocol !== "https:" ||
-        endpoint.username || endpoint.password || endpoint.hash) fail(503);
-    const { token, email } = await body(c, request);
+    if (!send) fail(503);
+    const { token, email } = await body(c, routes.emailInvite.input);
     limitSender(admin.id);
     const hash = digest(token);
     const id = "milk-invite-" + hash;
@@ -65,15 +59,7 @@ export function registerMail(app: Hono, { pool, publicOrigin, requireAdmin }: Id
       if (!claimed.rowCount) return;
       limitRecipient(email);
       const link = publicOrigin + "/join#token=" + encodeURIComponent(token);
-      const response = await fetch(endpoint, {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
-        headers: {
-          Authorization: "Bearer " + key, "Content-Type": "application/json", "Idempotency-Key": id,
-        },
-        body: JSON.stringify({ from, to: [email], ...message(rows[0].name, link) }),
-      });
-      await response.body?.cancel();
-      if (!response.ok) fail(503);
+      await send({ to: email, id, ...message(displayOrganizationName(rows[0].name), link) });
     }).catch(error => {
       if (error instanceof HTTPException) throw error;
       fail(503);

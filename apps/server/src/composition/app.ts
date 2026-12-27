@@ -10,6 +10,7 @@ import { ConnectionError, registerConnections } from "../connections/index.js";
 import { DataError, provisionDatabase, type DataService } from "../data/index.js";
 import { registerDomains } from "../domains/index.js";
 import type { DomainResolver } from "../domains/dns.js";
+import { registerIdentity } from "../identity/index.js";
 import { registerPublisher } from "../publisher/index.js";
 import { registerRuntime } from "../runtime/index.js";
 import { mime } from "../runtime/static.js";
@@ -58,7 +59,7 @@ function portalPath(path: string) {
 export function compose(config: Config, pool: Pool, data: DataService, resolver?: DomainResolver) {
   const { publicOrigin, secret, bootstrapToken, crispyUrl } = config;
   const host = new URL(publicOrigin).host;
-  const { options, previousHost, target } = settings(process.env, publicOrigin);
+  const { options, previousHost, target, targets, appDomain } = settings(process.env, publicOrigin);
   const app = new Hono();
   app.onError(error => {
     if (error instanceof HTTPException && error.res) return error.getResponse();
@@ -146,10 +147,11 @@ export function compose(config: Config, pool: Pool, data: DataService, resolver?
   });
 
   const { requireActor, requireAdmin } = registerAuth(app, { pool, publicOrigin, secret, bootstrapToken });
-  // When ../identity/index.js lands, import registerIdentity and call it here
-  // with (app, { pool, publicOrigin, secret, requireActor, requireAdmin }).
-  app.get("/api/options", c => c.json(options));
-  const domainDestination = registerDomains(app, { pool, requireActor, publicOrigin, previousHost, target, resolver });
+  registerIdentity(app, { pool, publicOrigin, secret, requireActor, requireAdmin });
+  app.get(routes.options.path, c => c.json(options));
+  const domainDestination = registerDomains(app, {
+    pool, requireActor, publicOrigin, previousHost, target, targets, appDomain, resolver,
+  });
   const connections = registerConnections(app, { pool, secret, requireActor, requireAdmin, crispyUrl });
   registerPublisher(app, {
     pool, publicOrigin, requireActor, requireAdmin, provisionDatabase, connectionStatus: connections.status,

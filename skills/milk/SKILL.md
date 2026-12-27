@@ -15,6 +15,8 @@ Respecte la demande et les autorisations déjà données. Une modification local
 
 Pour récupérer ou publier des sources, réutilise la connexion CLI de l’origine visée. Si elle manque, laisse la personne exécuter `milk login https://milk.example.org` dans son terminal avec un jeton dédié saisi à l’invite masquée. Remplace l’origine par celle de son instance.
 
+Avec Milk 1.1, vérifie l’organisation cible avec `milk whoami --json` et les applications accessibles avec `milk apps --json`. Un jeton garde son organisation quand on change d’équipe dans le navigateur. Si la publication est demandée, `milk create signal carnet --json` crée immédiatement une version privée et renvoie sa commande de récupération. Les autres modèles sont `pistes` et `point-du-matin`. Pour le partage, `milk access --json` indique l’accès de l’organisation. Sur demande du propriétaire, `milk access organization --json` ou `milk access private --json` modifie cet accès sans toucher aux droits individuels.
+
 ## Construire localement
 
 Lis les consignes du projet et son éventuel `DESIGN.md`. Pars du geste principal, par exemple comparer deux affiches côte à côte. Crée une interface originale lisible au toucher et au clavier. Pour un nouveau projet, la variante `milk init carnet --registry https://milk.example.org` configure les blocs shadcn publics de `/registry/`. Vérifie tout code tiers avant utilisation.

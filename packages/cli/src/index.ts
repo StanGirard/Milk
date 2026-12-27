@@ -6,10 +6,10 @@ import { dev, stop } from "./dev.js";
 import { CliError, fail } from "./errors.js";
 import { init } from "./init.js";
 import { types } from "./project.js";
-import { activate, checkout, deploy, link } from "./workflow.js";
+import { access, activate, checkout, create, deploy, link, listApps, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
-const cli = new Command().name("milk").version("1.0.0").description("Author and publish private Milk apps")
+const cli = new Command().name("milk").version("1.1.0").description("Author and publish private Milk apps")
   .option("--json", "print a single JSON result").exitOverride()
   .configureOutput({ writeErr: () => {} });
 
@@ -28,6 +28,14 @@ cli.command("login <origin>").description("Verify and store a dedicated CLI toke
   .action((origin, options) => run(login(origin, !!options.tokenStdin)));
 cli.command("link <origin>").description("Pin the server for a new project")
   .action(origin => run(link(origin)));
+cli.command("whoami").description("Show the signed-in user and the organization pinned to this token")
+  .action(() => run(whoami()));
+cli.command("apps").description("List apps available to this token in the current organization")
+  .action(() => run(listApps()));
+cli.command("create <template> <slug>").description("Publish a new private copy of pistes, signal or point-du-matin")
+  .action((template, slug) => run(create(template, slug)));
+cli.command("access [mode]").description("Show or change organization access (private or organization). Individual grants stay active")
+  .action(mode => run(access(mode)));
 cli.command("types").description("Generate milk/client.ts from the current schema")
   .action(() => run(types()));
 cli.command("deploy").description("Create a private app or propose a revision")

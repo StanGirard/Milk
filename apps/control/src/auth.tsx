@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { request, useAction } from "./api.js";
+import { Recovery } from "./recovery.js";
 import { Cover } from "./art.js";
 import { Brand, Failure } from "./ui.js";
 import { MeSchema, type Me } from "../../../packages/core/src/index.js";
@@ -17,9 +18,10 @@ export function Auth({ invitation, signedIn, onSuccess }: AuthProps) {
   const joining = invitation !== undefined;
   const options = useOptions();
   const organization = useOrganization();
-  const [alternate, setAlternate] = useState(false);
+  const [alternate, setAlternate] = useState(() => /^\/register\/?$/.test(location.pathname));
   const register = !joining && alternate && options?.signup;
   const create = joining ? !alternate : register;
+  const [forgot, setForgot] = useState(false);
   const [visible, setVisible] = useState(false);
   const { pending, error, run, clearError } = useAction();
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -41,6 +43,7 @@ export function Auth({ invitation, signedIn, onSuccess }: AuthProps) {
     );
   }
 
+  if (forgot) return <Recovery back={() => setForgot(false)} />;
   return (
     <main className="auth">
       <Brand />
@@ -83,7 +86,7 @@ export function Auth({ invitation, signedIn, onSuccess }: AuthProps) {
         </>
       ) : (
         <form onSubmit={submit}>
-          {options?.google && !register && (
+          {options?.google && (
             <>
               <button type="button" className="button" disabled={pending}
                 onClick={() => run(() => googleSignIn(invitation), "Connexion Google indisponible. Réessayez.")}>
@@ -133,6 +136,10 @@ export function Auth({ invitation, signedIn, onSuccess }: AuthProps) {
           <button disabled={pending} className="button primary">
             {pending ? "Un instant…" : register ? "Créer mon organisation" : joining && create ? "Créer mon compte" : "Se connecter"} <ArrowRight />
           </button>
+          {!create && options?.email && (
+            <button type="button" className="text-link forgot" disabled={pending}
+              onClick={() => { clearError(); setForgot(true); }}>Mot de passe oublié ?</button>
+          )}
         </form>
       )}
       <Failure error={error} />

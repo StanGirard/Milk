@@ -97,7 +97,8 @@ function rejectToken(files: Files, token: string) {
   }
 }
 
-type Endpoint = "detail" | "me" | "deploy" | "checkout" | "promote" | "rollback";
+type Endpoint = "detail" | "me" | "deploy" | "checkout" | "promote" | "rollback" |
+  "context" | "apps" | "audience" | "setAudience" | "starter";
 export async function request<K extends Endpoint>(
   origin: string, operation: K, input: Input<K>, id = "", token = tokenFor(origin),
 ): Promise<Output<K>> {
@@ -145,7 +146,7 @@ export async function request<K extends Endpoint>(
     }
     // z.httpUrl excludes loopback. For deployment results record() also
     // requires an exact match to our trusted origin and revision path.
-    const schema = operation === "deploy" || operation === "promote" || operation === "rollback"
+    const schema = operation === "deploy" || operation === "starter" || operation === "promote" || operation === "rollback"
       ? routes.deploy.output.extend({ url: z.url({ protocol: /^https?$/ }) })
       : route.output;
     const result = schema.safeParse(data);
