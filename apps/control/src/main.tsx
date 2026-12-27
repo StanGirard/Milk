@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChevronDown, KeyRound, LayoutGrid, LogOut, Plug, Ticket, Users } from "lucide-react";
+import { OrganizationScope, OrganizationSwitcher } from "./organizations.js";
 import { PasswordDialog } from "./account.js";
 import { Auth } from "./auth.js";
 import { appRoute } from "./routes.js";
@@ -120,6 +121,7 @@ function Header({ user, isAdmin }: { user: Actor; isAdmin: boolean }) {
             </a>
           )}
         </nav>
+        <OrganizationSwitcher />
         <Account user={user} isAdmin={isAdmin} />
       </div>
     </header>
@@ -160,6 +162,12 @@ function Portal({ invitation }: { invitation?: string }) {
     );
   }
   if (path === "/login") return null;
+  const workspace = <Workspace user={user} isAdmin={isAdmin} />;
+  if (path === "/members" && !isAdmin) return workspace;
+  return <OrganizationScope>{workspace}</OrganizationScope>;
+}
+
+function Workspace({ user, isAdmin }: { user: Actor; isAdmin: boolean }) {
   const props = { user, isAdmin, navigate, refresh: () => location.reload() };
   const route = appRoute(path);
   if (route?.panel === "player") {

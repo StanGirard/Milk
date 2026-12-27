@@ -2,7 +2,17 @@ import { useEffect, useState } from "react";
 
 export const sessionEvents = new EventTarget();
 
-class RequestError extends Error {
+// One document represents one selection. Only the server can switch it.
+let expectedOrganization: string | undefined;
+export function expectOrganization(id?: string) {
+  expectedOrganization = id;
+}
+
+export function organizationHeaders(): Record<string, string> {
+  return expectedOrganization ? { "X-Milk-Organization": expectedOrganization } : {};
+}
+
+export class RequestError extends Error {
   constructor(public status: number, public code?: string) {
     super();
   }
@@ -20,15 +30,18 @@ export async function request<T = { ok: true }>(
     cache: "no-store",
     mode: "same-origin",
     redirect: "error",
+    headers: {
+      ...organizationHeaders(),
+      ...(method === "GET" ? {} : { "Content-Type": "application/json" }),
+    },
     ...(method === "GET"
       ? {}
       : {
-          headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         }),
   });
   if (!response.ok) {
-    if (response.status === 401 && !["/login", "/join", "/me"].includes(path)) {
+    if (response.status === 401 && !signal?.aborted && !["/login", "/join", "/me", "/register", "/auth/google", "/options"].includes(path)) {
       sessionEvents.dispatchEvent(new Event("expired"));
     }
     if (path === "/password" && response.status === 400) {

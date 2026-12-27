@@ -8,7 +8,7 @@ import {
   type Operation,
   type Output,
 } from "../../../../packages/core/src/index.js";
-import { sessionEvents } from "../api.js";
+import { organizationHeaders, sessionEvents } from "../api.js";
 
 // Local Milk also serves HTTP on localhost, which z.httpUrl() excludes.
 // These links must belong to the current control origin in all environments.
@@ -68,10 +68,13 @@ export async function call<K extends Operation>(
     cache: "no-store",
     mode: "same-origin",
     redirect: "error",
+    headers: {
+      ...organizationHeaders(),
+      ...(route.method === "GET" ? {} : { "Content-Type": "application/json", ...headers }),
+    },
     ...(route.method === "GET"
       ? {}
       : {
-          headers: { "Content-Type": "application/json", ...headers },
           body: JSON.stringify(parsed.data),
         }),
   });
