@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { z } from "zod";
+import { routes } from "../../../../packages/core/src/index.js";
 import { request, useAction } from "../api.js";
 import { CopyLine, Failure, Loading } from "../ui.js";
 import { useLoad } from "./api.js";
@@ -9,16 +10,16 @@ import "./domains.css";
 const hostname = z.string().max(247).regex(
   /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}(?:[a-z]{2,63}|xn--[a-z0-9-]+)$/i,
 );
-const domain = z.object({
-  host: hostname, target: z.string().min(1), challenge: z.string().min(1), verified: z.boolean(),
-});
-const list = z.object({ domains: z.array(domain) });
+const domain = routes.addDomain.output.extend({ host: hostname });
+const list = routes.domains.output.extend({ domains: z.array(domain) });
 type Domain = z.infer<typeof domain>;
 
 function Records({ host, target, challenge }: Domain) {
   return (
     <div className="dns">
       <p>Ajoutez ces deux enregistrements chez votre fournisseur DNS. La propagation peut prendre plusieurs heures.</p>
+      <p>Demandez à la personne qui héberge Milk de relier ce nom au serveur et d’activer son certificat HTTPS.
+        Si le DNS reste en attente plus de 24 heures, une autre application pourra réserver ce nom.</p>
       <div>
         <strong>TXT</strong>
         <small>Nom</small><CopyLine label="le nom TXT" value={"_milk." + host} />
@@ -105,7 +106,13 @@ export function Domains({ slug }: { slug: string }) {
         d’accès restent obligatoires. L’application ne devient pas publique.</p>
       {!data ? <Loading error={error} retry={retry} /> : (
         <div className="stack">
-          <form className="row flow domain-form" onSubmit={submit}>
+          {data.managed && (
+            <div className="sheet">
+              <strong>Adresse Milk</strong>
+              <CopyLine value={"https://" + data.managed} label="l’adresse Milk" />
+            </div>
+          )}
+          {data.allowCustom !== false && <form className="row flow domain-form" onSubmit={submit}>
             <label>Sous-domaine
               <input name="host" placeholder="outil.exemple.fr" required maxLength={247}
                 autoCapitalize="none" spellCheck={false} autoComplete="off"
@@ -116,10 +123,11 @@ export function Domains({ slug }: { slug: string }) {
                 }} />
             </label>
             <button className="button primary" disabled={add.pending}>Ajouter</button>
-          </form>
+          </form>}
           <Failure error={add.error} />
           {notice && <small role="status">{notice}</small>}
-          {!data.domains.length && <div className="sheet">Aucun domaine personnalisé pour cette application.</div>}
+          {data.allowCustom !== false && !data.domains.length &&
+            <div className="sheet">Aucun domaine personnalisé pour cette application.</div>}
           {data.domains.map((item) => <Alias key={item.host} item={item} path={path} refresh={refresh} />)}
         </div>
       )}

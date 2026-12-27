@@ -155,7 +155,9 @@ export const routes = {
   apps: route("GET", "/api/apps", empty, z.strictObject({ apps: z.array(AppSummarySchema) })),
   audience: route("GET", "/api/apps/:slug/audience", empty, AudienceSchema),
   setAudience: route("PUT", "/api/apps/:slug/audience", AudienceSchema, AudienceSchema),
-  domains: route("GET", "/api/apps/:slug/domains", empty, z.strictObject({ domains: z.array(domain) })),
+  domains: route("GET", "/api/apps/:slug/domains", empty, z.strictObject({
+    domains: z.array(domain), managed: name.optional(), allowCustom: z.literal(false).optional(),
+  })),
   addDomain: route("POST", "/api/apps/:slug/domains", host, domain),
   verifyDomain: route("POST", "/api/apps/:slug/domains/verify", host, domain),
   removeDomain: route("DELETE", "/api/apps/:slug/domains", host, OkSchema),
