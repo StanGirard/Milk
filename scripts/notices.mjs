@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inventory } from "./licenses.mjs";
+import { contributes, inventory } from "./licenses.mjs";
 
 // Resolve legal files from the checkout even when packaging a staged CLI.
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -13,10 +13,12 @@ const lock = json("package-lock.json");
 // ISC metadata alone doesn't cover the Feather MIT notice in its LICENSE.
 const react = "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93";
 const reviewed = new Map([
+  ["@fontsource/bagel-fat-one", "3c0c7ba68ec39dba0f2e811cbca3d420c167ef9001c5931ed8e870b53ba5b744"],
   ["Milk", "f962c016d902821dba1ef82df0db0b94168ae65b042b23235de029268a6b6eb9"],
   ["commander", "04512a63dce4d2d506ad612dc0bd7681ccf6e3655f7b6eaef7dfac8323d1ec0b"],
   ["lucide-react", "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57"],
   ["react", react], ["react-dom", react], ["scheduler", react],
+  ["three", "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc"],
   ["tar", "8a1af140fdfbf5afd3df27f7e662f989c5b963a300020dfafce42033cae9e004"],
   ["yaml", "5bba27375d93e9119f76c1015f7672cf9ad5f70952296e0842fb2243d6376869"],
   ["zod", "3f1189b28e3866e0d979968d466b78f813f76827cfdca1fbb124cc0a5c8841f8"],
@@ -70,7 +72,7 @@ export const portalNotices = {
   renderChunk: {
     order: "post",
     handler(code, { modules }) {
-      const ids = Object.keys(modules).filter(id => modules[id].renderedLength);
+      const ids = Object.keys(modules).filter(id => contributes(id, modules[id]));
       return code + "\n" + notices(ids, "portal");
     },
   },

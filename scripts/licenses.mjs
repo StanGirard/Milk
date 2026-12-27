@@ -6,6 +6,9 @@ import { build as vite } from "vite";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
+// Fonts reach the portal through a stylesheet, which renders no script.
+export const contributes = (id, module) => module.renderedLength > 0 || id.includes("/node_modules/@fontsource/");
+
 // Match the browser and CLI builds without writing to dist. Count only modules
 // that contribute output, not every file visited before tree shaking.
 export async function bundles() {
@@ -34,7 +37,7 @@ export async function bundles() {
   for (const chunk of portal.output) {
     if (chunk.type !== "chunk") continue;
     for (const [id, module] of Object.entries(chunk.modules)) {
-      if (module.renderedLength) add(relative(root, id.replace(/^\0/, "")), "portal");
+      if (contributes(id, module)) add(relative(root, id.replace(/^\0/, "")), "portal");
     }
   }
   return paths;
