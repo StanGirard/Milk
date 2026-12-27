@@ -7,6 +7,7 @@ import {
 import { checkPlayer, fail, selectRevision, type Scope } from "./access.js";
 import { registerAssets } from "./assets.js";
 import { organization } from "./organization.js";
+import { recordProblem, registerProblems } from "./problems.js";
 import { registerStatic } from "./static.js";
 
 export type RuntimeDeps = {
@@ -56,13 +57,24 @@ async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest:
       if (!entries || !Object.hasOwn(entries, alias) || !entries[alias].allow.includes(tool)) return denied;
       return { data: await deps.connections.call({ ...scope, call: request.args }) };
     }
+    case "app.report":
+      await recordProblem(deps.pool, scope, request.args);
+      return { data: null };
   }
+}
+
+// A rejected call usually means a wrong table, column or tool name in the
+// app's code. Describe it from the validated request, never from upstream text.
+function rejection(request: PortRequest, code: string) {
+  if (request.op === "db.query") return `Database ${request.args.action} on "${request.args.table}" rejected: ${code}`;
+  if (request.op === "connections.call") return `Connector call ${request.args.alias}.${request.args.tool} rejected: ${code}`;
 }
 
 export function registerRuntime(app: Hono, deps: RuntimeDeps) {
   const origin = new URL(deps.publicOrigin).origin;
   const frameURL = registerAssets(app, deps.pool, origin, deps.secret);
   registerStatic(app);
+  registerProblems(app, deps.pool, deps.requireActor);
   app.post(routes.frame.path, async c => {
     c.header("Cache-Control", "private, no-store");
     const actor = await deps.requireActor(c);
@@ -83,13 +95,21 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
     const selected = await selectRevision(deps.pool, c.req.param("slug"), actor.id, organization(c), revisionId);
     checkPlayer(c, selected);
     const { id } = request;
+    async function reject(error: { code: string; message: string }) {
+      const message = rejection(request, error.code);
+      // Diagnostics must never change the answer the app receives.
+      if (message) await recordProblem(deps.pool, selected.scope, { message }).catch(() => {});
+      return c.json({ id, ok: false, error });
+    }
     try {
       const result = await dispatch(deps, actor, selected.scope, selected.manifest, request);
-      if ("error" in result) return c.json({ id, ok: false, error: result.error });
+      if ("error" in result) return await reject(result.error);
       const response = PortResponseSchema.parse({ id, ok: true, data: result.data });
       return c.json(response);
     } catch (error) {
-      return c.json({ id, ok: false, error: serviceFailure(error).error });
+      const failure = serviceFailure(error);
+      if (failure.status === 400) return reject(failure.error);
+      return c.json({ id, ok: false, error: failure.error });
     }
   });
 

@@ -101,6 +101,7 @@ Never return stored token hashes or encrypted credentials.
 |frame|POST /apps/:slug/frame|{revisionId}|{url}|
 |audit|GET /apps/:slug/audit|{}|{events:AuditEvent[]}|
 |data|GET /apps/:slug/data/:table|{}|{rows:object[]}|
+|problems|GET /apps/:slug/problems|{}|{problems:Problem[]}, live revision and open previews|
 |runtime|POST /apps/:slug/runtime|{revisionId,request:PortRequest}|PortResponse|
 
 Actor {id,name,email}. WorkspaceMember extends Actor with isAdmin,disabled
@@ -245,6 +246,8 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
   PK (organization_id,user_id,connector).
   Ciphertext is a text envelope including encryption parameters.
 - audit(id,actor_id,app_id,action,details,created_at) JSON details, no secrets.
+- app_problems(app_id,revision_id,message,file,line,count,last_seen_at)
+  PK (revision_id,message,file,line).
 
 ## Runtime port
 
@@ -258,6 +261,13 @@ PortRequest {id:string,op,args} is discriminated by op.
   columns?:string,values?:object or object[],filters?:Array<{column:string,value:unknown}>}
   and returns rows.
 - connections.call takes ConnectionCall {alias,tool,input:object} and returns JSON.
+- app.report takes ProblemReport {message,file?,line?} and returns null. The
+  SDK sends it for uncaught errors, unhandled rejections, missing files and
+  sandbox violations, at most 10 distinct problems per page load.
+
+The server also records database and connector calls it rejects as invalid.
+Problems are grouped by revision, with 20 distinct entries at most, and
+carry no user identity. Text can quote app data, so only editors read it.
 
 Each port field `input`, `values`, `filters` and response `data` is limited to
 10 MiB of compact UTF-8 JSON. Shared objects are allowed and count once per
