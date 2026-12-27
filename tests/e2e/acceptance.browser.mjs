@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { expect } from "@playwright/test";
 import { chromium } from "playwright";
+import { consoleGuard } from "./console.ts";
 import { installation } from "../composition/installation.mjs";
 import { button, confirm, grant, joinWorkspace, link } from "./clients.mjs";
 
@@ -18,6 +19,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     const site = {
       ...await installation(t),
       secrets,
+      guard: consoleGuard(secrets),
       check(text) {
         assert.ok(!secrets.some(value => text.includes(value)), "credential exposed");
       },
@@ -228,7 +230,8 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       await expect(link(studio, "Ouvrir la v3")).toBeVisible();
 
       step("Check browser consoles for credential exposure and uncaught errors");
-      assert.ok(!site.consoleLeak && !site.pageError);
+      assert.ok(site.guard.safe());
+      assert.ok(!site.pageError);
     } catch (error) {
       // Playwright errors can include filled values, invitation links and signed frame URLs.
       const lines = error.stack?.match(/(?:clients|acceptance.browser)\.mjs:\d+:\d+/g);

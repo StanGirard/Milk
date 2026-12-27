@@ -15,7 +15,8 @@ export async function confirm(scope, page, name) {
 }
 
 // Read the same one-time value a user sees, without touching the system clipboard.
-async function issued(page) {
+async function issued(page, action) {
+  await button(page, action).click();
   const dialog = page.getByRole("dialog");
   const value = await dialog.locator("code").innerText();
   assert.ok(value.length > 20);
@@ -24,27 +25,28 @@ async function issued(page) {
   return value;
 }
 
+const inviteToken = invite => decodeURIComponent(new URL(invite).hash.slice(7));
+
 export async function joinWorkspace(site, browser, viewport, name, admin) {
-  const { origin, root, bootstrap, secrets } = site;
+  const { origin, root, bootstrap, secrets, guard } = site;
   const email = name.toLowerCase() + "@example.org";
   let invite = origin + "/join#token=" + bootstrap;
   if (admin) {
     await admin.goto("/members");
     await button(admin, "Inviter").click();
     await field(admin, "Adresse e-mail").fill(email);
-    await button(admin, "Créer le lien").click();
-    invite = await issued(admin);
+    invite = await guard.issue(() => issued(admin, "Créer le lien"), inviteToken);
     assert.ok(invite.startsWith(origin + "/join#token="));
+  } else {
+    secrets.push(bootstrap);
   }
   const password = random();
-  secrets.push(password, decodeURIComponent(new URL(invite).hash.slice(7)));
+  secrets.push(password);
   const page = await browser.newPage({
     baseURL: origin, viewport, hasTouch: viewport.width === 390, isMobile: viewport.width === 390,
   });
   page.setDefaultTimeout(8000);
-  page.on("console", message => {
-    if (secrets.some(value => message.text().includes(value))) site.consoleLeak = true;
-  });
+  page.on("console", message => guard.observe(message.text()));
   page.on("pageerror", () => { site.pageError = true; });
   await page.goto(invite);
   await field(page, "Nom complet").fill(name);
@@ -59,9 +61,7 @@ export async function joinWorkspace(site, browser, viewport, name, admin) {
   await link(page, "Jetons CLI").click();
   await button(page, "Nouveau jeton").click();
   await field(page, "Nom du jeton").fill("Portable");
-  await button(page, "Créer le jeton").click();
-  const token = await issued(page);
-  secrets.push(token);
+  const token = await guard.issue(() => issued(page, "Créer le jeton"));
   await page.reload();
   await expect(page.getByText("Portable")).toBeVisible();
   site.check(await page.content());
