@@ -24,10 +24,46 @@ Parameters arrive decoded. Encode each segment when building a URL.
 The panels fetch their own detail, handle request errors and dispose of
 resources on unmount. Workspace administration confers no app permissions.
 
+## Navigation
+
+Pages under the shared header (`/`, `/tokens`, `/connections`, `/members` and
+`/studio/:slug`) change without reloading the document. `navigation.ts`
+intercepts ordinary clicks on same-origin links, so panels keep using plain
+`<a href>`. Each change moves focus to `#content` and updates the title. Back and
+Forward restore the scroll position and the shelf's search, both kept in
+`history.state`. The Player, sign-in and any change of organization still
+load a fresh document. Wrap those in `leave()` so the action stays pending
+until the document is replaced.
+
+`useResource(path, { keep: true })` and `useLoad(load, { keep: true })` keep the
+last answer visible while it reloads. `useResource` also remembers it for the
+next visit in the same document. That cache lives in memory and is dropped
+when the session ends.
+
+## Stale tabs
+
+A 401 replaces the workspace with sign-in, says that the session expired and
+keeps the address. The portal also checks `/me` when a hidden tab comes back.
+A 403 on a request carrying `X-Milk-Organization` makes the shell read
+`/organizations` again. If another tab switched the session, a dialog offers
+to return to the displayed organization or continue in the new one. If only
+the member's rights changed, the navigation adapts.
+
+## Connecting an agent
+
+`/tokens` shows copyable setup for the CLI, for Claude Code and for other MCP
+clients. The last two target `<origin>/mcp` with a CLI token as bearer, as
+described in [mcp.md](mcp.md). Before a token is created the commands contain
+`VOTRE_JETON`. A token created on this page is included in
+the copied text but stays masked on screen after its dialog closes. It exists
+only in component state: leaving the page, reloading or revoking it removes it.
+Never write it to browser storage, `history.state` or a URL.
+
 ## Shared styles
 
 Use the CSS variables `--paper` (page), `--surface` (raised controls),
 `--ink` (primary text), `--muted` (secondary text), `--line` (separator),
+`--field` (input border),
 `--soft` (subtle fill), `--danger` (destructive text), `--focus` (keyboard
 ring), `--radius` and `--gutter`. Colors follow system appearance.
 The shell provides `.button`, `.button.primary`, `.icon-button` and
@@ -43,12 +79,14 @@ the root. The first command exercises path matching independently of the UI.
 node --import tsx --test apps/control/tests/routes.test.ts
 npx vite build apps/control --outDir ../../dist/web --emptyOutDir
 CONTROL_SCREENSHOTS=/tmp/screens node --test apps/control/tests/portal.browser.mjs
+node --test tests/organization-ui/portal.browser.mjs
 ```
 
 The browser test previews the production bundle on loopback and intercepts
 API requests inside Chromium. It covers both keyboard navigation on desktop
 and a touch viewport, including sign-in, invitations, one-time values,
 permissions, session expiry, filtering, persistence, errors and retry.
+The organization spec adds navigation, two tabs, agent setup and repeated clicks.
 Omit `CONTROL_SCREENSHOTS` to run without saving images. The fixtures exercise
 the client contract only. Test server authorization with the integrated
 service separately.

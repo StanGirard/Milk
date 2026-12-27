@@ -121,13 +121,20 @@ function Tracks() {
 }
 
 function Pattern({ slug }: { slug: string }) {
-  const hash = Array.from(slug).reduce((n, letter) => (n * 31 + letter.charCodeAt(0)) >>> 0, 7);
+  // Mix every letter into every bit. Neighbouring names must not look alike.
+  let hash = Array.from(slug).reduce((n, letter) => Math.imul(n ^ letter.charCodeAt(0), 0x01000193), 0x811c9dc5);
+  hash = Math.imul(hash ^ (hash >>> 15), 0x85ebca6b);
+  hash = (hash ^ (hash >>> 13)) >>> 0;
   const colors = [
     ["#244542", "#dff39d", "#5bbda4"],
     ["#c8befd", "#382561", "#ff7641"],
     ["#f6ca60", "#212f43", "#ffedd5"],
     ["#fa978b", "#73444b", "#f9edcc"],
-  ][hash % 4]!;
+    ["#183fc3", "#ffbd95", "#fff3d9"],
+    ["#fff3d9", "#fa4826", "#183fc3"],
+    ["#dce9e4", "#1f5b4c", "#f4a950"],
+    ["#33272a", "#f2c4d0", "#e4572e"],
+  ][hash >>> 29]!;
   return (
     <>
       <rect width="480" height="300" fill={colors[0]} />
@@ -147,7 +154,9 @@ function Pattern({ slug }: { slug: string }) {
   );
 }
 
-export function Cover({ slug, miniature = false }: { slug: string; miniature?: boolean }) {
+export function Cover({ slug: address, miniature = false }: { slug: string; miniature?: boolean }) {
+  // A copy of a starter keeps the poster of its model, whatever its generated suffix.
+  const slug = address.replace(/-[0-9a-f]{8}$/, "");
   return (
     <svg className="cover" aria-hidden="true" viewBox="0 0 480 300">
       {slug === "point-du-matin" ? (

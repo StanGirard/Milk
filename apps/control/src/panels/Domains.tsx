@@ -89,7 +89,7 @@ function Alias({ item, path, refresh }: DomainActions & { item: Domain }) {
 export function Domains({ slug }: { slug: string }) {
   const path = "/apps/" + encodeURIComponent(slug) + "/domains";
   const { data, error, retry } = useLoad(async (signal) =>
-    list.parse(await request(path, "GET", {}, signal)));
+    list.parse(await request(path, "GET", {}, signal)), { keep: true });
   const add = useAction();
   const [notice, setNotice] = useState("");
   function refresh(message: string) {
@@ -98,10 +98,12 @@ export function Domains({ slug }: { slug: string }) {
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const host = String(new FormData(event.currentTarget).get("host")).trim().toLowerCase();
+    const form = event.currentTarget;
+    const host = String(new FormData(form).get("host")).trim().toLowerCase();
     if (!hostname.safeParse(host).success) return;
     void add.run(async () => {
       domain.parse(await request(path, "POST", { host }));
+      form.reset();
       refresh(`Domaine ${host} ajouté. Configurez le DNS ci-dessous.`);
     }, "Ajout impossible. Vérifiez l’adresse et assurez-vous qu’elle est disponible.");
   }
@@ -125,10 +127,10 @@ export function Domains({ slug }: { slug: string }) {
                 onChange={(event) => {
                   const field = event.currentTarget;
                   field.setCustomValidity(hostname.safeParse(field.value.trim()).success
-                    ? "" : "Saisissez un nom de domaine sans https:// ni chemin.");
+                    ? "" : "Saisissez un sous-domaine complet, comme outil.exemple.fr, sans https:// ni chemin.");
                 }} />
             </label>
-            <button className="button primary" disabled={add.pending}>Ajouter</button>
+            <button className="button primary" disabled={add.pending}>{add.pending ? "Ajout…" : "Ajouter"}</button>
           </form>}
           <Failure error={add.error} />
           {notice && <small role="status">{notice}</small>}

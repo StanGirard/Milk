@@ -15,7 +15,7 @@ export function Connections({ isAdmin }: PanelProps) {
       call("connections", {}, {}, signal),
     ]);
     return { connectors, connections, inactive };
-  });
+  }, { keep: true });
   const [notice, setNotice] = useState("");
   const [dialog, setDialog] = useState<Connector | "import">();
   function done(text: string) {
@@ -23,7 +23,6 @@ export function Connections({ isAdmin }: PanelProps) {
     setNotice(text);
     retry();
   }
-  if (!data) return <Loading error={error} retry={retry} />;
   return (
     <section className="panel workbench">
       <div className="row heading">
@@ -44,8 +43,16 @@ export function Connections({ isAdmin }: PanelProps) {
         opérations autorisées dans la version en ligne sont accessibles.
       </p>
       {notice && <p role="status">{notice}</p>}
-      {!data.connectors.length && <p>Aucun connecteur disponible dans cet espace.</p>}
-      <div className="connector-list">
+      {!data && <Loading error={error} retry={retry} />}
+      {data && !data.connectors.length && (
+        <div className="notice">
+          <h2>Aucun connecteur</h2>
+          <p>{isAdmin
+            ? "Importez un serveur MCP de confiance pour que vos applications puissent lire ses données."
+            : "Un administrateur peut en importer pour votre équipe."}</p>
+        </div>
+      )}
+      {data && <div className="connector-list">
         {data.connectors.map((connector) => {
           const disabled = connector.available === false;
           const account = data.connections.find((c) => c.connector === connector.id);
@@ -102,7 +109,7 @@ export function Connections({ isAdmin }: PanelProps) {
             </article>
           );
         })}
-      </div>
+      </div>}
       {dialog === "import"
         ? isAdmin && <Import close={() => setDialog(undefined)} done={done} />
         : dialog && (
@@ -111,7 +118,8 @@ export function Connections({ isAdmin }: PanelProps) {
               close={() => setDialog(undefined)}
               done={done}
               replace={
-                data.inactive.includes(dialog.id) || data.connections.some((c) => c.connector === dialog.id)
+                !!data && (data.inactive.includes(dialog.id) ||
+                  data.connections.some((c) => c.connector === dialog.id))
               }
             />
           )}
@@ -147,11 +155,11 @@ function Attach({ connector, replace, close, done }: Modal & { connector: Connec
         </p>
         <label>
           Jeton personnel
-          <input required type="password" autoComplete="off" disabled={busy} />
+          <input data-autofocus required type="password" autoComplete="off" disabled={busy} />
         </label>
         <Failure error={error} />
         <button className="button primary" disabled={busy}>
-          {replace ? "Confirmer le remplacement" : "Confirmer la connexion"}
+          {busy ? "Un instant…" : replace ? "Confirmer le remplacement" : "Confirmer la connexion"}
         </button>
       </form>
     </Dialog>
@@ -194,7 +202,8 @@ function Import({ close, done }: Modal) {
   }
 
   return (
-    <Dialog title={tools ? "Approuver les lectures" : "Importer un connecteur"} close={close} busy={busy}>
+    <Dialog title={tools ? "Approuver les lectures" : "Importer un connecteur"} close={close} busy={busy}
+      stage={!!tools}>
       <form onSubmit={submit} autoComplete="off">
         {!tools ? (
           <>
@@ -202,6 +211,7 @@ function Import({ close, done }: Modal) {
             <label>
               Adresse HTTPS
               <input
+                data-autofocus
                 type="url"
                 placeholder="https://example.org/mcp"
                 required
@@ -218,7 +228,7 @@ function Import({ close, done }: Modal) {
               <>
                 <label>
                   Nom
-                  <input required name="name" disabled={busy} />
+                  <input data-autofocus required name="name" disabled={busy} />
                 </label>
                 <label>
                   Identifiant versionné
@@ -287,7 +297,7 @@ function Import({ close, done }: Modal) {
               </small>
             </label>
             <button className="button primary" disabled={busy || (!!tools && !selected.length)}>
-              {tools ? "Approuver et enregistrer" : "Découvrir les opérations"}
+              {busy ? "Un instant…" : tools ? "Approuver et enregistrer" : "Découvrir les opérations"}
             </button>
           </>
         )}
