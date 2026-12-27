@@ -1,4 +1,4 @@
-import { lstat, mkdir, readFile, unlink, writeFile } from "node:fs/promises"
+import { copyFile, lstat, mkdir, readFile, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import { fileURLToPath } from "node:url"
@@ -51,6 +51,16 @@ export async function buildRegistry(output) {
   await write("registry", catalog)
 }
 
+export async function buildGallery(output) {
+  const catalog = JSON.parse(await readFile(join(source, "registry.json"), "utf8"))
+  await mkdir(join(output, "src"), { recursive: true })
+  const assets = catalog.items.flatMap(item => item.files.map(file => file.path))
+  for (const path of ["LICENSE", "index.html", "gallery.css", "gallery.js", ...assets]) {
+    await copyFile(join(source, path), join(output, path))
+  }
+}
+
 if (import.meta.main) {
+  await buildGallery(fileURLToPath(new URL("../../dist/web/registry/", import.meta.url)))
   await buildRegistry(fileURLToPath(new URL("../../dist/registry/", import.meta.url)))
 }

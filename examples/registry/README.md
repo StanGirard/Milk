@@ -1,19 +1,27 @@
 # Catalogue Milk
 
-[La démo](./index.html) réunit deux vues des mêmes dossiers et un bloc de connexion indépendant. Les trois blocs utilisent des modules JavaScript natifs et du CSS. Les données fictives et le délai simulé restent dans la démo.
+[La galerie](./index.html) présente huit blocs en JavaScript et CSS, avec des données fictives. Les réponses du guide et les délais sont simulés dans [gallery.js](./gallery.js). Les modifications restent en mémoire jusqu’au rechargement. Chaque bloc peut être repris et adapté sous [licence MIT](./LICENSE).
 
-Depuis la racine du dépôt, avec Node.js 22.22+ ou 24 et Python 3, lancer les tests, générer le catalogue et servir la démo sur la boucle locale.
+## Essayer la galerie
+
+Depuis la racine du dépôt, avec Node.js 22.22+ ou 24 et Python 3, lancer les tests, générer la galerie et servir les fichiers sur la boucle locale.
 
 ```sh
 node --test examples/registry/registry.test.mjs
 node examples/registry/build.mjs
-python3 -m http.server 8085 --bind 127.0.0.1 --directory examples/registry
+python3 -m http.server 8086 --bind 127.0.0.1 --directory dist/web
 ```
 
-Ouvrir [l’aperçu local](http://127.0.0.1:8085/).
+Ouvrir [la galerie locale](http://127.0.0.1:8086/registry/). Aucun paquet à installer pour la galerie. Pour travailler directement sur les sources, servir le dossier `examples` au lieu de `dist/web` et garder la même adresse.
 
-- Cocher **D’ici 2 jours**. Passer de **Revue** à **Tableau** et revenir. Deux dossiers sur quatre restent visibles.
-- Choisir **Erreur** puis activer **Se connecter**. Pendant le chargement, le bouton conserve le focus et ignore les activations supplémentaires.
-- Choisir **Liste vide** puis **Réessayer**. Choisir **Dossiers disponibles** puis **Actualiser**. Pour revenir au début, sélectionner **Déconnexion** et actualiser.
+- **Tableau de bord** — choisir une période, puis un indicateur. Parcourir les jours au clavier.
+- **Données** — trier sur le délai et chercher « Lille ». Cocher **Simuler une erreur**, actualiser, décocher et réessayer.
+- **Kanban** — déplacer une carte avec la liste de statuts. Vérifier qu’une erreur la laisse à sa place.
+- **Conversation** — demander les horaires. En cas d’échec, le brouillon reste disponible.
+- **Fichiers** — ouvrir **Ateliers**, puis **Programme.txt**. Remonter avec **Documents**.
+- **Connexion** — choisir **Erreur**, puis **Se connecter**. Essayer **Liste vide**, **Dossiers disponibles** et **Déconnexion**.
+- **Revue et tri** — cocher **D’ici 2 jours**, passer de **Revue** à **Tableau** et revenir. Deux dossiers sur quatre restent visibles.
 
-La démo charge directement les fichiers de `src/`. Le [guide du registre](../../docs/registry.md) explique comment servir `dist/registry/`, copier les blocs avec shadcn et les adapter hors ligne.
+Avec Playwright et Chromium disponibles dans l’environnement de test, lancer dans un autre terminal `node examples/registry/browser.mjs`. Un répertoire existant passé en argument reçoit les captures des deux formats.
+
+Le [guide du registre](../../docs/registry.md) décrit les paramètres, la copie locale et la distribution shadcn sous `/r/`.

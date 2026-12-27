@@ -1,0 +1,20 @@
+.milk-table { container-type:inline-size; color:#1d3332; background:white; font:14px/1.5 system-ui; }
+.milk-table > div:not([role]) { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.milk-table [role=region] { overflow:auto; margin:16px 0; }
+.milk-table table { width:100%; border-collapse:collapse; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.milk-table :is(th,td) { border-bottom:1px solid #dae2df; padding:12px; text-align:left; }
+.milk-table :is(input,button) { color:inherit; font:inherit; background:white; border:1px solid #adbfbb; border-radius:9px; padding:9px 12px; max-width:100%; }
+.milk-table button { cursor:pointer; }
+.milk-table th { background:#eff5f3; padding:2px 0; }
+.milk-table th button { border:none; background:none; font-weight:600; }
+.milk-table th button::after { content:" ↕"; }
+.milk-table [aria-sort=ascending] button::after { content:" ↑"; }
+.milk-table [aria-sort=descending] button::after { content:" ↓"; }
+.milk-table button:disabled { opacity:.55; cursor:default; }
+.milk-table button:enabled:hover { background:#def3ea; }
+@container (max-width:540px) {
+  .milk-table table { white-space:normal; font-size:13px; }
+  .milk-table :is(th, td) { min-width:76px; overflow-wrap:anywhere; padding:10px 4px; }
+  .milk-table th button { padding:4px; text-align:left; }
+  .milk-table > div:not([role]) { font-size:13px; }
+}

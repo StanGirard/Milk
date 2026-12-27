@@ -4,90 +4,79 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Milk · Catalogue de blocs</title>
-  <link rel="stylesheet" href="src/brief.css">
-  <link rel="stylesheet" href="src/triage.css">
-  <link rel="stylesheet" href="src/connection-state.css">
-  <style>
-    :root { color-scheme: light; }
-    * { box-sizing: border-box; }
-    body { font: 14px/1.4 var(--font-sans, system-ui); color: var(--foreground, CanvasText); margin: 0; }
-    main { max-width: 760px; margin: 24px auto; padding-inline: 16px; }
-    .tools, .choices, footer, .filter { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-    .scenario { margin: 28px 0 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; }
-    select { padding: 8px; font: inherit; border-radius: 7px; background: white; color: #17342d; }
-    .tools, footer { justify-content:space-between; }
-    .tools { margin: 0 0 12px; }
-    .choices { border:1px solid var(--border, #d6d6d6); border-radius:var(--radius, 10px); padding:3px; gap:2px; }
-    button { font: 550 12px/1.4 var(--font-sans, system-ui); cursor:pointer; padding:7px 12px; border:0; border-radius:calc(var(--radius, 10px) * .75); color:inherit; background:none; }
-    button[aria-pressed=true] { color:var(--background, Canvas); background:var(--foreground, CanvasText); }
-    button[aria-pressed=false]:hover { background:var(--secondary, #ddd); }
-    button:focus-visible { outline:2px solid var(--ring, Highlight); }
-    .filter { font-size:12px; gap:6px; cursor:pointer; font-weight:500; }
-    .filter input { margin:0; width:15px; height:15px; accent-color:var(--primary, Highlight); }
-    #view { border-radius:var(--radius, 10px); overflow:hidden; }
-    footer { margin-top:10px; color:color-mix(in srgb, currentColor 74%, var(--background, Canvas)); font-size:11.5px; }
-    code { font: 12px/1.4 var(--font-mono, monospace); background:var(--code-background, #f3f3f3); padding:4px 7px; border-radius:5px; }
-    @media(max-width:425px){ .choices button {font-size:11.5px; padding:6px 9px;} .filter {font-size:11px;} footer{font-size:11px;} }
-  </style>
+  <link rel="stylesheet" href="./gallery.css">
+  <link rel="stylesheet" href="./src/dashboard.css">
+  <link rel="stylesheet" href="./src/data-table.css">
+  <link rel="stylesheet" href="./src/kanban.css">
+  <link rel="stylesheet" href="./src/agent-chat.css">
+  <link rel="stylesheet" href="./src/file-explorer.css">
+  <link rel="stylesheet" href="./src/connection-state.css">
+  <link rel="stylesheet" href="./src/brief.css">
+  <link rel="stylesheet" href="./src/triage.css">
+  <script type="module" src="./gallery.js"></script>
 </head>
 <body>
-  <main>
-    <div class="tools">
-      <div class="choices" role="group" aria-label="Vue des dossiers">
-        <button id="review" aria-pressed="true">Revue</button>
-        <button id="board" aria-pressed="false">Tableau</button>
+  <header class="mast">
+    <strong><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="10" fill="#145849"/>
+      <path d="M8 22V10l8 10 8-10v12" fill="none" stroke="#dbf590" stroke-width="3" stroke-linejoin="round"/>
+    </svg>Milk</strong>
+    <span>Catalogue de blocs</span>
+    <a href="./LICENSE">Licence MIT ↗</a>
+  </header>
+  <div class="layout">
+    <nav class="menu" aria-label="Blocs">
+      <a href="#dashboard"><svg><path d="M4 19V9m6 10V4m6 15v-7M2 19h18"/></svg>Tableau de bord</a>
+      <a href="#data-table"><svg><path d="M2 4h16v14H2zM2 9h16M2 14h16M8 9v9"/></svg>Données</a>
+      <a href="#kanban"><svg><path d="M3 4h14v14H3zM7 8v6m3-6v3m3-3v5"/></svg>Kanban</a>
+      <a href="#agent-chat"><svg><path d="M3 4h15v11H9l-6 4zM7 8h7m-7 3h4"/></svg>Conversation</a>
+      <a href="#file-explorer"><svg><path d="M2 4h6l2 3h8v11H2zM2 10h16"/></svg>Fichiers</a>
+      <a href="#connection-state"><svg><path d="M8 7l3-3a4 4 0 0 1 6 6l-3 3M12 14l-3 3a4 4 0 0 1-6-6l3-3M7 14l6-7"/></svg>Connexion</a>
+      <a href="#brief"><svg><path d="M3 3h14v15H3zM6 7h8m-8 4h8m-8 3h4"/></svg>Revue et tri</a>
+    </nav>
+    <main>
+      <code id="slug"></code>
+      <h1 id="heading"></h1>
+      <p id="hint"></p>
+      <div class="preview">
+        <div class="bar">
+          <span>Données fictives</span>
+          <label id="simulate" hidden><input type="checkbox" id="failure"> Simuler une erreur</label>
+        </div>
+        <div id="demo-dashboard"></div>
+        <div id="demo-data-table" hidden></div>
+        <div id="demo-kanban" hidden></div>
+        <div id="demo-agent-chat" hidden></div>
+        <div id="demo-file-explorer" hidden><output id="opened"></output></div>
+        <div id="demo-brief" hidden>
+          <div class="tools">
+            <div class="choices" role="group" aria-label="Vue des dossiers">
+              <button id="review" aria-pressed="true">Revue</button>
+              <button id="board" aria-pressed="false">Tableau</button>
+            </div>
+            <label class="filter"><input type="checkbox" id="urgent"> D’ici 2 jours</label>
+          </div>
+          <div id="view" aria-live="polite"></div>
+          <footer><code id="name"></code><span>Registre local · Données fictives</span></footer>
+        </div>
+        <div id="demo-connection-state" hidden>
+          <label class="scenario">Prochaine réponse simulée
+            <select id="response">
+              <option value="success">Dossiers disponibles</option>
+              <option value="empty">Liste vide</option>
+              <option value="error">Erreur</option>
+              <option value="disconnected">Déconnexion</option>
+            </select>
+          </label>
+          <div id="connection"></div>
+        </div>
       </div>
-      <label class="filter"><input type="checkbox" id="urgent"> D’ici 2 jours</label>
-    </div>
-    <div id="view" aria-live="polite"></div>
-    <footer><code id="name"></code><span>Registre local · Données fictives</span></footer>
-    <label class="scenario">Prochaine réponse simulée
-      <select id="response">
-        <option value="success">Dossiers disponibles</option>
-        <option value="empty">Liste vide</option>
-        <option value="error">Erreur</option>
-        <option value="disconnected">Déconnexion</option>
-      </select>
-    </label>
-    <div id="connection"></div>
-    <footer><code>@milk/connection-state</code><span>Simulation locale</span></footer>
-  </main>
-  <script type="module">
-    import { brief } from "./src/brief.js"
-    import { triage } from "./src/triage.js"
-    import { connectionState } from "./src/connection-state.js"
-    const rows = [
-      { title: "Identité des musées", client: "Ville de Lille", days: 1 },
-      { title: "Portail des médiathèques", client: "Métropole de Lyon", days: 2 },
-      { title: "Cartographie des mobilités", client: "Rennes Métropole", days: 4 },
-      { title: "Archives photographiques", client: "Ville de Nantes", days: 7 }
-    ]
-    const review = document.getElementById("review")
-    const board = document.getElementById("board")
-    const urgent = document.getElementById("urgent")
-    function show(useBoard) {
-      review.setAttribute("aria-pressed", String(!useBoard))
-      board.setAttribute("aria-pressed", String(useBoard))
-      const render = useBoard ? triage : brief
-      document.getElementById("view").replaceChildren(render(rows, urgent.checked))
-      document.getElementById("name").textContent = "@milk/" + (useBoard ? "triage" : "brief")
-    }
-    review.onclick = () => show(false)
-    board.onclick = () => show(true)
-    urgent.onchange = () => show(board.getAttribute("aria-pressed") === "true")
-    show(false)
-
-    const response = document.getElementById("response")
-    document.getElementById("connection").append(connectionState({
-      label: "Suivi des dossiers",
-      async onConnect() {
-        const scenario = response.value
-        await new Promise(resolve => setTimeout(resolve, 800))
-        if (scenario === "error") throw new Error("Erreur simulée")
-        if (scenario === "disconnected") return null
-        return scenario === "empty" ? [] : rows
-      }
-    }))
-  </script>
+      <footer class="source">
+        <span>Sources à adapter</span>
+        <a id="module">JavaScript ↗</a>
+        <a id="styles">CSS ↗</a>
+      </footer>
+    </main>
+  </div>
 </body>
 </html>

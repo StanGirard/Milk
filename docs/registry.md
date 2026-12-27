@@ -1,15 +1,20 @@
 # Héberger et utiliser le registre Milk
 
-Le registre shadcn distribue des fichiers modifiables dans `src/milk-ui/`. Les blocs fonctionnent sans bibliothèque, CDN ni appel au registre à l’exécution. [Essayer les trois blocs avec des données fictives](../examples/registry/README.md).
+Le registre shadcn distribue des fichiers modifiables dans `src/milk-ui/`. Les blocs fonctionnent sans bibliothèque, CDN ni appel au registre à l’exécution. [Essayer les huit blocs avec des données fictives](../examples/registry/README.md).
 
 | Entrée | Fichiers copiés | Usage |
 |---|---|---|
+| `@milk/data-table` | `data-table.js`, `data-table.css` | Rechercher, trier et paginer les données. |
+| `@milk/kanban` | `kanban.js`, `kanban.css` | Déplacer une tâche après enregistrement. |
+| `@milk/dashboard` | `dashboard.js`, `dashboard.css` | Explorer des indicateurs quotidiens. |
+| `@milk/agent-chat` | `agent-chat.js`, `agent-chat.css` | Dialoguer avec une fonction de réponse locale ou distante. |
+| `@milk/file-explorer` | `file-explorer.js`, `file-explorer.css` | Parcourir les fichiers fournis par l’application. |
 | `@milk/deadlines` | `deadlines.js` | Trier les dossiers et filtrer les échéances. |
 | `@milk/brief` | `brief.js`, `brief.css` | Lire les dossiers dans une revue éditoriale. |
 | `@milk/triage` | `triage.js`, `triage.css` | Séparer les urgences des dossiers à planifier. |
 | `@milk/connection-state` | `connection-state.js`, `connection-state.css` | Afficher l’état d’une source et proposer une nouvelle tentative. |
 
-Les deux vues déclarent `@milk/deadlines` comme dépendance commune. Le bloc de connexion peut être installé seul.
+Seuls `brief` et `triage` dépendent de `@milk/deadlines`. Chaque autre bloc fonctionne seul. On peut aussi copier directement la paire JS/CSS depuis [src](../examples/registry/src/) dans le répertoire statique de l’application. Conserver la [notice MIT](../examples/registry/LICENSE) avec les copies.
 
 ## Générer et servir le catalogue
 
@@ -19,6 +24,8 @@ Depuis la racine du dépôt avec Node.js 22.22+ ou 24, générer les fichiers st
 node examples/registry/build.mjs
 (cd examples/registry && npx shadcn@4.24.1 registry validate)
 ```
+
+Le portail peut pointer vers `/registry/` ou directement vers `/registry/#kanban`. Après la construction du portail, le script écrit `dist/web/registry/index.html` et les ressources locales de la galerie. Servir ce répertoire sous `/registry/`, y compris `src/`, avant le renvoi vers la page principale du portail. Les liens sont relatifs et les fragments ne nécessitent aucune route supplémentaire.
 
 Publier le contenu de `dist/registry/` sous `/r/` sur le serveur choisi. Servir `/r/registry.json` pour la recherche et `/r/{name}.json` pour chaque entrée avec le type `application/json`. Les fichiers individuels contiennent les sources et leurs chemins de destination. Résoudre les chemins indépendamment des paramètres de recherche comme `?limit=100&offset=0`.
 
@@ -35,11 +42,11 @@ Dans un autre terminal, ouvrir un projet de test avec un `components.json` shadc
 ```sh
 npx shadcn@4.24.1 registry add '@milk=http://127.0.0.1:8086/{name}.json'
 npx shadcn@4.24.1 search @milk --json
-npx shadcn@4.24.1 add @milk/brief @milk/triage @milk/connection-state --dry-run
-npx shadcn@4.24.1 add @milk/brief @milk/triage @milk/connection-state
+npx shadcn@4.24.1 add @milk/brief @milk/triage @milk/connection-state @milk/data-table @milk/kanban @milk/dashboard @milk/agent-chat @milk/file-explorer --dry-run
+npx shadcn@4.24.1 add @milk/brief @milk/triage @milk/connection-state @milk/data-table @milk/kanban @milk/dashboard @milk/agent-chat @milk/file-explorer
 ```
 
-La recherche renvoie quatre entrées. La simulation annonce sept fichiers dans un projet vierge. Vérifier les différences avant de remplacer des fichiers personnalisés.
+La recherche renvoie neuf entrées. La simulation annonce dix-sept fichiers dans un projet vierge. Vérifier les différences avant de remplacer des fichiers personnalisés.
 
 Pour un hébergement sous `/r/`, adapter les origines dans la section `registries` de `components.json`. L’espace `@team` est facultatif et permet à une équipe de publier ses propres variantes. Garder `@milk` si ces variantes référencent `@milk/deadlines`.
 
@@ -90,4 +97,51 @@ Lancer `python3 -m http.server 8087 --bind 127.0.0.1` dans ce projet de test et 
 - `brief(rows, urgentOnly)` et `triage(rows, urgentOnly)` renvoient un élément HTML. Importer la feuille de style correspondante. Chaque dossier contient `title` et `client` (textes) et `days` (entier positif ou nul). Le filtre `true` garde aujourd’hui, demain et après-demain. Conserver ce booléen dans la page pour changer de vue sans perdre le filtre.
 - `connectionState({ label, onConnect })` renvoie une section initialement déconnectée. Donner à chaque source un nom distinct. Le bouton appelle la même fonction pour se connecter, réessayer ou actualiser. La région de statut annonce les changements.
 - Dans `onConnect`, charger et afficher les données autorisées par l’application. Renvoyer un tableau de résultats, `[]` pour une source vide ou `null` pour une déconnexion. Une exception ou une réponse inattendue déclenche **Réessayer**. Le bloc ne montre jamais le détail de l’exception. Effacer les données précédentes dans l’application lorsque l’accès prend fin.
-- Le bloc ne demande aucun identifiant et ne confère aucun droit. Garder les secrets côté serveur. Le [code de l’aperçu](../examples/registry/index.html) montre comment tester chaque réponse sans service distant.
+- Le bloc ne demande aucun identifiant et ne confère aucun droit. Garder les secrets côté serveur. Le [code de l’aperçu](../examples/registry/gallery.js) montre comment tester chaque réponse sans service distant.
+
+## Paramètres des cinq autres blocs
+
+Chaque fonction renvoie une section HTML et reçoit un objet avec `label: string` (nom accessible) et les paramètres ci-dessous. Les valeurs sont affichées en texte brut. Charger la feuille CSS du même nom que le module. Les [exemples exécutables](../examples/registry/gallery.js) montrent tous les imports relatifs.
+
+| Fonction | Paramètres en plus de `label` |
+|---|---|
+| `dataTable` | `columns: Record<string,string>`, `rows?: Row[]`, `pageSize?: number` (10 par défaut), `load?: () => PromiseLike<Row[] \| Result>` |
+| `kanban` | `columns: Record<string,string>`, `tasks: Task[]`, `onMove?: (id: string, next: string, previous: string) => Promise<void>` |
+| `dashboard` | `metrics: Record<string,string>`, `points: Array<{date: string, values: Record<string,number>}>` |
+| `agentChat` | `messages?: Message[]`, `onSend: (text: string, history: Message[]) => Promise<string>` |
+| `fileExplorer` | `entries: Entry[]`, `onOpen: (file: Entry) => Promise<void>` |
+
+```ts
+type Row = Record<string, string | number | boolean | null>
+type Result = { data: Row[] | null, error: { message: string } | null }
+type Task = { id: string, title: string, column: string, detail?: string }
+type Message = { role: "user" | "assistant", text: string }
+type Entry = { id: string, name: string, detail?: string, children?: Entry[] }
+```
+
+- **Table** — associer chaque clé visible à son libellé dans `columns`. Le filtre et le tri portent sur les lignes chargées. Donner un entier positif pour la pagination. Si `load` est fourni, il remplace `rows` dès le montage et à chaque actualisation. Une erreur efface les anciennes lignes et permet une nouvelle tentative.
+- **Kanban** — utiliser des identifiants uniques et une clé de `columns` pour chaque `column`. Le déplacement reste local sans `onMove`. Pour le conserver, enregistrer le changement dans cette fonction et rejeter la promesse si la mise à jour échoue ou ne touche aucune ligne. La carte change de colonne après confirmation. Au prochain montage, fournir les tâches relues par l’application.
+- **Indicateurs** — fournir au plus un point par date UTC `AAAA-MM-JJ`, avec une valeur finie positive ou nulle pour chaque clé de `metrics`. Les totaux couvrent les 7, 14 ou 30 jours calendaires jusqu’au dernier point inclus. Les jours absents restent sans observation.
+- **Conversation** — la fonction reçoit le texte et une copie des échanges précédents. Renvoyer une réponse non vide. Le bloc ajoute les deux messages ensemble en cas de succès et garde le brouillon en cas d’échec. L’application décide de la conservation des échanges.
+- **Fichiers** — la présence de `children` indique un dossier, même vide. La recherche porte sur le dossier courant. Seuls les fichiers déclenchent `onOpen`. Vérifier les droits sur l’identifiant au moment de l’ouverture.
+
+Pour les données chargées avant le montage, utiliser `connectionState` pour annoncer le chargement et les erreurs. Retirer les vues quand l’accès prend fin. Aucune fonction de rappel ne remplace le contrôle des droits par le service.
+
+### Exemple avec le SDK facultatif
+
+Dans une application Milk disposant d’une table `notes`, charger `/sdk.js` avant le module. Le bloc accepte directement le résultat de la requête. Pour une page statique autonome, omettre le script SDK et remplacer `load` par `rows: [{ texte: "Préparer la revue" }]`.
+
+```html
+<link rel="stylesheet" href="./src/milk-ui/data-table.css">
+<main id="notes"></main>
+<script src="/sdk.js"></script>
+<script type="module">
+  import { dataTable } from "./src/milk-ui/data-table.js"
+  document.querySelector("#notes").append(dataTable({
+    label: "Notes",
+    columns: { texte: "Texte" },
+    pageSize: 5,
+    load: () => window.milk.from("notes").select("id, texte")
+  }))
+</script>
+```
