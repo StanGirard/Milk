@@ -189,7 +189,14 @@ export async function fixture(t, mobile = false, history = false) {
     const url = new URL(req.url()).pathname;
     state.requests.push(url);
     if (url.endsWith("/frame") || url.endsWith("/runtime")) {
-      state.headers.push([req.headers()["x-milk-environment"], req.headers()["x-milk-version"]]);
+      const actor = req.headers()["x-milk-actor"];
+      state.headers.push([req.headers()["x-milk-environment"], req.headers()["x-milk-version"], actor]);
+      if (actor !== undefined && actor !== state.user?.id) {
+        return route.fulfill({
+          status: 409,
+          json: { error: { code: "STALE_REVISION", message: "Rechargez." } },
+        });
+      }
     }
     const result = respond(req.method(), url, req.postDataJSON());
     if (typeof result === "number") {

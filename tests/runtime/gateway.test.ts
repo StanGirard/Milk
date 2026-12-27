@@ -53,6 +53,29 @@ test("authenticated gateway and revision-scoped assets", async t => {
     assert.equal(queries.length, 0);
   });
 
+  await t.test("actor preconditions reject a switched session before issuance or delegation", async () => {
+    const pinned = { "X-Milk-Actor": owner.actor.id };
+    const issue = (cookie: string, actor = pinned) => post(cookie, "notes/frame", { revisionId: "live" }, actor);
+    assert.equal((await issue(owner.cookie)).status, 200);
+    assert.deepEqual(await (await runtime(owner.cookie, user, "live", pinned)).json(),
+      { id: "1", ok: true, data: owner.actor });
+    // Both accounts may run this revision, but a player cannot change actors.
+    assert.equal((await issue(editor.cookie)).status, 409);
+    for (const request of [user, query, call]) {
+      const denied = await runtime(editor.cookie, request, "live", pinned);
+      assert.equal(denied.status, 409);
+      assert.equal((await denied.json()).error.code, "STALE_REVISION");
+    }
+    assert.equal(queries.length, 0);
+    assert.equal(calls.length, 0);
+    assert.equal((await issue("")).status, 401);
+    assert.equal((await runtime(admin.cookie, user, "live", pinned)).status, 404);
+    assert.equal((await issue(viewer.cookie, { "X-Milk-Actor": "" })).status, 409);
+    assert.equal((await frame(editor.cookie)).status, 200);
+    assert.deepEqual(await (await runtime(editor.cookie, user)).json(),
+      { id: "1", ok: true, data: editor.actor });
+  });
+
   await t.test("trusted operation scope, empty results and safe failures", async () => {
     assert.equal((await studio(viewer.cookie)).status, 403);
     assert.equal((await studio(editor.cookie, "bad.table")).status, 400);

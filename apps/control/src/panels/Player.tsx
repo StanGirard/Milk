@@ -5,6 +5,10 @@ import type { PlayerProps } from "../features.js";
 import { call, FailureResponse, message } from "./api.js";
 import "./player.css";
 
+function invalidatesPlayer(reason: unknown) {
+  return reason instanceof FailureResponse && [401, 403, 404, 409].includes(reason.status);
+}
+
 function mount(
   host: HTMLElement,
   slug: string,
@@ -58,6 +62,7 @@ function mount(
     )
       throw new FailureResponse(403);
     const headers = {
+      "X-Milk-Actor": userId,
       "X-Milk-Version": String(detail.version),
       "X-Milk-Environment": preview === undefined ? "production" : "preview",
     };
@@ -86,7 +91,7 @@ function mount(
           ok: false,
           error: failure?.error ?? { code: "UNAVAILABLE", message: message(reason) },
         };
-        if (failure && [401, 403, 404, 409].includes(failure.status)) {
+        if (invalidatesPlayer(reason)) {
           port?.postMessage(response);
           end(reason);
           return;
@@ -134,7 +139,11 @@ function mount(
 
   window.addEventListener("pagehide", stop, { signal });
   function revalidate() {
-    if (!document.hidden) void checkSession().catch(end);
+    if (document.hidden) return;
+    // A failed background check is inconclusive. Each SDK call still checks access.
+    void checkSession().catch((reason) => {
+      if (invalidatesPlayer(reason)) end(reason);
+    });
   }
   window.addEventListener("focus", revalidate, { signal });
   document.addEventListener("visibilitychange", revalidate, { signal });

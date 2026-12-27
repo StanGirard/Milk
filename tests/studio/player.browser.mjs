@@ -63,7 +63,7 @@ for (const mobile of [false, true]) {
       await expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
       await expect(page.frameLocator("iframe").locator("output")).toHaveText("Bonjour Lou Bernard");
       const revisionId = mobile ? "proposal" : "current";
-      const pair = [mobile ? "preview" : "production", "2"];
+      const pair = [mobile ? "preview" : "production", "2", state.user.id];
       expect(state.headers).toEqual([pair, pair]);
       expect(state.frames).toEqual([{ revisionId }]);
       expect(state.runtime).toEqual([{ revisionId, request: { id: "1", op: "auth.user", args: {} } }]);
@@ -300,4 +300,68 @@ test("preview connector results stay synthetic and PREVIEW_DENIED never triggers
   expect(calls).toEqual([expected, expected]);
   expect(state.requests).not.toContain("/api/connections");
   expect(state.frames).toEqual([{ revisionId: "proposal" }]);
+});
+
+test("a session switch during the me response cannot run a call as the next actor", async (t) => {
+  const { page, state } = await player(t);
+  await page.goto("/apps/signal");
+  await expect(page.frameLocator("iframe").locator("output")).toHaveText("Bonjour Lou Bernard");
+  await page.route(
+    "**/api/me",
+    (route) => {
+      // The check saw the previous session. A different login is current by the runtime POST.
+      const user = state.user;
+      state.user = { id: "b", name: "Camille", email: "camille@example.test" };
+      return route.fulfill({ json: { user, isAdmin: false } });
+    },
+    { times: 1 },
+  );
+  const posted = page.waitForResponse("**/api/apps/signal/runtime");
+  await page.frames()[1].evaluate(() => {
+    window.run();
+  });
+  const response = await posted;
+  expect(response.request().headers()["x-milk-actor"]).toBe("a");
+  expect(response.status()).toBe(409);
+  await expect(page.locator("iframe")).toHaveCount(0);
+  expect(state.runtime).toHaveLength(1);
+  expect(await page.evaluate(() => window.shutdowns)).toEqual([{ type: "milk:disconnect", v: 1 }]);
+});
+
+test("focus and visibility tolerate transient failures but close on confirmed session loss", async (t) => {
+  const { page, state } = await player(t);
+  await page.goto("/apps/signal");
+  const output = page.frameLocator("iframe").locator("output");
+  await expect(output).toHaveText("Bonjour Lou Bernard");
+  const frame = page.frames()[1];
+  await page.route(
+    "**/api/me",
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: { code: "UNAVAILABLE", message: "Service indisponible." } },
+      }),
+    { times: 2 },
+  );
+  const unavailable = page.waitForResponse("**/api/me");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  expect((await unavailable).status()).toBe(503);
+  await frame.evaluate(() => window.run());
+  await expect(output).toHaveText("UNAVAILABLE");
+  expect(state.runtime).toHaveLength(1);
+
+  await page.route("**/api/me", (route) => route.abort("timedout"), { times: 1 });
+  const failed = page.waitForEvent("requestfailed", (req) => req.url().endsWith("/api/me"));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await failed;
+  await frame.evaluate(() => window.run());
+  await expect(output).toHaveText("Bonjour Lou Bernard");
+  expect(state.frames).toHaveLength(1);
+  expect(await page.evaluate(() => window.shutdowns)).toEqual([]);
+
+  state.user = null;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("alert")).toContainText("Session expirée");
+  await expect(page.locator("iframe")).toHaveCount(0);
+  expect(await page.evaluate(() => window.shutdowns)).toHaveLength(1);
 });
