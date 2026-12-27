@@ -76,7 +76,14 @@ function mount(
     async function forward(event: MessageEvent<unknown>) {
       if (signal.aborted) return;
       const result = PortRequestSchema.safeParse(event.data);
-      if (!result.success) return;
+      if (!result.success) {
+        // Answer at once instead of letting the app wait for its timeout.
+        const id = (event.data as { id?: unknown } | null)?.id;
+        if (typeof id === "string" && id) {
+          port?.postMessage({ id, ok: false, error: { code: "INVALID_REQUEST", message: "Requête invalide." } });
+        }
+        return;
+      }
       const request = result.data;
       const { id } = request;
       let response: PortResponse;

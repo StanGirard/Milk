@@ -1,5 +1,6 @@
 import { organizations } from "../../migrations/002_organizations.js";
 import { lifecycle } from "../../migrations/003_lifecycle.js";
+import { appProblems } from "../../migrations/004_app_problems.js";
 import { readFile } from "node:fs/promises";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
@@ -81,5 +82,6 @@ export async function migrate(pool: Pool): Promise<void> {
       [displayOrganizationName(process.env.MILK_ORGANIZATION_NAME)]);
     await client.query(organizations);
     await client.query(lifecycle);
+    await client.query(appProblems);
   });
 }
