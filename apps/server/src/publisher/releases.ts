@@ -12,6 +12,7 @@ type Project = Pick<StoredRevision, "manifest" | "source">;
 type Context = {
   client: PoolClient;
   actor: string;
+  organizationId: string;
   publicOrigin: string;
   provisionDatabase: ProvisionDatabase;
 };
@@ -96,16 +97,16 @@ export async function deploy(ctx: Context, archive: ReturnType<typeof validateAr
   let appId: string;
   let previous: Project | undefined;
   if (preview) {
-    const app = await access(client, actor, slug, true);
+    const app = await access(client, actor, ctx.organizationId, slug, true);
     authorize(app.role, "editor");
     if (app.version !== input.version) conflict();
     appId = app.id;
     previous = await live(client, app);
   } else {
     appId = randomUUID();
-    const created = await client.query(`insert into milk.apps(id,slug,name,description,owner_id,revision_id)
-      values ($1,$2,$3,$4,$5,$6) on conflict (slug) do nothing`,
-    [appId, slug, manifest.name ?? slug, manifest.description ?? "", actor, revisionId]);
+    const created = await client.query(`insert into milk.apps(id,slug,name,description,owner_id,revision_id,organization_id)
+      values ($1,$2,$3,$4,$5,$6,$7) on conflict (slug) do nothing`,
+    [appId, slug, manifest.name ?? slug, manifest.description ?? "", actor, revisionId, ctx.organizationId]);
     if (!created.rowCount) conflict();
   }
   const diff = changes(previous, manifest, db?.schema, preview);
@@ -116,11 +117,11 @@ export async function deploy(ctx: Context, archive: ReturnType<typeof validateAr
   return publish(ctx, preview ? "preview" : "deploy", appId, release, db, digest);
 }
 
-async function revisionForOwner(client: PoolClient, actor: string, revisionId: string) {
+async function revisionForOwner({ client, actor, organizationId }: Context, revisionId: string) {
   const { rows: [target] } = await client.query<{ slug: string }>(`select a.slug from milk.apps a
-    join milk.revisions r on a.id=r.app_id where r.id=$1`, [revisionId]);
+    join milk.revisions r on a.id=r.app_id where r.id=$1 and a.organization_id=$2`, [revisionId, organizationId]);
   if (!target) hidden();
-  const app = await access(client, actor, target.slug, true);
+  const app = await access(client, actor, organizationId, target.slug, true);
   authorize(app.role, "owner");
   return app;
 }
@@ -136,8 +137,8 @@ async function candidate(client: PoolClient, app: Access, id: string) {
 }
 
 export async function activate(ctx: Context, action: "promote" | "rollback", id: string, version: number) {
-  const { client, actor, publicOrigin } = ctx;
-  const app = await revisionForOwner(client, actor, id);
+  const { client, publicOrigin } = ctx;
+  const app = await revisionForOwner(ctx, id);
   const revision = await candidate(client, app, id);
   if (action === "promote") {
     if (revision.baseVersion !== version) conflict();

@@ -5,6 +5,7 @@ import { ManifestSchema, SlugSchema, type Role } from "../../../../packages/core
 import { MetadataStore } from "../base/index.js";
 
 export type Scope = {
+  organizationId?: string;
   appId: string;
   revisionId: string;
   actorId: string;
@@ -39,7 +40,7 @@ type Selection = {
 // One snapshot for all access decisions. Never fetch the source tree, even
 // for editors. A null revision selects live for the Studio inspector.
 export async function selectRevision(pool: Pool, slug: string, actorId: string,
-  revisionId: string | null, path: string | null = null) {
+  organizationId: string, revisionId: string | null, path: string | null = null) {
   if (!SlugSchema.safeParse(slug).success || revisionId?.includes("\0")) fail(400);
   const row = await new MetadataStore(pool).transaction(async client => {
     const result = await client.query<Selection>(`
@@ -48,14 +49,15 @@ export async function selectRevision(pool: Pool, slug: string, actorId: string,
              r.base_version = a.version AND NOT EXISTS (
                SELECT FROM milk.activations h WHERE h.app_id = a.id AND h.revision_id = r.id
              ) AS preview,
-             CASE WHEN a.owner_id = w.user_id THEN 'owner' ELSE m.role END AS role,
+             CASE WHEN a.owner_id = w.user_id THEN 'owner' ELSE coalesce(m.role, 'viewer') END AS role,
              r.manifest, CASE WHEN $4::text IS NOT NULL THEN r.assets ->> $4::text END AS asset
         FROM milk.apps a
-        JOIN milk.workspace_members w ON w.user_id = $2 AND NOT w.disabled
+        JOIN milk.workspace_members w ON w.organization_id = a.organization_id AND w.user_id = $2 AND NOT w.disabled
         LEFT JOIN milk.app_members m ON m.app_id = a.id AND m.user_id = w.user_id
         JOIN milk.revisions r ON r.app_id = a.id AND r.id = coalesce($3, a.revision_id)
-       WHERE a.slug = $1 AND (a.owner_id = w.user_id OR m.role IS NOT NULL)
-       FOR SHARE OF a, w`, [slug, actorId, revisionId, path]);
+       WHERE a.slug = $1 AND a.organization_id = $5
+         AND (a.owner_id = w.user_id OR m.role IS NOT NULL OR a.organization_access)
+       FOR SHARE OF a, w`, [slug, actorId, revisionId, path, organizationId]);
     return result.rows[0];
   });
   if (!row) fail(404);
@@ -64,6 +66,8 @@ export async function selectRevision(pool: Pool, slug: string, actorId: string,
   const manifest = ManifestSchema.safeParse(row.manifest);
   if (!manifest.success || manifest.data.app !== slug) fail(503);
   const scope: Scope = {
+    // Keep the v1 dependency request shape for the default workspace.
+    ...(organizationId === "default" ? {} : { organizationId }),
     appId: row.appId, revisionId: row.revisionId, actorId,
     environment: row.live ? "production" : "preview",
   };
