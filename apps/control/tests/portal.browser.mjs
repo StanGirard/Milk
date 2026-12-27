@@ -87,6 +87,8 @@ function fixtures(origin) {
           }],
         };
       }
+      case "GET /api/apps/signal/problems":
+        return { problems: [] };
       case "POST /api/apps/point-du-matin/frame":
       case "POST /api/apps/pistes/frame":
       case "POST /api/apps/signal/frame": {
@@ -365,6 +367,10 @@ test("Control Center browser contract", async (t) => {
   await expect(page.getByRole("navigation")).toHaveCount(0);
   state.user = null;
   state.expired = false;
+  await page.goto("/tarifs");
+  await expect(heading("Page introuvable")).toBeVisible();
+  await expect(link("Aller à l’accueil")).toHaveAttribute("href", "/");
+  await screenshot("lost-mobile");
   await page.goto("/apps/signal/preview/r-1");
   await field("Adresse e-mail").fill(actor.email);
   await field("Mot de passe").fill(state.password);

@@ -75,7 +75,7 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
   const origin = new URL(deps.publicOrigin).origin;
   const frameURL = registerAssets(app, deps.pool, origin, deps.secret);
   registerDemos(app, origin);
-  registerStatic(app);
+  registerStatic(app, origin);
   registerProblems(app, deps.pool, deps.requireActor);
   app.post(routes.frame.path, async c => {
     c.header("Cache-Control", "private, no-store");

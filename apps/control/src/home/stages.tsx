@@ -28,10 +28,13 @@ export function useStudio() {
         return { demo: stage.dataset.demo as Demo, host: find(".set"), still: find("canvas"), pane: find(".pane"), slot: find(".slot") };
       });
       const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const first = innerWidth;
       const created = await createStudio(places, reduced, flatten);
       // The graphics context can be lost while the studio is being built.
       if (gone || flat) return created.dispose();
       studio.current = created;
+      // The window can also change while the studio is being built.
+      if (innerWidth !== first) created.arrange();
       setScene("ready");
     }
     load().catch(flatten);

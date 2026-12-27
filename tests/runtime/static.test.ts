@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
 import { Hono } from "hono";
 import { create } from "tar";
-import { registerStatic } from "../../apps/server/src/runtime/static.js";
+import { missingPage, registerStatic } from "../../apps/server/src/runtime/static.js";
 
 test("public file allowlist and CLI archive delivery from a clean deployment root", async t => {
   const cwd = process.cwd();
@@ -61,6 +61,33 @@ test("public file allowlist and CLI archive delivery from a clean deployment roo
   const missing = await app.request("/assets/gone-abCD_12.js", { headers: { "Accept-Encoding": "br" } });
   assert.equal(missing.status, 404);
   assert.equal(missing.headers.get("cache-control"), null);
+  // Link previews carry the public address. Browsers get a page for a wrong one.
+  writeFileSync("dist/web/index.html", "<head>\n  </head><body>Milk</body>");
+  writeFileSync("dist/web/preview.jpg", "image");
+  const site = new Hono();
+  registerStatic(site, "https://milk.example.org/");
+  site.notFound(async c => await missingPage(c) ?? c.json({ error: "NOT_FOUND" }, 404));
+  const page = await site.request("/");
+  assert.equal(page.headers.get("content-type"), "text/html; charset=utf-8");
+  assert.match(await page.text(), /<meta property="og:image" content="https:\/\/milk\.example\.org\/preview\.jpg" \/>\n  <\/head>/);
+  assert.equal((await site.request("/preview.jpg")).headers.get("content-type"), "image/jpeg");
+  const wrong = (path: string, init: RequestInit = {}) =>
+    site.request(path, { headers: { Accept: "text/html,*/*;q=0.8" }, ...init });
+  const lost = await wrong("/tarifs");
+  assert.equal(lost.status, 404);
+  assert.match(await lost.text(), /<body>Milk/);
+  for (const response of [await wrong("/api/nothing"), await wrong("/assets/gone.js"), await wrong("/demo/x/y.js"),
+    await wrong("/tarifs", { method: "POST" }), await wrong("/tarifs", { headers: { Accept: "*/*" } })]) {
+    assert.equal(response.status, 404);
+    assert.doesNotMatch(await response.text(), /Milk/);
+  }
+  // Without the built portal, every page is a plain 404.
+  rmSync("dist/web/index.html");
+  for (const path of ["/", "/tarifs"]) {
+    const response = await wrong(path);
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { error: "NOT_FOUND" });
+  }
   assert.equal((await app.request("/registry?next=other")).headers.get("location"), "/registry/");
   assert.equal(await (await app.request("/registry/gallery.css")).text(), "body{}");
   assert.equal(await (await app.request("/registry/gallery.js")).text(), "export {}");

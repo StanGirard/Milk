@@ -8,6 +8,7 @@ const send = "/api/invites/email";
 const email = "recipient@milk.example";
 
 test("admin-only explicit invitation delivery, retry, revocation and replay", async t => {
+  const log = t.mock.method(console, "error", () => {});
   const { request, bootstrap, listen, pool } = await portal(t);
   const outbound: Array<{ url: string; key: string | null; content: string; redirect?: string }> = [];
   let status = 503;
@@ -58,6 +59,8 @@ test("admin-only explicit invitation delivery, retry, revocation and replay", as
   const failed = await request(send, invitation, admin);
   assert.equal(failed.status, 503);
   assert.doesNotMatch(await failed.text(), /private-provider-diagnostic/);
+  // The operator learns what failed, without the recipient or the provider's text.
+  assert.deepEqual(log.mock.calls.at(-1)?.arguments, ["E-mail not sent: HTTP or SMTP 503"]);
   assert.equal(outbound.length, 1);
   status = 200;
   const responses = await Promise.all([request(send, invitation, admin), request(send, invitation, admin)]);
@@ -122,4 +125,11 @@ test("a stalled mail relay leaves the database pool to other requests", async t 
   assert.equal((await restarted(send, invitations[0], admin)).status, 200);
   assert.equal(deliveries, 11);
   assert.equal((await listed()).filter(Boolean).length, 1);
+
+  // A database failure after delivery is not reported as a mail failure.
+  const log = t.mock.method(console, "error", () => {});
+  await pool.query("ALTER TABLE public.verification ADD CONSTRAINT unsent CHECK (value <> 'sent') NOT VALID");
+  assert.equal((await restarted(send, invitations[1], admin)).status, 503);
+  assert.equal(deliveries, 12);
+  assert.ok(log.mock.calls.every(call => !String(call.arguments[0]).startsWith("E-mail not sent")));
 });

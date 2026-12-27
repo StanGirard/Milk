@@ -14,7 +14,7 @@ import { registerIdentity } from "../identity/index.js";
 import { registerMcp } from "../mcp/index.js";
 import { registerPublisher } from "../publisher/index.js";
 import { registerRuntime } from "../runtime/index.js";
-import { mime } from "../runtime/static.js";
+import { mime, missingPage } from "../runtime/static.js";
 import type { Config } from "./config.js";
 import { settings } from "./options.js";
 
@@ -69,7 +69,7 @@ export function compose(config: Config, pool: Pool, data: DataService, resolver?
     }
     return failure(500, "INTERNAL_ERROR", "Internal server error");
   });
-  app.notFound(() => failure(404, "NOT_FOUND", "Resource not found"));
+  app.notFound(async c => await missingPage(c) ?? failure(404, "NOT_FOUND", "Resource not found"));
 
   // Infrastructure probes use an internal Host. Never serve user content here.
   app.get("/healthz", async c => {

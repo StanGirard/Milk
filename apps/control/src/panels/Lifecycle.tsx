@@ -63,7 +63,7 @@ function Transfer({ app, owner, transferred, close }: Props & { close: () => voi
   const candidates = data?.members.filter((member) => !member.disabled && member.id !== owner);
   const selected = candidates?.find((member) => member.id === target);
   return (
-    <Dialog title="Transférer la propriété" close={close} busy={busy}>
+    <Dialog title="Transférer la propriété" close={close} busy={busy} stage={Boolean(candidates)}>
       {!candidates ? (
         <Loading error={error} retry={retry} />
       ) : !candidates.length ? (
@@ -86,7 +86,7 @@ function Transfer({ app, owner, transferred, close }: Props & { close: () => voi
           </p>
           <label>
             Nouveau propriétaire
-            <select required value={target} onChange={(event) => setTarget(event.target.value)}>
+            <select data-autofocus required value={target} onChange={(event) => setTarget(event.target.value)}>
               <option value="">Choisir un membre actif</option>
               {candidates.map((member) => (
                 <option key={member.id} value={member.id}>
@@ -135,6 +135,7 @@ function Delete({ app, close }: { app: Target; close: () => void }) {
             Saisissez <code>{app.slug}</code> pour confirmer
           </span>
           <input
+            data-autofocus
             value={confirm}
             onChange={(event) => setConfirm(event.target.value)}
             required

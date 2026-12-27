@@ -13,8 +13,13 @@ for (const width of [280, 390, 1280]) {
     const tables = { items: [], movements: [] };
     let actor = "Alice";
     let fail = false;
+    let calls = 0;
+    const settled = async () => {
+      for (let before = -1; before !== calls; await page.waitForTimeout(80)) before = calls;
+    };
     await page.exposeFunction("actor", () => actor);
     await page.exposeFunction("query", (table, action, value, filters) => {
+      calls += 1;
       if (fail) return { data: null, error: { message: "fixture error" } };
       const rows = tables[table].filter((row) => filters.every(([key, expected]) => row[key] === expected));
       if (action === "insert") {
@@ -25,7 +30,7 @@ for (const width of [280, 390, 1280]) {
       }
       if (action === "update") for (const row of rows) Object.assign(row, value);
       if (action === "delete") tables[table] = tables[table].filter((row) => !rows.includes(row));
-      return { data: action === "select" ? rows : [], error: null };
+      return { data: action === "insert" ? [] : rows, error: null };
     });
     await page.route("**/*", (route) => {
       const { origin, pathname } = new URL(route.request().url());
@@ -69,6 +74,7 @@ for (const width of [280, 390, 1280]) {
     await expect(status).toHaveText("Rien à commander");
     await expect(row.locator(".units i")).toHaveCount(4);
     await expect.poll(() => tables.movements.length).toBe(4);
+    expect(tables.items[0].quantity).toBe(4);
     actor = "Basile";
     await page.reload();
     await expect(page.locator("#last")).toContainText("Alice a rangé 1 × patins de frein");
@@ -78,6 +84,29 @@ for (const width of [280, 390, 1280]) {
     await expect(page.locator("#last")).toContainText("Vous avez pris 1 × patins de frein, à l’instant");
     await expect.poll(() => tables.movements.length).toBe(6);
     await shot("stock");
+    await settled();
+    // Alice puts five back while Basile still sees two. Both changes count.
+    tables.items[0].quantity += 5;
+    await press(less);
+    await expect(row.locator(".step b")).toHaveText("6");
+    expect(tables.items[0].quantity).toBe(6);
+    await settled();
+    // Everything is gone before Basile reaches the shelf.
+    tables.items[0].quantity = 0;
+    await less.press("Enter");
+    await expect(status).toHaveText("Il n’en reste plus.");
+    await expect(row.locator(".step b")).toHaveText("0");
+    await expect(more).toBeFocused();
+    expect(tables.items[0].quantity).toBe(0);
+    tables.items[0].quantity = 2;
+    await page.reload();
+    await expect(row.locator(".step b")).toHaveText("2");
+    // Quick clicks all count.
+    for (const step of [more, more, more, less]) await step.click({ delay: 20 });
+    await expect.poll(() => tables.items[0].quantity).toBe(4);
+    await press(less);
+    await press(less);
+    await expect.poll(() => tables.items[0].quantity).toBe(2);
     fail = true;
     await press(more);
     await expect(status).toHaveText("Mouvement non enregistré. Réessayez.");

@@ -70,6 +70,14 @@ d’envoi. Ce service reçoit la clé, l’adresse du destinataire et le lien
 privé. Utilisez une clé dédiée et un service de confiance qui respecte
 l’en-tête `Idempotency-Key`. Désactivez le suivi des liens.
 
+### Quand un envoi échoue
+
+Le journal du serveur indique `E-mail not sent` avec le code du relais, par
+exemple `EAUTH, HTTP or SMTP 535` pour un mot de passe refusé. Il ne contient ni
+le destinataire, ni le lien, ni la réponse du relais. Au démarrage,
+`E-mail disabled` signale un expéditeur défini avec des réglages incomplets ou
+contradictoires.
+
 ## Invitations
 
 Créer une invitation ne déclenche aucun envoi. Après création avec une

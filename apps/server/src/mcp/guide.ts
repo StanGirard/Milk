@@ -66,16 +66,19 @@ Load it first in \`<head>\`, so Milk also sees files that fail to load. It exist
 \`\`\`js
 const { milk } = window;
 const me = await milk.auth.getUser();                                  // { id, name, email }
-const { data, error } = await milk.from("choices").select().eq("day", "2026-05-04");
+const { data, error } = await milk.from("choices").select().eq("day", "2026-05-04").order("place").limit(50);
 const added = await milk.from("choices").insert({ place: "Marché", day: "2026-05-04", person: me.name });
+const { data: one } = await milk.from("choices").select().eq("id", added.data[0].id).maybeSingle(); // or null
 const edited = await milk.from("choices").update({ place: "Cantine" }).eq("id", added.data[0].id);
 const removed = await milk.from("choices").delete().eq("id", added.data[0].id);
 \`\`\`
 
 Queries resolve to \`{ data, error }\`. Always handle \`error\`. Filters are equality only, and an update
-or delete needs at least one. Sort and group in the page. Store dates as ISO text. Every column can be
-null. A query that matches more than 1,000 rows fails with \`error.code === "TOO_MANY_ROWS"\` and there is
-no pagination. If a table can grow that far, add a column to filter on, such as a month.
+or delete needs at least one. Without \`order(column, { ascending })\`, row order is not defined.
+\`single()\` returns one object or the error \`NO_ROWS\` or \`MULTIPLE_ROWS\`. Group in the page. Store dates
+as ISO text. Every column can be null. A query that matches more than 1,000 rows fails with
+\`error.code === "TOO_MANY_ROWS"\`, even with a \`limit\`, and there is no pagination. If a table can grow
+that far, add a column to filter on, such as a month.
 
 ## What the frame blocks
 

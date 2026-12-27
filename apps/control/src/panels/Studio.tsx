@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowUpRight, Database, Globe, History, ListChecks, RefreshCw, Terminal, Users } from "lucide-react";
-import type { AppDetail, RevisionSummary } from "../../../../packages/core/src/index.js";
+import type { AppDetail, Problem, RevisionSummary } from "../../../../packages/core/src/index.js";
 import type { StudioProps } from "../features.js";
 import { Cover } from "../art.js";
 import { CopyLine, Loading } from "../ui.js";
@@ -139,7 +139,25 @@ function Diff({ revision }: { revision: RevisionSummary }) {
   );
 }
 
+// Errors that pages of this revision raised in people's browsers.
+function Problems({ revisionId, all }: { revisionId: string; all?: Problem[] }) {
+  const found = all?.filter((problem) => problem.revisionId === revisionId) ?? [];
+  if (!found.length) return null;
+  const lines = found.map(({ message, file, line, count }) =>
+    message + (file ? ` (${file}${line ? ":" + line : ""})` : "") + (count > 1 ? ` · ${count} fois` : ""));
+  return (
+    <details className="problems">
+      <summary>{found.length > 1 ? `${found.length} erreurs relevées` : "1 erreur relevée"}</summary>
+      <p>Milk les a relevées dans les navigateurs de votre équipe. Copiez-les à votre agent pour qu’il les corrige.</p>
+      <CopyLine label="les erreurs" value={lines.join("\n")} />
+    </details>
+  );
+}
+
 function Versions({ app, refresh }: ChangesProps) {
+  // Optional: the page stays complete if this list cannot load.
+  const { data } = useLoad((signal) => call("problems", { slug: app.slug }, {}, signal));
+  const problems = data?.problems;
   const previews = app.revisions.filter((r) => r.preview);
   const history = app.revisions.filter((r) => !r.preview);
   const preview = (revision: RevisionSummary) =>
@@ -196,6 +214,7 @@ function Versions({ app, refresh }: ChangesProps) {
               </h3>
               <small>Modifications des données et des accès</small>
               <Diff revision={r} />
+              <Problems revisionId={r.id} all={problems} />
               {stale && (
                 <p>Repartez de la v{app.version} dans un nouveau dossier et reportez vos modifications.</p>
               )}
@@ -239,6 +258,7 @@ function Versions({ app, refresh }: ChangesProps) {
           {app.ownerName} · {date(app.updatedAt)}
         </small>
         {app.description && <p>{app.description}</p>}
+        <Problems revisionId={app.revisionId} all={problems} />
         <hr />
         <strong>Connexions personnelles</strong>
         {!app.connections.length && <p>Aucun connecteur demandé.</p>}
@@ -336,6 +356,17 @@ function Access({ app, refresh }: ChangesProps) {
   );
 }
 
+const events: Record<string, string> = {
+  deploy: "Première publication",
+  preview: "Aperçu proposé",
+  promote: "Aperçu publié",
+  rollback: "Version restaurée",
+  "member.grant": "Accès donné",
+  "member.remove": "Accès retiré",
+  "audience.update": "Accès de l’organisation modifié",
+  "owner.transfer": "Propriété transférée",
+};
+
 function Audit({ app }: { app: AppDetail }) {
   const { data, error, retry } = useLoad((signal) => call("audit", { slug: app.slug }, {}, signal));
   if (!data) return <Loading error={error} retry={retry} />;
@@ -347,7 +378,7 @@ function Audit({ app }: { app: AppDetail }) {
         {data.events.map((event) => (
           <li key={event.id}>
             <div>
-              <strong>{event.action}</strong>
+              <strong>{events[event.action] ?? event.action}</strong>
               <small>
                 {app.members.find((m) => m.id === event.actorId)?.name ?? event.actorId ?? "Système"} ·{" "}
                 {date(event.createdAt)}

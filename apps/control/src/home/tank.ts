@@ -86,7 +86,6 @@ export function createTank(width: number, height: number, radius: number) {
   let mean = 0;
   return {
     group, depth, height,
-    get level() { return mean; },
     at(x: number) {
       const i = Math.max(0, Math.min(nx - 1, Math.round((x / width + .5) * (nx - 1))));
       return levels[(nz >> 1) * nx + i]!;

@@ -160,7 +160,7 @@ the following uses with a file and line.
 | New tabs and windows | Nothing | An address to copy |
 | Downloads, `blob:` URLs, workers | Nothing or an exception | A `<textarea>` to copy, `data:` images |
 | `navigator.clipboard` | Exception | Select the text, then `document.execCommand("copy")` in the click |
-| `.csv`, `.txt`, `.md` and `.pdf` files | 404 | `.json`, a JavaScript module or HTML |
+| `.pdf` and other document files | 404 | HTML, or an image of the page |
 | Files and lazy modules requested over five minutes after the page opened | 404 | Load them at the start |
 
 `location.hash`, `history.pushState`, `<dialog>`, `fetch("./file.json")`,

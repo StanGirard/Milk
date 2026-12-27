@@ -37,6 +37,21 @@ function captureInvitation() {
   return invitation;
 }
 
+const pages = ["/", "/login", "/register", "/join", "/reset", "/members", "/tokens", "/connections"];
+const known = (path: string) => pages.includes(path) || appRoute(path) !== undefined;
+
+function Lost() {
+  return (
+    <main className="auth">
+      <title>Page introuvable · Milk</title>
+      <Brand href="/" />
+      <h1>Page introuvable</h1>
+      <p>L’adresse contient peut-être une erreur. Vérifiez-la ou repartez de l’accueil.</p>
+      <a className="button" href="/">Aller à l’accueil</a>
+    </main>
+  );
+}
+
 // A cached document must not restore an earlier user's workspace or one-time values.
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) location.reload();
@@ -187,6 +202,7 @@ function Portal({ invitation }: { invitation?: string }) {
       />
     );
     if (user) return <OrganizationScope>{auth}</OrganizationScope>;
+    if (!known(entry)) return <Lost />;
     return entry === "/" && !expired && !googleFailed ? <Welcome>{auth}</Welcome> : auth;
   }
   if (authPage) return null;

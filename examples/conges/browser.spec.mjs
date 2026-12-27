@@ -13,8 +13,17 @@ for (const width of [280, 390, 1280]) {
     const tables = { absences: [] };
     let actor = "Alice";
     let fail = false;
+    let slow = 0;
+    let calls = 0;
+    const settled = async () => {
+      for (let before = -1; before !== calls; await page.waitForTimeout(80)) before = calls;
+    };
+    const writes = [];
     await page.exposeFunction("actor", () => actor);
-    await page.exposeFunction("query", (table, action, value, filters) => {
+    await page.exposeFunction("query", async (table, action, value, filters) => {
+      calls += 1;
+      if (action !== "select") writes.push(action);
+      if (action === "delete") await new Promise((resolve) => setTimeout(resolve, slow));
       if (fail) return { data: null, error: { message: "fixture error" } };
       const rows = tables[table].filter((row) => filters.every(([key, expected]) => row[key] === expected));
       if (action === "insert") {
@@ -25,7 +34,7 @@ for (const width of [280, 390, 1280]) {
       }
       if (action === "update") for (const row of rows) Object.assign(row, value);
       if (action === "delete") tables[table] = tables[table].filter((row) => !rows.includes(row));
-      return { data: action === "select" ? rows : [], error: null };
+      return { data: action === "insert" ? [] : rows, error: null };
     });
     await page.route("**/*", (route) => {
       const { origin, pathname } = new URL(route.request().url());
@@ -81,10 +90,26 @@ for (const width of [280, 390, 1280]) {
     await expect(day("mercredi 19")).toHaveAccessibleName(/absents : Alice/);
     await expect(page.locator(".bar")).toHaveText(["Vous", "Alice"]);
     await shot("conges");
+    // Off, then on again before the first answer. The last click wins.
+    slow = 150;
+    writes.length = 0;
+    await press(day("mercredi 19"));
+    await press(day("mercredi 19"));
+    await expect.poll(() => writes).toEqual(["delete", "insert"]);
+    expect(tables.absences.filter((row) => row.user_id === "Basile")).toHaveLength(1);
+    await expect(day("mercredi 19")).toHaveAttribute("aria-pressed", "true");
+    // Colleagues' changes appear with the answer.
+    tables.absences.push({ user_id: "Chloé", display_name: "Chloé", month: "2027-05", day: "2027-05-20" });
+    await press(day("vendredi 14"));
+    await expect(page.locator(".bar", { hasText: "Chloé" })).toHaveCount(1);
+    await press(day("vendredi 14"));
+    await expect.poll(() => tables.absences.filter((row) => row.user_id === "Basile").length).toBe(1);
+    tables.absences = tables.absences.filter((row) => row.user_id !== "Chloé");
     await page.getByRole("button", { name: "Mois suivant" }).click();
     await expect(page.locator("#month")).toHaveText("juin 2027");
     await expect(page.locator(".bar")).toHaveCount(0);
     await page.getByRole("button", { name: "Mois précédent" }).click();
+    await settled();
     fail = true;
     await press(day("vendredi 21"));
     await expect(status).toHaveText("Jours non enregistrés. Réessayez.");

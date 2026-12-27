@@ -12,7 +12,7 @@ import { destroy, transfer } from "./lifecycle.js";
 import { access, activate, checkout, create, deploy, link, listApps, status, templates, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
-const cli = new Command().name("milk").version("1.1.0").description("Author and publish private Milk apps")
+const cli = new Command().name("milk").version("1.2.0").description("Author and publish private Milk apps")
   .option("--json", "print one JSON object, also for errors").exitOverride()
   .configureOutput({ writeErr: () => {} }).configureHelp({ showGlobalOptions: true })
   .addHelpText("after", `

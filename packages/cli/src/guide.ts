@@ -95,7 +95,7 @@ points at most of these.
 | alert, confirm, prompt, print | a message or \`<dialog>\` in the page |
 | links to other pages or sites, mailto, new tabs, reload | views in one page, \`#anchors\`, an address to copy |
 | downloads, blob: URLs, navigator.clipboard | a \`<textarea>\` and \`document.execCommand("copy")\` |
-| .csv, .txt, .md or .pdf files | .json, a JavaScript module, or HTML |
+| .pdf and other document files | HTML, or an image of the page |
 | files or modules requested over five minutes after opening | load them at the start |
 
 ## Before calling it done

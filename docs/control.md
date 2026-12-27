@@ -64,8 +64,13 @@ that cannot keep up it goes straight to the last picture. With reduced motion,
 without WebGL, after a lost context or if the chunk fails to load, the app shows
 beside the sentence at once.
 
-`portal.webp` is a capture of **Mes applications** with fictional people. Replace
-it when that screen changes.
+`portal.webp` is a capture of **Mes applications** with fictional people, and
+`public/preview.jpg` one of the front page for link previews (1200×630). Replace
+them when those screens change. The server adds the image's absolute address to
+the page.
+
+An unknown address answers 404. Browsers get the portal, which says so, and
+other clients get the JSON error.
 
 ## Stale tabs
 

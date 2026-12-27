@@ -206,10 +206,10 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       await confirm(admin, admin, "Restaurer");
       await expect(admin.getByText("Version 3 en ligne.")).toBeVisible();
       await button(admin, "Journal").click();
-      for (const action of ["promote", "rollback"]) {
+      for (const action of ["Aperçu publié", "Version restaurée"]) {
         await expect(admin.getByText(action, { exact: true })).toBeVisible();
       }
-      await capture(admin, "journal", admin.getByText("rollback", { exact: true }));
+      await capture(admin, "journal", admin.getByText("Version restaurée", { exact: true }));
       await site.restart();
       await reader.reload();
       await denied(reader);

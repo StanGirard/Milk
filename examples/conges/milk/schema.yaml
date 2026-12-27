@@ -2,5 +2,6 @@ tables:
   absences:
     visibility: team
     columns:
+      month: text
       day: text
       display_name: text

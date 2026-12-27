@@ -7,9 +7,10 @@ type Row = Record<string, unknown>;
 type Tables = Record<string, Row[]>;
 
 const visitor = { id: "visitor", name: "vous", email: "vous@example.com" };
-const day = 864e5;
 const iso = (date: Date) =>
   [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, "0")).join("-");
+
+const dated = (date: Date) => ({ month: iso(date).slice(0, 7), day: iso(date) });
 
 let sequence = 0;
 function row(user: string, values: Row, age = 0): Row {
@@ -32,7 +33,7 @@ const seeds: Record<Demo, () => Tables> = {
     return {
       absences: plan.flatMap(([name, week, from, to]) => Array.from({ length: to - from + 1 }, (_, i) =>
         row(name, {
-          day: iso(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + week * 7 + from + i)),
+          ...dated(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + week * 7 + from + i)),
           display_name: name,
         }))),
     };
@@ -56,17 +57,14 @@ const seeds: Record<Demo, () => Tables> = {
   },
   stock() {
     const parts: [string, string, number, number][] = [
-      ["Chambres à air 700", "Bac A1", 6, 12], ["Patins de frein", "Bac A3", 8, 5],
+      ["Chambres à air 700", "Bac A1", 6, 10], ["Patins de frein", "Bac A3", 8, 5],
       ["Câbles de dérailleur", "Tiroir 2", 4, 9], ["Chaînes 9 vitesses", "Tiroir 4", 3, 1],
       ["Huile de chaîne", "Étagère du bas", 2, 3],
     ];
-    const items = parts.map(([name, place, minimum]) => row("Jeanne", { name, place, minimum }, 40 * day));
+    const items = parts.map(([name, place, minimum, quantity]) => row("Jeanne", { name, place, minimum, quantity }));
     return {
       items,
-      movements: [
-        ...parts.map(([,,, count], i) => row("Jeanne", { item: items[i]!.id, change: count, display_name: "Jeanne" }, 6 * day)),
-        row("Tom", { item: items[0]!.id, change: -2, display_name: "Tom" }, 12 * 60000),
-      ],
+      movements: [row("Tom", { day: iso(new Date()), item: items[0]!.id, change: -2, display_name: "Tom" }, 12 * 60000)],
     };
   },
 };

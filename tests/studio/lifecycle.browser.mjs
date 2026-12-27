@@ -22,7 +22,6 @@ test("owner deletes with the keyboard after typing the slug", async (t) => {
   await page.keyboard.press("Enter");
   const input = dialog.getByLabel("Saisissez signal pour confirmer");
   const submit = dialog.getByRole("button", { name: "Supprimer définitivement" });
-  await page.keyboard.press("Tab");
   await expect(input).toBeFocused();
   await page.keyboard.type("Signal");
   await expect(submit).toBeDisabled();
@@ -55,6 +54,7 @@ test("owner transfers to an active member and stays an editor", async (t) => {
   const target = dialog.getByLabel("Nouveau propriétaire");
   // Neither the current owner nor inactive members can be chosen.
   await expect(target.locator("option")).toHaveText(["Choisir un membre actif", "Léa Martin · lea@example.test"]);
+  await expect(target).toBeFocused();
   const submit = dialog.getByRole("button", { name: "Transférer" });
   await expect(submit).toBeDisabled();
   await target.selectOption("b");
