@@ -1,0 +1,43 @@
+name: Set up Milk
+description: Locked npm dependencies, native PostgreSQL 18 and the PostgREST pinned in the Dockerfile
+inputs:
+  node-version:
+    description: Node release line
+    default: "22"
+  browsers:
+    description: Playwright engines to install, separated by spaces
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: npm
+    - run: npm ci
+      shell: bash
+    # The tests start their own clusters as the runner user. No service is needed.
+    - name: Install PostgreSQL 18
+      shell: bash
+      run: |
+        echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf >/dev/null
+        sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+        sudo apt-get install -y --no-install-recommends postgresql-18 >/dev/null
+        echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+    - name: Copy PostgREST from its pinned image
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/bin"
+        container=$(docker create "$(sed -n 's/^FROM \(postgrest[^ ]*\) .*/\1/p' Dockerfile)")
+        docker cp "$container:/bin/postgrest" "$RUNNER_TEMP/bin/postgrest"
+        docker rm "$container" >/dev/null
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+    - name: Install browsers
+      if: inputs.browsers
+      shell: bash
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+      run: |
+        npx --no-install playwright install --with-deps $BROWSERS >/dev/null
+        # Ubuntu 24.04 blocks the user namespaces of Chromium's own sandbox.
+        sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0

@@ -4,8 +4,10 @@ umask 077
 
 origin=${1-http://localhost:3000}
 domain='^https://([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(:443)?$'
-if (( $# > 1 )) || [[ $origin != http://localhost:3000 && ! $origin =~ $domain ]]; then
-  echo 'Usage: ./ops/init [https://milk.example.org]' >&2
+port=3000
+if [[ $origin =~ ^http://localhost:([1-9][0-9]{0,4})$ ]]; then port=${BASH_REMATCH[1]}; fi
+if (( $# > 1 || port < 1024 || port > 65535 )) || [[ $origin != "http://localhost:$port" && ! $origin =~ $domain ]]; then
+  echo 'Usage: ./ops/init [http://localhost:PORT | https://milk.example.org]' >&2
   exit 1
 fi
 # Browsers omit the default HTTPS port from the serialized origin.
@@ -18,11 +20,13 @@ fi
 tmp=$(mktemp .env.init.XXXXXXXX)
 trap 'unlink "$tmp"' EXIT
 {
-  printf 'PUBLIC_ORIGIN=%s\nPORT=3000\nPOSTGREST_BIN=/usr/local/bin/postgrest\nMILK_DB_NAME=milk\n' "$origin"
+  printf 'PUBLIC_ORIGIN=%s\nPORT=%s\nPOSTGREST_BIN=/usr/local/bin/postgrest\nMILK_DB_NAME=milk\n' "$origin" "$port"
   for key in POSTGRES_PASSWORD MILK_DB_PASSWORD MILK_SECRET MILK_BOOTSTRAP_TOKEN; do
     value=$(openssl rand -hex 32)
     printf '%s=%s\n' "$key" "$value"
   done
 } >"$tmp"
 ln "$tmp" .env
+# PostgreSQL reads this mounted file as its own user, even after umask 077.
+chmod a+r "$(dirname "$0")/init-db.sql"
 echo 'Created .env. Use ./ops/invite on a private terminal after startup.'

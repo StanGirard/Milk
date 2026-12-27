@@ -224,13 +224,14 @@ export async function createStage(canvas: HTMLCanvasElement, posters: Posters, s
   const level = new Plane(new Vector3(0, 1, 0), 0);
   const [eye, look, nextEye, nextLook, mouth] = Array.from({ length: 5 }, () => new Vector3());
 
+  const sharpest = () => Math.min(devicePixelRatio, small ? 2 : 1.75);
   function resize() {
     const { clientWidth: width, clientHeight: height } = canvas;
     if (!width || !height) return;
     layout = width > height ? layouts.wide : layouts.tall;
     products.forEach((product, i) => product.move(layout.products[i][0], layout.products[i][1]));
     [pour.x, pour.y, pour.z] = layout.pour;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, small ? 2 : 1.75));
+    renderer.setPixelRatio(sharpest());
     renderer.setSize(width, height, false);
     mirror.resize(width, height);
     camera.aspect = width / height;
@@ -354,19 +355,38 @@ export async function createStage(canvas: HTMLCanvasElement, posters: Posters, s
   let previous = 0;
   let running = false;
   let request = 0;
-  let slow = 0;
+  let drawn = 0;
+  let late = 0;
+  let pace = 1 / 60;
+  let tried = 0;
+  let settled = false;
+  // Add up the time lost to late frames, after those that compile shaders.
+  // Then trade sharpness for speed, as long as it helps.
+  function adapt(elapsed: number) {
+    if (++drawn <= 3) return;
+    const lost = Math.min(0.25, elapsed);
+    pace = mix(pace, lost, 0.12);
+    late = elapsed > (settled ? 0.045 : 0.024) ? late + lost : Math.max(0, late - elapsed / 2);
+    if (late < 1) return;
+    late = 0;
+    const ratio = renderer.getPixelRatio();
+    if (pace > 0.1 || (pace > 0.045 && (settled || ratio <= 1))) return freeze();
+    if (settled) return;
+    if (tried && pace > tried * 0.9) {
+      // The screen sets the pace, as on a phone that saves its battery.
+      settled = true;
+      renderer.setPixelRatio(sharpest());
+    } else if (ratio > 1) {
+      tried = pace;
+      renderer.setPixelRatio(Math.max(1, ratio * 0.8));
+    }
+  }
   function loop(now: number) {
     const elapsed = (now - previous) / 1000;
     previous = now;
     if (elapsed > 0) {
       frame(Math.min(0.05, elapsed));
-      const ratio = renderer.getPixelRatio();
-      slow = elapsed > (ratio > 1 ? 0.024 : 0.045) ? slow + 1 : Math.max(0, slow - 0.5);
-      if (slow > 40) {
-        slow = 0;
-        if (ratio > 1) renderer.setPixelRatio(Math.max(1, ratio * 0.8));
-        else freeze();
-      }
+      adapt(elapsed);
     }
     if (running) request = requestAnimationFrame(loop);
   }
@@ -387,6 +407,7 @@ export async function createStage(canvas: HTMLCanvasElement, posters: Posters, s
     time = 10;
     drops.mesh.visible = false;
     sea.calm();
+    renderer.setPixelRatio(sharpest());
     frame(0);
   }
 

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# One scheduled copy: dump, encrypt for an age key kept elsewhere, upload with rclone.
+set -euo pipefail
+umask 077
+mode=()
+if [[ ${1-} == --compose ]]; then
+  mode=(--compose)
+  shift
+fi
+if (( $# != 3 )) || [[ $2 != age1* || -z $3 ]]; then
+  echo 'Usage: ops/backup-offsite [--compose] DATABASE AGE_RECIPIENT RCLONE_DIRECTORY' >&2
+  exit 1
+fi
+
+# cron starts in the home directory. Compose reads .env from the checkout.
+cd "$(dirname "$0")/.."
+name=milk-$(date -u +%Y%m%dT%H%M%SZ)
+tmp=$(mktemp -d)
+trap 'find "$tmp" -delete' EXIT
+ops/backup "${mode[@]}" "$1" "$tmp/$name"
+tar -C "$tmp" -cf - "$name" | age -r "$2" -o "$tmp/$name.tar.age"
+rclone copyto --immutable "$tmp/$name.tar.age" "$3/$name.tar.age"
+echo "Off-site copy $name.tar.age complete."

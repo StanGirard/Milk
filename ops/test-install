@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Install this checkout twice with Compose, following docs/operations.md.
+# Enroll, publish, copy off-site, then recover under a second project.
+set -euo pipefail
+umask 077
+root=$(cd "$(dirname "$0")/.." && pwd)
+unset "${!COMPOSE_@}" "${!MILK_@}" POSTGRES_PASSWORD PUBLIC_ORIGIN PORT POSTGREST_BIN
+tmp=$(mktemp -d)
+port=$((20000 + RANDOM % 12000))
+cleanup() {
+  local status=$?
+  for dir in "$tmp"/{source,target}; do
+    [[ -f $dir/.env ]] || continue
+    cd "$dir"
+    # Startup errors carry no credentials. Show them before removing the project.
+    if (( status )); then docker compose logs --tail 20 milk postgres >&2 || true; fi
+    docker compose down --volumes --rmi local >/dev/null 2>&1 || true
+  done
+  cd /
+  find "$tmp" -delete
+}
+trap cleanup EXIT
+checkout() {
+  mkdir "$tmp/$1"
+  git -C "$root" ls-files -z --cached --others --exclude-standard | tar -C "$root" --null -T - -cf - | tar -C "$tmp/$1" -xf -
+  cd "$tmp/$1"
+  origin=http://localhost:$2
+  ./ops/init "$origin" >/dev/null
+  echo "COMPOSE_PROJECT_NAME=milk-install-$2" >> .env
+  docker compose config --quiet
+}
+setting() { sed -n "s/^$1=//p" .env; }
+start() { docker compose up -d --wait "$@" >/dev/null 2>"$tmp/compose.log" || { cat "$tmp/compose.log" >&2; exit 1; }; }
+# Arguments: expected status, account, path and optional JSON body.
+api() {
+  local status args=(-sS -m 30 -b "$tmp/$2" -c "$tmp/$2" -H "Origin: $origin" -o "$tmp/response" -w '%{http_code}')
+  if (( $# > 3 )); then args+=(-H 'Content-Type: application/json' --data-binary "$4"); fi
+  status=$(curl "${args[@]}" "$origin/api/$3")
+  if [[ $status != "$1" ]]; then
+    echo "Expected $1, received $status from /api/$3" >&2
+    exit 1
+  fi
+}
+field() { node -p 'JSON.parse(require("fs").readFileSync(process.argv[1]))[process.argv[2]]' "$tmp/response" "$1"; }
+
+checkout source "$port"
+start --build
+curl -fsS "$origin/healthz" >/dev/null
+token=$(script -qec ./ops/invite /dev/null | tr -d '\r' | sed -n "s|^$origin/join#token=||p")
+password=$(openssl rand -hex 16)
+owner="\"email\":\"owner@example.org\",\"password\":\"$password\""
+api 200 owner join "{\"name\":\"Owner\",$owner,\"token\":\"$token\"}"
+other="{\"name\":\"Other\",\"email\":\"other@example.org\",\"password\":\"$password\",\"organization\":\"Other\"}"
+api 403 other register "$other"
+
+sed -i 's/^MILK_BOOTSTRAP_TOKEN=.*/MILK_BOOTSTRAP_TOKEN=/' .env
+echo MILK_SIGNUP_ENABLED=true >> .env
+start --force-recreate milk
+api 200 other register "$other"
+api 200 owner starters '{"template":"signal","slug":"signal-test"}'
+insert='"op":"db.query","args":{"action":"insert","table":"observations","values":{"body":"synthetic"}}'
+api 200 owner apps/signal-test/runtime "{\"revisionId\":\"$(field revisionId)\",\"request\":{\"id\":\"1\",$insert}}"
+[[ $(field ok) == true ]]
+
+# Copy while Milk serves requests, from another directory as cron does.
+age-keygen -o "$tmp/key" 2>/dev/null
+(cd / && "$tmp/source/ops/backup-offsite" --compose milk "$(age-keygen -y "$tmp/key")" "$tmp/offsite")
+container=$(docker compose ps -q milk)
+docker compose stop milk 2>/dev/null
+[[ $(docker inspect -f '{{.State.ExitCode}}' "$container") == 0 ]]
+secret=$(setting MILK_SECRET)
+[[ -n $secret ]]
+
+checkout target "$((port + 1))"
+sed -i "s/^MILK_SECRET=.*/MILK_SECRET=$secret/; s/^MILK_BOOTSTRAP_TOKEN=.*/MILK_BOOTSTRAP_TOKEN=/" .env
+start postgres
+mkdir "$tmp/backup"
+age -d -i "$tmp/key" "$tmp"/offsite/milk-*.tar.age | tar -C "$tmp/backup" --strip-components 1 -xf -
+./ops/restore --compose "$tmp/backup" milk_recovered
+sed -i 's/^MILK_DB_NAME=.*/MILK_DB_NAME=milk_recovered/' .env
+start --build milk
+curl -fsS "$origin/healthz" >/dev/null
+api 200 owner login "{$owner}"
+api 200 owner apps/signal-test/data/observations
+grep -q '"body":"synthetic"' "$tmp/response"
+api 200 other login "{\"email\":\"other@example.org\",\"password\":\"$password\"}"
+api 404 other apps/signal-test
+echo 'Install, signup, publication, off-site copy and recovery passed.'

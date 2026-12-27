@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Types and tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "24"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm run typecheck
+      - run: npm test
+      - name: Every locked package declares a license
+        run: node scripts/licenses.mjs > /dev/null
+
+  browser:
+    name: Build and browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          browsers: chromium firefox webkit
+      - run: npm run build
+      # The registry round trip runs this version offline.
+      - run: npx -y shadcn@4.24.1 --version
+        env:
+          SHADCN_TELEMETRY_DISABLED: "1"
+      - run: node scripts/check-built.mjs
+
+  image:
+    name: Image, install and recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          browsers: chromium
+      - name: Install operator tools
+        run: |
+          sudo apt-get install -y --no-install-recommends age rclone >/dev/null
+          container=$(docker create caddy:2-alpine)
+          docker cp "$container:/usr/bin/caddy" "$RUNNER_TEMP/bin/caddy"
+          docker rm "$container" >/dev/null
+      - run: docker build --tag milk:ci .
+      - name: Smoke test the image
+        env:
+          MILK_IMAGE: milk:ci
+        run: |
+          container=$(docker create milk:ci)
+          docker cp "$container:/milk/dist" dist
+          docker rm "$container" >/dev/null
+          node --test scripts/smoke.mjs
+      - run: ./ops/test-config
+      - run: ./ops/test-recovery
+      - run: ./ops/test-install
+
+  # The only check to require on main.
+  ci:
+    name: CI
+    if: always()
+    needs: [check, browser, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}

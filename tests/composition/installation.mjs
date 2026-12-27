@@ -19,6 +19,8 @@ async function freePort() {
 }
 
 // No supplied origin, database, bootstrap, connector or CLI configuration.
+// MILK_IMAGE runs the server from that local image on the host network, with
+// dist/ copied out of it. The database, CLI and browser stay native.
 export async function installation(t, { signup = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "milk-server-"));
   let running = false;
@@ -60,10 +62,24 @@ export async function installation(t, { signup = false } = {}) {
     DATABASE_URL: `postgresql://milk:${pg.MILK_DB_PASSWORD}@127.0.0.1:${pg.PGPORT}/milk`,
     MILK_SECRET: random(), MILK_BOOTSTRAP_TOKEN: bootstrap, MILK_SIGNUP_ENABLED: String(signup),
   };
+  const image = process.env.MILK_IMAGE;
+  const container = "milk-smoke-" + port;
+  function launch() {
+    if (!image) return spawn(process.execPath, ["dist/server.mjs"], { env: settings, stdio: ["ignore", "pipe", "pipe"] });
+    // The client forwards SIGTERM and returns the exit code of PID 1.
+    const { PATH, HOME, ...values } = settings;
+    return spawn("docker", ["run", "--rm", "--pull=never", "--network=host", "--name", container,
+      ...Object.keys(values).flatMap(key => ["-e", key]), image],
+    { env: { ...process.env, ...values }, stdio: ["ignore", "pipe", "pipe"] });
+  }
+  function kill() {
+    if (image) spawnSync("docker", ["kill", container], { stdio: "ignore" });
+    server.kill("SIGKILL");
+  }
   async function stop() {
     if (!server) return;
     server.kill("SIGTERM");
-    const timeout = setTimeout(() => server.kill("SIGKILL"), 15000);
+    const timeout = setTimeout(kill, 15000);
     const [code] = await exited;
     clearTimeout(timeout);
     server = undefined;
@@ -71,7 +87,7 @@ export async function installation(t, { signup = false } = {}) {
     assert.ok(!unexpectedLog, "unexpected server log output");
   }
   async function start() {
-    server = spawn(process.execPath, ["dist/server.mjs"], { env: settings, stdio: ["ignore", "pipe", "pipe"] });
+    server = launch();
     exited = once(server, "close");
     // Only make requests once our own child confirms the bind succeeded.
     const ready = await Promise.race([
