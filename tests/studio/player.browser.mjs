@@ -2,8 +2,8 @@ import { test } from "node:test";
 import { expect } from "@playwright/test";
 import { fixture } from "./fixture.mjs";
 
-async function player(t, mobile) {
-  const f = await fixture(t, mobile);
+async function player(t, mobile, history) {
+  const f = await fixture(t, mobile, history);
   const { page } = f;
   await page.addInitScript(() => {
     if (window !== parent) return;
@@ -72,10 +72,14 @@ for (const mobile of [false, true]) {
         1,
         1,
       ]);
-      if (mobile) await expect(page.getByText(/Connecteurs simulés/)).toBeVisible();
+      if (mobile) {
+        await expect(page.getByText("Aperçu", { exact: true })).toBeVisible();
+        await expect(page.getByText("Connexions de test uniquement")).toBeVisible();
+      }
       await expect(page.getByRole("banner")).toHaveCount(0);
       await shot("player");
       await button("Réduire").click();
+      if (mobile) await expect(page.getByText("Aperçu · Connexions de test")).toBeVisible();
       expect(
         await frame.evaluate((element) => {
           const rect = element.getBoundingClientRect();
@@ -153,6 +157,10 @@ test("reject external frame URL and prevent preview fallback or stale session re
   });
   await expect(page.getByRole("alert")).toContainText(/Session expirée/);
   expect(state.runtime).toHaveLength(1);
+  state.user = { id: "b", name: "Camille", email: "camille@example.test" };
+  await page.getByRole("button", { name: "Recharger", exact: true }).click();
+  await expect(page.frameLocator("iframe").locator("output")).toHaveText("Bonjour Camille");
+  expect(state.frames).toHaveLength(3); // Rejected URL, first account, second account.
 });
 
 test("reload cancels a pending frame and mismatched replies never reach the SDK as data", async (t) => {
@@ -191,4 +199,51 @@ test("reload cancels a pending frame and mismatched replies never reach the SDK 
   await expect(page.frameLocator("iframe").locator("output")).toHaveText("Bonjour Lou Bernard");
   await expect(page.locator("iframe")).toHaveCount(1);
   await expect(page.locator("iframe")).toHaveAttribute("src", state.frameURL);
+});
+
+test("back and forward reauthorize the standalone player on persisted pageshow", async (t) => {
+  const { page, state } = await player(t, false, true);
+  await page.addInitScript(() => {
+    if (window !== parent) return;
+    addEventListener("pageshow", (event) => {
+      if (event.persisted) sessionStorage.setItem("restored", location.pathname);
+    });
+  });
+  await page.goto("/apps/signal");
+  const output = page.frameLocator("iframe").locator("output");
+  await expect(output).toHaveText("Bonjour Lou Bernard");
+  await page.getByRole("link", { name: "Milk" }).click();
+  await expect(page.getByRole("banner")).toBeVisible();
+  state.app.revisionId = "next";
+  state.app.version++;
+  state.user = { id: "b", name: "Camille", email: "camille@example.test" };
+  await page.evaluate(() => history.back());
+  await expect(output).toHaveText("Bonjour Camille");
+  expect(await page.evaluate(() => sessionStorage.getItem("restored"))).toBe("/apps/signal");
+  expect(state.frames).toEqual([{ revisionId: "current" }, { revisionId: "next" }]);
+  await expect(page.getByRole("banner")).toHaveCount(0);
+  await page.evaluate(() => history.forward());
+  await expect(page.getByRole("button", { name: "Compte de Camille" })).toBeVisible();
+  state.user = null;
+  await page.evaluate(() => history.back());
+  await expect(page.getByRole("heading", { name: "Se connecter" })).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  expect(state.frames).toHaveLength(2);
+});
+
+test("changing accounts while open never forwards the old app's request under the next login", async (t) => {
+  const { page, state } = await player(t);
+  await page.goto("/apps/signal");
+  const output = page.frameLocator("iframe").locator("output");
+  await expect(output).toHaveText("Bonjour Lou Bernard");
+  state.user = { id: "b", name: "Camille", email: "camille@example.test" };
+  state.app.version++;
+  state.app.revisionId = "next";
+  await page.frames()[1].evaluate(() => {
+    window.run();
+  });
+  await expect(output).toHaveText("Bonjour Camille");
+  expect(state.runtime.map((entry) => entry.revisionId)).toEqual(["current", "next"]);
+  expect(state.frames).toEqual([{ revisionId: "current" }, { revisionId: "next" }]);
+  await expect(page.getByRole("banner")).toHaveCount(0);
 });

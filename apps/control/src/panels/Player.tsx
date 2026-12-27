@@ -35,10 +35,18 @@ function mount(
   }
   async function checkSession() {
     const { user } = await call("me", {}, {}, signal);
-    if (user?.id !== userId) throw new FailureResponse(401);
+    if (signal.aborted) return;
+    if (!user) throw new FailureResponse(401);
+    if (user.id !== userId) {
+      // Re-enter the shell with fresh permissions before loading another actor’s frame.
+      stop();
+      location.reload();
+    }
   }
 
   async function start() {
+    await checkSession();
+    if (signal.aborted) return;
     const detail = await call("detail", { slug }, {}, signal);
     if (signal.aborted) return;
     const revisionId = preview ?? detail.revisionId;
@@ -67,6 +75,7 @@ function mount(
       let response: PortResponse;
       try {
         await checkSession();
+        if (signal.aborted) return;
         response = await call("runtime", { slug }, { revisionId, request }, signal, headers);
         if (response.id !== id) throw new Error();
       } catch (reason) {
@@ -86,8 +95,7 @@ function mount(
       if (!signal.aborted) port?.postMessage(response);
     }
 
-    const label =
-      preview === undefined ? "En ligne · v" + detail.version : "Aperçu · Connecteurs simulés ou désactivés";
+    const label = preview === undefined ? "En ligne · v" + detail.version : "Connexions de test uniquement";
     frame.title = detail.name;
     frame.addEventListener(
       "load",
@@ -125,7 +133,11 @@ function mount(
   }
 
   window.addEventListener("pagehide", stop, { signal });
-  window.addEventListener("focus", () => void checkSession().catch(end), { signal });
+  function revalidate() {
+    if (!document.hidden) void checkSession().catch(end);
+  }
+  window.addEventListener("focus", revalidate, { signal });
+  document.addEventListener("visibilitychange", revalidate, { signal });
   void start().catch(end);
   return stop;
 }
@@ -148,7 +160,9 @@ export function Player({ slug, previewRevisionId, user, refresh }: PlayerProps) 
         <a href="/">
           <ArrowLeft /> Milk
         </a>
-        {!open && previewRevisionId !== undefined && <span>Aperçu · Simulation</span>}
+        {previewRevisionId !== undefined && (
+          <strong className="preview-label">Aperçu{!open && " · Connexions de test"}</strong>
+        )}
         {open && (
           <>
             <span role="status">{error ? "Hors ligne" : status}</span>

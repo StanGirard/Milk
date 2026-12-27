@@ -41,13 +41,15 @@ and environment on both frame and runtime requests. One sandbox receives
 one port after a strict ready message from its opaque window. The parent
 checks the session, validates each request and matches the reply ID.
 Reload, navigation and expiry dispose of the frame and signal SDK shutdown.
-A fresh player requires a fresh server-issued frame. See [SDK](sdk.md)
+The shell reloads on a persisted `pageshow` after browser history navigation.
+An account switch also reloads the shell before opening a fresh frame. See [SDK](sdk.md)
 and [HTTP contract](contract.md).
 
 ## Browser verification
 
 Run from the repository root with workspace dependencies and Playwright
-Chromium installed.
+Chromium installed (`npx playwright install chromium`). The history test
+uses full Chromium because the headless shell disables the back/forward cache.
 
 ```sh
 npm run check

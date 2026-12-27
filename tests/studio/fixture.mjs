@@ -13,14 +13,17 @@ const path = "/api/apps/signal";
 const recipe = { id: "crispy@1", name: "Crispy", tools: ["crispy_find_tenders"] };
 const ok = { ok: true };
 
-export async function fixture(t, mobile = false) {
+export async function fixture(t, mobile = false, history = false) {
   const server = await preview({
     configFile: false,
     build: { outDir: resolve("dist/web") },
     preview: { host: "127.0.0.1", port: 0 },
   });
   t.after(() => server.close());
-  const browser = await chromium.launch();
+  // Playwright normally disables Chromium’s back/forward cache.
+  const browser = await chromium.launch(
+    history ? { channel: "chromium", ignoreDefaultArgs: ["--disable-back-forward-cache"] } : {},
+  );
   t.after(() => browser.close());
   const baseURL = server.resolvedUrls.local[0];
   const page = await browser.newPage({
@@ -87,6 +90,8 @@ export async function fixture(t, mobile = false) {
     switch (method + " " + url) {
       case "GET /api/me":
         return { user: state.user, isAdmin: state.isAdmin };
+      case "GET /api/apps":
+        return { apps: [app] };
       case "GET " + path:
         return app;
       case "GET /api/members":
@@ -147,7 +152,10 @@ export async function fixture(t, mobile = false) {
       case "GET /api/connections":
         return { connections: state.connections };
       case "PUT /api/connections/crispy%401":
-        state.connected = body.credentials?.token === state.token;
+        state.connected =
+          Object.keys(body).length === 1 &&
+          body.credentials?.token === state.token &&
+          Object.keys(body.credentials).length === 1;
         if (!state.connected) return 400;
         state.connections = [{ connector: recipe.id, updatedAt: now }];
         return ok;
@@ -169,7 +177,7 @@ export async function fixture(t, mobile = false) {
         return { url: state.frameURL };
       case "POST " + path + "/runtime":
         state.runtime.push(body);
-        return { id: body.request.id, ok: true, data: user };
+        return { id: body.request.id, ok: true, data: state.user };
       default:
         errors.push(method + " " + url);
         return 404;
