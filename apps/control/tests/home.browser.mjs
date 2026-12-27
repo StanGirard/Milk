@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium, expect } from "@playwright/test";
+import { chromium, expect as standard } from "@playwright/test";
 import { preview } from "vite";
 
+// Without a graphics card the first pictures take a while.
+const expect = standard.configure({ timeout: 20000 });
 const open = { signup: true, google: false, email: false, domains: false };
 const sizes = { desktop: { width: 1280, height: 800 }, phone: { width: 320, height: 640 } };
 
@@ -20,7 +22,7 @@ async function visit(t, { options = open, size = "desktop", before, ...context }
     baseURL: server.resolvedUrls.local[0], viewport: sizes[size], locale: "fr-FR",
     hasTouch: size === "phone", isMobile: size === "phone", ...context,
   });
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(20000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
