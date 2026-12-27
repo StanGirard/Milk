@@ -24,6 +24,7 @@ export async function installation(t) {
   let running = false;
   let server;
   let exited;
+  let unexpectedLog = false;
   t.after(async () => {
     try { await stop(); } finally {
       stopDatabase();
@@ -67,10 +68,11 @@ export async function installation(t) {
     clearTimeout(timeout);
     server = undefined;
     assert.equal(code, 0, "graceful server exit");
+    assert.ok(!unexpectedLog, "unexpected server log output");
   }
   async function start() {
     server = spawn(process.execPath, ["dist/server.mjs"], { env: settings, stdio: ["ignore", "pipe", "pipe"] });
-    exited = once(server, "exit");
+    exited = once(server, "close");
     // Only make requests once our own child confirms the bind succeeded.
     const ready = await Promise.race([
       once(server.stdout, "data", { signal: AbortSignal.timeout(45000) })
@@ -78,8 +80,10 @@ export async function installation(t) {
       exited.then(() => false),
     ]);
     assert.ok(ready, "built server startup");
-    server.stdout.resume();
-    server.stderr.resume();
+    server.stdout.on("data", () => { unexpectedLog = true; });
+    server.stderr.on("data", chunk => {
+      if (!/^(Database connection lost\n)+$/.test(chunk.toString())) unexpectedLog = true;
+    });
   }
   await start();
   function cli(cwd, token, ...args) {

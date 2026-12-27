@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { get } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright";
@@ -49,7 +50,7 @@ async function browserJourney(origin, email, password) {
 test("isolated Milk installation from bootstrap through rollback and restart", async t => {
   const { origin, root, cli, bootstrap, restart, stopDatabase } = await installation(t);
   const request = (path, options) => fetch(origin + path, {
-    signal: AbortSignal.timeout(10000), redirect: "error", ...options,
+    signal: AbortSignal.timeout(10000), redirect: "manual", ...options,
   });
   async function api(path, headers = {}, body, status = 200, method = body ? "POST" : "GET") {
     const response = await request("/api/" + path, {
@@ -63,8 +64,26 @@ test("isolated Milk installation from bootstrap through rollback and restart", a
     const cookie = response.headers.getSetCookie().map(item => item.split(";")[0]).join("; ");
     return { json, session: { origin, cookie } };
   }
+  // Node fetch owns Host, so send the real proxy headers via node:http.
+  function internal(path) {
+    return new Promise((resolve, reject) => {
+      get(origin + path, {
+        headers: { host: "internal.invalid", "x-forwarded-host": new URL(origin).host },
+        signal: AbortSignal.timeout(5000),
+      }, res => {
+        res.resume();
+        resolve(res.statusCode);
+      }).on("error", reject);
+    });
+  }
+  assert.equal(await internal("/healthz"), 200);
+  assert.equal(await internal("/login"), 421);
+  assert.equal(await internal("/api/me"), 421);
+  assert.equal((await request("/registry/build.mjs")).status, 404);
+  assert.equal((await request("/registry")).status, 308);
   assert.equal((await request("/healthz")).status, 200);
   await api("auth/sign-up/email", { origin }, {}, 404);
+  await api("me", { "sec-fetch-site": "cross-site" }, undefined, 403);
   await api("me", { origin: "null" }, undefined, 403);
   await api("join", {}, {}, 403);
   await api("join", { origin: origin + ".invalid" }, {}, 403);
@@ -80,6 +99,27 @@ test("isolated Milk installation from bootstrap through rollback and restart", a
   const bearer = { authorization: "Bearer " + key.token };
   await api("me", { ...bearer, origin }, undefined, 403);
   await api("me", { ...bearer, cookie: owner.cookie }, undefined, 403);
+  // Send a valid JSON deployment as multiple chunks through the real Node
+  // adapter. Its body exceeds the control limit and has no Content-Length.
+  const manifest = { app: "stream", frontend: "web" };
+  const encode = text => Buffer.from(text).toString("base64");
+  const html = encode("<main>" + "a".repeat(70000) + "</main>");
+  const stream = JSON.stringify({
+    manifest, source: { "milk.yaml": encode(JSON.stringify(manifest)), "web/index.html": html },
+    assets: { "index.html": html },
+  });
+  async function chunked(path, headers, text) {
+    async function* chunks() {
+      for (let i = 0; i < text.length; i += 8192) yield text.slice(i, i + 8192);
+    }
+    return request(path, {
+      method: "POST", headers: { ...headers, "content-type": "application/json" },
+      duplex: "half", body: chunks(),
+    });
+  }
+  assert.equal((await chunked("/api/deploy", bearer, stream)).status, 200);
+  assert.equal((await chunked("/api/login", { origin }, stream)).status, 413);
+  assert.equal((await chunked("/api/login", { origin }, JSON.stringify({ email, password }))).status, 200);
   const dir = project(root);
   const live = cli(dir, key.token, "deploy");
   assert.equal(live.url, origin + "/apps/notes");
@@ -154,10 +194,13 @@ test("isolated Milk installation from bootstrap through rollback and restart", a
   await api("tokens/" + key.id, owner, {}, 200, "DELETE");
   await api("me", bearer, undefined, 401);
 
+  const rotated = await api("password", owner, { currentPassword: password, newPassword: random() });
+  assert.ok(rotated.session.cookie);
+  assert.equal((await api("me", owner)).json.user, null);
   await restart();
-  assert.deepEqual(await notes(owner, rolled), updated);
-  assert.equal((await notes(owner, rolled, "delete", { filters })).length, 1);
-  assert.deepEqual(await notes(owner, rolled), []);
+  assert.deepEqual(await notes(rotated.session, rolled), updated);
+  assert.equal((await notes(rotated.session, rolled, "delete", { filters })).length, 1);
+  assert.deepEqual(await notes(rotated.session, rolled), []);
   stopDatabase();
   assert.equal((await request("/healthz")).status, 503);
 });

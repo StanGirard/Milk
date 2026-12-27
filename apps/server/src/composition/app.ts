@@ -1,13 +1,16 @@
+import { readFile, realpath } from "node:fs/promises";
+import { resolve } from "node:path";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type { Pool } from "pg";
 import { MAX_DEPLOY_BYTES, routes } from "../../../../packages/core/src/index.js";
 import { registerAuth } from "../auth/index.js";
-import { registerConnections } from "../connections/index.js";
-import { provisionDatabase, type DataService } from "../data/index.js";
+import { ConnectionError, registerConnections } from "../connections/index.js";
+import { DataError, provisionDatabase, type DataService } from "../data/index.js";
 import { registerPublisher } from "../publisher/index.js";
 import { registerRuntime } from "../runtime/index.js";
+import { mime } from "../runtime/static.js";
 import type { Config } from "./config.js";
 
 function failure(status: number, code: string, message: string) {
@@ -21,12 +24,37 @@ const controlLimit = bodyLimit({ maxSize: 64 * 1024, onError: tooLarge });
 // A query can contain both values and filters, each up to 10 MiB.
 const runtimeLimit = bodyLimit({ maxSize: 21 * 1024 * 1024, onError: tooLarge });
 
+// The gallery build copies public files from examples/registry. Serve the
+// packaged copy even if the deployment contains no example source directory.
+function registerGallery(app: Hono) {
+  app.get("/registry", c => c.redirect("/registry/", 308));
+  app.get("/registry/*", async c => {
+    const item = c.req.path.slice("/registry/".length) || "index.html";
+    if (!/^(?:index\.html|LICENSE|gallery\.(?:js|css)|src\/[a-z0-9-]+\.(?:js|css))$/.test(item)) {
+      return c.notFound();
+    }
+    const path = resolve("dist/web/registry", item);
+    try {
+      if (await realpath(path) !== path) return c.notFound();
+      const bytes = await readFile(path);
+      c.header("Content-Type", mime(item) ?? "text/plain; charset=utf-8");
+      c.header("Cache-Control", "public, no-cache");
+      return c.body(bytes);
+    } catch {
+      return c.notFound();
+    }
+  });
+}
+
 export function compose(config: Config, pool: Pool, data: DataService) {
   const { publicOrigin, secret, bootstrapToken, crispyUrl } = config;
   const host = new URL(publicOrigin).host;
   const app = new Hono();
   app.onError(error => {
     if (error instanceof HTTPException && error.res) return error.getResponse();
+    if (error instanceof ConnectionError || error instanceof DataError) {
+      return failure(error.status, error.code, error.message);
+    }
     return failure(500, "INTERNAL_ERROR", "Internal server error");
   });
   app.notFound(() => failure(404, "NOT_FOUND", "Resource not found"));
@@ -67,8 +95,10 @@ export function compose(config: Config, pool: Pool, data: DataService) {
     const origin = c.req.header("Origin");
     const cli = c.req.header("Authorization") !== undefined;
     const read = ["GET", "HEAD"].includes(c.req.method);
-    if (cli ? origin !== undefined || c.req.header("Cookie") !== undefined :
-      (!read || origin !== undefined) && origin !== publicOrigin) {
+    const mixed = cli && (origin !== undefined || c.req.header("Cookie") !== undefined);
+    const wrongOrigin = !cli && (!read || origin !== undefined) && origin !== publicOrigin;
+    const crossOrigin = ["cross-site", "same-site"].includes(c.req.header("Sec-Fetch-Site") ?? "");
+    if (mixed || wrongOrigin || crossOrigin) {
       return failure(403, "FORBIDDEN", "Access denied");
     }
     // Publisher counts actual bytes while decoding the stream. Do not buffer
@@ -77,12 +107,14 @@ export function compose(config: Config, pool: Pool, data: DataService) {
       if (Number(c.req.header("Content-Length")) > MAX_DEPLOY_BYTES) return tooLarge();
       return next();
     }
-    return c.req.path.endsWith("/runtime") ? runtimeLimit(c, next) : controlLimit(c, next);
+    const limit = /^\/api\/apps\/[^/]+\/runtime$/.test(c.req.path) ? runtimeLimit : controlLimit;
+    return limit(c, next);
   });
 
   const { requireActor, requireAdmin } = registerAuth(app, { pool, publicOrigin, secret, bootstrapToken });
   const connections = registerConnections(app, { pool, secret, requireActor, requireAdmin, crispyUrl });
   registerPublisher(app, { pool, publicOrigin, requireActor, requireAdmin, provisionDatabase });
+  registerGallery(app);
   registerRuntime(app, { pool, publicOrigin, secret, requireActor, query: data.query, connections });
   return app;
 }

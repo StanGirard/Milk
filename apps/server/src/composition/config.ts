@@ -16,8 +16,9 @@ export function configuration(env: NodeJS.ProcessEnv) {
       !db.hostname || !db.username || db.pathname.length < 2 || db.hash) {
     throw new Error("Invalid DATABASE_URL");
   }
-  const port = Number(env.PORT ?? 3000);
-  if (String(port) !== (env.PORT ?? "3000") || !Number.isInteger(port) || port < 1 || port > 65535) {
+  const rawPort = env.PORT ?? "3000";
+  const port = Number(rawPort);
+  if (!/^[0-9]+$/.test(rawPort) || port < 1 || port > 65535) {
     throw new Error("Invalid PORT");
   }
   const secret = env.MILK_SECRET;

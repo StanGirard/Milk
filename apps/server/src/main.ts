@@ -25,7 +25,6 @@ async function main() {
     if (stopped.signal.aborted) return;
     const app = compose(config, pool, data);
     server.on("request", getRequestListener(app.fetch, {
-      overrideGlobalObjects: false,
       errorHandler: () => Response.json({ error: { code: "INVALID_REQUEST", message: "Invalid request" } },
         { status: 400 }),
     }));
