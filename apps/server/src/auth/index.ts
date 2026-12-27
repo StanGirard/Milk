@@ -1,8 +1,8 @@
-import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import type { Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { PostgresDialect } from "kysely";
+import { sessionDatabase, sessionSettings } from "./session.js";
 import type { Pool, PoolClient } from "pg";
 import { MetadataStore } from "../base/index.js";
 import {
@@ -36,40 +36,12 @@ function cookies(c: Context, headers: Headers) {
 }
 
 export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthOptions) {
-  const url = new URL(publicOrigin);
-  const secure = url.protocol === "https:";
-  const local = url.protocol === "http:" && url.hostname === "localhost";
-  if (url.origin !== publicOrigin || (!secure && !local)) {
-    throw new Error("Expected canonical HTTPS or localhost origin");
-  }
-  if (secret.length < 32) throw new Error("MILK_SECRET must be at least 32 characters");
+  const settings = sessionSettings(publicOrigin, secret);
   const store = new MetadataStore(pool);
-  const settings = {
-    baseURL: publicOrigin,
-    trustedOrigins: [publicOrigin],
-    secret,
-    logger: { disabled: true },
-    emailAndPassword: { enabled: true, disableSignUp: true },
-    advanced: {
-      useSecureCookies: secure,
-      defaultCookieAttributes: { httpOnly: true, sameSite: "lax", secure },
-    },
-  } satisfies BetterAuthOptions;
   const { api } = betterAuth({ ...settings, database: pool });
 
-  // Bind Better Auth to the outer transaction so credentials, sessions and
-  // CLI revocation commit together. The caller owns BEGIN and COMMIT.
   function transactionalApi(client: PoolClient) {
-    const dialect = new PostgresDialect({
-      pool: {
-        options: {},
-        async connect() {
-          return { query: client.query.bind(client), release() {} };
-        },
-        async end() {},
-      },
-    });
-    return betterAuth({ ...settings, database: { dialect, type: "postgres", transaction: false } }).api;
+    return betterAuth({ ...settings, database: sessionDatabase(client) }).api;
   }
 
   const limitPassword = attemptLimit();

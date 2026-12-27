@@ -122,16 +122,16 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
     return c.json(await run(c, id, async (client, org) =>
       favorite(client, await access(client, id, org, slug), id, parsed.data.favorite)));
   });
-  app.post(routes.starter.path, async c => {
-    const { id } = await deps.requireActor(c);
-    const archive = await starter(await body(c));
-    return c.json(await run(c, id, (client, organizationId) => deploy({ ...deps, actor: id, organizationId, client }, archive)));
-  });
-  app.post(routes.deploy.path, async c => {
-    const { id } = await deps.requireActor(c);
-    const archive = validateArchive(await body(c, MAX_DEPLOY_BYTES));
-    return c.json(await run(c, id, (client, organizationId) => deploy({ ...deps, actor: id, organizationId, client }, archive)));
-  });
+  for (const action of ["starter", "deploy"] as const) {
+    app.post(routes[action].path, async c => {
+      const { id } = await deps.requireActor(c);
+      const archive = action === "starter"
+        ? await starter(await body(c))
+        : validateArchive(await body(c, MAX_DEPLOY_BYTES));
+      return c.json(await run(c, id, (client, organizationId) =>
+        deploy({ ...deps, actor: id, organizationId, client }, archive)));
+    });
+  }
   for (const action of ["promote", "rollback"] as const) {
     app.post(routes[action].path, async c => {
       const { id } = await deps.requireActor(c);

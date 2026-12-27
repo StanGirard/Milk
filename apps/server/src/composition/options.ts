@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { hostname } from "../domains/dns.js";
+import { delivery } from "../identity/delivery.js";
 
 export function settings(env: NodeJS.ProcessEnv, publicOrigin: string) {
   const previous = URL.parse(env.MILK_PREVIOUS_ORIGIN ?? "");
@@ -10,7 +11,12 @@ export function settings(env: NodeJS.ProcessEnv, publicOrigin: string) {
   const appDomain = suffix && suffix.length <= 189 && publicOrigin.startsWith("https:") ? suffix : undefined;
   const targets = new Map<string, string>();
   if (target && env.MILK_DOMAIN_TARGETS?.trim()) {
-    const overrides = z.record(z.string(), z.string()).parse(JSON.parse(env.MILK_DOMAIN_TARGETS));
+    let overrides: Record<string, string>;
+    try {
+      overrides = z.record(z.string(), z.string()).parse(JSON.parse(env.MILK_DOMAIN_TARGETS));
+    } catch {
+      throw new Error("Invalid MILK_DOMAIN_TARGETS");
+    }
     for (const [alias, cname] of Object.entries(overrides)) {
       const domain = hostname(alias, true);
       const destination = hostname(cname);
@@ -21,7 +27,7 @@ export function settings(env: NodeJS.ProcessEnv, publicOrigin: string) {
   const options = {
     signup: env.MILK_SIGNUP_ENABLED === "true",
     google: Boolean(env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim()),
-    email: Boolean(env.RESEND_API_KEY?.trim()) && z.email().safeParse(env.MILK_EMAIL_FROM?.trim()).success,
+    email: Boolean(delivery(env)),
     domains: Boolean(target || appDomain),
   };
   return { options, previousHost, target, targets, appDomain };

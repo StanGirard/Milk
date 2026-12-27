@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { createAuthEndpoint } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
-import { PostgresDialect } from "kysely";
+import { sessionDatabase, sessionSettings } from "../auth/session.js";
 import type { PoolClient } from "pg";
 import { claimInvitationHash, createOrganization } from "../auth/credentials.js";
 import { MetadataStore } from "../base/index.js";
@@ -64,24 +64,9 @@ export function signIn({ pool, publicOrigin, secret }: IdentityOptions, profile:
   invitationHash?: string) {
   return new MetadataStore(pool).transaction(async client => {
     const { id, joined } = await resolveUser(client, profile, signup, invitationHash);
-    // As in password login, keep the adapter inside the membership transaction.
-    const dialect = new PostgresDialect({
-      pool: {
-        options: {},
-        async connect() {
-          return { query: client.query.bind(client), release() {} };
-        },
-        async end() {},
-      },
-    });
-    const secure = publicOrigin.startsWith("https:");
     const auth = betterAuth({
-      database: { dialect, type: "postgres", transaction: false },
-      baseURL: publicOrigin, secret, logger: { disabled: true },
-      advanced: {
-        useSecureCookies: secure,
-        defaultCookieAttributes: { httpOnly: true, sameSite: "lax", secure },
-      },
+      ...sessionSettings(publicOrigin, secret),
+      database: sessionDatabase(client),
       plugins: [{
         id: "milk-google",
         endpoints: {

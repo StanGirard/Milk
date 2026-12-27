@@ -9,7 +9,7 @@ const callback = "/api/auth/callback/google";
 const email = "member@milk.example";
 
 test("Google code exchange, account isolation and portal session", async t => {
-  const { request, bootstrap, listen, pool, organizations } = await portal(t);
+  const { request, bootstrap, listen, pool } = await portal(t);
   const closed = await listen(false);
   const disabled = await listen(false, false);
   const { publicKey, privateKey } = await generateKeyPair("RS256");
@@ -95,15 +95,6 @@ test("Google code exchange, account isolation and portal session", async t => {
   denied(await cancelled());
   assert.equal(exchanges, before);
 
-  if (!organizations) {
-    // Standalone v1 must roll back registration without the shared migration.
-    denied(await (await begin())());
-    assert.equal((await pool.query('SELECT 1 FROM public."user"')).rowCount, 1);
-    await pool.query(`INSERT INTO public."user" (id,name,email,"emailVerified") VALUES ('u','Member',$1,true)`, [email]);
-    await pool.query(`INSERT INTO public.account(id,"providerId","accountId","userId") VALUES ('a','google','subject','u')`);
-    await pool.query("INSERT INTO milk.workspace_members(user_id,is_admin) VALUES ('u',true)");
-  }
-
   const finish = await begin();
   const count = exchanges;
   denied(await finish(""));
@@ -120,26 +111,22 @@ test("Google code exchange, account isolation and portal session", async t => {
   const tokens = await pool.query(`SELECT "accessToken", "refreshToken", "idToken" FROM public.account
     WHERE "providerId" = 'google'`);
   assert.deepEqual(tokens.rows, [{ accessToken: null, refreshToken: null, idToken: null }]);
-  if (organizations) {
-    const result = await pool.query("SELECT organization_id FROM milk.workspace_members WHERE user_id=$1", [me.user.id]);
-    assert.equal(result.rowCount, 1);
-    assert.notEqual(result.rows[0].organization_id, "default");
-  }
+  const result = await pool.query("SELECT organization_id FROM milk.workspace_members WHERE user_id=$1", [me.user.id]);
+  assert.equal(result.rowCount, 1);
+  assert.notEqual(result.rows[0].organization_id, "default");
   const again = await (await begin({}, closed, "/join"))();
   assert.equal(again.headers.get("location"), "/join");
   assert.equal((await pool.query("SELECT 1 FROM milk.workspace_members")).rowCount, 2);
-  if (organizations) {
-    const invite = await request("/api/invites", { email }, ownerCookie);
-    assert.equal(invite.status, 200);
-    const { token } = await invite.json();
-    const accepted = await request("/api/invites/accept", { token }, cookies(again));
-    assert.equal(accepted.status, 200);
-    const list = await accepted.json();
-    assert.equal(list.current, "default");
-    assert.equal(list.organizations.length, 2);
-    assert.equal((await (await request("/api/me", undefined, cookies(again))).json()).isAdmin, false);
-    assert.equal((await (await request("/api/me", undefined, cookie)).json()).isAdmin, true);
-  }
+  const existing = await request("/api/invites", { email }, ownerCookie);
+  assert.equal(existing.status, 200);
+  const { token: existingToken } = await existing.json();
+  const accepted = await request("/api/invites/accept", { token: existingToken }, cookies(again));
+  assert.equal(accepted.status, 200);
+  const list = await accepted.json();
+  assert.equal(list.current, "default");
+  assert.equal(list.organizations.length, 2);
+  assert.equal((await (await request("/api/me", undefined, cookies(again))).json()).isAdmin, false);
+  assert.equal((await (await request("/api/me", undefined, cookie)).json()).isAdmin, true);
   // A Workspace rename preserves grants even on a closed instance. A collision
   // must not change either account, and a new subject cannot inherit the email.
   const updated = "renamed@milk.example";
