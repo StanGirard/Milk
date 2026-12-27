@@ -5,6 +5,14 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { archiveHash } from "../../../apps/server/src/publisher/archive.js";
 import { DeployInputSchema, routes } from "../../core/src/index.js";
+import { incompatible } from "../../cli/src/explain.js";
+
+// The CLI reads one JSON line from stderr. Never include request contents.
+class SyncError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+  }
+}
 
 // Runs inside the local service via compose exec -T. No credentials or
 // project files go through a host port, redirect, shell or argument list.
@@ -37,7 +45,11 @@ async function sync() {
     if (login.status === 401) {
       login = await api("join", { ...account, name: "Démo locale", token: process.env.MILK_BOOTSTRAP_TOKEN });
     }
-    if (!login.ok || !cookie) throw Error();
+    if (!login.ok || !cookie) {
+      throw new SyncError("LOCAL_LOGIN", login.status === 429
+        ? "Too many local sign-in attempts. Wait a few minutes, then rerun milk dev."
+        : "The local database was created with another password. Run milk dev --reset to start again with an empty local database.");
+    }
     const temp = session + randomUUID();
     writeFileSync(temp, cookie, { mode: 0o600, flag: "wx" });
     renameSync(temp, session);
@@ -57,9 +69,15 @@ async function sync() {
   }
   const result = await api("deploy", version ? { ...payload, version, preview: true } : payload);
   if (!result.ok) {
-    const code = (await result.json()).error?.code;
-    if (["INCOMPATIBLE_SCHEMA", "INVALID_DATA", "INVALID_ARCHIVE"].includes(code)) console.error(code);
-    throw Error();
+    const code = String((await result.json()).error?.code);
+    if (code === "INCOMPATIBLE_SCHEMA") {
+      const live = await api("apps/" + slug + "/checkout");
+      const detail = live.ok ? incompatible(routes.checkout.output.parse(await live.json()), payload) : "";
+      throw new SyncError(code, detail + " For a schema that was never published, milk dev --reset starts again with an empty local database.");
+    }
+    if (code === "INVALID_DATA") throw new SyncError(code, "The local database refused the tables or seed. Check their names and types.");
+    if (code === "INVALID_ARCHIVE") throw new SyncError(code, "The local server refused a file name or its contents. Check milk deploy --dry-run --json.");
+    throw new SyncError("SYNC_FAILED", "The local server refused the app (HTTP " + result.status + ").");
   }
   // As in the CLI, z.httpUrl excludes localhost. Require the exact
   // local origin and expected route for both responses.
@@ -78,4 +96,7 @@ async function sync() {
   }
 }
 
-sync().catch(() => { process.exitCode = 1; });
+sync().catch(error => {
+  process.exitCode = 1;
+  if (error instanceof SyncError) console.error(JSON.stringify({ code: error.code, message: error.message.trim() }));
+});

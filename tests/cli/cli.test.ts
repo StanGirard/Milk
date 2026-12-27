@@ -19,7 +19,7 @@ import { promisify } from "node:util";
 import { build } from "esbuild";
 import { list } from "tar";
 import { build as buildVite } from "vite";
-import { MAX_FILE_BYTES, routes, type Checkout, type DeployInput } from "../../packages/core/src/index.js";
+import { MAX_FILE_BYTES, routes, type Checkout, type DeployInput, type Problem } from "../../packages/core/src/index.js";
 
 const execute = promisify(execFile);
 const read = (file: string) => readFileSync(file, "utf8");
@@ -72,6 +72,7 @@ test("installed milk CLI against the HTTP contract", async t => {
   const apps = new Map<string, Checkout>();
   let denied = false;
   let checkoutOverride: unknown;
+  let problems: Problem[] | undefined;
   app.all("/api/*", async c => {
     await auth.requireActor(c);
     const send = (data: unknown, status = 200) => Response.json(data, { status });
@@ -89,6 +90,7 @@ test("installed milk CLI against the HTTP contract", async t => {
         })),
       });
     }
+    if (req.url === "/api/apps/sample/problems" && problems) return send({ problems });
     const lookup = req.url?.match(/^\/api\/apps\/([^/]+)\/checkout$/);
     if (req.method === "GET" && lookup) {
       const app = apps.get(lookup[1]);
@@ -162,14 +164,23 @@ test("installed milk CLI against the HTTP contract", async t => {
 
   await t.test("login rejects invalid tokens, stores private config and checks origin binding", async () => {
     const login = ["login", origin, "--token-stdin"];
-    await run(root, login, { input: "wrong", error: "unauthorized" });
+    await run(root, login, { input: "wrong", error: "UNAUTHORIZED" });
     assert.ok(!existsSync(config));
     await run(root, ["login", origin], { error: "TOKEN_REQUIRED" });
+    const missing = await run(root, ["whoami"], { vars: { MILK_ORIGIN: origin }, error: "LOGIN_REQUIRED" });
+    assert.ok(missing.error.message.includes(origin + "/tokens") && missing.error.message.includes("milk login " + origin));
+    const pathOnly = await run(root, ["login", origin + "/apps", "--token-stdin"], { input: token, error: "INVALID_ORIGIN" });
+    assert.ok(pathOnly.error.message.endsWith(origin));
+    const stopped = await run(root, ["login", "http://localhost:9", "--token-stdin"], { input: token, error: "REQUEST_FAILED" });
+    assert.match(stopped.error.message, /localhost:9: .+/);
     await run(root, login, { input: token + "\n" });
     const directory = join(config, "milk");
     assert.equal(readdirSync(directory).length, 2);
     for (const name of readdirSync(directory)) assert.equal(statSync(join(directory, name)).mode & 0o777, 0o600);
     await run(root, ["checkout", origin + "/apps/unknown"], { error: "NOT_FOUND" });
+    await run(root, ["checkout", "unknown"], { error: "NOT_FOUND" });
+    const studio = await run(root, ["checkout", origin + "/studio/unknown"], { error: "INVALID_URL" });
+    assert.ok(studio.error.message.includes(origin + "/apps/unknown"));
     await run(root, ["checkout", origin + "/apps/unknown"], {
       vars: { MILK_TOKEN: token, MILK_ORIGIN: "https://elsewhere.example.org" }, error: "ORIGIN_MISMATCH",
     });
@@ -217,6 +228,56 @@ test("installed milk CLI against the HTTP contract", async t => {
     assert.deepEqual(JSON.parse(read(join(consumer, "jsconfig.json"))).compilerOptions.paths["@/*"], ["./src/*"]);
     assert.ok(existsSync(join(consumer, "src/index.css")));
     assert.ok(JSON.parse(read(join(consumer, "package.json"))).private);
+  });
+
+  await t.test("help, usage errors and the guide lead to the next command", async () => {
+    const plain = async (...args: string[]) => (await execute(milk, args, { env, cwd: root })).stdout;
+    assert.match(await plain(), /Commands:[^]*status[^]*milk deploy --preview --json/);
+    assert.match(await plain("deploy", "--help"), /--dry-run[^]*Global Options:[^]*--json/);
+    assert.equal((await plain("guide")).trim(), (await run(root, ["guide"])).guide.trim());
+    for (const [args, message] of [
+      [["deploy", "--dryrun"], /'--dryrun'.*--dry-run.*milk deploy --help/],
+      [["stats"], /'stats'.*status.*milk --help/],
+      [["promote"], /'revision'.*milk promote --help/],
+      [["login", "--token=" + "x".repeat(30)], /'--token'\. Run milk login --help/],
+    ] as const) {
+      const { error } = await run(root, [...args], { error: "USAGE" });
+      assert.match(error.message, message);
+      assert.ok(!error.message.includes("xxx"));
+    }
+  });
+
+  await t.test("init publishes the existing app, never a starter in its place", async () => {
+    const parent = join(root, "Équipe Produit");
+    mkdirSync(parent);
+    assert.equal((await run(parent, ["init"])).slug, "equipe-produit");
+    assert.equal(read(join(parent, "AGENTS.md")).trim(), (await run(root, ["guide"])).guide.trim());
+    const nested = join(parent, "web/pages");
+    mkdirSync(nested);
+    const inside = await run(nested, ["init"], { error: "NESTED_PROJECT" });
+    assert.ok(inside.error.message.includes(parent));
+    const elsewhere = await run(nested, ["types"], { error: "NO_PROJECT" });
+    assert.ok(elsewhere.error.message.includes(parent));
+    assert.equal((await run(nested, ["init", "--here"])).slug, "pages");
+    const invalid = await run(root, ["init", "Équipe Produit"], { error: "INVALID_SLUG" });
+    assert.match(invalid.error.message, /equipe-produit/);
+
+    const site = join(root, "site");
+    mkdirSync(join(site, "public"), { recursive: true });
+    writeFileSync(join(site, "index.html"), "<h1>Existing</h1>");
+    assert.match((await run(site, ["init"], { error: "FRONTEND_REQUIRED" })).error.message, /web\/.*index\.html/);
+    writeFileSync(join(site, "public/index.html"), "<h1>Existing</h1>");
+    assert.match((await run(site, ["init"], { error: "FRONTEND_REQUIRED" })).error.message, /--frontend public/);
+    writeFileSync(join(site, "package.json"), JSON.stringify({ scripts: { build: "next build" } }));
+    assert.match((await run(site, ["init"], { error: "FRONTEND_REQUIRED" })).error.message, /build step/);
+    assert.ok(!existsSync(join(site, "milk.yaml")) && !existsSync(join(site, "web")));
+    writeFileSync(join(site, "vite.config.ts"), "export default {}");
+    writeFileSync(join(site, "tsconfig.json"), "{}");
+    const vite = await run(site, ["init", "--registry", origin]);
+    assert.equal(vite.frontend, "dist");
+    assert.match(vite.notes.join(), /base: "\.\/".*vite\.config\.ts.*"allowJs": true.*tsconfig\.json/);
+    assert.equal(JSON.parse(read(join(site, "components.json"))).tsx, true);
+    assert.match((await run(site, ["deploy", "--dry-run"], { error: "MISSING_FRONTEND" })).error.message, /npm run build/);
   });
 
   await t.test("default selection roundtrips all three unmodified pilots", async () => {
@@ -568,6 +629,13 @@ test("installed milk CLI against the HTTP contract", async t => {
     const url = origin + "/apps/sample";
     const edit = join(root, "edit");
     await run(root, ["checkout", url, "--into", "edit"]);
+    const fresh = await run(edit, ["status"]);
+    assert.deepEqual([fresh.published, fresh.role, fresh.version, fresh.upToDate], [true, "owner", 1, true]);
+    assert.deepEqual(fresh.revisions.map((revision: { revisionId: string; state: string }) => [revision.revisionId, revision.state]),
+      [["candidate", "preview"], ["original", "live"]]);
+    assert.ok(!("problems" in fresh), "a server without this route still answers");
+    problems = [{ revisionId: "original", message: "TypeError: x is not a function", file: "app.js", line: 3, count: 2, lastSeenAt: new Date().toISOString() }];
+    assert.deepEqual((await run(edit, ["status"])).problems, problems);
     assert.equal(read(join(edit, "src/milk-ui/brief.js")), read(path("src/milk-ui/brief.js")));
     assert.ok(!read(join(edit, ".milk/link.json")).includes(token));
     writeFileSync(join(edit, "web/index.html"), "new version");
@@ -580,7 +648,9 @@ test("installed milk CLI against the HTTP contract", async t => {
     await run(edit, ["promote", preview.revisionId], { error: "FORBIDDEN" });
     denied = false;
     assert.equal((await run(edit, ["promote", preview.revisionId])).version, 2);
-    await run(work, ["deploy", "--preview"], { error: "CONFLICT" });
+    const stale = await run(work, ["deploy", "--preview"], { error: "CONFLICT" });
+    assert.ok(stale.error.message.includes("milk checkout " + url + " --into sample-live"));
+    assert.equal((await run(work, ["status"])).upToDate, false);
     assert.equal((await run(edit, ["rollback", "original"])).version, 3);
     await run(edit, ["deploy", "--preview"], { error: "CHECKOUT_REQUIRED" });
   });
@@ -621,6 +691,6 @@ test("installed milk CLI against the HTTP contract", async t => {
       method: "DELETE", headers: { ...headers, cookie },
     });
     assert.equal(response.status, 200);
-    await run(root, ["checkout", origin + "/apps/sample"], { error: "unauthorized" });
+    await run(root, ["checkout", origin + "/apps/sample"], { error: "UNAUTHORIZED" });
   });
 });

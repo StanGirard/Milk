@@ -93,6 +93,28 @@ test("clean CLI install, local session, data, fixtures, sandbox and refresh", as
   assert.equal(blocked("stop"), "LOCAL_ONLY");
   assert.equal(blocked("dev"), "LOCAL_ONLY");
   assert.equal(statSync(password).ino, before.ino);
+  // Classify Docker's own messages without needing a daemon.
+  const fake = join(root, "fake");
+  mkdirSync(fake);
+  for (const [output, expected] of [
+    ["Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?", "DOCKER_NOT_RUNNING"],
+    ["unknown shorthand flag: 'p' in -p", "COMPOSE_REQUIRED"],
+    ["permission denied while trying to connect to the Docker daemon socket", "DOCKER_PERMISSION"],
+    ["failed to resolve source metadata for docker.io/library/node: dial tcp: no such host", "DOCKER_DOWNLOAD_FAILED"],
+    ["container milk is unhealthy", "COMPOSE_FAILED"],
+  ]) {
+    writeFileSync(join(fake, "docker"), `#!/bin/sh
+[ "$1" = context ] && echo unix:///var/run/docker.sock && exit
+echo "${output}" >&2
+exit 1
+`, { mode: 0o755 });
+    const { error } = JSON.parse(run(milk, ["dev", "--json"], { cwd: app, env: { ...env, PATH: fake + ":" + env.PATH } }, 1));
+    assert.equal(error.code, expected);
+    const log = join(state, "compose.log");
+    assert.ok(error.message.includes(log) && !error.message.includes(output));
+    assert.ok(readFileSync(log, "utf8").includes(output));
+    assert.equal(statSync(log).mode & 0o777, 0o600);
+  }
   const cwd = join(state, readdirSync(state).find(name => /^[0-9a-f]{64}$/.test(name)));
   const { services } = parse(readFileSync(join(cwd, "compose.yaml"), "utf8"));
   assert.equal(services.postgres.image, "postgres:18.7-bookworm");
@@ -141,8 +163,10 @@ test("clean CLI install, local session, data, fixtures, sandbox and refresh", as
     const file = join(app, ".milk/artifact.json");
     const input = readFileSync(file);
     unlinkSync(file);
-    const output = run(process.execPath, ["dist/sync.mjs"], { cwd, env: settings, input }, status);
-    assert.ok(!output.length);
+    const result = spawnSync(process.execPath, ["dist/sync.mjs"], { cwd, env: settings, input, encoding: "utf8", timeout: 90000 });
+    assert.equal(result.status, status);
+    assert.equal(result.stdout, "");
+    return result.stderr;
   }
   await start();
   refresh();
@@ -206,9 +230,15 @@ test("clean CLI install, local session, data, fixtures, sandbox and refresh", as
   assert.equal((await fetch(url)).status, 409);
   schema.tables.notes.columns.body = "number";
   write("milk/schema.yaml", schema);
-  refresh(1);
+  const mismatch = JSON.parse(run(milk, ["deploy", "--dry-run", "--json"], { cwd: app }, 1)).error;
+  assert.match(mismatch.code + " " + mismatch.message, /INVALID_SEED .*notes\[0\]\.body is a string/);
+  write("milk/seed.json", { notes: [{ body: 1 }] });
+  const refused = JSON.parse(refresh(1));
+  assert.equal(refused.code, "INCOMPATIBLE_SCHEMA");
+  assert.match(refused.message, /notes\.body changed from text to number.*milk dev --reset/);
   assert.equal((await call()).version, 2);
   schema.tables.notes.columns.body = "text";
+  write("milk/seed.json", { notes: [{ body: "initial" }] });
   schema.tables.notes.columns.extra = "number";
   write("milk/schema.yaml", schema);
   unlinkSync(join(app, "milk/fixtures.json"));

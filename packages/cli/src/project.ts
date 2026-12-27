@@ -1,5 +1,5 @@
-import { readdirSync } from "node:fs";
-import { dirname, extname } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { dirname, extname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { isUtf8 } from "node:buffer";
 import { parseDocument } from "yaml";
@@ -10,18 +10,30 @@ import {
 } from "../../core/src/index.js";
 import { hasArchiveCredential } from "../../core/src/credential.js";
 import { generateClient } from "../../sdk/src/generate.js";
+import { advise } from "./advice.js";
 import { fail } from "./errors.js";
+import { explainManifest, explainSchema, explainSeed, reservedName, seedProblem } from "./explain.js";
 import { directory, inspect, optional, read, save } from "./files.js";
 
 const excluded = /^(?:\.|node_modules$|coverage$|playwright-report$|test-results$|credentials?\b|secrets?\b|tokens?\b|id_(?:rsa|dsa|ed25519|ecdsa)|.*\.(?:pem|key|p12|pfx|log|sqlite3?|db|kdbx|jks|tgz|zip)$)/i;
-const reserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+// The publisher refuses an archive containing any of these other names.
+const refused = /^(?:__macosx|__pycache__|credentials?|secrets?|private|real[-_]data|production[-_]data|service[-_]account|kubeconfig|netrc|passwd|shadow)(?:[._-]|$)|\.(?:env|local)(?:\.|$)|\.(?:keystore|sql|dump|bak|tar|gz|7z|rar|lnk|symlink)$/i;
+const reserved = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i;
+// Never worth a mention when a visited directory contains them.
+const routine = /^(?:\.ds_store|\.git.*|\.vite|node_modules|coverage|playwright-report|test-results|thumbs\.db)$/i;
+const omitted = (name: string) => excluded.test(name) || refused.test(name);
 
 function checkPath(file: string) {
   const parts = file.split("/");
-  if (parts.length > 64 || /[\\:\x00-\x1f\x7f]/.test(file) ||
-      parts.some(part => !part || part === "__proto__" || /[. ]$/.test(part) ||
-        excluded.test(part) || reserved.test(part))) {
-    fail("UNSAFE_PATH", "Refusing unsafe, hidden or credential paths.");
+  const shown = JSON.stringify(file);
+  const blocked = parts.find(omitted);
+  if (blocked && ![".", ".."].includes(blocked)) {
+    fail("UNSAFE_PATH", "Refusing " + shown + ". Hidden files, dependencies and names used for credentials, databases or private data are never published. Rename " + JSON.stringify(blocked) + " if it is safe to share.");
+  }
+  if (parts.length > 64 || Buffer.byteLength(file) > 4096 || /[\\:<>?"*|\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(file) ||
+      parts.some(part => !part || part === "__proto__" || /[. ]$/.test(part) || part.trim() !== part ||
+        part.startsWith(".") || Buffer.byteLength(part) > 255 || reserved.test(part))) {
+    fail("UNSAFE_PATH", "Refusing " + shown + ". Use a relative path inside the project, with / between names and names valid on every system.");
   }
 }
 
@@ -39,7 +51,8 @@ function supportedBinary(file: string, bytes: Buffer) {
 }
 
 // The publisher rejects these C0 bytes even in otherwise valid UTF-8.
-const binary = (bytes: Buffer) => !isUtf8(bytes) || /[\x00-\x08\x0b\x0e-\x1f]/.test(bytes.toString("latin1"));
+const controls = /[\x00-\x08\x0b\x0e-\x1f]/;
+const binary = (bytes: Buffer) => !isUtf8(bytes) || controls.test(bytes.toString("latin1"));
 // Only unsupported media in the default frontend source roots are optional.
 const optionalMediaExtensions = new Set([
   "pdf", "avif", "bmp", "heic", "heif", "tif", "tiff",
@@ -54,31 +67,68 @@ function optionalMedia(path: string) {
     optionalMediaExtensions.has(extension);
 }
 
+// Point at the line without ever printing it. The extra statement keeps a
+// single line of code from being read as a whole key=value file.
+function credentialLine(file: string, text: string) {
+  const lines = text.split("\n");
+  for (const suffix of ["\n;();", ""]) {
+    const index = lines.findIndex(line => hasArchiveCredential(file, line + suffix));
+    if (index >= 0) return ":" + (index + 1);
+  }
+  return "";
+}
+
+const textFile = /\.(?:html?|svg|[cm]?[jt]sx?|css|json|map|txt|xml|ya?ml|md|csv)$/i;
+// Minifiers emit YAML's parser markers verbatim as one-character constants.
+const yamlMarker = /=(["'])[\x02\x18\x1f]\1(?=[,;])/g;
+
 function scan(file: string, bytes: Buffer, source: boolean) {
   const text = bytes.toString("latin1");
   if (hasArchiveCredential(file, text) ||
       (process.env.MILK_TOKEN && text.includes(process.env.MILK_TOKEN))) {
-    fail("SECRET", "Possible credential in " + file + ". Remove it before publishing.");
+    fail("SECRET", "Possible credential in " + file + credentialLine(file, text) +
+      ". Remove it before publishing. Apps never need a secret: use milk.connections for services. For a label or a sample, rename the key, such as passwordLabel.");
+  }
+  if (textFile.test(file) && !isUtf8(bytes)) {
+    fail(source ? "BINARY_SOURCE" : "NOT_UTF8", file + " is not valid UTF-8. Convert it, for example with iconv -f WINDOWS-1252 -t UTF-8, and declare <meta charset=\"utf-8\"> in HTML.");
+  }
+  if (!source && /\.(?:html?|svg|[cm]?js|css|json|map|txt|xml|ya?ml)$/i.test(file) &&
+      controls.test(/js$/i.test(file) ? text.replace(yamlMarker, "") : text)) {
+    fail("NOT_TEXT", file + " contains control characters that the publisher refuses. Escape them, for example as \\x00 in a script.");
   }
   if (source && !supportedBinary(file, bytes) && binary(bytes)) {
     fail("BINARY_SOURCE", "Unsupported binary or mismatched signature in " + file +
-      ". Use UTF-8, a supported binary format, or build into dist/.");
+      ". Use UTF-8 text, PNG, JPEG, GIF, WebP, ICO, WOFF, WOFF2 or WebAssembly with the matching extension, or keep the original out of the selected source.");
   }
 }
 
 function yaml(bytes: Buffer, file: string): unknown {
+  const doc = parseDocument(bytes.toString(), { logLevel: "silent" });
+  const problem = doc.errors[0] ?? doc.warnings[0];
+  if (problem) fail("INVALID_YAML", file + ": " + problem.message.split("\n")[0].replace(/:$/, "."));
   try {
-    const doc = parseDocument(bytes.toString(), { logLevel: "silent" });
-    if (doc.errors.length || doc.warnings.length) throw new Error();
     return doc.toJS({ maxAliasCount: 0 });
   } catch {
-    fail("INVALID_YAML", "Invalid YAML or unsupported alias in " + file);
+    fail("INVALID_YAML", file + ": YAML anchors and aliases are not supported. Write each value out.");
   }
 }
 
-export function manifestFrom(bytes = read("milk.yaml")) {
-  const parsed = ManifestSchema.safeParse(yaml(bytes, "milk.yaml"));
-  if (!parsed.success) fail("INVALID_MANIFEST", "Check milk.yaml field " + parsed.error.issues[0].path.join("."));
+function projectFile() {
+  if (optional("milk.yaml")) return read("milk.yaml");
+  let parent = process.cwd();
+  while (parent !== dirname(parent)) {
+    parent = dirname(parent);
+    if (existsSync(join(parent, "milk.yaml"))) {
+      fail("NO_PROJECT", "No milk.yaml in this directory. Run the command from the project root: cd " + JSON.stringify(parent));
+    }
+  }
+  fail("NO_PROJECT", "No milk.yaml in this directory. Go to the project root, create an app with milk init <slug>, or retrieve one with milk checkout <url>.");
+}
+
+export function manifestFrom(bytes = projectFile()) {
+  const value = yaml(bytes, "milk.yaml");
+  const parsed = ManifestSchema.safeParse(value);
+  if (!parsed.success) fail("INVALID_MANIFEST", explainManifest(parsed.error, value));
   const manifest = parsed.data;
   checkPath(manifest.frontend.replace(/\/$/, ""));
   for (const path of references(manifest)) checkPath(path);
@@ -90,28 +140,39 @@ function references(manifest: Manifest) {
   return [manifest.design, db?.schema, db?.seed].filter((path): path is string => !!path);
 }
 
-function database(manifest: Manifest, load: (path: string) => Buffer) {
+// Hosted production ignores seed rows, so a published seed may disagree with
+// its schema. Only compare them for the local project.
+export function database(manifest: Manifest, load: (path: string) => Buffer = read, local = true) {
   const db = manifest.services?.database;
   if (!db) return;
-  const schema = DatabaseSchemaSchema.safeParse(yaml(load(db.schema), db.schema));
-  if (!schema.success) fail("INVALID_SCHEMA", "Check tables and columns in " + db.schema);
+  const value = yaml(load(db.schema), db.schema);
+  const schema = DatabaseSchemaSchema.safeParse(value);
+  if (!schema.success) fail("INVALID_SCHEMA", explainSchema(schema.error, value, db.schema));
+  const name = reservedName(schema.data, db.schema);
+  if (name) fail("INVALID_SCHEMA", name);
   if (db.seed) {
-    const bytes = load(db.seed);
+    let rows: unknown;
     try {
-      SeedSchema.parse(JSON.parse(bytes.toString()));
-    } catch {
-      fail("INVALID_SEED", "Invalid database seed in " + db.seed);
+      rows = JSON.parse(load(db.seed).toString());
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      fail("INVALID_SEED", db.seed + " is not valid JSON. Check quotes and trailing commas" +
+        (/ at position \d+.*$/.exec(error.message)?.[0] ?? "") + ".");
     }
+    const seed = SeedSchema.safeParse(rows);
+    if (!seed.success) fail("INVALID_SEED", explainSeed(seed.error, db.seed));
+    const problem = local && seedProblem(schema.data, seed.data, db.seed);
+    if (problem) fail("INVALID_SEED", problem);
   }
   return schema.data;
 }
 
 export function types() {
   const manifest = manifestFrom();
-  const schema = database(manifest, read);
+  const schema = database(manifest);
   const file = "milk/client.ts";
   if (optional(file) && !read(file).toString().startsWith("// Generated by Milk.")) {
-    fail("EXISTS", "Preserve your custom milk/client.ts before generating types.");
+    fail("EXISTS", "milk/client.ts was not generated by Milk. Move your module to another file, then run milk types again.");
   }
   save(file, generateClient(schema?.tables, manifest.connections), true);
   return { file };
@@ -119,7 +180,7 @@ export function types() {
 
 // Shared validation for local snapshots and untrusted checkout responses.
 export function validateSource(manifest: Manifest, files: Files) {
-  if (!validateFiles(files, "source")) fail("LIMIT", "Source exceeds Milk file limits.");
+  if (!validateFiles(files, "source")) fail("LIMIT", "Editable source exceeds 1,000 files, 5 MiB per file or 10 MiB in total.");
   const load = (path: string) => {
     if (!Object.hasOwn(files, path)) fail("MISSING_FILE", "Missing source: " + path);
     return Buffer.from(files[path], "base64");
@@ -128,7 +189,7 @@ export function validateSource(manifest: Manifest, files: Files) {
   for (const path of Object.keys(files)) {
     checkPath(path);
     const key = path.normalize().toLowerCase();
-    if (seen.has(key)) fail("UNSAFE_PATH", "Ambiguous source names.");
+    if (seen.has(key)) fail("UNSAFE_PATH", "Two source paths only differ by case or accents: " + JSON.stringify(path) + ". Rename one.");
     seen.add(key);
     scan(path, load(path), true);
   }
@@ -136,7 +197,7 @@ export function validateSource(manifest: Manifest, files: Files) {
     fail("INVALID_MANIFEST", "Source manifest differs from metadata.");
   }
   for (const path of references(manifest)) load(path);
-  database(manifest, load);
+  database(manifest, load, false);
 }
 
 type Collection = {
@@ -144,22 +205,43 @@ type Collection = {
   optionalRoots?: string[];
 };
 
+// Name the files that matter instead of asking the author to measure a tree.
+function tooLarge(label: string, files: Files, limit: number): never {
+  const sizes = Object.entries(files).map(([path, data]) => ({ path, size: Buffer.byteLength(data, "base64") }));
+  if (sizes.length > MAX_FILES) {
+    const folders = new Map<string, number>();
+    for (const { path } of sizes) folders.set(dirname(path), (folders.get(dirname(path)) ?? 0) + 1);
+    const [folder, count] = [...folders].toSorted((a, b) => b[1] - a[1])[0];
+    fail("LIMIT", label + " exceeds 1,000 files, with at least " + count + " in " + folder + "/. Combine them or remove what the app does not need.");
+  }
+  const largest = sizes.toSorted((a, b) => b.size - a.size).slice(0, 3)
+    .map(({ path, size }) => path + " (" + (size / 1048576).toFixed(1) + " MiB)");
+  fail("LIMIT", label + " exceeds " + limit / 1048576 + " MiB in total. Largest files read so far: " + largest.join(", ") +
+    ". Compress, split or remove what the app does not need.");
+}
+
 function collect(paths: string[], { frontend, optionalRoots = [] }: Collection = {}) {
   const skippedBinaryAssets: string[] = [];
+  const excluded: string[] = [];
   const files: Files = Object.create(null);
-  let remaining = frontend ? MAX_ASSET_BYTES : MAX_SOURCE_BYTES;
+  const limit = frontend ? MAX_ASSET_BYTES : MAX_SOURCE_BYTES;
+  const label = frontend ? "Published directory " + frontend + "/" : "Editable source";
+  let remaining = limit;
   let count = 0;
-  function visit(path: string, fromDefaults: boolean) {
+  // Finder and some archives store decomposed accents. Read the original
+  // name and publish the composed one, which browsers request.
+  function visit(raw: string, fromDefaults: boolean) {
+    const path = raw.normalize("NFC");
     checkPath(path);
-    const file = frontend ? frontend + "/" + path : path;
+    const file = frontend ? frontend + "/" + raw : raw;
     if (!directory(dirname(file))) {
       fail("MISSING_FILE", "Missing directory for " + file);
     }
     const stat = inspect(file);
     if (stat?.isDirectory()) {
       for (const name of readdirSync(file).sort()) {
-        if (excluded.test(name)) continue;
-        visit(path + "/" + name, fromDefaults);
+        if (!omitted(name)) visit(raw + "/" + name, fromDefaults);
+        else if (!routine.test(name)) excluded.push(file + "/" + name);
       }
     } else if (!Object.hasOwn(files, path)) {
       const mayOmit = fromDefaults && optionalMedia(path);
@@ -176,34 +258,63 @@ function collect(paths: string[], { frontend, optionalRoots = [] }: Collection =
         return;
       }
       remaining -= bytes.length;
-      if (++count > MAX_FILES || remaining < 0) fail("LIMIT", "Too many files or bytes.");
       if (frontend) scan(file, bytes, false);
       files[path] = bytes.toString("base64");
+      if (++count > MAX_FILES || remaining < 0) tooLarge(label, files, limit);
     }
   }
   for (const path of paths) visit(path.replace(/\/$/, ""), false);
   for (const path of optionalRoots) visit(path, true);
-  return { files, skippedBinaryAssets };
+  return { files, skippedBinaryAssets, excluded };
 }
 
-const defaults = /^(?:src|public|web|milk|index\.html|components\.json|(?:README|DESIGN|AGENTS)\.md|(?:ts|js)config(?:\.[\w-]+)?\.json|(?:vite|postcss|tailwind)\.config\.[cm]?[jt]s|[\w.-]+\.(?:spec|test)\.[cm]?[jt]sx?)$/;
+const defaults = /^(?:src|public|web|milk|index\.html|components\.json|(?:README|DESIGN|AGENTS)\.md|(?:ts|js)config(?:\.[\w-]+)?\.json|[\w-]+\.config\.[cm]?[jt]s|[\w.-]+\.(?:spec|test)\.[cm]?[jt]sx?)$/;
 const metadata = /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lock)$/;
+
+// Accept what shells complete: ./src, src/ and, on Windows, src\\page.
+function selected(path: string) {
+  const unix = process.platform === "win32" ? path.replaceAll("\\", "/") : path;
+  return unix.replace(/^(?:\.\/)+(?=[^/])/, "");
+}
+
+function built() {
+  try {
+    return typeof JSON.parse(read("package.json").toString()).scripts?.build === "string";
+  } catch {
+    return false;
+  }
+}
 
 export function snapshot(allow?: string[]) {
   const manifest = manifestFrom();
+  // Explain the project's own files before asking for a build.
+  database(manifest);
   const frontend = manifest.frontend.replace(/\/$/, "");
-  if (!directory(frontend)) fail("MISSING_FRONTEND", "Build the frontend directory first: " + frontend);
-  const { files: assets } = collect(readdirSync(frontend).filter(name => !excluded.test(name)).sort(), { frontend });
-  if (!Object.hasOwn(assets, "index.html")) fail("MISSING_INDEX", "Expected " + frontend + "/index.html");
+  const isBuilt = built();
+  const build = isBuilt ? "Run npm run build, then retry." : "Put the page there, or correct frontend in milk.yaml.";
+  if (!directory(frontend)) fail("MISSING_FRONTEND", "The published directory " + frontend + "/ does not exist. " + build);
+  const names = readdirSync(frontend).sort();
+  const { files: assets, excluded: hidden } = collect(names.filter(name => !omitted(name)), { frontend });
+  hidden.push(...names.filter(name => omitted(name) && !routine.test(name)).map(name => frontend + "/" + name));
+  if (!Object.hasOwn(assets, "index.html")) fail("MISSING_INDEX", "Expected " + frontend + "/index.html, in lowercase. " + build);
   const root = readdirSync(".").sort();
   const required = ["milk.yaml", ...references(manifest), ...root.filter(name => metadata.test(name))];
-  const { files: source, skippedBinaryAssets } = collect([...required, ...(allow ?? [])], {
-    optionalRoots: allow ? [] : root.filter(name => defaults.test(name)),
+  // Without a build step the published directory is itself the source.
+  const optionalRoots = root.filter(name => defaults.test(name) || (!isBuilt && name === frontend && !/^(?:dist|build|out)$/.test(name)));
+  const { files: source, skippedBinaryAssets, excluded } = collect([...required, ...(allow ?? []).map(selected)], {
+    optionalRoots: allow ? [] : optionalRoots,
   });
   validateSource(manifest, source);
   if (!Object.keys(source).some(path => !required.includes(path))) {
-    fail("MISSING_SOURCE", "Select editable app files with --source.");
+    fail("MISSING_SOURCE", "No editable app files selected. Keep them in src/, public/ or web/, or name them with --source <path...>.");
   }
   const payload = DeployInputSchema.parse({ manifest, source, assets });
-  return { payload, skippedBinaryAssets };
+  const kept = [...optionalRoots, ...required, frontend.split("/")[0]];
+  const notIncluded = allow ? [] : root.filter(name => !omitted(name) && !routine.test(name) &&
+    !kept.some(path => path === name || path.startsWith(name + "/")));
+  return {
+    payload, skippedBinaryAssets, notIncluded,
+    excluded: [...new Set([...hidden, ...excluded])].sort(),
+    warnings: advise(payload, hidden),
+  };
 }
