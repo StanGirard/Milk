@@ -24,11 +24,19 @@ export const ConnectionCallSchema = z.strictObject({
 });
 export type ConnectionCall = z.infer<typeof ConnectionCallSchema>;
 
+export const ProblemReportSchema = z.strictObject({
+  message: z.string().min(1).max(1000),
+  file: z.string().max(2000).optional(),
+  line: z.int32().positive().optional(),
+});
+export type ProblemReport = z.infer<typeof ProblemReportSchema>;
+
 const id = z.string().min(1);
 export const PortRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({ id, op: z.literal("auth.user"), args: z.strictObject({}) }),
   z.strictObject({ id, op: z.literal("db.query"), args: DbQuerySchema }),
   z.strictObject({ id, op: z.literal("connections.call"), args: ConnectionCallSchema }),
+  z.strictObject({ id, op: z.literal("app.report"), args: ProblemReportSchema }),
 ]);
 export type PortRequest = z.infer<typeof PortRequestSchema>;
 export const ApiErrorSchema = z.strictObject({

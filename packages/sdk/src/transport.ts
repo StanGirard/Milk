@@ -14,6 +14,7 @@ type Operations = {
   "auth.user": Record<string, never>;
   "db.query": QueryArgs;
   "connections.call": { alias: string; tool: string; input: JsonObject };
+  "app.report": { message: string; file?: string; line?: number };
 };
 
 export interface Transport {

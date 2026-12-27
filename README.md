@@ -52,7 +52,7 @@ milk deploy --dry-run --json
 milk deploy --json
 ```
 
-La première commande de publication liste les fichiers sans rien envoyer. La seconde renvoie l’adresse de l’application. Le [guide complet](docs/quickstart.md) couvre les aperçus, les retours en arrière et le partage. Pour déléguer ce travail, consultez [Travailler avec un agent](docs/agent.md).
+La première commande de publication liste les fichiers sans rien envoyer. La seconde renvoie l’adresse de l’application. Le [guide complet](docs/quickstart.md) couvre les aperçus, les retours en arrière et le partage. Pour déléguer ce travail, consultez [Travailler avec un agent](docs/agent.md) ou connectez-le par [MCP](docs/mcp.md).
 
 ## Installer pour votre équipe
 
@@ -78,7 +78,8 @@ Ces [exemples](docs/pilots.md) sont aussi les modèles du portail. Pour composer
 
 ## Documentation
 
-- **Créer et réviser** · [Prise en main](docs/quickstart.md) · [Agents](docs/agent.md) · [CLI](docs/cli.md) · [Studio](docs/studio.md)
+- **Créer avec un agent** · [Serveur MCP](docs/mcp.md) · [Agent local](docs/agent.md)
+- **Créer et réviser** · [Prise en main](docs/quickstart.md) · [CLI](docs/cli.md) · [Studio](docs/studio.md)
 - **Administrer** · [Organisations](docs/organizations.md) · [Connexion et invitations](docs/identity.md) · [Domaines](docs/domains.md)
 - **Intégrer** · [Contrat](docs/contract.md) · [Données](docs/data.md) · [Connecteurs](docs/connections.md)
 - **Exploiter** · [Installation et sauvegardes](docs/operations.md) · [Serveur](docs/server.md) · [Dépendances et licences](docs/open-source.md)
