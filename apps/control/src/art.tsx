@@ -120,6 +120,69 @@ function Tracks() {
   );
 }
 
+function Leave() {
+  const bars: [number, number, number, string][] = [
+    [0, 0, 2, "#ffd9c7"], [1, 1, 4, "#ffe9a8"], [2, 0, 1, "#cdeed6"], [2, 3, 2, "#e6d9ff"], [3, 2, 3, "#ffd3e1"],
+  ];
+  return (
+    <>
+      <rect width="480" height="300" fill="#1746c7" />
+      <text x="24" y="74" fill="#fff" fontSize="62" letterSpacing="-3.6" fontWeight="800" fontFamily="Arial,sans-serif">Congés</text>
+      <rect x="24" y="102" width="432" height="240" rx="16" fill="#fff" />
+      {series(4).map(row => series(5).map(day => (
+        <rect key={row + "-" + day} x={36 + day * 82} y={114 + row * 47} width="78" height="43" rx="5" fill="#edf1fc" />
+      )))}
+      {bars.map(([row, from, days, color]) => (
+        <rect key={row + "-" + from} x={42 + from * 82} y={132 + row * 47} width={days * 82 - 16} height="17" rx="8.5" fill={color} />
+      ))}
+      <rect x="288" y="132" width="148" height="17" rx="8.5" fill="#1746c7" />
+    </>
+  );
+}
+
+function Lunch() {
+  return (
+    <>
+      <rect width="480" height="300" fill="#fff" />
+      <g fill="#c4261d" opacity=".55">
+        {series(9).map(i => <rect key={i} x={i * 60 - 30} width="30" height="300" />)}
+        {series(6).map(i => <rect key={i} y={i * 60 - 30} width="480" height="30" />)}
+      </g>
+      <circle cx="240" cy="150" r="128" fill="#fff" />
+      <circle cx="240" cy="150" r="94" fill="none" stroke="#ecd9d4" strokeWidth="3" />
+      <g fontFamily="Georgia,'Times New Roman',serif" textAnchor="middle" fill="#2b1512">
+        <text x="240" y="158" fontSize="60" letterSpacing="-3" fontWeight="bold" fill="#c4261d">Jeudi</text>
+        <text x="240" y="190" fontSize="22" fontStyle="italic">on mange où ?</text>
+      </g>
+      <g fill="#2b1512">
+        <path d="M50 66h5v44h6V66h5v44h6V66h5v52a14 14 0 0 1 -9 13v104a5 5 0 0 1 -9 0V131a14 14 0 0 1 -9 -13Z" />
+        <path d="M410 66q26 22 18 88h-9v81a5 5 0 0 1 -9 0Z" />
+      </g>
+    </>
+  );
+}
+
+function Stock() {
+  const counts = [9, 4, 7], minimum = [6, 7, 4];
+  return (
+    <>
+      <rect width="480" height="300" fill="#0f7a43" />
+      <text x="24" y="74" fill="#fff" fontSize="62" letterSpacing="-3.6" fontWeight="800" fontFamily="Arial,sans-serif">Stock</text>
+      {counts.map((count, row) => (
+        <g key={row}>
+          {series(Math.max(count, minimum[row]!)).map(i => (
+            <rect
+              key={i} x={26 + i * 44} y={108 + row * 62} width="35" height="35" rx="6" strokeWidth="3" strokeDasharray={i < count ? undefined : "6 5"}
+              fill={i < count ? "#c9f2d4" : "none"} stroke={i < count ? "#c9f2d4" : "#ffc266"}
+            />
+          ))}
+          <path d={`M0 ${152 + row * 62}h480v5H0Z`} fill="#08522b" />
+        </g>
+      ))}
+    </>
+  );
+}
+
 function Pattern({ slug }: { slug: string }) {
   // Mix every letter into every bit. Neighbouring names must not look alike.
   let hash = Array.from(slug).reduce((n, letter) => Math.imul(n ^ letter.charCodeAt(0), 0x01000193), 0x811c9dc5);
@@ -159,7 +222,13 @@ export function Cover({ slug: address, miniature = false }: { slug: string; mini
   const slug = address.replace(/-[0-9a-f]{8}$/, "");
   return (
     <svg className="cover" aria-hidden="true" viewBox="0 0 480 300">
-      {slug === "point-du-matin" ? (
+      {slug === "conges" ? (
+        <Leave />
+      ) : slug === "dejeuner" ? (
+        <Lunch />
+      ) : slug === "stock" ? (
+        <Stock />
+      ) : slug === "point-du-matin" ? (
         <Morning />
       ) : slug === "signal" ? (
         <Signal miniature={miniature} />

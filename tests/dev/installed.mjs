@@ -123,7 +123,9 @@ exit 1
   assert.deepEqual(services.milk.ports, ["127.0.0.1:${DEV_PORT}:${DEV_PORT}"]);
   assert.deepEqual(readdirSync(join(cwd, "dist")).sort(), ["local.mjs", "registry", "sdk.js", "starters", "sync.mjs", "web"]);
   const starters = join(cwd, "dist/starters");
-  assert.deepEqual(readdirSync(starters).sort(), ["pistes.json", "point-du-matin.json", "signal.json"]);
+  assert.deepEqual(readdirSync(starters).sort(), [
+    "conges.json", "dejeuner.json", "pistes.json", "point-du-matin.json", "signal.json", "stock.json",
+  ]);
   for (const template of readdirSync(starters)) {
     const source = JSON.parse(readFileSync(join(starters, template), "utf8"));
     assert.equal(parse(Buffer.from(source["milk.yaml"], "base64").toString("utf8")).app, template.slice(0, -5));

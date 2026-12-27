@@ -4,6 +4,9 @@ import { resolve } from "node:path";
 // Keep the source list explicit. No local settings, browser artifacts or
 // credentials from a developer's example directory can join the distribution.
 const files = {
+  conges: ["holidays.js", "style.css"],
+  dejeuner: ["style.css"],
+  stock: ["style.css"],
   pistes: ["bloom.svg", "phase.svg", "resonances.svg", "style.css"],
   signal: ["chart.js", "measurements.js", "style.css", "wave.svg"],
   "point-du-matin": ["brief.css", "brief.js", "dawn.svg", "deadlines.js", "triage.css", "triage.js"],

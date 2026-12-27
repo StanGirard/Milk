@@ -192,7 +192,7 @@ export const routes = {
   transfer: route("POST", "/api/apps/:slug/transfer", z.strictObject({ userId: id.regex(/^[^\0]+$/) }), OkSchema),
   deploy: route("POST", "/api/deploy", DeployInputSchema, DeployResultSchema),
   starter: route("POST", "/api/starters", z.strictObject({
-    template: z.enum(["pistes", "point-du-matin", "signal"]), slug: SlugSchema,
+    template: z.enum(["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin"]), slug: SlugSchema,
   }), DeployResultSchema),
   checkout: route("GET", "/api/apps/:slug/checkout", empty, CheckoutSchema),
   promote: route("POST", "/api/revisions/:revisionId/promote", change, DeployResultSchema),

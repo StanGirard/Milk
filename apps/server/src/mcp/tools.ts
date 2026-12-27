@@ -151,7 +151,8 @@ const definitions = [
       slug, name: z.string().min(1).max(120).optional().describe("Title shown to the team. Ignored when you send milk.yaml"),
       description: z.string().max(500).optional().describe("Ignored when you send milk.yaml"), files: files.min(1).optional(),
       template: routes.starter.input.shape.template.optional()
-        .describe("pistes: visual comparison and votes. signal: chart dashboard with shared notes. point-du-matin: deadline brief"),
+        .describe("conges: team leave calendar. dejeuner: weekly vote for a lunch place. stock: parts inventory with movements. "
+          + "pistes: visual comparison and votes. signal: chart dashboard with shared notes. point-du-matin: deadline brief"),
     }),
     async run({ api, origin, token }, { slug, name, description, files, template }) {
       if (!files === !template) refuse("INVALID_INPUT", "Send either files or a template");

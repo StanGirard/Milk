@@ -79,9 +79,9 @@ export function Auth({ invitation, signedIn, expired, onSuccess }: AuthProps) {
       <title>{(joining ? "Invitation" : register ? heading : "Connexion") + " · Milk"}</title>
       <Brand href={ownPage && options?.signup ? "/" : undefined} />
       <div className="fan" aria-hidden="true">
-        <Cover slug="pistes" />
-        <Cover slug="point-du-matin" />
-        <Cover slug="signal" miniature />
+        <Cover slug="conges" />
+        <Cover slug="dejeuner" />
+        <Cover slug="stock" />
       </div>
       <h1>{heading}</h1>
       {expired && !signedIn && !joining && !register && !error && (

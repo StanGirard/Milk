@@ -1,6 +1,6 @@
 // After npm run build: node --test apps/control/tests/home.browser.mjs
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { chromium, expect as standard } from "@playwright/test";
@@ -32,6 +32,17 @@ async function visit(t, { options = open, size = "desktop", before, ...context }
     if (pathname === "/api/options" && options) return route.fulfill({ json: options });
     return route.fulfill({ status: 404, json: { error: { code: "NOT_FOUND", message: "" } } });
   });
+  // The real server adds these files. The apps and the SDK are the shipped ones.
+  await page.route("**/sdk.js", route => route.fulfill({ path: "dist/sdk.js", headers: { "Access-Control-Allow-Origin": "*" } }));
+  await page.route("**/demo/*/*", async route => {
+    const [, , slug, file] = new URL(route.request().url()).pathname.split("/");
+    const source = JSON.parse(await readFile(`dist/starters/${slug}.json`, "utf8"));
+    return route.fulfill({
+      body: Buffer.from(source["web/" + file], "base64"),
+      contentType: { html: "text/html", css: "text/css", js: "text/javascript" }[file.split(".").pop()],
+      headers: { "Access-Control-Allow-Origin": "*", "Content-Security-Policy": "sandbox allow-scripts" },
+    });
+  });
   await before?.(page);
   await page.goto("/");
   const shot = async name => {
@@ -40,33 +51,68 @@ async function visit(t, { options = open, size = "desktop", before, ...context }
     await mkdir(process.env.CONTROL_SCREENSHOTS, { recursive: true, mode: 0o700 });
     await page.screenshot({ path: join(process.env.CONTROL_SCREENSHOTS, `home-${size}-${name}.png`) });
   };
+  const stage = name => page.locator(`.stage[data-demo=${name}]`);
   return {
-    page, shot,
-    title: page.getByRole("heading", { name: "Tout part du lait." }),
-    story: page.locator("[data-scene]"),
+    page, shot, stage,
+    title: page.getByRole("heading", { name: "La brique de base de vos outils internes." }),
+    scene: page.locator("[data-scene]"),
     link: name => page.getByRole("link", { name, exact: true }),
+    // Brings an app forward and waits until the visitor can use it.
+    async open(name) {
+      await stage(name).locator(".pane").evaluate(pane => pane.scrollIntoView({ block: "center" }));
+      await expect(stage(name)).toHaveAttribute("data-full", "true");
+      return page.frameLocator(`.stage[data-demo=${name}] iframe`);
+    },
   };
+}
+
+async function useEveryApp({ open, shot }) {
+  const leave = await open("conges");
+  // The next month always has free working days in view.
+  await leave.getByRole("button", { name: "Mois suivant" }).click();
+  await leave.locator("[data-day][aria-pressed=false]").nth(8).click();
+  await expect(leave.getByRole("status")).toHaveText("1 jour pour vous ce mois-ci");
+  await shot("conges");
+  const lunch = await open("dejeuner");
+  await expect(lunch.getByRole("status")).toContainText("Chez Nadia est en tête.");
+  await lunch.getByRole("button", { name: /^La crêperie/ }).click();
+  await expect(lunch.getByRole("button", { name: /^La crêperie/ })).toContainText("Tom, Vous");
+  await lunch.getByLabel("Une autre adresse").fill("Chez Momo");
+  await lunch.getByRole("button", { name: "Proposer" }).click();
+  await expect(lunch.getByText("Proposé par vous")).toBeVisible();
+  await shot("dejeuner");
+  const stock = await open("stock");
+  await expect(stock.getByRole("status")).toHaveText("2 pièces à commander");
+  for (const count of ["2", "1"]) {
+    await stock.getByRole("button", { name: "Prendre une pièce : Huile de chaîne" }).click();
+    await expect(stock.getByRole("listitem").filter({ hasText: "Huile de chaîne" }).locator(".step b")).toHaveText(count);
+  }
+  await expect(stock.getByRole("status")).toHaveText("3 pièces à commander");
+  await shot("stock");
 }
 
 for (const size of ["desktop", "phone"]) {
   test("an open installation introduces itself on " + size, async t => {
-    const { page, shot, title, story, link } = await visit(t, { size });
+    const visitor = await visit(t, { size });
+    const { page, shot, title, scene, stage, link } = visitor;
     await expect(title).toBeVisible();
     await expect(page).toHaveTitle(/^Milk · /);
-    await expect(story).toHaveAttribute("data-scene", "ready", { timeout: 30000 });
+    await expect(scene).toHaveAttribute("data-scene", "ready", { timeout: 30000 });
+    await expect(stage("conges").getByText("Fais-nous un planning des congés.")).toBeVisible();
     await shot("top");
+    await useEveryApp(visitor);
 
-    // Each screen fades in as its product comes forward.
-    const cheese = page.getByRole("heading", { name: "Du fromage." });
-    const screen = cheese.locator("xpath=ancestor::section");
-    await expect(screen).toHaveCSS("opacity", "0");
-    await cheese.scrollIntoViewIfNeeded();
-    await page.evaluate(() => scrollTo(0, innerHeight * 2));
-    await expect(screen).toHaveCSS("opacity", "1");
-    await shot("cheese");
-    await page.getByRole("heading", { name: "La recette" }).scrollIntoViewIfNeeded();
+    // The carton turns with the mouse, a finger or the keyboard.
+    const carton = stage("stock").getByRole("button", { name: "Tourner la brique de lait" });
+    const before = await carton.screenshot();
+    await carton.press("Enter");
+    await expect.poll(async () => before.equals(await carton.screenshot())).toBe(false);
+
+    await page.getByRole("heading", { name: "La vôtre commence par une phrase." }).scrollIntoViewIfNeeded();
     await expect(page.getByText("claude mcp add")).toContainText(new URL(page.url()).origin + "/mcp");
-    await shot("recipe");
+    await page.locator("figure img").scrollIntoViewIfNeeded();
+    await expect.poll(() => page.locator("figure img").evaluate(image => image.complete && image.naturalWidth)).toBe(1888);
+    await shot("begin");
 
     await page.evaluate(() => scrollTo(0, 0));
     await link("Se connecter").first().click();
@@ -79,21 +125,30 @@ for (const size of ["desktop", "phone"]) {
   });
 }
 
-test("reduced motion shows a still scene", async t => {
-  const { page, story } = await visit(t, { reducedMotion: "reduce" });
-  await expect(story).toHaveAttribute("data-scene", "ready", { timeout: 30000 });
+test("a fast scroll still opens the app it lands on", async t => {
+  const { page, scene, stage } = await visit(t, { size: "phone" });
+  await expect(scene).toHaveAttribute("data-scene", "ready", { timeout: 30000 });
+  await stage("stock").locator(".note").evaluate(note => note.scrollIntoView({ block: "end" }));
+  await expect(stage("stock")).toHaveAttribute("data-full", "true");
+  await expect(page.frameLocator(".stage[data-demo=stock] iframe").getByRole("status")).toHaveText("2 pièces à commander");
+});
+
+test("reduced motion shows the apps at once in a still scene", async t => {
+  const { page, scene, open } = await visit(t, { reducedMotion: "reduce" });
+  await expect(scene).toHaveAttribute("data-scene", "ready", { timeout: 30000 });
+  await open("conges");
   await page.waitForTimeout(800);
   const first = await page.screenshot();
   await page.waitForTimeout(400);
   assert.ok(first.equals(await page.screenshot()));
 });
 
-test("the covers take over when the graphics context is lost", async t => {
-  const { page, story } = await visit(t);
-  await expect(story).toHaveAttribute("data-scene", "ready", { timeout: 30000 });
-  await page.evaluate(() => document.querySelector("canvas").getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
-  await expect(story).toHaveAttribute("data-scene", "flat");
-  await expect(page.locator(".story section").nth(3)).toHaveCSS("opacity", "1");
+test("the apps stay usable when the graphics context is lost", async t => {
+  const visitor = await visit(t);
+  await visitor.open("conges");
+  await visitor.page.evaluate(() => document.querySelector(".set canvas:last-child").getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
+  await expect(visitor.scene).toHaveAttribute("data-scene", "flat");
+  await useEveryApp(visitor);
 });
 
 const withoutScene = {
@@ -102,15 +157,12 @@ const withoutScene = {
 };
 for (const [reason, before] of Object.entries(withoutScene)) {
   test("the page stays complete when " + reason, async t => {
-    const { page, shot, title, story, link } = await visit(t, { before });
-    await expect(story).toHaveAttribute("data-scene", "flat");
-    await expect(title).toBeVisible();
-    await expect(link("Créer mon organisation").first()).toBeVisible();
-    const butter = page.locator("section", { has: page.getByRole("heading", { name: "On en fait du beurre." }) });
-    await butter.scrollIntoViewIfNeeded();
-    await expect(butter.locator("svg.cover")).toBeVisible();
-    await expect(butter).toHaveCSS("opacity", "1");
-    await shot("flat-" + reason.split(" ").at(-1));
+    const visitor = await visit(t, { before });
+    await expect(visitor.scene).toHaveAttribute("data-scene", "flat");
+    await expect(visitor.title).toBeVisible();
+    await expect(visitor.link("Créer mon organisation").first()).toBeVisible();
+    await useEveryApp(visitor);
+    await visitor.shot("flat-" + reason.split(" ").at(-1));
   });
 }
 

@@ -31,6 +31,7 @@ ENV NODE_ENV=production PORT=3000 POSTGREST_BIN=/usr/local/bin/postgrest
 USER 1000:1000
 RUN postgrest --version && test -r package.json && test -r dist/server.mjs && test -r dist/cli.mjs \
     && test -s dist/web/index.html && test -s dist/sdk.js && test -s dist/milk-cli.tgz \
+    && test -s dist/starters/conges.json && test -s dist/starters/dejeuner.json && test -s dist/starters/stock.json \
     && test -s dist/starters/pistes.json && test -s dist/starters/signal.json && test -s dist/starters/point-du-matin.json \
     && test -r apps/server/migrations/001_metadata.sql && test -r examples/registry/registry.json
 EXPOSE 3000

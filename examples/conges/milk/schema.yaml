@@ -1,0 +1,6 @@
+tables:
+  absences:
+    visibility: team
+    columns:
+      day: text
+      display_name: text

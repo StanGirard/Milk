@@ -1,10 +1,38 @@
-# Trois applications Milk en français
+# Six applications Milk en français
 
 Chaque dossier contient un projet autonome. Depuis le dossier choisi, lancez
 `milk dev` pour l’essayer avec le SDK local. Le manifeste pointe sur `web/`,
 qui contient les fichiers prêts à servir. Il n’y a ni compilation du frontend
 ni dépendance distante. Le SDK est fourni par Milk à l’adresse `/sdk.js`.
-Les tables sont vides à la création.
+Les tables sont vides à la création. Congés, Déjeuner du jeudi et Stock de
+l’atelier tournent aussi sur la page d’accueil, avec des lignes fictives
+gardées en mémoire par la page.
+
+## Congés
+
+Dans `examples/conges`, cliquez sur un jour ouvré pour poser une absence ou la
+retirer. Un glissement en pose plusieurs. Chaque jour est une ligne de la table
+collective `absences`, avec le nom affiché de la personne. Le bas de la page
+compte ses jours du mois affiché.
+
+Les jours fériés sont calculés dans `web/holidays.js` pour la France
+métropolitaine. L’Alsace-Moselle et l’outre-mer ont d’autres dates. Adaptez ce
+fichier avant de vous en servir ailleurs. L’application montre qui est absent.
+Elle ne gère ni solde ni validation.
+
+## Déjeuner du jeudi
+
+Dans `examples/dejeuner`, chaque membre a une voix par semaine. Voter pour une
+autre adresse la déplace, voter à nouveau pour la même la retire. La ligne de
+`votes` porte la date du jeudi, les compteurs repartent donc de zéro la semaine
+suivante. Les adresses de `places` restent.
+
+## Stock de l’atelier
+
+Dans `examples/stock`, **−** et **+** écrivent un mouvement dans la table
+`movements`. La quantité affichée est la somme des mouvements de la pièce, ce
+qui permet à deux personnes de se servir en même temps. Sous le minimum, les
+cases vides indiquent combien commander.
 
 ## Point du matin
 
@@ -52,23 +80,24 @@ suivants.
 
 ```sh
 node --test examples/point-du-matin/deadlines.test.mjs
-npx --no-install playwright test examples/point-du-matin/browser.spec.mjs examples/pistes/browser.spec.mjs examples/signal/browser.spec.mjs --workers=1
+npx --no-install playwright test examples/*/browser.spec.mjs --workers=1
 ```
 
 Les scénarios Chromium utilisent une **fixture SDK** locale, hors de `web/`.
 Elle intercepte les requêtes et conserve des lignes synthétiques le temps du
 test, y compris lors d’un rechargement. Les scénarios couvrent les vues
-tactiles à 390 px et de bureau à 1280 px. L’authentification, les droits des
+tactiles à 390 px et de bureau à 1280 px, et 280 px pour les applications de la
+page d’accueil, qui s’y affichent dans un cadre étroit. L’authentification, les droits des
 tables, le stockage durable et l’accès réel au connecteur restent à vérifier
 sur une instance Milk.
 
 Les tests vérifient la largeur de chaque vue sans enregistrer d’image par
-défaut. Pour conserver les douze captures PNG, indiquez un répertoire privé
+défaut. Pour conserver les captures PNG, indiquez un répertoire privé
 neuf dans `PILOT_SCREENSHOTS` pour cette exécution. Les tests refusent
 d’écraser un fichier existant.
 
 ```sh
 captures=$(mktemp -d) || exit 1
 echo "$captures"
-PILOT_SCREENSHOTS="$captures" npx --no-install playwright test examples/point-du-matin/browser.spec.mjs examples/pistes/browser.spec.mjs examples/signal/browser.spec.mjs --workers=1
+PILOT_SCREENSHOTS="$captures" npx --no-install playwright test examples/*/browser.spec.mjs --workers=1
 ```

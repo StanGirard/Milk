@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Déjeuner du jeudi</title>
+    <link href="./style.css" rel="stylesheet" />
+    <script src="/sdk.js"></script>
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Jeudi, on mange où ?</h1>
+        <p id="status" role="status">Chargement…</p>
+      </header>
+      <ul id="places"></ul>
+      <div id="add">
+        <label><span>Une autre adresse</span><input id="name" maxlength="60" autocomplete="off" disabled /></label>
+        <button id="propose" disabled>Proposer</button>
+        <button id="retry" hidden>Actualiser</button>
+      </div>
+    </main>
+  </body>
+</html>

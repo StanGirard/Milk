@@ -117,7 +117,8 @@ export function compose(config: Config, pool: Pool, data: DataService, resolver?
     }
     c.header("X-Content-Type-Options", "nosniff");
     c.header("Referrer-Policy", "no-referrer");
-    if (!c.req.path.startsWith("/_milk/")) {
+    // Apps bring their own policy, whether real or shown on the front page.
+    if (!/^\/(?:_milk|demo)\//.test(c.req.path)) {
       c.header("Content-Security-Policy", "default-src 'self'; base-uri 'none'; object-src 'none'; " +
         "frame-ancestors 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:");
     }
