@@ -81,6 +81,13 @@ test("public file allowlist and CLI archive delivery from a clean deployment roo
     assert.equal(response.status, 404);
     assert.doesNotMatch(await response.text(), /Milk/);
   }
+  // Without the built portal, every page is a plain 404.
+  rmSync("dist/web/index.html");
+  for (const path of ["/", "/tarifs"]) {
+    const response = await wrong(path);
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { error: "NOT_FOUND" });
+  }
   assert.equal((await app.request("/registry?next=other")).headers.get("location"), "/registry/");
   assert.equal(await (await app.request("/registry/gallery.css")).text(), "body{}");
   assert.equal(await (await app.request("/registry/gallery.js")).text(), "export {}");

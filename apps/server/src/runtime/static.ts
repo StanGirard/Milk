@@ -24,19 +24,22 @@ export function opaqueResource(c: Context) {
   c.header("Access-Control-Allow-Credentials", undefined);
 }
 
-async function sendFile(c: Context, path: string, type = mime(path)) {
-  if (!type) return c.notFound();
+// Only fixed paths and allowlisted segments under the deployment root.
+async function read(path: string) {
   try {
-    // Only fixed paths and allowlisted segments under the deployment root.
-    if (await realpath(path) !== resolve(path)) return c.notFound();
-    const bytes = await readFile(path);
-    c.header("Content-Type", type);
-    c.header("X-Content-Type-Options", "nosniff");
-    c.header("Cache-Control", "public, no-cache");
-    return c.body(bytes);
+    if (await realpath(path) === resolve(path)) return await readFile(path);
   } catch {
-    return c.notFound();
+    return;
   }
+}
+
+async function sendFile(c: Context, path: string, type = mime(path)) {
+  const bytes = type && await read(path);
+  if (!bytes) return c.notFound();
+  c.header("Content-Type", type);
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Cache-Control", "public, no-cache");
+  return c.body(bytes);
 }
 
 // Link previews need absolute addresses, which only the server knows.
@@ -96,6 +99,7 @@ export function registerStatic(app: Hono, origin?: string) {
 export async function missingPage(c: Context) {
   if (c.req.method !== "GET" || !c.req.header("Accept")?.includes("text/html") ||
       /^\/(?:api|assets|demo|downloads|r|registry|_milk)\//.test(c.req.path)) return;
-  const page = await sendFile(c, "dist/web/index.html");
-  if (page.ok) return new Response(page.body, { status: 404, headers: page.headers });
+  // Reads the file itself, because sendFile() ends here when it is missing.
+  const page = await read("dist/web/index.html");
+  if (page) return c.html(page.toString(), 404, { "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache" });
 }

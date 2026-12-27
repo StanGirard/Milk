@@ -125,4 +125,11 @@ test("a stalled mail relay leaves the database pool to other requests", async t 
   assert.equal((await restarted(send, invitations[0], admin)).status, 200);
   assert.equal(deliveries, 11);
   assert.equal((await listed()).filter(Boolean).length, 1);
+
+  // A database failure after delivery is not reported as a mail failure.
+  const log = t.mock.method(console, "error", () => {});
+  await pool.query("ALTER TABLE public.verification ADD CONSTRAINT unsent CHECK (value <> 'sent') NOT VALID");
+  assert.equal((await restarted(send, invitations[1], admin)).status, 503);
+  assert.equal(deliveries, 12);
+  assert.ok(log.mock.calls.every(call => !String(call.arguments[0]).startsWith("E-mail not sent")));
 });

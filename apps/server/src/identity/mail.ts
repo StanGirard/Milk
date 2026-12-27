@@ -59,11 +59,13 @@ export function registerMail(app: Hono, { pool, publicOrigin, requireAdmin }: Id
     if (!claimed.rowCount) return c.json({ ok: true });
     try {
       const link = publicOrigin + "/join#token=" + encodeURIComponent(token);
-      await send({ to: email, id, ...message(displayOrganizationName(rows[0].name), link) });
+      await send({ to: email, id, ...message(displayOrganizationName(rows[0].name), link) }).catch(error => {
+        mailFailure(error);
+        throw error;
+      });
       await pool.query(`UPDATE public.verification SET value = 'sent', "expiresAt" = $2 WHERE id = $1`,
         [id, rows[0].expires_at]);
-    } catch (error) {
-      mailFailure(error);
+    } catch {
       // Release the claim to permit a retry with the same provider key.
       await pool.query("DELETE FROM public.verification WHERE id = $1", [id]).catch(() => {});
       fail(503);

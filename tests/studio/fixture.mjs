@@ -162,7 +162,10 @@ export async function fixture(t, mobile = false, history = false) {
         return { problems: state.problems };
       case "GET " + path + "/audit":
         return {
-          events: [{ id: "event", action: "promote", actorId: "a", createdAt: now, details: { version: 2 } }],
+          events: [
+            { id: "event", action: "promote", actorId: "a", createdAt: now, details: { version: 2 } },
+            { id: "owner", action: "owner.transfer", actorId: "a", createdAt: now, details: { from: "b", to: "a" } },
+          ],
         };
       case "POST /api/revisions/proposal/promote":
       case "POST /api/revisions/original/rollback": {

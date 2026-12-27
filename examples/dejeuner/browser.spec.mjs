@@ -25,7 +25,7 @@ for (const width of [280, 390, 1280]) {
       }
       if (action === "update") for (const row of rows) Object.assign(row, value);
       if (action === "delete") tables[table] = tables[table].filter((row) => !rows.includes(row));
-      return { data: action === "select" ? rows : [], error: null };
+      return { data: action === "insert" ? [] : rows, error: null };
     });
     await page.route("**/*", (route) => {
       const { origin, pathname } = new URL(route.request().url());
@@ -72,10 +72,24 @@ for (const width of [280, 390, 1280]) {
     await press(place("Chez Nadia"));
     await expect(place("Chez Nadia")).toContainText("1");
     expect(tables.votes.map(({ user_id, week }) => [user_id, week])).toEqual([["Alice", "2027-05-13"]]);
-    // The next week starts without votes and keeps the places.
-    await page.clock.setFixedTime(new Date(2027, 4, 14, 10));
+    // Alice voted from two devices. Only the latest vote counts, and it moves whole.
+    const twice = { user_id: "Alice", display_name: "Alice", week: "2027-05-13", place: tables.places[1].id };
+    tables.votes.push({ id: "twice", created_at: new Date(2e12).toISOString(), ...twice });
+    actor = "Alice";
     await page.reload();
+    await expect(status).toHaveText("Le 13 mai. La crêperie du port est en tête.");
+    await expect(place("Chez Nadia")).toContainText("0");
+    await place("Chez Nadia").press("Enter");
+    await expect(status).toHaveText("Le 13 mai. Chez Nadia est en tête.");
+    await expect(place("Chez Nadia")).toBeFocused();
+    await expect(place("Chez Nadia")).toContainText("1");
+    actor = "Basile";
+    // The next week starts without votes and keeps the places. A page left open
+    // shows it before it takes a vote.
+    await page.clock.setFixedTime(new Date(2027, 4, 14, 10));
+    await press(place("Chez Nadia"));
     await expect(status).toHaveText("Le 20 mai. Aucun vote.");
+    expect(tables.votes.every(({ week }) => week === "2027-05-13")).toBe(true);
     await expect(page.locator("li")).toHaveCount(2);
     fail = true;
     await press(place("Chez Nadia"));

@@ -4,20 +4,30 @@ const { milk } = window;
 const get = (id) => document.getElementById(id);
 const long = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" });
 const title = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
-const today = new Date();
-let shown = new Date(today.getFullYear(), today.getMonth(), 1);
+const now = new Date();
+let shown = new Date(now.getFullYear(), now.getMonth(), 1);
 let user;
-let ready = false;
-// day -> Map(user id -> display name)
-let absences = new Map();
+// What the server holds, by day, then by person. Only for the months in `known`.
+const saved = new Map();
+const known = new Set();
+// My own changes until the server has them all.
+const pending = new Map();
 let stroke;
+let refused = false;
 
 const iso = (date) =>
   [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 const add = (date, days) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 const plural = (count, word) => count + " " + word + (count > 1 ? "s" : "");
-const away = (day) => absences.get(day) ?? new Map();
-const mine = (day) => away(day).has(user?.id);
+const ready = (day) => known.has(day.slice(0, 7));
+const mine = (day) => pending.get(day) ?? Boolean(saved.get(day)?.has(user?.id));
+
+function away(day) {
+  const people = new Map(saved.get(day));
+  if (pending.get(day)) people.set(user.id, user.name);
+  else if (pending.has(day)) people.delete(user.id);
+  return people;
+}
 
 function element(tag, className, text = "") {
   const node = document.createElement(tag);
@@ -26,16 +36,22 @@ function element(tag, className, text = "") {
   return node;
 }
 
-function mark(day, id, name) {
-  if (!absences.has(day)) absences.set(day, new Map());
-  absences.get(day).set(id, name);
+// Lines that did not change stay in place, so a refresh never swallows a click.
+function update(list, lines) {
+  lines.forEach((line, i) => {
+    const old = list.children[i];
+    if (!old) list.append(line);
+    else if (!old.isEqualNode(line)) old.replaceWith(line);
+  });
+  while (list.children.length > lines.length) list.lastElementChild.remove();
 }
 
-// One colour per person, in the order the team appears in the calendar.
+// One colour per person, in the order the team appears.
+const tints = new Map();
 function tint(id) {
   if (id === user?.id) return "me";
-  const people = [...new Set([...absences.values()].flatMap((day) => [...day.keys()]))].filter((key) => key !== user?.id);
-  return "p" + (people.sort().indexOf(id) % 6);
+  if (!tints.has(id)) tints.set(id, "p" + (tints.size % 6));
+  return tints.get(id);
 }
 
 // Absences in a row become one bar. Bars that overlap go on separate lines.
@@ -66,7 +82,8 @@ function render() {
   const focused = document.activeElement?.dataset?.day;
   get("month").textContent = title.format(shown);
   const calendar = get("calendar");
-  calendar.replaceChildren();
+  const today = iso(new Date());
+  const weeks = [];
   let cursor = add(shown, -((shown.getDay() + 6) % 7));
   do {
     const week = Array.from({ length: 7 }, (_, i) => add(cursor, i));
@@ -83,44 +100,74 @@ function render() {
       if (name) cell.append(element("small", "", name));
       cell.classList.toggle("outside", date.getMonth() !== shown.getMonth());
       cell.classList.toggle("off", Boolean(off));
-      cell.classList.toggle("today", day === iso(today));
+      cell.classList.toggle("today", day === today);
       if (!off) {
         const others = [...away(day)].filter(([id]) => id !== user?.id).map(([, name]) => name);
         cell.dataset.day = day;
-        cell.disabled = !ready;
+        cell.disabled = !ready(day);
         cell.setAttribute("aria-pressed", String(mine(day)));
         cell.setAttribute("aria-label", long.format(date) + (others.length ? ", absents : " + others.join(", ") : ""));
       }
       row.append(cell);
     });
     row.append(...absent);
-    calendar.append(row);
+    weeks.push(row);
     cursor = add(cursor, 7);
   } while (cursor.getMonth() === shown.getMonth());
+  update(calendar, weeks);
   if (focused) calendar.querySelector(`[data-day="${focused}"]`)?.focus();
-  if (!ready) return;
   const month = iso(shown).slice(0, 7);
-  const count = [...absences.keys()].filter((day) => day.startsWith(month) && mine(day)).length;
+  if (!known.has(month)) {
+    get("status").textContent = "Chargement…";
+    return;
+  }
+  const count = [...new Set([...saved.keys(), ...pending.keys()])].filter((day) => day.startsWith(month) && mine(day)).length;
   get("status").textContent = count ? plural(count, "jour") + " pour vous ce mois-ci" : "Cliquez sur vos jours d’absence.";
 }
 
-async function load() {
-  get("retry").hidden = true;
+// The month on screen and its neighbours, whose days also appear in the grid.
+const around = () => [-1, 0, 1].map((n) => iso(new Date(shown.getFullYear(), shown.getMonth() + n, 1)).slice(0, 7));
+
+async function read() {
   try {
     user = await milk.auth.getUser();
-    const { data, error } = await milk.from("absences").select("day, user_id, display_name");
-    if (error) throw error;
-    absences = new Map();
-    for (const row of data) if (row.day) mark(row.day, row.user_id, row.display_name || "Membre");
-    ready = true;
+    const months = around();
+    const results = await Promise.all(
+      months.map((month) => milk.from("absences").select("day, user_id, display_name").eq("month", month)),
+    );
+    const failed = results.find((result) => result.error);
+    if (failed) throw failed.error;
+    for (const day of [...saved.keys()]) if (months.includes(day.slice(0, 7))) saved.delete(day);
+    for (const { day, user_id: id, display_name: name } of results.flatMap((result) => result.data)) {
+      if (!saved.has(day)) saved.set(day, new Map());
+      saved.get(day).set(id, name || "Membre");
+    }
+    for (const month of months) known.add(month);
+    if (waiting === 1 && !stroke) pending.clear();
+    get("retry").hidden = true;
     render();
   } catch {
-    ready = false;
+    known.clear();
+    pending.clear();
     render();
     get("status").textContent = "Calendrier indisponible.";
     get("retry").hidden = false;
   }
+  if (refused) get("status").textContent = "Jours non enregistrés. Réessayez.";
+  refused = false;
 }
+
+// One request after the other, so a quick second click never overtakes the
+// first. The last one reads the calendar again, with everyone's changes.
+let queue = Promise.resolve();
+let waiting = 0;
+function enqueue(task) {
+  waiting += 1;
+  queue = queue.then(task).then(() => {
+    waiting -= 1;
+  });
+}
+const load = () => enqueue(read);
 
 // A fast pointer skips days, so each move fills the way from the last one.
 function paint(day) {
@@ -132,26 +179,28 @@ function paint(day) {
   for (const between of days) {
     if (between < from || between > to || mine(between) === stroke.on) continue;
     stroke.days.add(between);
-    if (stroke.on) mark(between, user.id, user.name || "Membre");
-    else absences.get(between).delete(user.id);
+    pending.set(between, stroke.on);
   }
   render();
 }
 
-async function save({ on, days }) {
-  if (!days.size) return;
-  const table = milk.from("absences");
-  const results = on
-    ? [await table.insert([...days].map((day) => ({ day, display_name: user.name || "Membre" })))]
-    : await Promise.all([...days].map((day) => table.delete().eq("day", day).eq("user_id", user.id)));
-  if (!results.some((result) => result.error)) return;
-  await load();
-  get("status").textContent = "Jours non enregistrés. Réessayez.";
+function save({ on, days }) {
+  enqueue(async () => {
+    const table = milk.from("absences");
+    const results = on
+      ? [await table.insert([...days].map((day) => ({ month: day.slice(0, 7), day, display_name: user.name || "Membre" })))]
+      : await Promise.all([...days].map((day) => table.delete().eq("day", day).eq("user_id", user.id)));
+    refused ||= results.some((result) => result.error);
+    if (waiting === 1) await read();
+  });
 }
 
-const target = (event) => (ready ? event.target.closest("[data-day]")?.dataset.day : undefined);
+function target(event) {
+  const day = event.target.closest("[data-day]")?.dataset.day;
+  return day && ready(day) ? day : undefined;
+}
 function finish() {
-  if (stroke) void save(stroke);
+  if (stroke?.days.size) save(stroke);
   stroke = undefined;
 }
 // A mouse paints several days in one stroke. A finger scrolls the page, so
@@ -177,14 +226,23 @@ calendar.addEventListener("click", (event) => {
   finish();
 });
 addEventListener("pointerup", finish);
-addEventListener("pointercancel", finish);
+// The page scrolls after all, so the stroke was not meant.
+addEventListener("pointercancel", () => {
+  for (const day of stroke?.days ?? []) pending.delete(day);
+  stroke = undefined;
+  render();
+});
 
 const turn = (months) => () => {
   shown = new Date(shown.getFullYear(), shown.getMonth() + months, 1);
   render();
+  load();
 };
 get("previous").onclick = turn(-1);
 get("next").onclick = turn(1);
 get("retry").onclick = load;
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) load();
+});
 render();
-void load();
+load();

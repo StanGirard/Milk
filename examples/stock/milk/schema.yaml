@@ -5,9 +5,11 @@ tables:
       name: text
       place: text
       minimum: number
+      quantity: number
   movements:
     visibility: team
     columns:
+      day: text
       item: text
       change: number
       display_name: text

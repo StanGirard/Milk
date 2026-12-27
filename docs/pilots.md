@@ -13,7 +13,8 @@ gardées en mémoire par la page.
 Dans `examples/conges`, cliquez sur un jour ouvré pour poser une absence ou la
 retirer. Un glissement en pose plusieurs. Chaque jour est une ligne de la table
 collective `absences`, avec le nom affiché de la personne. Le bas de la page
-compte ses jours du mois affiché.
+compte ses jours du mois affiché. La colonne `month` limite chaque lecture au
+mois affiché et à ses voisins, car une requête s’arrête à 1 000 lignes.
 
 Les jours fériés sont calculés dans `web/holidays.js` pour la France
 métropolitaine. L’Alsace-Moselle et l’outre-mer ont d’autres dates. Adaptez ce
@@ -25,14 +26,16 @@ Elle ne gère ni solde ni validation.
 Dans `examples/dejeuner`, chaque membre a une voix par semaine. Voter pour une
 autre adresse la déplace, voter à nouveau pour la même la retire. La ligne de
 `votes` porte la date du jeudi, les compteurs repartent donc de zéro la semaine
-suivante. Les adresses de `places` restent.
+suivante. Les adresses de `places` restent. Si deux appareils ajoutent chacun un
+premier vote, le dernier compte.
 
 ## Stock de l’atelier
 
-Dans `examples/stock`, **−** et **+** écrivent un mouvement dans la table
-`movements`. La quantité affichée est la somme des mouvements de la pièce, ce
-qui permet à deux personnes de se servir en même temps. Sous le minimum, les
-cases vides indiquent combien commander.
+Dans `examples/stock`, **−** et **+** changent la quantité de la pièce dans
+`items`, à condition qu’elle soit encore celle affichée. Si une autre personne
+s’est servie entre-temps, l’application relit la quantité et recommence. Chaque
+geste ajoute une ligne datée dans `movements`, pour savoir qui a pris quoi. Sous
+le minimum, les cases vides indiquent combien commander.
 
 ## Point du matin
 

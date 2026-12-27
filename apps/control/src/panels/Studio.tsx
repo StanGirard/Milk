@@ -364,7 +364,7 @@ const events: Record<string, string> = {
   "member.grant": "Accès donné",
   "member.remove": "Accès retiré",
   "audience.update": "Accès de l’organisation modifié",
-  transfer: "Propriété transférée",
+  "owner.transfer": "Propriété transférée",
 };
 
 function Audit({ app }: { app: AppDetail }) {

@@ -292,7 +292,8 @@ export async function createStudio(places: Place[], still: boolean, lost: () => 
     const tick = (now: number) => {
       const passed = (now - previous) / 1000;
       previous = now;
-      if (passed > .045 && !document.hidden) slow += passed;
+      // A tab that comes back brings one long frame, which says nothing of the speed.
+      if (passed > .045) slow += Math.min(passed, .25);
       if (slow > .5 && sharpness > 1) { sharpness = 1; slow = 0; }
       if (slow > 1) return finish();
       const dt = Math.min(.034, passed);

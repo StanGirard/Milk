@@ -48,6 +48,7 @@ test("owner review, typed reads, empty tables, copy, access, conflicts, activati
   expect(state.app.members).toHaveLength(1);
   await button("Journal").click();
   await expect(page.getByText("Aperçu publié")).toBeVisible();
+  await expect(page.getByText("Propriété transférée")).toBeVisible();
   await button("Versions").click();
   state.fail["/api/revisions/proposal/promote"] = 409;
   await button("Publier").click();

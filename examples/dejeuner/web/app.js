@@ -5,21 +5,31 @@ let user;
 let places = [];
 let votes = [];
 let busy = true;
+let date = thursday();
 
 function thursday() {
   const date = new Date();
   date.setDate(date.getDate() + ((4 - date.getDay() + 7) % 7));
   return date;
 }
-const date = thursday();
-const week = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
-const when = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long" }).format(date);
+const iso = (day) => [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+const long = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long" });
 
 function element(tag, className, text = "") {
   const node = document.createElement(tag);
   node.className = className;
   node.textContent = text;
   return node;
+}
+
+// Lines that did not change stay in place, so a refresh never swallows a click.
+function update(list, lines) {
+  lines.forEach((line, i) => {
+    const old = list.children[i];
+    if (!old) list.append(line);
+    else if (!old.isEqualNode(line)) old.replaceWith(line);
+  });
+  while (list.children.length > lines.length) list.lastElementChild.remove();
 }
 const voters = (id) => votes.filter((vote) => vote.place === id);
 const own = () => votes.find((vote) => vote.user_id === user.id);
@@ -28,7 +38,7 @@ function render() {
   const most = Math.max(0, ...places.map(({ id }) => voters(id).length));
   const leaders = places.filter(({ id }) => most && voters(id).length === most);
   const focused = document.activeElement?.dataset?.id;
-  get("places").replaceChildren(...places.map((place) => {
+  update(get("places"), places.map((place) => {
     const people = voters(place.id);
     const mine = own()?.place === place.id;
     const button = element("button", leaders.includes(place) ? "place lead" : "place");
@@ -48,21 +58,24 @@ function render() {
   if (focused) get("places").querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus();
   input.disabled = get("propose").disabled = busy;
   const result = leaders.length === 1 ? leaders[0].name + " est en tête" : leaders.length ? "Égalité" : "Aucun vote";
-  get("status").textContent = "Le " + when + ". " + (places.length ? result + "." : "Proposez la première adresse.");
+  get("status").textContent = "Le " + long.format(date) + ". " + (places.length ? result + "." : "Proposez la première adresse.");
 }
 
 async function load() {
   get("retry").hidden = true;
+  date = thursday();
   try {
     user = await milk.auth.getUser();
     const results = await Promise.all([
       milk.from("places").select("id, name, note, created_at"),
-      milk.from("votes").select("id, place, user_id, display_name").eq("week", week),
+      milk.from("votes").select("place, user_id, display_name, created_at").eq("week", iso(date)),
     ]);
     const failed = results.find((result) => result.error);
     if (failed) throw failed.error;
-    places = results[0].data.filter((place) => place.name).sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
-    votes = results[1].data;
+    const oldest = (a, b) => (a.created_at < b.created_at ? -1 : 1);
+    places = results[0].data.filter((place) => place.name).sort(oldest);
+    // Two devices can each add a first vote. The latest one counts.
+    votes = [...new Map(results[1].data.sort(oldest).map((vote) => [vote.user_id, vote])).values()];
     busy = false;
     render();
   } catch {
@@ -71,17 +84,24 @@ async function load() {
   }
 }
 
+// Resolves to true once saved. Disabled controls lose the focus, so it is given back.
 async function change(action) {
+  const focused = document.activeElement?.dataset?.id;
   busy = true;
   render();
   const { error } = await action();
   busy = false;
   await load();
+  if (focused) get("places").querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus();
   if (error) get("status").textContent = "Non enregistré. Réessayez.";
+  return !error;
 }
 
 // One voice per person and week. It moves, or leaves on a second click.
 function vote(place) {
+  const week = iso(date);
+  // A page left open since last week shows the new one before anyone votes.
+  if (week !== iso(thursday())) return load();
   const table = milk.from("votes");
   const current = own();
   return change(() => {
@@ -94,8 +114,7 @@ function vote(place) {
 async function propose() {
   const name = input.value.trim();
   if (!name || busy) return input.focus();
-  input.value = "";
-  await change(() => milk.from("places").insert({ name, note: "Proposé par " + (user.name || "un membre") }));
+  if (await change(() => milk.from("places").insert({ name, note: "Proposé par " + (user.name || "un membre") }))) input.value = "";
   input.focus();
 }
 get("propose").onclick = propose;
@@ -105,4 +124,7 @@ input.onkeydown = (event) => {
   void propose();
 };
 get("retry").onclick = load;
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !busy) void load();
+});
 void load();
