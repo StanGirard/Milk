@@ -1,4 +1,5 @@
 import { readdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { isUtf8 } from "node:buffer";
 import { parseDocument } from "yaml";
@@ -23,12 +24,18 @@ function checkPath(file: string) {
   }
 }
 
+// Match literal assignments, not variable references, equality tests or
+// password field metadata in a minified JSX bundle.
+const credential = String.raw`(?<![\w-])(?:\w+_)?(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|authorization|database_url|access[_-]?key|clientSecret|accessToken|authToken)\b`;
 const sensitive = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /\b(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|xox[baprs]-|AKIA|ASIA)[a-zA-Z0-9_-]{12,}/,
   /\bBearer\s+[a-z0-9._~+/-]{8,}/i,
-  /[a-z]+:\/\/[^\s/]+:[^\s/]+@/i,
-  /\b(?:[\w-]*[_-])?(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|authorization|database_url|access[_-]?key)\b["']?\s*[:=]\s*["'`]?[^\s"'`,;}]+/i,
+  /\b[a-z]{1,32}:\/\/[^\s/]+:[^\s/]+@/i,
+  new RegExp(credential + /\s*=\s*["'`][^"'`\r\n]+/.source, "i"),
+  new RegExp(/(?:^|[,{])\s*["']?/.source + credential + /["']?\s*:\s*["'`][^"'`\r\n]+/.source, "im"),
+  new RegExp(/^\s*(?:export\s+)?/.source + credential + /\s*[:=]\s*[\w./+~-]+\s*;?\s*$/.source, "im"),
+  /\bmilk_(?:cli_)?[a-z0-9_-]{24,}/i,
   /\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/,
 ];
 
@@ -36,7 +43,9 @@ function scan(file: string, bytes: Buffer, source: boolean) {
   if (source && (!isUtf8(bytes) || bytes.includes(0))) {
     fail("BINARY_SOURCE", "Expected UTF-8 editable source: " + file);
   }
-  if (sensitive.some(pattern => pattern.test(bytes.toString("latin1")))) {
+  const text = bytes.toString("latin1");
+  if (sensitive.some(pattern => pattern.test(text)) ||
+      (process.env.MILK_TOKEN && text.includes(process.env.MILK_TOKEN))) {
     fail("SECRET", "Possible credential in " + file + ". Remove it before publishing.");
   }
 }
@@ -121,7 +130,7 @@ function collect(paths: string[], frontend?: string): Files {
   function visit(path: string) {
     checkPath(path);
     const file = frontend ? frontend + "/" + path : path;
-    if (!directory(file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : ".")) {
+    if (!directory(dirname(file))) {
       fail("MISSING_FILE", "Missing directory for " + file);
     }
     if (inspect(file)?.isDirectory()) {
@@ -156,5 +165,9 @@ export function snapshot(allow?: string[]) {
     ...(allow ?? root.filter(name => defaults.test(name))),
   ]);
   validateSource(manifest, source);
+  if (!Object.keys(source).some(path =>
+    path !== "milk.yaml" && !metadata.test(path) && !references(manifest).includes(path))) {
+    fail("MISSING_SOURCE", "Select editable app files with --source.");
+  }
   return DeployInputSchema.parse({ manifest, source, assets });
 }

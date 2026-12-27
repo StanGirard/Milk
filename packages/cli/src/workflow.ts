@@ -79,12 +79,15 @@ function record(link: Link, result: DeployResult, preview: boolean, needsCheckou
   return { ...result, stableUrl, needsCheckout };
 }
 
-type DeployOptions = { preview?: boolean; dryRun?: boolean; source?: string[] };
+type DeployOptions = { preview?: boolean; dryRun?: boolean; artifact?: boolean; source?: string[] };
 export async function deploy(options: DeployOptions) {
+  if (options.artifact && !options.dryRun) fail("USAGE", "Use --artifact with --dry-run.");
   const payload = snapshot(options.source);
   const slug = payload.manifest.app;
   if (options.dryRun) {
-    return { dryRun: true, slug, source: Object.keys(payload.source), assets: Object.keys(payload.assets) };
+    const artifact = options.artifact ? ".milk/artifact.json" : undefined;
+    if (artifact) save(artifact, JSON.stringify(payload));
+    return { dryRun: true, slug, artifact, source: Object.keys(payload.source), assets: Object.keys(payload.assets) };
   }
   const link = project(slug);
   if (link.base && !options.preview) fail("PREVIEW_REQUIRED", "Use milk deploy --preview for updates.");
@@ -100,6 +103,12 @@ export async function deploy(options: DeployOptions) {
 export async function activate(operation: "promote" | "rollback", id: string) {
   const link = project(manifestFrom().app);
   if (!link.base) fail("CHECKOUT_REQUIRED", "Check out the live app to pin its version.");
+  // The activation endpoint has no slug. Never act on a revision belonging
+  // to another project, even when this user owns both.
+  const detail = await request(link.origin, "detail", {}, link.slug);
+  if (detail.slug !== link.slug || !detail.revisions.some(revision => revision.id === id)) {
+    fail("UNKNOWN_REVISION", "Choose a visible revision of the linked app.");
+  }
   const result = await request(link.origin, operation, { version: link.base.version }, id);
   // Activating another author's revision or rolling back never rebases local edits.
   return record(link, result, false, operation === "rollback" || link.base.previewId !== id);

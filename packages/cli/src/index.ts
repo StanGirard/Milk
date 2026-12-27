@@ -31,6 +31,7 @@ cli.command("types").description("Generate milk/client.ts from the current schem
 cli.command("deploy").description("Create a private app or propose a revision")
   .option("--preview", "submit a preview against the pinned version")
   .option("--dry-run", "validate and list files offline")
+  .option("--artifact", "save a new .milk/artifact.json during dry run")
   .option("--source <path...>", "choose editable source files and directories")
   .action(options => run(deploy(options)));
 cli.command("checkout <url>").description("Retrieve editable live source")

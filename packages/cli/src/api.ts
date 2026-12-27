@@ -85,7 +85,7 @@ export async function login(value: string, piped: boolean) {
   return { origin, authenticated: true };
 }
 
-type Endpoint = "me" | "deploy" | "checkout" | "promote" | "rollback";
+type Endpoint = "detail" | "me" | "deploy" | "checkout" | "promote" | "rollback";
 export async function request<K extends Endpoint>(
   origin: string, operation: K, input: Input<K>, id = "", token = tokenFor(origin),
 ): Promise<Output<K>> {
@@ -125,8 +125,13 @@ export async function request<K extends Endpoint>(
       };
       fail(safe ? code : "HTTP_ERROR", "HTTP " + response.status + ". " + (hint[response.status] ?? "Request failed."));
     }
-    const result = route.output.safeParse(data);
-    if (!result.success || (operation !== "me" && text.includes(token))) {
+    // z.httpUrl excludes loopback. For deployment results record() also
+    // requires an exact match to our trusted origin and revision path.
+    const schema = operation === "deploy" || operation === "promote" || operation === "rollback"
+      ? routes.deploy.output.extend({ url: z.url({ protocol: /^https?$/ }) })
+      : route.output;
+    const result = schema.safeParse(data);
+    if (!result.success || (operation !== "me" && JSON.stringify(data).includes(token))) {
       fail("BAD_RESPONSE", "Invalid server response.");
     }
     return result.data as Output<K>;

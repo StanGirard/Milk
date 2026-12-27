@@ -1,0 +1,332 @@
+import assert from "node:assert/strict";
+import { execFile, execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import {
+  cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
+  rmSync, statSync, symlinkSync, unlinkSync, writeFileSync,
+} from "node:fs";
+import { Hono } from "hono";
+import { serve } from "@hono/node-server";
+import { createAuth } from "../../apps/server/src/auth/index.js";
+import { migrate } from "../../apps/server/src/base/index.js";
+import { cluster } from "../auth/cluster.js";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { promisify } from "node:util";
+import { build } from "esbuild";
+import { list } from "tar";
+import { build as buildVite } from "vite";
+import { routes, type Checkout, type DeployInput } from "../../packages/core/src/index.js";
+
+const execute = promisify(execFile);
+const read = (file: string) => readFileSync(file, "utf8");
+
+test("installed milk CLI against the HTTP contract", async t => {
+  const root = mkdtempSync(join(tmpdir(), "milk-cli-"));
+  // Resolve npm packages from the repository for the externalized build step only.
+  const stage = mkdtempSync(resolve("node_modules/.milk-test-"));
+  t.after(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(stage, { recursive: true, force: true });
+  });
+  const dist = join(stage, "dist");
+  await build({
+    entryPoints: ["packages/cli/src/index.ts"], outfile: join(dist, "cli.mjs"),
+    bundle: true, packages: "external", platform: "node", target: "node22", format: "esm",
+  });
+  await build({
+    entryPoints: ["packages/sdk/src/index.ts"], outfile: join(dist, "sdk.js"),
+    bundle: true, platform: "browser", format: "iife",
+  });
+  writeFileSync(join(dist, "unrelated.txt"), "not in archive");
+  execFileSync(process.execPath, [resolve("packages/cli/build.mjs")], { cwd: stage });
+  const archive = join(dist, "milk-cli.tgz");
+  const files: string[] = [];
+  await list({ file: archive, onReadEntry(entry) {
+    assert.equal(entry.type, "File");
+    files.push(entry.path);
+    if (entry.path === "package/cli.mjs") assert.ok(entry.mode! & 0o111);
+  } });
+  assert.deepEqual(files, ["package/package.json", "package/cli.mjs", "package/sdk.js"]);
+
+  const pool = cluster(t);
+  await migrate(pool);
+  const app = new Hono();
+  const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
+  await once(server, "listening");
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const origin = "http://localhost:" + address.port;
+  const bootstrapToken = randomUUID();
+  const auth = createAuth({ pool, publicOrigin: origin, bootstrapToken, secret: randomUUID() });
+  auth.register(app);
+  app.get("/downloads/milk-cli.tgz", () =>
+    new Response(readFileSync(archive), { headers: { "content-type": "application/gzip" } }));
+
+  // Publisher contract fixture behind the real workspace authentication guard.
+  const requests: DeployInput[] = [];
+  const apps = new Map<string, Checkout>();
+  let denied = false;
+  let checkoutOverride: unknown;
+  app.all("/api/*", async c => {
+    await auth.requireActor(c);
+    const send = (data: unknown, status = 200) => Response.json(data, { status });
+    const req = { url: c.req.path, method: c.req.method };
+    if (req.url === "/api/apps/sample" && req.method === "GET") {
+      const { revisionId, version } = apps.get("sample")!;
+      const now = new Date().toISOString();
+      return send({
+        slug: "sample", name: "Sample", description: "", role: denied ? "editor" : "owner",
+        ownerName: "Author", version, revisionId, updatedAt: now, favorite: false,
+        database: "disabled", tables: [], connections: [], members: [],
+        revisions: ["candidate", "original"].map(id => ({
+          id, createdAt: now, authorName: "Author", changes: [],
+          preview: id === "candidate", baseVersion: id === "candidate" ? 1 : 0,
+        })),
+      });
+    }
+    const lookup = req.url?.match(/^\/api\/apps\/([^/]+)\/checkout$/);
+    if (req.method === "GET" && lookup) {
+      const app = apps.get(lookup[1]);
+      return app ? send(checkoutOverride ?? app) : send({ error: { code: "NOT_FOUND" } }, 404);
+    }
+    const body = await c.req.text();
+    if (req.method === "POST" && req.url === "/api/deploy") {
+      const payload = routes.deploy.input.parse(JSON.parse(body));
+      requests.push(payload);
+      const { manifest, source, preview = false } = payload;
+      const slug = manifest.app;
+      const current = apps.get(slug);
+      if (!!current !== preview || current?.version !== payload.version) {
+        return send({ error: { code: "CONFLICT", message: "Wrong base" } }, 409);
+      }
+      const version = current?.version ?? 1;
+      const revisionId = preview ? "candidate" : "original";
+      if (!preview) apps.set(slug, { manifest, source, revisionId, version });
+      const url = origin + "/apps/" + slug + (preview ? "/preview/" + revisionId : "");
+      return send({ slug, preview, version, revisionId, url, changes: [] });
+    }
+    const action = req.url?.match(/^\/api\/revisions\/(candidate|original)\/(promote|rollback)$/);
+    if (req.method === "POST" && action) {
+      if (denied) return send({ error: { code: "FORBIDDEN", message: "Owner required" } }, 403);
+      const { version } = routes.promote.input.parse(JSON.parse(body));
+      const slug = "sample";
+      const current = apps.get(slug)!;
+      const revisionId = action[1];
+      assert.equal(version, current.version);
+      assert.equal(revisionId, action[2] === "promote" ? "candidate" : "original");
+      current.version++;
+      current.revisionId = revisionId;
+      return send({ slug, version: current.version, revisionId, url: origin + "/apps/sample", preview: false, changes: [] });
+    }
+    return send({}, 404);
+  });
+
+  const headers = { origin, "content-type": "application/json" };
+  const joinResponse = await fetch(origin + "/api/join", {
+    method: "POST", headers, body: JSON.stringify({
+      token: bootstrapToken, email: "author@example.org", name: "Author", password: randomUUID(),
+    }),
+  });
+  assert.equal(joinResponse.status, 200);
+  const cookie = joinResponse.headers.getSetCookie()[0].split(";")[0];
+  const issued = await fetch(origin + "/api/tokens", {
+    method: "POST", headers: { ...headers, cookie }, body: JSON.stringify({ name: "CLI test" }),
+  });
+  assert.equal(issued.status, 200);
+  const { token, id } = routes.mintToken.output.parse(await issued.json());
+  const config = join(root, "config");
+  const env = { PATH: process.env.PATH, HOME: root, XDG_CONFIG_HOME: config };
+  const prefix = join(root, "prefix");
+  await execute("npm", ["install", "-g", "--prefix", prefix, "--no-audit", "--no-fund",
+    origin + "/downloads/milk-cli.tgz"], { cwd: root, env });
+  const milk = join(prefix, "bin/milk");
+
+  async function run(cwd: string, args: string[], options: {
+    error?: string; input?: string; vars?: Record<string, string>;
+  } = {}) {
+    const command = execute(milk, [...args, "--json"], { cwd, env: { ...env, ...options.vars } });
+    command.child.stdin!.end(options.input);
+    const result = await command.catch((error: Error & { stdout: string; stderr: string; code: number }) => error);
+    assert.ok(!result.stderr.includes(token) && !result.stdout.includes(token));
+    assert.equal(result.stderr, "");
+    const output = JSON.parse(result.stdout);
+    assert.equal("code" in result ? result.code : 0, options.error ? 1 : 0, result.stdout);
+    assert.equal(output.error?.code, options.error, result.stdout);
+    return output;
+  }
+
+  await t.test("login rejects invalid tokens, stores private config and checks origin binding", async () => {
+    const login = ["login", origin, "--token-stdin"];
+    await run(root, login, { input: "wrong", error: "unauthorized" });
+    assert.ok(!existsSync(config));
+    await run(root, ["login", origin], { error: "TOKEN_REQUIRED" });
+    await run(root, login, { input: token + "\n" });
+    const directory = join(config, "milk");
+    assert.equal(readdirSync(directory).length, 2);
+    for (const name of readdirSync(directory)) assert.equal(statSync(join(directory, name)).mode & 0o777, 0o600);
+    await run(root, ["checkout", origin + "/apps/unknown"], { error: "NOT_FOUND" });
+    await run(root, ["checkout", origin + "/apps/unknown"], {
+      vars: { MILK_TOKEN: token, MILK_ORIGIN: "https://elsewhere.example.org" }, error: "ORIGIN_MISMATCH",
+    });
+  });
+
+  await t.test("hidden terminal input accepts the same token without echo", async () => {
+    const interactive = execute("script", ["-qec", 'milk login "$ORIGIN" --json', "/dev/null"], {
+      cwd: root, timeout: 10000,
+      env: { ...env, ORIGIN: origin, PATH: join(prefix, "bin") + ":" + env.PATH },
+    });
+    let prompt = "";
+    let sent = false;
+    interactive.child.stdout!.on("data", chunk => {
+      prompt += chunk;
+      if (!sent && prompt.includes("(hidden): ")) {
+        sent = true;
+        interactive.child.stdin!.write(token + "\n");
+      }
+    });
+    const { stdout, stderr } = await interactive;
+    assert.ok(!stdout.includes(token) && !stderr.includes(token));
+    assert.ok(stdout.includes('"authenticated":true'));
+  });
+
+  await t.test("default selection roundtrips all three unmodified pilots", async () => {
+    for (const slug of ["pistes", "signal", "point-du-matin"]) {
+      const original = resolve("examples", slug);
+      const work = join(root, "work-" + slug);
+      cpSync(original, work, { recursive: true });
+      const result = await run(work, ["deploy"]);
+      assert.equal(result.version, 1);
+      assert.equal(result.preview, false);
+      const checkout = await run(root, ["checkout", result.url]);
+      assert.equal(checkout.directory, slug);
+      const copy = join(root, slug);
+      const payload = requests.at(-1)!;
+      const expected = readdirSync(original, { recursive: true, encoding: "utf8" })
+        .filter(path => statSync(join(original, path)).isFile()).sort();
+      assert.deepEqual(Object.keys(payload.source).sort(), expected);
+      for (const path of expected) {
+        assert.deepEqual(readFileSync(join(copy, path)), readFileSync(join(original, path)));
+        if (path.startsWith("web/")) assert.equal(payload.assets[path.slice(4)], payload.source[path]);
+      }
+      const preview = await run(copy, ["deploy", "--preview"]);
+      assert.equal(preview.url, result.url + "/preview/candidate");
+      assert.deepEqual(requests.at(-1)!.source, payload.source);
+      await run(copy, ["types"]);
+      if (slug === "point-du-matin") {
+        assert.match(read(join(copy, "milk/client.ts")), /crispy_find_tenders/);
+        assert.match(read(join(copy, "milk/client.ts")), /"notes"/);
+      }
+    }
+  });
+
+  await t.test("Vite relative assets and compiled password form expressions", async () => {
+    const app = join(root, "vite");
+    mkdirSync(join(app, "src"), { recursive: true });
+    writeFileSync(join(app, "milk.yaml"), "app: vite-app\nfrontend: dist/\n");
+    writeFileSync(join(app, "index.html"), '<script type="module" src="./src/main.js"></script>');
+    writeFileSync(join(app, "src/main.js"),
+      'window.field={autoComplete:window.create?"new-password":"current-password"};');
+    await buildVite({ root: app, base: "./", configFile: false, logLevel: "silent" });
+    assert.match(read(join(app, "dist/index.html")), /src="\.\/assets\//);
+    writeFileSync(join(app, "dist/form.js"), 'const field={autoComplete:e?"new-password":"current-password"};');
+    const dry = await run(app, ["deploy", "--dry-run", "--artifact"]);
+    assert.ok(dry.assets.includes("form.js"));
+    assert.ok(dry.source.includes("src/main.js"));
+    assert.ok(!dry.source.some((path: string) => path.startsWith("dist/")));
+    routes.deploy.input.parse(JSON.parse(read(join(app, dry.artifact))));
+    await run(app, ["deploy", "--dry-run", "--artifact"], { error: "EXISTS" });
+    writeFileSync(join(app, "dist/form.js"), 'const field={password:"synthetic-value"};');
+    await run(app, ["deploy", "--dry-run"], { error: "SECRET" });
+  });
+
+  const work = join(root, "author");
+  mkdirSync(work);
+  const path = (name: string) => join(work, name);
+  await t.test("safe init, registry merge, Git-free dry run, lockfile and copied UI", async () => {
+    writeFileSync(path("components.json"), JSON.stringify({ style: "custom", registries: { "@team": "existing" } }));
+    writeFileSync(path("AGENTS.md"), "local instructions");
+    await run(work, ["init", "sample", "--design", "--registry", origin]);
+    const config = JSON.parse(read(path("components.json")));
+    assert.deepEqual(config, { style: "custom", registries: { "@team": "existing", "@milk": origin + "/r/{name}.json" } });
+    assert.equal(read(path("AGENTS.md")), "local instructions");
+    assert.match(read(path("web/index.html")), /Bienvenue/);
+    writeFileSync(path("web/index.html"), "custom");
+    await run(work, ["init", "sample", "--registry", "https://other.example.org"], { error: "REGISTRY_EXISTS" });
+    await run(work, ["init"]);
+    assert.equal(read(path("web/index.html")), "custom");
+    mkdirSync(path("src/milk-ui"), { recursive: true });
+    cpSync("examples/registry/src/brief.js", path("src/milk-ui/brief.js"));
+    writeFileSync(path("package-lock.json"), "{}");
+    writeFileSync(path("package.json"), JSON.stringify({ scripts: { build: "exit 1" } }));
+    for (const name of [".env", "src/.env.local", "web/.env", "web/client.key", "unrelated.txt"]) {
+      writeFileSync(path(name), "excluded");
+    }
+    const dry = await run(work, ["deploy", "--dry-run"]);
+    assert.deepEqual(dry.assets, ["index.html"]);
+    assert.ok(dry.source.includes("src/milk-ui/brief.js"));
+    assert.ok(dry.source.includes("package-lock.json"));
+    assert.ok(!dry.source.some((file: string) => /env|unrelated|client.key/.test(file)));
+    const limited = await run(work, ["deploy", "--dry-run", "--source", "unrelated.txt"]);
+    assert.ok(limited.source.includes("unrelated.txt") && !limited.source.includes("src/milk-ui/brief.js"));
+    await run(work, ["link", origin]);
+    await run(work, ["deploy"], { vars: { MILK_TOKEN: token, MILK_ORIGIN: origin, XDG_CONFIG_HOME: join(root, "empty") } });
+    await run(work, ["deploy"], { error: "PREVIEW_REQUIRED" });
+  });
+
+  await t.test("checkout, edit, preview, permission failure, owner actions and stale base", async () => {
+    const url = origin + "/apps/sample";
+    const edit = join(root, "edit");
+    await run(root, ["checkout", url, "--into", "edit"]);
+    assert.equal(read(join(edit, "src/milk-ui/brief.js")), read(path("src/milk-ui/brief.js")));
+    assert.ok(!read(join(edit, ".milk/link.json")).includes(token));
+    writeFileSync(join(edit, "web/index.html"), "new version");
+    await run(root, ["checkout", url, "--into", "edit"], { error: "EXISTS" });
+    const preview = await run(edit, ["deploy", "--preview"]);
+    assert.equal(preview.version, 1);
+    assert.equal(requests.at(-1)!.assets["index.html"], Buffer.from("new version").toString("base64"));
+    await run(edit, ["promote", "other-project"], { error: "UNKNOWN_REVISION" });
+    denied = true;
+    await run(edit, ["promote", preview.revisionId], { error: "FORBIDDEN" });
+    denied = false;
+    assert.equal((await run(edit, ["promote", preview.revisionId])).version, 2);
+    await run(work, ["deploy", "--preview"], { error: "CONFLICT" });
+    assert.equal((await run(edit, ["rollback", "original"])).version, 3);
+    await run(edit, ["deploy", "--preview"], { error: "CHECKOUT_REQUIRED" });
+  });
+
+  await t.test("refuse unsafe inputs before writing or uploading", async () => {
+    const count = requests.length;
+    for (const source of ["../", ".env", ".", "/etc", "src/../web"]) {
+      await run(work, ["deploy", "--preview", "--source", source], { error: "UNSAFE_PATH" });
+    }
+    symlinkSync("index.html", path("web/link"));
+    await run(work, ["deploy", "--preview"], { error: "UNSAFE_PATH" });
+    unlinkSync(path("web/link"));
+    writeFileSync(path("web/leak.js"), 'const apiKey = "synthetic-value"');
+    await run(work, ["deploy", "--preview"], { error: "SECRET" });
+    writeFileSync(path("web/leak.js"), 'const config={"access_token":"synthetic-value"}');
+    await run(work, ["deploy", "--preview"], { error: "SECRET" });
+    unlinkSync(path("web/leak.js"));
+    writeFileSync(path("src/binary"), Buffer.from([0, 255]));
+    await run(work, ["deploy", "--preview"], { error: "BINARY_SOURCE" });
+    assert.equal(requests.length, count);
+    const app = apps.get("sample")!;
+    for (const name of ["../escape", ".milk/link.json", ".git/config", "web/.env"]) {
+      checkoutOverride = { ...app, source: { ...app.source, [name]: "" } };
+      await run(root, ["checkout", origin + "/apps/sample"], { error: name.startsWith("..") ? "BAD_RESPONSE" : "UNSAFE_PATH" });
+      assert.ok(!existsSync(join(root, "sample")));
+    }
+  });
+
+  await t.test("token revocation invalidates saved credentials", async () => {
+    const response = await fetch(origin + "/api/tokens/" + id, {
+      method: "DELETE", headers: { ...headers, cookie },
+    });
+    assert.equal(response.status, 200);
+    await run(root, ["checkout", origin + "/apps/sample"], { error: "unauthorized" });
+  });
+});
