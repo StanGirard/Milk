@@ -10,15 +10,19 @@ const tenders = [
 ];
 const [review, board] = document.querySelectorAll("button");
 const urgent = document.querySelector("input");
+const buyer = document.querySelector("select");
+for (const client of new Set(tenders.map(row => row.client))) buyer.add(new Option(client));
 let view = brief;
 
 function render() {
   review.setAttribute("aria-pressed", String(view === brief));
   board.setAttribute("aria-pressed", String(view === triage));
-  document.querySelector("main").replaceChildren(view(tenders, urgent.checked));
+  const rows = tenders.filter(row => !buyer.value || row.client === buyer.value);
+  document.querySelector("main").replaceChildren(view(rows, urgent.checked));
 }
 
 review.onclick = () => { view = brief; render(); };
 board.onclick = () => { view = triage; render(); };
 urgent.onchange = render;
+buyer.onchange = render;
 render();
