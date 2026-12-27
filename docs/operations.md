@@ -25,12 +25,12 @@ same port in the health check. After a first start, edit `PORT` and
 `PUBLIC_ORIGIN` in `.env` instead. A new `.env` would not match the passwords
 already stored in the volume.
 
-The owner link uses `/join#token=…` so the token stays in the fragment. The command
-requires an interactive terminal. Avoid screen sharing, recording, logs
+The owner link uses `/join#token=…` so the token stays in the fragment. The
+command requires an interactive terminal. Avoid screen sharing, recording, logs
 and shell tracing. After enrollment remove the bootstrap token value from
-`.env` in a private editor, then recreate Milk with
-`docker compose up -d --force-recreate --wait milk`. Keep the original
-`MILK_SECRET` in separate encrypted storage for recovery.
+`.env` in a private editor, then recreate Milk with `docker compose up -d
+--force-recreate --wait milk`. Keep the original `MILK_SECRET` in separate
+encrypted storage for recovery.
 
 The initializer refuses to overwrite `.env` and creates it with mode 0600.
 It generates independent random 32-byte values for both database passwords,
@@ -81,14 +81,14 @@ attempts can fail. If they keep failing, read `docker compose logs caddy`.
 
 For an existing installation edit only `PUBLIC_ORIGIN` to the new HTTPS
 origin first. Use the same profile for subsequent stack operations, or add
-`COMPOSE_PROFILES=https` to `.env` to include Caddy in every command. Milk
-also listens on the host's loopback port 3000. Change `PORT` in `.env` before
-the first start if another service uses it. Caddy persists certificate state and forwards all requests to Milk. It has no
-static app directory. Keep app content behind Milk's access controls.
-The Compose HTTPS profile supports public port 443 only. Use
-`PUBLIC_ORIGIN=https://milk.example.org` without a path or trailing slash.
-The initializer accepts an explicit `:443` and removes it from the saved
-origin. The local HTTP setup uses `http://localhost:3000`.
+`COMPOSE_PROFILES=https` to `.env` to include Caddy in every command. Milk also
+listens on the host's loopback port 3000. Change `PORT` in `.env` before the
+first start if another service uses it. Caddy persists certificate state and
+forwards all requests to Milk. It has no static app directory. Keep app content
+behind Milk's access controls. The Compose HTTPS profile supports public port
+443 only. Use `PUBLIC_ORIGIN=https://milk.example.org` without a path or
+trailing slash. The initializer accepts an explicit `:443` and removes it from
+the saved origin. The local HTTP setup uses `http://localhost:3000`.
 
 ## Optional instance settings
 
@@ -237,13 +237,14 @@ docker compose up -d --wait milk
 ```
 
 Require a successful exit. Restart Milk even if backup fails and investigate
-before retiring the last good copy. The destination must be new and its
-parent must exist. A directory without `SHA256SUMS` is an incomplete copy. The mode 0700 directory contains a custom-format
-`pg_dump`, owner name, role and database grants SQL, and checksums. It omits
-cluster passwords and local configuration. Treat all files as sensitive.
-Database contents include authentication records and encrypted connection
-data. **Losing the original MILK_SECRET makes encrypted connections
-unrecoverable.** Keep that secret separately with access-controlled escrow.
+before retiring the last good copy. The destination must be new and its parent
+must exist. A directory without `SHA256SUMS` is an incomplete copy. The mode
+0700 directory contains a custom-format `pg_dump`, owner name, role and
+database grants SQL, and checksums. It omits cluster passwords and local
+configuration. Treat all files as sensitive. Database contents include
+authentication records and encrypted connection data. **Losing the original
+MILK_SECRET makes encrypted connections unrecoverable.** Keep that secret
+separately with access-controlled escrow.
 
 Encrypt backups before transfer, keep an immutable off-site copy, and
 monitor failures. A starting retention policy is 7 daily, 4 weekly and 12
@@ -256,8 +257,8 @@ Adjust the schedule to your acceptable loss and recovery time.
 [age](https://github.com/FiloSottile/age) and uploads it with
 [rclone](https://rclone.org). Milk stays up. `pg_dump` reads a single snapshot,
 and the script refuses the copy if app roles change during the dump. That can
-happen when someone publishes or previews a new app with tables at that moment.
-Run it again in that case.
+happen when someone first publishes, first previews or deletes an app with
+tables at that moment. Run it again in that case.
 
 1. On another machine run `age-keygen -o milk-backup.key`. Store that file with
    the escrowed `MILK_SECRET`. The server only needs the public `age1…` value.
