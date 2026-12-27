@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ChevronDown, LayoutGrid, LogOut, Plug, Ticket, Users } from "lucide-react";
+import { ChevronDown, KeyRound, LayoutGrid, LogOut, Plug, Ticket, Users } from "lucide-react";
+import { PasswordDialog } from "./account.js";
 import { Auth } from "./auth.js";
 import { appRoute } from "./routes.js";
 import { sessionEvents, request, useAction, useResource } from "./api.js";
@@ -30,7 +31,7 @@ function navigate(target: string) {
 }
 
 function Account({ user, isAdmin }: { user: Actor; isAdmin: boolean }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<"menu" | "password" | null>(null);
   const { run, pending, error } = useAction();
   const initials = user.name
     .trim()
@@ -44,20 +45,33 @@ function Account({ user, isAdmin }: { user: Actor; isAdmin: boolean }) {
         className="account"
         aria-label={`Compte de ${user.name}`}
         aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
+        onClick={() => setOpen("menu")}
       >
         <span aria-hidden="true" className="avatar" data-initials={initials} />
         <span>{user.name}</span>
         <ChevronDown />
       </button>
-      {open && (
-        <Dialog title="Mon compte" close={() => setOpen(false)} busy={pending}>
+      {open === "password" && (
+        <PasswordDialog
+          email={user.email}
+          close={(changed) => {
+            setOpen(null);
+            if (changed && path === "/tokens") location.reload();
+          }}
+        />
+      )}
+      {open === "menu" && (
+        <Dialog title="Mon compte" close={() => setOpen(null)} busy={pending}>
           <p>
             <strong>{user.name}</strong> · {isAdmin ? "Administration" : "Membre"}
             <br />
             {user.email}
           </p>
           <div className="stack">
+            <button className="button" disabled={pending} onClick={() => setOpen("password")}>
+              <KeyRound />
+              Changer mon mot de passe
+            </button>
             <a className="button" href="/tokens">
               <Ticket />
               Jetons CLI
