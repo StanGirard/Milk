@@ -170,7 +170,12 @@ test("an agent creates, previews, publishes, shares and rolls back an app", asyn
   const published = await call("publish_update", { slug: "repas", revisionId: second.revisionId });
   assert.deepEqual([published.version, published.url], [2, created.url]);
   assert.match((await call("update_app", { slug: "repas", basedOn: first.revisionId, remove: ["web/app.js"] })).error, /^VERSION_CONFLICT/);
-  assert.match((await call("publish_update", { slug: "repas", revisionId: first.revisionId })).error, /^VERSION_CONFLICT.*get_app/);
+  assert.match((await call("publish_update", { slug: "repas", revisionId: first.revisionId })).error, /^VERSION_CONFLICT.*update_app/);
+  const repeated = await call("publish_update", { slug: "repas", revisionId: second.revisionId });
+  assert.deepEqual([repeated.version, repeated.note], [2, "Already live"]);
+  assert.match((await call("publish_update", { slug: "repas", revisionId: created.revisionId })).error, /rollback_app/);
+  assert.match((await call("rollback_app", { slug: "repas", revisionId: second.revisionId })).error, /already live/);
+  assert.match((await call("rollback_app", { slug: "repas", revisionId: first.revisionId })).error, /publish_update/);
   assert.match((await call("update_app", { slug: "repas", files: [{ path: "milk/schema.yaml", content: "tables: {}" }] })).error,
     /^INCOMPATIBLE_SCHEMA.*only add/);
 
@@ -191,12 +196,25 @@ test("an agent creates, previews, publishes, shares and rolls back an app", asyn
     ["read_files", {}], ["update_app", { remove: ["web/app.js"] }], ["publish_update", { revisionId: first.revisionId }],
     ["rollback_app", { revisionId: created.revisionId }], ["share_app", { organization: false }], ["read_data", { table: "choices" }],
   ] as const) assert.match((await other(name, { slug: "repas", ...input })).error, /^forbidden|^FORBIDDEN|^NOT_FOUND/, name);
-  await call("share_app", { slug: "repas", organization: false, member: { email: "Camille@milk.example", role: "editor" } });
+  const promotion = { email: "Camille@milk.example", role: "editor" };
+  assert.match((await call("share_app", { slug: "repas", organization: false, member: promotion })).error, /either/);
+  assert.equal((await other("get_app", { slug: "repas" })).role, "viewer");
+  await call("share_app", { slug: "repas", organization: false });
+  assert.deepEqual(await call("share_app", { slug: "repas", member: promotion }), { slug: "repas", member: promotion });
   const proposal = await other("update_app", { slug: "repas", remove: ["web/app.js"] });
   assert.match(proposal.previewUrl, /preview/);
   assert.match((await other("publish_update", { slug: "repas", revisionId: proposal.revisionId })).error, /^FORBIDDEN/);
+  // An editor reads what is live or proposed. Earlier source stays with the owner.
+  assert.match(await other("read_files", { slug: "repas", revisionId: proposal.revisionId }), /index\.html/);
+  assert.match(await call("read_files", { slug: "repas", revisionId: created.revisionId }), /dot\.png/);
+  for (const revisionId of [created.revisionId, first.revisionId]) {
+    assert.match((await other("read_files", { slug: "repas", revisionId })).error, /^NOT_FOUND/);
+    assert.match((await other("update_app", { slug: "repas", basedOn: revisionId, remove: ["web/index.html"] })).error, /^NOT_FOUND/);
+  }
   await call("share_app", { slug: "repas", member: { email: "camille@milk.example", role: "none" } });
   assert.match((await other("read_files", { slug: "repas" })).error, /^NOT_FOUND/);
+  assert.match((await call("share_app", { slug: "repas", member: { email: "camille@milk.example", role: "none" } })).error,
+    /no individual access/);
   assert.match((await call("share_app", { slug: "repas", member: { email: "nobody@milk.example", role: "viewer" } })).error, /invite/);
 
   const restored = await call("rollback_app", { slug: "repas", revisionId: created.revisionId });
@@ -213,10 +231,11 @@ test("an agent creates, previews, publishes, shares and rolls back an app", asyn
 });
 
 const encode = (value: string) => Buffer.from(value).toString("base64");
+const token = "q7-opaque_Token-without-a-known-prefix-0123";
 const build = (...files: [string, string][]) => {
   const { touched: _, ...project } = change({ source: {}, assets: {} },
     { files: files.map(([path, content]) => ({ path, content })) });
-  review(project, "demo");
+  review(project, "demo", token);
   return project;
 };
 
@@ -232,6 +251,15 @@ test("explains project mistakes and keeps compiled files out of the source", () 
     [[["milk.yaml", manifest + "services: { database: { schema: db.yaml } }"], index,
       ["db.yaml", "tables: { notes: { visibility: team, columns: { id: text } } }"]], /db\.yaml is invalid\. tables\.notes\.columns\.id/],
     [[["milk.yaml", manifest], index, ["web/app.js", "const password = \"hunter-2-hunter\""]], /web\/app\.js looks like/],
+    [[["milk.yaml", manifest], index, ["web/app.js", `call("${token}")`]], /contains the Milk token of this connection/],
+    [[["milk.yaml", manifest], index, [token + ".md", "x"]], /contains the Milk token of this connection/],
+    [[["milk.yaml", manifest + "services: { database: { schema: db.yaml } }"], index,
+      ["db.yaml", "tables: { cards: { visibility: team, columns: { title: text, order: number } } }"]], /reserved name order/],
+    [[["milk.yaml", manifest], index, ["web/.hidden.js", "x"]], /^web\/\.hidden\.js has a name/],
+    [[["milk.yaml", manifest], index, ["./web/index.html", "x"]], /^web\/index\.html is sent twice/],
+    [[["milk.yaml", manifest], index, ["web/a.png", "iVBORw0KGgo="]], /^web\/a\.png is a binary format/],
+    [[["milk.yaml", "app: demo\nfrontend: dist\nservices: { database: { schema: db.yaml } }"], ["package.json", "{}"],
+      ["db.yaml", "tables: { notes: { visibility: team, columns: { body: text } } }"], ["dist/index.html", "x"]], /Include the editable/],
     [[["milk.yaml", "app: demo\nfrontend: dist"], ["dist/index.html", "x"]], /Include the editable sources/],
   ] as [[string, string][], RegExp][]) assert.throws(() => build(...files), { message: problem });
 
@@ -244,12 +272,28 @@ test("explains project mistakes and keeps compiled files out of the source", () 
   assert.deepEqual([next.source["src/main.ts"], next.assets["app.js"], next.assets["index.html"]], [encode("2"), encode("2"), encode("a")]);
   assert.ok(!Object.keys(next.source).some(path => path.startsWith("dist/")));
 
+  assert.throws(() => build(["milk.yaml", "app: demo\nfrontend: web/dist"], ["web/dist/index.html", "x"]), /Include the editable/);
+  const nested = build(["milk.yaml", "app: demo\nfrontend: web/dist"], ["web/src/main.js", "1"], ["web/dist/index.html", "x"]);
+  assert.throws(() => change({ ...nested, frontend: "web/dist" }, { files: [{ path: "web/src/main.js", content: "2" }] }),
+    { code: "BUILD_REQUIRED" });
+
   // Media kept only as a served asset survives an unrelated edit.
-  const plain = build(["milk.yaml", manifest], index, ["web/clip.mp4", "video"]);
-  assert.ok(!Object.hasOwn(plain.source, "web/clip.mp4"));
+  const video = Buffer.from([0, 255, 1]).toString("base64");
+  const plain = change({ source: {}, assets: {} }, { files: [
+    { path: "milk.yaml", content: manifest }, { path: index[0], content: index[1] },
+    { path: "web/guide.pdf", content: video, encoding: "base64" }, { path: "web/clip.mp4", content: video, encoding: "base64" },
+  ] });
+  assert.deepEqual(Object.keys(plain.source), ["milk.yaml", "web/index.html"]);
+  assert.throws(() => change({ ...plain, frontend: "web" }, { edits: [{ path: "web/clip.mp4", find: "\0", replace: "" }] }),
+    { message: /binary/ });
   const edited = change({ ...plain, frontend: "web" }, { edits: [{ path: "web/index.html", find: "ok", replace: "oui" }] });
-  assert.equal(edited.assets["clip.mp4"], encode("video"));
+  assert.deepEqual([edited.assets["clip.mp4"], edited.assets["guide.pdf"]], [video, video]);
   assert.ok(!Object.hasOwn(edited.source, "web/clip.mp4"));
+  const moved = [{ path: "milk.yaml", content: "app: demo\nfrontend: site\n" }, { path: "site/index.html", content: "x" }];
+  assert.throws(() => change({ ...plain, frontend: "web" }, { files: moved, remove: ["web/index.html"] }), /web\/guide\.pdf is only stored/);
+  // The source stays authoritative when a direct deployment served something else.
+  const uneven = { ...plain, frontend: "web", assets: { ...plain.assets, "index.html": encode("served") } };
+  assert.equal(change(uneven, { files: [{ path: "README.md", content: "x" }] }).source["web/index.html"], encode("<p>ok"));
   for (const find of ["absent", "<"]) {
     const twice = change({ ...plain, frontend: "web" }, { files: [{ path: "web/index.html", content: "<<" }] });
     assert.throws(() => change({ ...twice, frontend: "web" }, { edits: [{ path: "web/index.html", find, replace: "" }] }),

@@ -47,7 +47,7 @@ Milk contrôle les fichiers, le schéma et les droits. Il n’exécute pas l’a
 | `read_guide` | Lire le guide de construction et les connecteurs disponibles | membre |
 | `list_apps` | Lister les applications accessibles | membre |
 | `get_app` | Voir la version en ligne, les aperçus, les tables et les fichiers | lecteur |
-| `read_files` | Lire les sources d’une version | éditeur |
+| `read_files` | Lire les sources de la version en ligne ou d’un aperçu en cours. Le propriétaire lit aussi les versions précédentes | éditeur |
 | `read_data` | Lire les lignes d’une table de l’application en ligne | éditeur |
 | `create_app` | Publier une application privée, depuis des fichiers ou un modèle | membre |
 | `update_app` | Préparer un aperçu | éditeur |
@@ -62,6 +62,7 @@ Si l’application est compilée, avec Vite par exemple, l’agent doit envoyer 
 - L’agent agit avec votre compte, dans l’organisation où le jeton a été créé. Il passe par les mêmes contrôles que le portail et n’obtient aucun droit supplémentaire.
 - Un jeton dure 30 jours. Révoquez-le dans **Jetons CLI** pour couper l’accès immédiatement.
 - Les sources et les données d’une application ont été écrites par d’autres personnes. Milk les signale à l’agent comme des données, mais gardez l’approbation manuelle des outils qui publient ou partagent.
+- Milk refuse un fichier qui contient un secret reconnaissable ou le jeton de la connexion.
 - Une requête est limitée à 12 Mio. Au-delà, utilisez la CLI.
 
 Le serveur accepte les révisions `2026-07-28`, `2025-11-25` et `2025-06-18` du protocole. Il ne garde aucune session entre deux requêtes.
