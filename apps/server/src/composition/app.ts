@@ -4,14 +4,17 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type { Pool } from "pg";
-import { MAX_DEPLOY_BYTES, routes } from "../../../../packages/core/src/index.js";
+import { MAX_DEPLOY_BYTES, routes, SlugSchema } from "../../../../packages/core/src/index.js";
 import { registerAuth } from "../auth/index.js";
 import { ConnectionError, registerConnections } from "../connections/index.js";
 import { DataError, provisionDatabase, type DataService } from "../data/index.js";
+import { registerDomains } from "../domains/index.js";
+import type { DomainResolver } from "../domains/dns.js";
 import { registerPublisher } from "../publisher/index.js";
 import { registerRuntime } from "../runtime/index.js";
 import { mime } from "../runtime/static.js";
 import type { Config } from "./config.js";
+import { settings } from "./options.js";
 
 function failure(status: number, code: string, message: string) {
   return Response.json({ error: { code, message } }, {
@@ -46,9 +49,16 @@ function registerGallery(app: Hono) {
   });
 }
 
-export function compose(config: Config, pool: Pool, data: DataService) {
+function portalPath(path: string) {
+  const match = /^\/(?:apps|studio)\/([^/]+)\/?$/.exec(path);
+  return match ? SlugSchema.safeParse(match[1]).success :
+    /^\/(?:login|register|members|tokens|connections)\/?$/.test(path) || path === "/";
+}
+
+export function compose(config: Config, pool: Pool, data: DataService, resolver?: DomainResolver) {
   const { publicOrigin, secret, bootstrapToken, crispyUrl } = config;
   const host = new URL(publicOrigin).host;
+  const { options, previousHost, target } = settings(process.env, publicOrigin);
   const app = new Hono();
   app.onError(error => {
     if (error instanceof HTTPException && error.res) return error.getResponse();
@@ -75,7 +85,27 @@ export function compose(config: Config, pool: Pool, data: DataService) {
   });
 
   app.use("*", async (c, next) => {
-    if (c.req.header("Host")?.toLowerCase() !== host) {
+    const requested = c.req.header("Host")?.toLowerCase();
+    if (requested !== host) {
+      const origin = c.req.header("Origin");
+      if (requested && c.req.method === "GET" && !c.req.url.includes("?") &&
+          c.req.header("Authorization") === undefined &&
+          (origin === undefined || (requested === previousHost && origin === "https://" + previousHost))) {
+        const path = new URL(c.req.url).pathname;
+        let destination;
+        if (requested === previousHost) {
+          if (portalPath(path)) destination = path;
+        } else if (path === "/") {
+          const slug = await domainDestination(requested).catch(() => undefined);
+          if (slug) destination = "/apps/" + slug;
+        }
+        if (destination) {
+          // An explicit empty fragment prevents browsers inheriting e.g. #token.
+          c.header("Cache-Control", "no-store");
+          c.header("Referrer-Policy", "no-referrer");
+          return c.redirect(publicOrigin + destination + "#", 302);
+        }
+      }
       return failure(421, "INVALID_HOST", "Unexpected host");
     }
     await next();
@@ -98,7 +128,11 @@ export function compose(config: Config, pool: Pool, data: DataService) {
     const mixed = cli && (origin !== undefined || c.req.header("Cookie") !== undefined);
     const wrongOrigin = !cli && (!read || origin !== undefined) && origin !== publicOrigin;
     const crossOrigin = ["cross-site", "same-site"].includes(c.req.header("Sec-Fetch-Site") ?? "");
-    if (mixed || wrongOrigin || crossOrigin) {
+    const googleNavigation = !cli && c.req.method === "GET" &&
+      c.req.path === "/api/auth/callback/google" && new URL(c.req.url).pathname === c.req.path &&
+      c.req.header("Sec-Fetch-Site") === "cross-site" &&
+      c.req.header("Sec-Fetch-Mode") === "navigate" && c.req.header("Sec-Fetch-Dest") === "document";
+    if (mixed || wrongOrigin || (crossOrigin && !googleNavigation)) {
       return failure(403, "FORBIDDEN", "Access denied");
     }
     // Publisher counts actual bytes while decoding the stream. Do not buffer
@@ -112,6 +146,10 @@ export function compose(config: Config, pool: Pool, data: DataService) {
   });
 
   const { requireActor, requireAdmin } = registerAuth(app, { pool, publicOrigin, secret, bootstrapToken });
+  // When ../identity/index.js lands, import registerIdentity and call it here
+  // with (app, { pool, publicOrigin, secret, requireActor, requireAdmin }).
+  app.get("/api/options", c => c.json(options));
+  const domainDestination = registerDomains(app, { pool, requireActor, publicOrigin, previousHost, target, resolver });
   const connections = registerConnections(app, { pool, secret, requireActor, requireAdmin, crispyUrl });
   registerPublisher(app, {
     pool, publicOrigin, requireActor, requireAdmin, provisionDatabase, connectionStatus: connections.status,

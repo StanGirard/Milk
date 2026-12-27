@@ -62,6 +62,24 @@ The Compose HTTPS profile supports public port 443 only. Use
 The initializer accepts an explicit `:443` and removes it from the saved
 origin. The local HTTP setup uses `http://localhost:3000`.
 
+## Optional instance settings
+
+Set these in the private Compose environment or on the Milk service and
+recreate Milk after changes. Keep provider secrets out of the frontend.
+The public `GET /api/options` reports four configuration flags only.
+
+| Setting | Purpose |
+| --- | --- |
+| `MILK_ORGANIZATION_NAME` | Initial display name of the existing organization during migration |
+| `MILK_SIGNUP_ENABLED` | Only the exact value `true` opens registration on an initialized instance |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in. Register `/api/auth/callback/google` on the canonical origin |
+| `RESEND_API_KEY`, `MILK_EMAIL_FROM` | Invitation delivery with a verified sender address |
+| `MILK_DOMAINS_ENABLED`, `MILK_DOMAIN_TARGET` | Set to `true` and a public CNAME destination to enable app shortcuts |
+| `MILK_PREVIOUS_ORIGIN` | Exact previous HTTPS origin during a portal move |
+
+See [app subdomains and portal moves](domains.md) for DNS proof,
+ingress routing, certificates and cutover steps.
+
 ## Optional Crispy upstream
 
 To enable Crispy, add `MILK_CRISPY_URL=https://crispy.example.org` to
