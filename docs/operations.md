@@ -65,9 +65,9 @@ Base image fixes therefore arrive with `git pull`.
 
 ## HTTPS on a custom domain
 
-Point DNS at the host and allow inbound TCP 80 and 443. UDP 443 is optional and
-enables HTTP/3. For a new installation use the following commands in a new
-clone, substituting your own lowercase hostname.
+Point DNS at the host and allow inbound TCP 80 and 443. For a new
+installation use the following commands in a new clone, substituting your
+own lowercase hostname.
 
 ```sh
 ./ops/init https://milk.example.org

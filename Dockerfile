@@ -18,7 +18,7 @@ RUN npm run build && chmod -R a+rX LICENSE dist apps/server/migrations examples/
 # React and its icons are compiled into dist/web. The server never loads them.
 FROM base AS dependencies
 RUN npm ci --omit=dev && cd node_modules \
-    && rm -r lucide-react react react-dom scheduler @types csstype
+    && rm -rf lucide-react react react-dom scheduler @types csstype
 
 FROM base AS production
 COPY --from=postgrest /bin/postgrest /usr/local/bin/postgrest
