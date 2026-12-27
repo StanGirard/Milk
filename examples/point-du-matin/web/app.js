@@ -39,7 +39,7 @@ function render() {
       button.disabled = !notes;
       button.setAttribute("aria-label", button.textContent + " · " + row.title);
       button.onclick = () => {
-        current = { row, note, confirmDelete: false };
+        current = { row, confirmDelete: false };
         get("subject").textContent = row.title;
         get("feedback").textContent = "";
         get("remove").hidden = !note;
@@ -90,7 +90,7 @@ async function load({ notesOnly = false } = {}) {
     );
   try {
     const { data, error } = await window.milk.from("notes").select("id,tender,body");
-    if (error || !data) throw new Error();
+    if (error || !Array.isArray(data)) throw new Error();
     notes = data;
   } catch {
     messages.push("Carnet indisponible. Actualisez pour réessayer.");
@@ -102,27 +102,42 @@ async function load({ notesOnly = false } = {}) {
 }
 
 async function write(remove) {
-  const { note, row } = current;
+  const { row } = current;
   const body = field.value.trim();
   if (!remove && !body) {
     get("feedback").textContent = "Écrivez une note avant d’enregistrer.";
     return;
   }
+  const findNote = () => notes.find((entry) => entry.tender === row.key);
+  const matches = (note) => (remove ? !note : note?.body === body);
   const controls = [...dialog.querySelectorAll("button,textarea")];
   controls.forEach((control) => (control.disabled = true));
   get("feedback").textContent = "Enregistrement…";
   try {
-    const table = window.milk.from("notes");
-    const { error } = await (remove
-      ? table.delete().eq("id", note.id)
-      : note
-        ? table.update({ body }).eq("id", note.id)
-        : table.insert({ tender: row.key, body }));
-    if (error) throw new Error();
+    // An earlier request may have committed even if its reply never arrived.
+    if (!notes) await load({ notesOnly: true });
+    if (!notes) {
+      get("feedback").textContent = "Carnet indisponible. Réessayez pour vérifier votre note.";
+      return;
+    }
+    const note = findNote();
+    if (!matches(note)) {
+      const table = window.milk.from("notes");
+      const { error } = await (remove
+        ? table.delete().eq("id", note.id)
+        : note
+          ? table.update({ body }).eq("id", note.id)
+          : table.insert({ tender: row.key, body }));
+      if (error) throw new Error();
+    }
     dialog.close();
     await load({ notesOnly: true });
   } catch {
-    get("feedback").textContent = "Échec de l’enregistrement. Réessayez.";
+    await load({ notesOnly: true });
+    if (notes && matches(findNote())) dialog.close();
+    else
+      get("feedback").textContent =
+        "Échec de la confirmation. Votre texte est conservé. Réessayez.";
   } finally {
     controls.forEach((control) => (control.disabled = false));
   }

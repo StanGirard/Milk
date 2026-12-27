@@ -58,6 +58,17 @@ npx --no-install playwright test examples/point-du-matin/browser.spec.mjs exampl
 Les scénarios Chromium utilisent une **fixture SDK** locale, hors de `web/`.
 Elle intercepte les requêtes et conserve des lignes synthétiques le temps du
 test, y compris lors d’un rechargement. Les scénarios couvrent les vues
-tactiles à 390 px et de bureau à 1280 px. Ils écrivent les captures dans
-`/tmp/screens`. L’authentification, les droits des tables, le stockage durable
-et l’accès réel au connecteur restent à vérifier sur une instance Milk.
+tactiles à 390 px et de bureau à 1280 px. L’authentification, les droits des
+tables, le stockage durable et l’accès réel au connecteur restent à vérifier
+sur une instance Milk.
+
+Les tests vérifient la largeur de chaque vue sans enregistrer d’image par
+défaut. Pour conserver les douze captures PNG, indiquez un répertoire privé
+neuf dans `PILOT_SCREENSHOTS` pour cette exécution. Les tests refusent
+d’écraser un fichier existant.
+
+```sh
+captures=$(mktemp -d) || exit 1
+echo "$captures"
+PILOT_SCREENSHOTS="$captures" npx --no-install playwright test examples/point-du-matin/browser.spec.mjs examples/pistes/browser.spec.mjs examples/signal/browser.spec.mjs --workers=1
+```

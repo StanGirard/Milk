@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Browser fixture only. No server, authentication or database policy is exercised.
@@ -33,11 +34,14 @@ for (const width of [390, 1280]) {
         });
       });
       const shot = async (name) => {
-        await mkdir("/tmp/screens", { recursive: true });
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-        await page.screenshot({
-          path: "/tmp/screens/" + name + "-" + width + ".png",
-          fullPage: true,
+        const directory = process.env.PILOT_SCREENSHOTS;
+        if (!directory) return;
+        await mkdir(directory, { recursive: true, mode: 0o700 });
+        const image = await page.screenshot({ fullPage: true });
+        await writeFile(join(directory, name + "-" + width + ".png"), image, {
+          flag: "wx",
+          mode: 0o600,
         });
       };
       const find = (selector) => page.locator(selector);
