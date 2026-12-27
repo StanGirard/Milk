@@ -89,7 +89,11 @@ test("clean CLI install, local session, data, fixtures, sandbox and refresh", as
   assert.equal(services.postgres.ports, undefined);
   assert.deepEqual(services.milk.ports, ["127.0.0.1:${DEV_PORT}:${DEV_PORT}"]);
   assert.deepEqual(readdirSync(join(cwd, "dist")).sort(), ["local.mjs", "registry", "sdk.js", "sync.mjs", "web"]);
-  assert.match(readFileSync(join(cwd, "Dockerfile"), "utf8"), /COPY --chown=1000:1000 dist/);
+  const image = readFileSync(join(cwd, "Dockerfile"), "utf8");
+  for (const source of ["package.json package-lock.json", "apps/server/migrations", "dist"]) {
+    assert.ok(image.includes("COPY --chown=1000:1000 " + source + " "));
+  }
+  assert.ok(image.includes("USER 1000:1000"));
   assert.equal(statSync(join(cwd, "init-db.sql")).mode & 0o777, 0o644);
   run("npm", ["install", "--offline", "-g", "--prefix", join(root, "second"), cwd + ".tgz"]);
   run(join(root, "second/bin/milk"), ["--version"]);
