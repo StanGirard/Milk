@@ -1,0 +1,62 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Milk port integration test</title>
+<iframe sandbox="allow-scripts" title="App"></iframe>
+<output>Waiting</output>
+<script>
+  const app = document.querySelector("iframe");
+  const output = document.querySelector("output");
+  const connect = { type: "milk:connect", v: 1 };
+  const rows = [];
+  let ready = 0;
+  let calls = 0;
+  window.addEventListener("message", ({ source, data }) => {
+    if (source !== app.contentWindow) return;
+    if (data === "done" && calls === 4 && ready === 2) {
+      output.value = "Passed";
+      return;
+    }
+    if (data.type !== "milk:ready" || data.v !== 1 || ++ready > 2) {
+      output.value = "Unexpected window message";
+      return;
+    }
+    // Drop the first ready, then try an invalid transfer before the real one.
+    if (ready === 1) return;
+    source.postMessage(connect, "*", [
+      new MessageChannel().port1,
+      new MessageChannel().port1,
+    ]);
+    const channel = new MessageChannel();
+    channel.port1.onmessage = ({ data: { id, op, args } }) => {
+      if (op !== "db.query" || args.table !== "notes")
+        throw Error("Unexpected request");
+      calls++;
+      if (calls === 4) {
+        channel.port1.postMessage({ type: "milk:disconnect", v: 1 });
+        channel.port1.close();
+        return;
+      }
+      if (args.action === "insert") rows.push(args.values);
+      channel.port1.postMessage({ id, ok: true, data: rows });
+    };
+    source.postMessage(connect, "*", [channel.port2]);
+    source.postMessage(connect, "*", [new MessageChannel().port1]);
+  });
+  app.srcdoc = `<script src="/sdk.js"><\/script>
+    <script type="module">
+      const notes = window.milk.from("notes");
+      const empty = await notes.select();
+      if (empty.data.length !== 0) throw Error("Expected empty table");
+      const write = notes.insert({ texte: "hello" });
+      await write;
+      await write;
+      const read = await notes.select();
+      if (read.data.length !== 1 || read.data[0].texte !== "hello") throw Error("Read after write failed");
+      const pending = await notes.select();
+      const later = await notes.select();
+      if (pending.error?.code !== "DISCONNECTED" || later.error?.code !== "DISCONNECTED") {
+        throw Error("Expected port shutdown");
+      }
+      parent.postMessage("done", "*");
+    <\/script>`;
+</script>
