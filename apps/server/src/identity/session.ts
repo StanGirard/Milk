@@ -17,14 +17,21 @@ async function resolveUser(client: PoolClient, profile: Profile, signup: boolean
   const { rows } = await client.query<{ userId: string; email: string }>(`
     SELECT a."userId", u.email FROM public.account a
     JOIN public."user" u ON u.id = a."userId"
-    WHERE a."providerId" = 'google' AND a."accountId" = $1 FOR SHARE`, [profile.sub]);
+    WHERE a."providerId" = 'google' AND a."accountId" = $1 FOR UPDATE OF u`, [profile.sub]);
   const email = profile.email.toLowerCase();
   if (rows.length) {
     const { userId, email: original } = rows[0];
     const active = await client.query(`
       SELECT 1 FROM milk.workspace_members WHERE user_id = $1 AND NOT disabled
       LIMIT 1 FOR SHARE`, [userId]);
-    if (original !== email || !active.rowCount) throw new Error("Account unavailable");
+    if (!active.rowCount) throw new Error("Account unavailable");
+    // Identity follows Google's stable subject. The unique email constraint
+    // rejects collisions and rolls back the transaction without linking users.
+    if (original !== email) {
+      await client.query(`
+        UPDATE public."user" SET email = $1, "emailVerified" = true, "updatedAt" = now()
+         WHERE id = $2`, [email, userId]);
+    }
     return userId;
   }
 

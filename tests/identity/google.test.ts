@@ -135,8 +135,20 @@ test("Google code exchange, account isolation and portal session", async t => {
     assert.equal((await (await request("/api/me", undefined, cookies(again))).json()).isAdmin, false);
     assert.equal((await (await request("/api/me", undefined, cookie)).json()).isAdmin, true);
   }
+  // A Workspace rename preserves grants even on a closed instance. A collision
+  // must not change either account, and a new subject cannot inherit the email.
+  const updated = "renamed@milk.example";
+  const renamed = await (await begin({ email: updated.toUpperCase() }, closed))();
+  assert.equal(renamed.headers.get("location"), "/apps/notes");
+  const currentUser = async () => (await (await request("/api/me", undefined, cookies(renamed))).json()).user;
+  assert.deepEqual(await currentUser(), { ...me.user, email: updated });
+  denied(await (await begin({ email: owner }))());
+  denied(await (await begin({ sub: "another", email: updated }))());
+  assert.deepEqual(await currentUser(), { ...me.user, email: updated });
+  assert.equal((await (await request("/api/me", undefined, ownerCookie)).json()).user.email, owner);
   await pool.query("UPDATE milk.workspace_members SET disabled=true WHERE user_id=$1", [me.user.id]);
   denied(await (await begin())());
+  assert.equal((await pool.query('SELECT email FROM public."user" WHERE id=$1', [me.user.id])).rows[0].email, updated);
   assert.equal((await (await request("/api/me", undefined, cookie)).json()).user, null);
   for (const seen of exchangesSeen) assert.deepEqual(JSON.parse(seen), [
     "https://oauth2.googleapis.com/token", "POST", "error", clientId, origin + callback,

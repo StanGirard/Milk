@@ -20,6 +20,9 @@ d’authentification et paramètres de la requête de retour OAuth sur le proxy.
 La première connexion crée une organisation personnelle indépendante.
 Une adresse déjà utilisée avec un mot de passe ne permet pas de relier les
 comptes. Les connexions suivantes utilisent l’identifiant stable Google.
+Quand Google confirme un changement d’adresse, Milk conserve les accès et
+met à jour l’adresse. Si elle appartient déjà à un autre compte Milk, la
+connexion échoue et les deux comptes restent distincts.
 Fermer les inscriptions laisse les comptes Google actifs se reconnecter.
 Pour rejoindre une autre organisation, acceptez son invitation après connexion.
 
