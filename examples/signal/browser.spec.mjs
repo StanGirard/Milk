@@ -10,12 +10,15 @@ for (const width of [390, 1280]) {
     test("fixture", async ({ page }) => {
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
-      await page.route("**/*", (route) => {
+      const moduleGate = Promise.withResolvers();
+      const dataGate = Promise.withResolvers();
+      await page.route("**/*", async (route) => {
         const url = new URL(route.request().url());
         if (url.origin !== "http://localhost") {
           errors.push(url.origin);
           return route.abort();
         }
+        if (url.pathname === "/app.js") await moduleGate.promise;
         if (url.pathname === "/sdk.js")
           return route.fulfill({
             contentType: "text/javascript",
@@ -48,12 +51,41 @@ for (const width of [390, 1280]) {
       const click = (selector) => (width === 390 ? find(selector).tap() : find(selector).click());
       const observations = [];
       let fail = false;
-      await page.exposeFunction("query", (value) => {
+      await page.exposeFunction("query", async (value) => {
+        await dataGate.promise;
         if (fail) return { error: { message: "fixture error" } };
         if (value) observations.push(value);
         return { data: observations, error: null };
       });
-      await page.goto("http://localhost/index.html");
+      // The SDK can be ready long before the deferred module runs.
+      const requested = page.waitForRequest("**/app.js");
+      await page.goto("http://localhost/index.html", { waitUntil: "commit" });
+      await requested;
+      await page.waitForFunction(() => Boolean(window.milk));
+      await expect(find("nav button:disabled")).toHaveCount(3);
+      await expect(find("#interval")).toContainText("Chargement");
+      await expect(find("#interval")).toBeInViewport();
+      await expect(find(".monitor")).toHaveAttribute("inert", "");
+      await expect(find(".reading")).toBeHidden();
+      await expect(find("#body")).toBeDisabled();
+      await expect(find("#save")).toBeDisabled();
+      await find("#chart").focus();
+      await expect(find("#chart")).not.toBeFocused();
+      await shot("signal-loading");
+      moduleGate.resolve();
+      await expect(find("#status")).toHaveText("Lecture du journal…");
+      await expect(find("#body")).toBeDisabled();
+      await expect(find("#save")).toBeDisabled();
+      await expect(find(".reading")).toBeVisible();
+      await click('[data-hours="12"]');
+      await expect(find("tbody tr")).toHaveCount(12);
+      await find("#chart").press("Home");
+      await expect(find("#chart")).toHaveAttribute("aria-valuenow", "1");
+      await find("#chart").press("End");
+      await click('[data-hours="24"]');
+      dataGate.resolve();
+      await expect(find("#body")).toBeEnabled();
+      await expect(find("#save")).toBeEnabled();
       await expect(find("li")).toContainText("Aucune observation");
       await expect(find("tbody tr")).toHaveCount(24);
       const selectedRowVisible = () =>
@@ -91,6 +123,9 @@ for (const width of [390, 1280]) {
       await expect(find("#status")).toContainText("non confirmé");
       await click("#retry");
       await expect(find("#status")).toContainText("indisponible");
+      await expect(find("#body")).toBeDisabled();
+      await expect(find("#save")).toBeDisabled();
+      await expect(find("#body")).toHaveValue("Vagues longues");
       fail = false;
       await click("#retry");
       await click("#save");

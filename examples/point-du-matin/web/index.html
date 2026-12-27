@@ -14,8 +14,8 @@
       <nav aria-label="Présentation">
         <time id="today"></time>
         <div>
-          <button id="review" aria-pressed="true">Journal</button
-          ><button id="board" aria-pressed="false">Tableau</button>
+          <button id="review" disabled aria-pressed="true">Journal</button
+          ><button id="board" disabled aria-pressed="false">Tableau</button>
         </div>
       </nav>
       <header>
@@ -27,14 +27,15 @@
       </header>
       <div class="tools">
         <div>
-          <button id="week" aria-pressed="true">7 jours</button
-          ><button id="urgent" aria-pressed="false">D’ici 2 jours</button>
+          <button id="week" disabled aria-pressed="true">7 jours</button
+          ><button id="urgent" disabled aria-pressed="false">D’ici 2 jours</button>
         </div>
         <div>
-          <button id="source">Exemples fictifs</button><button id="refresh">Actualiser</button>
+          <button id="source" disabled>Exemples fictifs</button
+          ><button id="refresh" disabled>Actualiser</button>
         </div>
       </div>
-      <p id="notice" role="status"></p>
+      <p id="notice" role="status">Chargement du Point du matin…</p>
       <div id="view"></div>
       <footer>
         Point du matin &nbsp; / &nbsp; Les notes sont privées, y compris sur les exemples.

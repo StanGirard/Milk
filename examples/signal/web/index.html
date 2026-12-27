@@ -17,14 +17,15 @@
         <div>
           <small>Observatoire de la houle &nbsp; / &nbsp; Bouée 04</small>
           <h1>Les Roches vertes</h1>
-          <p id="interval"></p>
+          <p id="interval" role="status">Chargement des relevés…</p>
         </div>
         <nav aria-label="Plage des derniers relevés">
-          <button data-hours="12">12 h</button><button data-hours="24">24 h</button
-          ><button data-hours="48">48 h</button>
+          <button disabled data-hours="12">12 h</button
+          ><button disabled data-hours="24">24 h</button
+          ><button disabled data-hours="48">48 h</button>
         </nav>
       </div>
-      <section class="monitor">
+      <section class="monitor" inert>
         <div class="plot">
           <h2>Évolution de la houle</h2>
           <p id="hint">Sélectionnez une heure sur le tracé ou avec les flèches du clavier.</p>
@@ -73,14 +74,15 @@
             <label for="body">Observation de l’équipe à cette heure</label>
             <textarea
               id="body"
+              disabled
               rows="3"
               required
               maxlength="1500"
               placeholder="Décrivez un changement de houle…"
             ></textarea>
-            <button type="button" id="save">Ajouter au journal</button>
+            <button type="button" id="save" disabled>Ajouter au journal</button>
           </div>
-          <p id="status" role="status"></p>
+          <p id="status" role="status">Chargement du journal…</p>
           <button hidden id="retry">Réessayer</button>
           <ul id="entries"></ul>
         </section>

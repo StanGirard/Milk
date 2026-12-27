@@ -10,12 +10,15 @@ for (const width of [390, 1280]) {
     test("fixture", async ({ page }) => {
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
-      await page.route("**/*", (route) => {
+      const moduleGate = Promise.withResolvers();
+      const dataGate = Promise.withResolvers();
+      await page.route("**/*", async (route) => {
         const url = new URL(route.request().url());
         if (url.origin !== "http://localhost") {
           errors.push(url.origin);
           return route.abort();
         }
+        if (url.pathname === "/app.js") await moduleGate.promise;
         if (url.pathname === "/sdk.js")
           return route.fulfill({
             contentType: "text/javascript",
@@ -50,7 +53,8 @@ for (const width of [390, 1280]) {
       let actor = "Alice";
       let fail = false;
       await page.exposeFunction("actor", () => actor);
-      await page.exposeFunction("query", (action, value, id, owner) => {
+      await page.exposeFunction("query", async (action, value, id, owner) => {
+        await dataGate.promise;
         if (fail) return { error: { message: "fixture error" } };
         if (action === "insert") votes.push({ ...value, id: String(votes.length), user_id: actor });
         if (action === "update")
@@ -60,7 +64,26 @@ for (const width of [390, 1280]) {
           );
         return { data: votes, error: null };
       });
-      await page.goto("http://localhost/index.html");
+      // The SDK can be ready long before the deferred module runs.
+      const requested = page.waitForRequest("**/app.js");
+      await page.goto("http://localhost/index.html", { waitUntil: "commit" });
+      await requested;
+      await page.waitForFunction(() => Boolean(window.milk));
+      await expect(find("#compare")).toBeDisabled();
+      await expect(find("#status")).toContainText("Chargement");
+      await expect(find("#status")).toBeInViewport();
+      await shot("pistes-loading");
+      moduleGate.resolve();
+      await expect(find("#status")).toContainText("Lecture des votes");
+      await expect(find("article button:disabled")).toHaveCount(3);
+      await expect(find("#compare")).toBeEnabled();
+      if (width === 390) await click("#compare");
+      else await find("#compare").press("Enter");
+      await expect(find("dialog select")).toHaveCount(2);
+      await click("#close");
+      await expect(find("article button:disabled")).toHaveCount(3);
+      dataGate.resolve();
+      await page.waitForLoadState("load");
       await expect(find("#status")).toContainText("Aucun vote");
       expect(
         await find("article img").evaluateAll((images) =>
@@ -97,6 +120,8 @@ for (const width of [390, 1280]) {
       await expect(find("#status")).toContainText("non confirmé");
       await click("#retry");
       await expect(find("#status")).toContainText("indisponibles");
+      await expect(find("article button:disabled")).toHaveCount(3);
+      await expect(find("#compare")).toBeEnabled();
       fail = false;
       await click("#retry");
       await expect(find("#status")).toHaveText("2 votes");

@@ -96,12 +96,13 @@ button[aria-pressed="true"],
   background: var(--mint);
   color: #071b16;
 }
-button:hover,
-#save:hover {
+button:enabled:hover,
+#save:enabled:hover {
   background: #dcffee;
   color: #071b16;
 }
-button:disabled {
+button:disabled,
+textarea:disabled {
   opacity: 0.55;
   cursor: default;
 }
@@ -118,6 +119,10 @@ button:disabled {
   border: 1px solid var(--line);
   background: #0c261f;
   border-radius: 6px;
+}
+.monitor[inert] #hint,
+.monitor[inert] .reading {
+  display: none;
 }
 .plot,
 .reading {

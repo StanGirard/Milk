@@ -10,12 +10,15 @@ for (const width of [390, 1280]) {
     test("fixture", async ({ page }) => {
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
-      await page.route("**/*", (route) => {
+      const moduleGate = Promise.withResolvers();
+      const dataGate = Promise.withResolvers();
+      await page.route("**/*", async (route) => {
         const url = new URL(route.request().url());
         if (url.origin !== "http://localhost") {
           errors.push(url.origin);
           return route.abort();
         }
+        if (url.pathname === "/app.js") await moduleGate.promise;
         if (url.pathname === "/sdk.js")
           return route.fulfill({
             contentType: "text/javascript",
@@ -65,8 +68,9 @@ for (const width of [390, 1280]) {
           { deadline: "invalid" },
         ];
       });
-      await page.exposeFunction("query", (action, value, id) => {
+      await page.exposeFunction("query", async (action, value, id) => {
         actions.push(action);
+        await dataGate.promise;
         if (fail) return { error: { message: "fixture error" } };
         if (action === "insert") {
           notes.push({ ...value, id: crypto.randomUUID() });
@@ -84,10 +88,29 @@ for (const width of [390, 1280]) {
         if (action === "delete") notes = notes.filter((row) => row.id !== id);
         return { data: notes, error: null };
       });
-      await page.goto("http://localhost/index.html");
+      // The SDK can be ready long before the deferred module runs.
+      const requested = page.waitForRequest("**/app.js");
+      await page.goto("http://localhost/index.html", { waitUntil: "commit" });
+      await requested;
+      await page.waitForFunction(() => Boolean(window.milk));
+      const disabledTools = find("main nav button:disabled, main .tools button:disabled");
+      await expect(disabledTools).toHaveCount(6);
+      await expect(find("#notice")).toContainText("Chargement");
+      await expect(find("#notice")).toBeInViewport();
+      await shot("point-loading");
+      moduleGate.resolve();
+      await expect(find("#notice")).toContainText("Lecture des dossiers");
+      await expect.poll(() => actions).toEqual(["select"]);
+      await expect(disabledTools).toHaveCount(6);
+      dataGate.resolve();
       await expect(find("#notice")).toContainText("indisponible");
       await expect(find("li")).toHaveCount(0);
       await shot("disconnected");
+      await expect(disabledTools).toHaveCount(0);
+      await click("#source");
+      await expect(find("li")).toHaveCount(6);
+      await find("#source").press("Enter");
+      await expect(find("#notice")).toContainText("Crispy indisponible");
       mode = "empty";
       await click("#refresh");
       await expect(find("#notice")).toContainText("Aucun marché");
