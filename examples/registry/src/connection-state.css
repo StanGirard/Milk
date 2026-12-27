@@ -1,0 +1,40 @@
+.milk-connection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid #d3ddd9;
+  border-radius: var(--milk-view-radius, 10px);
+  background: #f5f9f7;
+  color: #17342d;
+  font: 14px/1.45 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.milk-connection > div { flex: 1 1 210px; min-width: 0; }
+.milk-connection strong { font-size: 16px; }
+.milk-connection p { margin: 4px 0 0; color: #47605a; }
+.milk-connection p::before {
+  content: "";
+  display: inline-block;
+  width: .6em;
+  height: .6em;
+  margin-right: .55em;
+  border-radius: 50%;
+  background: currentColor;
+}
+.milk-connection[data-state="error"] p { color: #a3321c; }
+.milk-connection:is([data-state="connected"], [data-state="empty"]) p { color: #056547; }
+.milk-connection button {
+  min-height: 44px;
+  padding: 10px 16px;
+  background: #173e34;
+  color: white;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  font: 600 14px/1.4 system-ui, sans-serif;
+}
+.milk-connection button:hover { background: #24594b; }
+.milk-connection button:focus-visible { outline: 3px solid #1564bd; outline-offset: 3px; }
+.milk-connection button[aria-disabled="true"] { background: #47605a; cursor: progress; }

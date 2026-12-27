@@ -1,0 +1,93 @@
+import assert from "node:assert/strict"
+import { copyFile, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import test from "node:test"
+import { pathToFileURL } from "node:url"
+import { buildRegistry } from "./build.mjs"
+import { deadlines, remaining } from "./src/deadlines.js"
+
+test("both views share an inclusive two-day filter without reordering the input", () => {
+  const rows = [4, 2, -1, 0, 1.5, 1].map(days => ({ days }))
+  const days = rows => rows.map(row => row.days)
+  assert.deepEqual(days(deadlines(rows)), [0, 1, 2, 4])
+  assert.deepEqual(days(deadlines(rows, true)), [0, 1, 2])
+  assert.deepEqual(days(rows), [4, 2, -1, 0, 1.5, 1])
+  assert.deepEqual([0, 1, 2].map(remaining), ["Aujourd’hui", "Demain", "J − 2"])
+})
+
+test("each catalog entry ships editable sources at matching relative targets", async t => {
+  const output = await mkdtemp(join(tmpdir(), "milk-registry-"))
+  t.after(() => rm(output, { recursive: true, force: true }))
+  await buildRegistry(output)
+  const read = async name => JSON.parse(await readFile(join(output, name + ".json"), "utf8"))
+  const catalog = await read("registry")
+  assert.equal(catalog.name, "milk")
+  assert.deepEqual(catalog.items.map(item => item.name).sort(), ["brief", "connection-state", "deadlines", "triage"])
+  for (const entry of catalog.items) {
+    const item = await read(entry.name)
+    assert.equal(item.name, entry.name)
+    const isView = ["brief", "triage"].includes(entry.name)
+    assert.deepEqual(item.registryDependencies ?? [], isView ? ["@milk/deadlines"] : [])
+    const extensions = entry.name === "deadlines" ? ["js"] : ["js", "css"]
+    assert.deepEqual(
+      item.files.map(file => file.target).sort(),
+      extensions.map(ext => `src/milk-ui/${entry.name}.${ext}`).sort()
+    )
+    for (const file of item.files) {
+      assert.equal(file.target, file.path.replace(/^src\//, "src/milk-ui/"))
+      assert.ok(file.content.trim())
+      assert.equal(file.content, await readFile(new URL(file.path, import.meta.url), "utf8"))
+    }
+  }
+})
+
+test("rebuild removes only obsolete generated items inside the registry", async t => {
+  const root = await mkdtemp(join(tmpdir(), "milk-rebuild-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const output = join(root, "registry")
+  await mkdir(join(root, "src"))
+  for (const path of ["build.mjs", "src/deadlines.js"]) {
+    await copyFile(new URL(path, import.meta.url), join(root, path))
+  }
+  const { buildRegistry: build } = await import(pathToFileURL(join(root, "build.mjs")))
+  const catalog = JSON.parse(await readFile(new URL("registry.json", import.meta.url), "utf8"))
+  const entry = catalog.items.find(item => item.name === "deadlines")
+  const setItems = async names => {
+    catalog.items = names.map(name => ({ ...entry, name }))
+    await writeFile(join(root, "registry.json"), JSON.stringify(catalog))
+  }
+
+  await setItems(["old", "removed", "replaced", "link", "kept"])
+  await build(output)
+  const unrelated = join(output, "custom.json")
+  const replaced = join(output, "replaced.json")
+  const link = join(output, "link.json")
+  await writeFile(unrelated, "{}")
+  await writeFile(replaced, '{"name":"replaced"}')
+  const target = join(root, "target.json")
+  await copyFile(link, target)
+  await rm(link)
+  await symlink(target, link)
+
+  // Even a matching item outside the output is never a cleanup candidate.
+  const outside = join(root, "outside.json")
+  const generated = JSON.parse(await readFile(target, "utf8"))
+  await writeFile(outside, JSON.stringify({ ...generated, name: "../outside" }))
+  catalog.items.push({ ...entry, name: "../outside" })
+  await writeFile(join(output, "registry.json"), JSON.stringify(catalog))
+
+  await setItems(["new", "kept"])
+  await build(output)
+  await build(output)
+  for (const name of ["old", "removed"]) {
+    await assert.rejects(readFile(join(output, name + ".json")), { code: "ENOENT" })
+  }
+  for (const name of ["new", "kept"]) {
+    assert.equal(JSON.parse(await readFile(join(output, name + ".json"))).name, name)
+  }
+  assert.equal(await readFile(unrelated, "utf8"), "{}")
+  assert.equal(await readFile(replaced, "utf8"), '{"name":"replaced"}')
+  assert.equal(await readlink(link), target)
+  assert.equal(JSON.parse(await readFile(outside, "utf8")).name, "../outside")
+})
