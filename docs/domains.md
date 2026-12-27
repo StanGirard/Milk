@@ -5,6 +5,21 @@ app sessions. An app subdomain is a shortcut. Its root redirects to the
 stable portal address, where normal membership checks apply. Anyone who
 knows the hostname can see the slug. Choose a non-sensitive slug.
 
+## Give every app an address
+
+Control a dedicated DNS suffix such as `apps.example.org`. Route
+`*.apps.example.org` to the Milk service and arrange a wildcard certificate
+at the ingress. Test HTTPS before advertising the suffix. Set
+`MILK_DOMAINS_ENABLED=true` and `MILK_APP_DOMAIN=apps.example.org`.
+With an HTTPS portal, Studio now displays `https://brief.apps.example.org`
+for the slug `brief`. These hosts use only the operator-controlled suffix
+and do not need individual reservations. Every valid slug redirects in the
+same way, including an unknown one. Only the canonical portal authorizes
+the user and loads the app.
+
+Set `MILK_DOMAIN_TARGET` as well to allow additional customer-owned hostnames.
+Leaving it empty limits the instance to managed app addresses.
+
 ## Connect a subdomain
 
 1. Apply the organization migration. Set `MILK_DOMAINS_ENABLED=true` and
@@ -72,8 +87,12 @@ certificate issuance. Check the Caddy logs for issuance errors.
 
 For Railway, attach each exact custom domain to the Milk service on its
 HTTP port. Complete the provider's DNS verification and wait for TLS.
-The provider's required CNAME must match the configured target. If your
-hostnames need different targets, use a common ingress such as Caddy.
+The provider's required CNAME must match the configured target. For host-specific CNAME destinations, set
+`MILK_DOMAIN_TARGETS='{"brief.example.org":"assigned.edge.example.org"}'`.
+Use the exact hostname and target supplied by your ingress. Keep a default
+`MILK_DOMAIN_TARGET` for other aliases. Recreate Milk to show the new
+target in Studio. Keep the provider verification records and Milk TXT
+proof together. See [Railway custom and wildcard domains](https://docs.railway.com/networking/domains/working-with-domains).
 
 ## Move the portal
 

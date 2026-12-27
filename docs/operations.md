@@ -73,11 +73,16 @@ The public `GET /api/options` reports four configuration flags only.
 | `MILK_ORGANIZATION_NAME` | Initial display name of the existing organization during migration |
 | `MILK_SIGNUP_ENABLED` | Only the exact value `true` opens registration on an initialized instance |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in. Register `/api/auth/callback/google` on the canonical origin |
-| `RESEND_API_KEY`, `MILK_EMAIL_FROM` | Invitation delivery with a verified sender address |
+| `MILK_EMAIL_FROM` | Verified sender for invitations and password recovery |
+| `RESEND_API_KEY`, optional `MILK_EMAIL_ENDPOINT` | HTTPS mail provider or compatible self-hosted endpoint |
+| `MILK_SMTP_HOST`, `MILK_SMTP_PORT`, `MILK_SMTP_USER`, `MILK_SMTP_PASSWORD` | Alternative SMTP relay with mandatory TLS, default port 465 |
 | `MILK_DOMAINS_ENABLED`, `MILK_DOMAIN_TARGET` | Set to `true` and a public CNAME destination to enable app shortcuts |
+| `MILK_DOMAIN_TARGETS` | Optional JSON mapping of alias to provider-specific CNAME, alongside `MILK_DOMAIN_TARGET` |
+| `MILK_APP_DOMAIN` | Managed app suffix, without `*.`, after wildcard DNS and TLS are live |
 | `MILK_PREVIOUS_ORIGIN` | Exact previous HTTPS origin during a portal move |
 
-See [app subdomains and portal moves](domains.md) for DNS proof,
+Choose a single delivery method. Leave the unused provider settings empty.
+See [Google and email](identity.md) for configuration and [app subdomains and portal moves](domains.md) for DNS proof,
 ingress routing, certificates and cutover steps.
 
 ## Optional Crispy upstream

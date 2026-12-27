@@ -1,6 +1,9 @@
 # De votre première page à une mise à jour
 
-Vous avez reçu une invitation ? Un navigateur suffit pour utiliser une application.
+Un navigateur suffit pour rejoindre une équipe et utiliser ses applications. Sur une instance ouverte, **Créer mon organisation** donne accès à un espace indépendant. Vous pouvez aussi ouvrir une invitation et choisir **J’ai déjà un compte Milk** pour rejoindre une autre équipe. La liste en haut de la page permet de créer, sélectionner ou renommer une organisation.
+
+Pour démarrer sans terminal, choisissez un modèle dans **Mes applications**, saisissez une adresse libre et cliquez sur **Créer et ouvrir**. Retrouvez le code modifiable dans **Studio → Code**. Pour créer votre propre interface avec un agent, suivez le parcours ci-dessous.
+
 Pour installer votre propre serveur, commencez par [Héberger Milk](#héberger-milk).
 
 ## Rejoindre l’équipe
@@ -51,9 +54,10 @@ milk deploy --dry-run --json
 
 Une fois la sélection vérifiée, lancez `milk deploy --json`. Conservez le premier `revisionId` et ouvrez `url`. La v1 est privée.
 
-1. Pour une nouvelle personne, un administrateur choisit **Équipe → Inviter**, saisit son adresse et lui transmet le lien en privé. Milk n’envoie pas de courriel.
+1. Pour une nouvelle personne, un administrateur choisit **Équipe → Inviter**, saisit son adresse et crée un lien valable 24 heures. Il peut le copier ou choisir **Envoyer par e-mail** si la [messagerie](identity.md) est configurée. **Équipe → Invitations** permet de révoquer un lien avant son utilisation.
 2. Après inscription, le propriétaire choisit **Studio → Accès**, le membre et son rôle, puis **Appliquer** et confirme. **Lecteur** permet d’utiliser la version en ligne, y compris de saisir des données. **Éditeur** permet aussi de récupérer le code et de proposer un aperçu.
-3. Partagez `stableUrl`. Le lien et le statut d’administrateur ne suffisent pas pour ouvrir l’application. Les tables `personal` isolent les lignes de chacun. Les tables `team` sont partagées entre les membres de l’application.
+3. Pour ouvrir l’application à tous les membres actifs, activez **Toute l’organisation**. En désactivant cette option, vous conservez les droits individuels.
+4. Partagez l’adresse de l’application. Le lien et le statut d’administrateur ne suffisent pas pour ouvrir l’application. Les tables `personal` isolent les lignes de chacun. Les tables `team` sont partagées entre les membres de l’application.
 
 ## Reprendre et réviser
 
@@ -91,6 +95,7 @@ Ce retour conserve les données et les membres actuels. Les autorisations des co
 ## Fermer les accès
 
 - **Mon compte → Se déconnecter** ferme la session du navigateur. Dans **Jetons CLI**, choisissez **Révoquer** pour couper un terminal. Un jeton expire après 30 jours.
+- **Mot de passe oublié ?** envoie un lien de récupération si la messagerie est configurée. Pour un compte Google, la récupération se fait chez Google.
 - **Changer mon mot de passe** conserve la session courante, ferme les autres et révoque **tous** les jetons CLI. Recréez les jetons nécessaires et relancez `milk login` avec l’origine.
 - Dans **Connexions**, chacun peut associer son compte à un connecteur approuvé. **Révoquer** le déconnecte pour toutes ses applications utilisant cette version.
 

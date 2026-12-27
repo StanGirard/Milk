@@ -21,12 +21,14 @@ versions positive integers. Path parameters are separate from bodies.
   contains id, appId, authorId, baseVersion, manifest, source, assets,
   changes and createdAt (Date). Authorize source access before lookup.
   Call migrate before serving. Run from repository root with
-  `apps/server/migrations/001_metadata.sql` present.
-- Integration entry `apps/server/src/main.ts` composes Hono. Suggested module
+  `apps/server/migrations/001_metadata.sql` present. The build bundles the
+  organization migration from `apps/server/migrations/002_organizations.ts`.
+- Integration entry `apps/server/src/main.ts` composes Hono. The module
   entrypoints under `apps/server/src/` are `auth/index.ts` (registerAuth),
   `publisher/index.ts` (registerPublisher), `data/index.ts` (provisionDatabase),
   `connections/index.ts` (registerConnections), `runtime/index.ts` (registerRuntime).
-  Only base and core are supplied here. Route handlers enforce authentication,
+  The identity and domain modules use the same origin and auth guards.
+  Route handlers enforce authentication,
   origin, membership, path safety, quotas and policy on every request.
 - Data exports provisionDatabase: ProvisionDatabase with signature
   `(client: PoolClient, request: {appId:string, environment:'production'|'preview', revisionId:string, actorId:string, schema:DatabaseSchema, seed?:Seed}) => Promise<void>`.
@@ -75,7 +77,7 @@ Never return stored token hashes or encrypted credentials.
 |apps|GET /apps|{}|{apps:AppSummary[]}|
 |audience|GET /apps/:slug/audience|{}|{organization:boolean}|
 |setAudience|PUT /apps/:slug/audience|{organization:boolean}|{organization:boolean}|
-|domains|GET /apps/:slug/domains|{}|{domains:Domain[]}|
+|domains|GET /apps/:slug/domains|{}|{domains:Domain[],managed?:string,allowCustom?:false}|
 |addDomain|POST /apps/:slug/domains|{host}|Domain|
 |verifyDomain|POST /apps/:slug/domains/verify|{host}|Domain|
 |removeDomain|DELETE /apps/:slug/domains|{host}|Ok|
@@ -203,14 +205,20 @@ PK first field unless noted. IDs on invites, cli_tokens, apps, revisions and
 audit default to UUID strings. Supply the first revision ID when creating an
 app. SQL timestamps created_at and updated_at default to now(). Set updated_at
 explicitly on changes. User IDs reference public."user". Better Auth
-uses default public."user", "session", "account", "verification" tables.
+uses public."user", "session", "account", "verification" tables. A browser
+session may have a selected organization_id. A null value resolves to the
+oldest active membership. IDs from legacy installations belong to the
+organization named `default` in the database.
 Expose only explicitly provisioned app schemas to PostgREST, never public
 or milk. Use separate unprivileged data roles, never the metadata owner.
 
-- workspace_members(user_id,is_admin,disabled,created_at)
-- invites(id,token_hash unique,email,created_by,expires_at,used_at,created_at)
-- cli_tokens(id,user_id,name,token_hash unique,expires_at,revoked_at,created_at)
-- apps(id,slug unique,name,description,owner_id,revision_id,version,updated_at)
+- organizations(id,name,created_at)
+- workspace_members(user_id,is_admin,disabled,created_at,organization_id)
+  PK (organization_id,user_id).
+- invites(id,token_hash unique,email,created_by,expires_at,used_at,created_at,organization_id)
+- cli_tokens(id,user_id,name,token_hash unique,expires_at,revoked_at,created_at,organization_id)
+- apps(id,slug unique,name,description,owner_id,revision_id,version,updated_at,organization_id,organization_access)
+- app_domains(host,app_id,challenge,verified_at,created_at)
 - app_members(app_id,user_id,role) and favorites(app_id,user_id) composite PK.
   Owner lives only in apps.owner_id. Other roles editor or viewer.
 - revisions(id,app_id,author_id,base_version,manifest,source,assets,changes,created_at)
@@ -221,9 +229,11 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
 - environments(app_id,environment,revision_id,schema_name unique,role_name unique,
   definition) PK (app_id,environment,revision_id), unique app_id where
   environment = 'production'. JSON definition.
-- connectors(id,name,url,tools,created_by,created_at) JSON array of Tool.
+- connectors(id,name,url,tools,created_by,created_at,organization_id)
+  PK (organization_id,id). JSON array of Tool.
   Revisions, activations, connectors and audit are append-only.
-- user_connections(user_id,connector,ciphertext,updated_at) PK (user_id,connector).
+- user_connections(user_id,connector,ciphertext,updated_at,organization_id)
+  PK (organization_id,user_id,connector).
   Ciphertext is a text envelope including encryption parameters.
 - audit(id,actor_id,app_id,action,details,created_at) JSON details, no secrets.
 

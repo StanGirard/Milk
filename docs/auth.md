@@ -12,7 +12,7 @@ auth.register(app)
 Alternatively, `registerAuth(app, options)` mounts and returns the provider.
 Both guards take a Hono Context and resolve to a core Actor or throw an
 HTTPException. Preserve the exception response in the error boundary.
-`await roleFor(slug, actor.id)` returns the current Role or null. Only use
+`await roleFor(slug, actor.id, c.get("milkOrganizationId"))` returns the current Role or null. Only use
 an authenticated ID. Workspace admin never implies an app role. Publisher
 owns the inventory and app read routes.
 
@@ -24,7 +24,11 @@ token in JSON. Remove the setting after bootstrap. A workspace with any
 members ignores it, even across restarts or rotation.
 
 An admin can issue an invitation (optionally bound to an email) for 24 hours.
-Use the returned token in the same fragment format. No email is sent.
+Use the returned token in the same fragment format. The issuing admin
+can also request [email delivery](identity.md). The team page lists pending
+invitations and lets an admin revoke them without revealing their tokens.
+For self-service registration or Google sign-in see [Organizations](organizations.md)
+and [Identity](identity.md).
 After the member joins, an app owner can list active members and grant
 viewer or editor by ID. The owner is fixed.
 
@@ -48,10 +52,15 @@ run `milk login <origin>` again.
 Login, join and password changes have separate in-memory limits per server
 process. Each accepts up to 100 attempts per minute, with a maximum of 10
 per normalized email (login and join) or member (password changes).
-Disabling a member invalidates their browser sessions and CLI tokens.
+Disabling a member invalidates their browser sessions and CLI tokens in that organization.
 Re-enabling requires a fresh login. Existing app grants remain in storage.
 
-Run `node --import tsx --test tests/auth/auth.test.ts` from the root after
+With delivery configured, password accounts can also request a reset.
+Links expire after 15 minutes. A successful reset signs out all devices and
+revokes CLI tokens and unused reset links for this user in all organizations.
+Google accounts use their provider for recovery.
+
+Run `node --import tsx --test tests/auth/*.test.ts tests/identity/*.test.ts` from the root after
 `npm ci`. It starts HTTP listeners on loopback and a disposable PostgreSQL
 cluster on a private socket, then shuts them down. It needs native initdb
 and pg_ctl (on PATH or via pg_config) and an unprivileged OS account.

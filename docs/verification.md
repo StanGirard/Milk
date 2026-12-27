@@ -12,7 +12,7 @@ npm ci
 npx --no-install playwright install chromium
 npm run check
 npm run build
-node --test tests/e2e/acceptance.browser.mjs
+node --test tests/e2e/acceptance.browser.mjs tests/e2e/organizations.browser.mjs
 ```
 
 The last command runs separately from the unit and integration suite. Rebuild
@@ -40,6 +40,28 @@ URL, existing login, external account or connector configuration is needed.
   Rollback and restart restore the original source while preserving the vote,
   editor access and viewer exclusion. Revoking the editor's device token
   denies CLI access while the browser session still works.
+
+The organization scenario exercises self-service signup, three editable
+templates, a checkout, invitations, scoped tokens and switching on deep links.
+A user in another organization cannot read the private app. Shared users
+can open the app but cannot download its source.
+
+## Additional checks
+
+Run these commands after the build. The SMTP test needs OpenSSL. It starts
+a loopback relay with a temporary certificate trusted only in the test
+process. Google and HTTPS delivery use synthetic provider responses in
+`npm run check`. The Compose checks require Docker Compose, Caddy and
+the system utilities listed in [Operations](operations.md).
+
+```sh
+node --import tsx --test apps/control/tests/account.browser.ts apps/control/tests/portal.browser.mjs tests/studio/*.browser.mjs tests/shelf/cover.browser.mjs tests/composition/status.browser.mjs tests/organization-ui/*.mjs
+node --import tsx --test tests/dev/installed.mjs tests/distribution/notices.mjs tests/identity/smtp.mjs
+node scripts/check-registry-roundtrip.mjs
+node --import tsx --test tests/registry-roundtrip/chat.browser.mjs
+./ops/test-config
+./ops/test-recovery
+```
 
 ## Evidence and failures
 
