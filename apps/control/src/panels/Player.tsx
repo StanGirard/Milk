@@ -5,8 +5,14 @@ import type { PlayerProps } from "../features.js";
 import { call, FailureResponse, message } from "./api.js";
 import "./player.css";
 
-function mount(host: HTMLElement, slug: string, preview: string | undefined, userId: string,
-  status: (text: string) => void, fail: (text: string) => void) {
+function mount(
+  host: HTMLElement,
+  slug: string,
+  preview: string | undefined,
+  userId: string,
+  status: (text: string) => void,
+  fail: (text: string) => void,
+) {
   const controller = new AbortController();
   const { signal } = controller;
   const frame = document.createElement("iframe");
@@ -36,8 +42,13 @@ function mount(host: HTMLElement, slug: string, preview: string | undefined, use
     const detail = await call("detail", { slug }, {}, signal);
     if (signal.aborted) return;
     const revisionId = preview ?? detail.revisionId;
-    if (detail.slug !== slug || (preview !== undefined && (detail.role === "viewer" ||
-      !detail.revisions.some(r => r.preview && r.id === preview)))) throw new FailureResponse(403);
+    if (
+      detail.slug !== slug ||
+      (preview !== undefined &&
+        (detail.role === "viewer" ||
+          !detail.revisions.some((r) => r.preview && r.baseVersion === detail.version && r.id === preview)))
+    )
+      throw new FailureResponse(403);
     const headers = {
       "X-Milk-Version": String(detail.version),
       "X-Milk-Environment": preview === undefined ? "production" : "preview",
@@ -45,8 +56,7 @@ function mount(host: HTMLElement, slug: string, preview: string | undefined, use
     const { url } = await call("frame", { slug }, { revisionId }, signal, headers);
     if (signal.aborted) return;
     const asset = new URL(url);
-    if (asset.origin !== location.origin || asset.username || asset.password ||
-      !asset.pathname.startsWith("/_milk/")) throw new Error();
+    if (!asset.pathname.startsWith("/_milk/")) throw new Error();
 
     async function forward(event: MessageEvent<unknown>) {
       if (signal.aborted) return;
@@ -62,7 +72,11 @@ function mount(host: HTMLElement, slug: string, preview: string | undefined, use
       } catch (reason) {
         if (signal.aborted) return;
         const failure = reason instanceof FailureResponse ? reason : undefined;
-        response = { id, ok: false, error: failure?.error ?? { code: "UNAVAILABLE", message: message(reason) } };
+        response = {
+          id,
+          ok: false,
+          error: failure?.error ?? { code: "UNAVAILABLE", message: message(reason) },
+        };
         if (failure && [401, 403, 404, 409].includes(failure.status)) {
           port?.postMessage(response);
           end(reason);
@@ -72,24 +86,40 @@ function mount(host: HTMLElement, slug: string, preview: string | undefined, use
       if (!signal.aborted) port?.postMessage(response);
     }
 
-    const label = preview === undefined ? "En ligne · v" + detail.version : "Aperçu";
+    const label =
+      preview === undefined ? "En ligne · v" + detail.version : "Aperçu · Connecteurs simulés ou désactivés";
     frame.title = detail.name;
-    frame.addEventListener("load", () => {
-      if (loaded) return end(new FailureResponse(403));
-      loaded = true;
-      if (!port) status(label);
-    }, { signal });
-    window.addEventListener("message", event => {
-      if (port || !frame.isConnected || event.source !== frame.contentWindow ||
-        event.origin !== "null" || event.ports.length || !ReadySchema.safeParse(event.data).success) return;
-      const channel = new MessageChannel();
-      port = channel.port1;
-      port.onmessage = event => void forward(event).catch(end);
-      port.onmessageerror = end;
-      port.addEventListener("close", end, { signal });
-      frame.contentWindow!.postMessage({ type: "milk:connect", v: 1 }, "*", [channel.port2]);
-      status(label + " · Connecté");
-    }, { signal });
+    frame.addEventListener(
+      "load",
+      () => {
+        if (loaded) return end(new FailureResponse(403));
+        loaded = true;
+        if (!port) status(label);
+      },
+      { signal },
+    );
+    window.addEventListener(
+      "message",
+      (event) => {
+        if (
+          port ||
+          !frame.isConnected ||
+          event.source !== frame.contentWindow ||
+          event.origin !== "null" ||
+          event.ports.length ||
+          !ReadySchema.safeParse(event.data).success
+        )
+          return;
+        const channel = new MessageChannel();
+        port = channel.port1;
+        port.onmessage = (event) => void forward(event).catch(end);
+        port.onmessageerror = end;
+        port.addEventListener("close", end, { signal });
+        frame.contentWindow!.postMessage({ type: "milk:connect", v: 1 }, "*", [channel.port2]);
+        status(preview === undefined ? label + " · Connecté" : label);
+      },
+      { signal },
+    );
     frame.src = asset.href;
     host.append(frame);
   }
@@ -112,18 +142,38 @@ export function Player({ slug, previewRevisionId, user, refresh }: PlayerProps) 
     return mount(host.current!, slug, previewRevisionId, user.id, setStatus, setError);
   }, [slug, previewRevisionId, user.id, attempt]);
 
-  return <main className="milk-player">
-    <nav aria-label="Application">
-      <a href="/"><ArrowLeft /> Milk</a>
-      {open && <>
-        <span role="status">{error ? "Hors ligne" : status}</span>
-        <button aria-label="Recharger" onClick={() => setAttempt(n => n + 1)}><RefreshCw /></button>
-      </>}
-      <button aria-expanded={open} aria-label={open ? "Réduire" : "Développer"}
-        onClick={() => setOpen(!open)}>{open ? <ChevronUp /> : <ChevronDown />}</button>
-    </nav>
-    {error && <div className="notice" role="alert"><p>{error}</p>
-      <button className="button" onClick={refresh}>Recharger la page</button></div>}
-    <div ref={host} />
-  </main>;
+  return (
+    <main className="milk-player">
+      <nav aria-label="Application">
+        <a href="/">
+          <ArrowLeft /> Milk
+        </a>
+        {!open && previewRevisionId !== undefined && <span>Aperçu · Simulation</span>}
+        {open && (
+          <>
+            <span role="status">{error ? "Hors ligne" : status}</span>
+            <button aria-label="Recharger" onClick={() => setAttempt((n) => n + 1)}>
+              <RefreshCw />
+            </button>
+          </>
+        )}
+        <button
+          aria-expanded={open}
+          aria-label={open ? "Réduire" : "Développer"}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? <ChevronUp /> : <ChevronDown />}
+        </button>
+      </nav>
+      {error && (
+        <div className="notice" role="alert">
+          <p>{error}</p>
+          <button className="button" onClick={refresh}>
+            Recharger la page
+          </button>
+        </div>
+      )}
+      <div ref={host} />
+    </main>
+  );
 }

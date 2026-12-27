@@ -1,0 +1,284 @@
+import { useState, type FormEvent } from "react";
+import { KeyRound, Plus, RefreshCw, Unplug } from "lucide-react";
+import { routes, type Connector, type Tool } from "../../../../packages/core/src/index.js";
+import type { PanelProps } from "../features.js";
+import { Dialog, Failure, Loading } from "../ui.js";
+import { call, useLoad } from "./api.js";
+import { Confirm, date, useMutation } from "./shared.js";
+
+type Done = (notice: string) => void;
+
+export function Connections({ isAdmin }: PanelProps) {
+  const { data, error, retry } = useLoad(async (signal) => {
+    const [{ connectors }, { connections }] = await Promise.all([
+      call("catalog", {}, {}, signal),
+      call("connections", {}, {}, signal),
+    ]);
+    return { connectors, connections };
+  });
+  const [notice, setNotice] = useState("");
+  const [dialog, setDialog] = useState<Connector | "import">();
+  function done(text: string) {
+    setDialog(undefined);
+    setNotice(text);
+    retry();
+  }
+  if (!data) return <Loading error={error} retry={retry} />;
+  return (
+    <section className="panel workbench">
+      <div className="row heading">
+        <h1>Connexions</h1>
+        <div className="actions">
+          <button className="icon-button" aria-label="Actualiser" onClick={() => done("")}>
+            <RefreshCw />
+          </button>
+          {isAdmin && (
+            <button className="button primary" onClick={() => setDialog("import")}>
+              <Plus /> Importer
+            </button>
+          )}
+        </div>
+      </div>
+      <p>
+        Chaque application utilise votre propre compte. Vos jetons restent sur le serveur. Seules les
+        opérations autorisées dans la version en ligne sont accessibles.
+      </p>
+      {notice && <p role="status">{notice}</p>}
+      {!data.connectors.length && <p>Aucun connecteur disponible dans cet espace.</p>}
+      <div className="connector-list">
+        {data.connectors.map((connector) => {
+          const account = data.connections.find((c) => c.connector === connector.id);
+          return (
+            <article key={connector.id} className="sheet">
+              <div className="row flow">
+                <div className="app-identity">
+                  <span className="connector-symbol">{account ? <KeyRound /> : <Unplug />}</span>
+                  <div>
+                    <h2>{connector.name}</h2>
+                    <small>{connector.id}</small>
+                  </div>
+                </div>
+                <span className={account ? "tag live" : "tag"}>{account ? "Connecté" : "Non connecté"}</span>
+              </div>
+              <details>
+                <summary>Opérations autorisées ({connector.tools.length})</summary>
+                {connector.tools.map((tool) => (
+                  <small key={tool}>
+                    <code>{tool}</code>
+                  </small>
+                ))}
+              </details>
+              {account && <small>Mis à jour le {date(account.updatedAt)}</small>}
+              <div className="actions">
+                {account && (
+                  <Confirm
+                    label="Révoquer"
+                    title="Révoquer la connexion ?"
+                    danger
+                    action={async () => {
+                      await call("disconnect", { connector: connector.id }, {});
+                      done("Connexion révoquée.");
+                    }}
+                  >
+                    <p>Toutes vos applications perdront l’accès à {connector.name} avec ce jeton.</p>
+                  </Confirm>
+                )}
+                <button className="button" onClick={() => setDialog(connector)}>
+                  {account ? "Remplacer" : "Connecter"}
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      {dialog === "import"
+        ? isAdmin && <Import close={() => setDialog(undefined)} done={done} />
+        : dialog && (
+            <Attach
+              connector={dialog}
+              close={() => setDialog(undefined)}
+              done={done}
+              replace={data.connections.some((c) => c.connector === dialog.id)}
+            />
+          )}
+    </section>
+  );
+}
+
+type Modal = { close: () => void; done: Done };
+
+function takeToken(form: HTMLFormElement) {
+  const field = form.querySelector<HTMLInputElement>('input[type="password"]')!;
+  const value = field.value;
+  field.value = "";
+  return value;
+}
+
+function Attach({ connector, replace, close, done }: Modal & { connector: Connector; replace: boolean }) {
+  const { run, busy, error } = useMutation();
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const token = takeToken(event.currentTarget);
+    void run(async () => {
+      await call("connect", { connector: connector.id }, { credentials: { token } });
+      done("Connexion enregistrée.");
+    });
+  }
+  return (
+    <Dialog title={connector.name} close={close} busy={busy}>
+      <form autoComplete="off" onSubmit={submit}>
+        <p>
+          Ce jeton est réservé à votre compte pour {connector.id}.
+          {replace && " Il remplacera le jeton actuel dans toutes vos applications."}
+        </p>
+        <label>
+          Jeton personnel
+          <input required type="password" autoComplete="off" disabled={busy} />
+        </label>
+        <Failure error={error} />
+        <button className="button primary" disabled={busy}>
+          {replace ? "Confirmer le remplacement" : "Confirmer la connexion"}
+        </button>
+      </form>
+    </Dialog>
+  );
+}
+
+function Import({ close, done }: Modal) {
+  const [url, setUrl] = useState("");
+  const [tools, setTools] = useState<Tool[]>();
+  const [selected, setSelected] = useState<string[]>([]);
+  const [invalid, setInvalid] = useState("");
+  const { run, busy, error } = useMutation();
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (tools && !selected.length) return;
+    const form = event.currentTarget;
+    const token = takeToken(form);
+    const discovery = { url, ...(token && { token }) };
+    setInvalid("");
+    if (!routes.discover.input.safeParse(discovery).success) {
+      setInvalid("Indiquez une adresse HTTPS sans identifiants, paramètres ni fragment.");
+      return;
+    }
+    if (!tools) {
+      void run(async () => setTools((await call("discover", {}, discovery)).tools));
+      return;
+    }
+    const fields = new FormData(form);
+    const request = {
+      ...discovery,
+      id: String(fields.get("id")),
+      name: String(fields.get("name")).trim(),
+      tools: selected,
+    };
+    void run(async () => {
+      await call("registerConnector", {}, request);
+      done("Connecteur ajouté à l’espace. Connectez votre compte pour l’utiliser.");
+    });
+  }
+
+  return (
+    <Dialog title={tools ? "Approuver les lectures" : "Importer un connecteur"} close={close} busy={busy}>
+      <form onSubmit={submit} autoComplete="off">
+        {!tools ? (
+          <>
+            <p>Utilisez un serveur MCP de confiance. Vérifiez sa destination avant d’envoyer un jeton.</p>
+            <label>
+              Adresse HTTPS
+              <input
+                type="url"
+                placeholder="https://example.org/mcp"
+                required
+                value={url}
+                disabled={busy}
+                onChange={(event) => setUrl(event.target.value)}
+              />
+            </label>
+          </>
+        ) : (
+          <>
+            <small>{url}</small>
+            {tools.length ? (
+              <>
+                <label>
+                  Nom
+                  <input required name="name" disabled={busy} />
+                </label>
+                <label>
+                  Identifiant versionné
+                  <input
+                    name="id"
+                    pattern="[a-z][a-z0-9_\-]*@[1-9][0-9]*"
+                    placeholder="recherche@1"
+                    required
+                    disabled={busy}
+                  />
+                </label>
+                <p>
+                  Vérifiez chaque lecture et approuvez sous 10 minutes. La version sera définitive et
+                  disponible pour toute l’équipe.
+                </p>
+                {tools.map((tool) => (
+                  <div key={tool.name}>
+                    <label className="operation">
+                      <input
+                        type="checkbox"
+                        disabled={busy}
+                        checked={selected.includes(tool.name)}
+                        onChange={(event) =>
+                          setSelected(
+                            event.target.checked
+                              ? [...selected, tool.name]
+                              : selected.filter((name) => name !== tool.name),
+                          )
+                        }
+                      />
+                      {tool.name}
+                    </label>
+                    <small>{tool.description}</small>
+                    <details>
+                      <summary>Paramètres</summary>
+                      <code>{JSON.stringify(tool.inputSchema)}</code>
+                    </details>
+                  </div>
+                ))}
+              </>
+            ) : (
+              <p>Aucune opération disponible.</p>
+            )}
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => {
+                setTools(undefined);
+                setSelected([]);
+              }}
+            >
+              Changer de serveur
+            </button>
+          </>
+        )}
+        {tools?.length !== 0 && (
+          <>
+            <label key={tools ? "approval" : "discovery"}>
+              Jeton temporaire (facultatif)
+              <input type="password" autoComplete="off" disabled={busy} />
+              <small>
+                {tools
+                  ? "Si nécessaire, ressaisissez le jeton pour la vérification finale."
+                  : "Effacé dès l’envoi."}
+              </small>
+            </label>
+            <button className="button primary" disabled={busy || (!!tools && !selected.length)}>
+              {tools ? "Approuver et enregistrer" : "Découvrir les opérations"}
+            </button>
+          </>
+        )}
+        <Failure error={invalid || error} />
+      </form>
+    </Dialog>
+  );
+}

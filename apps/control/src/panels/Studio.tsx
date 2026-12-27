@@ -1,0 +1,377 @@
+import { useState } from "react";
+import { ArrowUpRight, Database, History, ListChecks, RefreshCw, Terminal, Users } from "lucide-react";
+import type { AppDetail, RevisionSummary } from "../../../../packages/core/src/index.js";
+import type { StudioProps } from "../features.js";
+import { Cover } from "../art.js";
+import { CopyLine, Loading } from "../ui.js";
+import { call, useLoad } from "./api.js";
+import { Confirm, date } from "./shared.js";
+import { Data } from "./Data.js";
+
+const roles = { owner: "Propriétaire", editor: "Éditeur", viewer: "Lecteur" };
+const services = {
+  ready: "Connecté",
+  disabled: "Désactivé",
+  disconnected: "À connecter",
+  error: "Indisponible",
+};
+const pages = [
+  ["Versions", History],
+  ["Données", Database],
+  ["Code", Terminal],
+  ["Accès", Users],
+  ["Journal", ListChecks],
+] as const;
+
+export function Studio({ slug }: StudioProps) {
+  const { data: app, error, retry } = useLoad((signal) => call("detail", { slug }, {}, signal));
+  const [page, setPage] = useState<string>("Versions");
+  const [notice, setNotice] = useState("");
+  if (!app) return <Loading error={error} retry={retry} />;
+  const live = "/apps/" + encodeURIComponent(slug);
+  if (app.role === "viewer" || app.slug !== slug)
+    return (
+      <section className="panel notice">
+        <h1>Accès en lecture</h1>
+        <p>Vous pouvez ouvrir l’application.</p>
+        <a className="button primary" href={live}>
+          Ouvrir
+        </a>
+      </section>
+    );
+  const owner = app.role === "owner";
+  function refresh(text: string) {
+    setNotice(text);
+    retry();
+  }
+  return (
+    <section className="panel workbench">
+      <div className="row heading">
+        <div className="app-identity">
+          <div className="print">
+            <Cover slug={slug} miniature />
+          </div>
+          <div>
+            <small>Studio · {roles[app.role]}</small>
+            <h1>{app.name}</h1>
+          </div>
+        </div>
+        <div className="actions">
+          <button className="icon-button" aria-label="Actualiser" onClick={() => refresh("")}>
+            <RefreshCw />
+          </button>
+          <a className="button primary" href={live}>
+            Ouvrir la v{app.version} <ArrowUpRight />
+          </a>
+        </div>
+      </div>
+      <nav className="sections" aria-label="Studio">
+        {pages.map(([label, Icon]) =>
+          !owner && (label === "Accès" || label === "Journal") ? null : (
+            <button
+              key={label}
+              aria-pressed={label === page}
+              onClick={() => {
+                setPage(label);
+                setNotice("");
+              }}
+            >
+              <Icon />
+              {label}
+            </button>
+          ),
+        )}
+      </nav>
+      {notice && <p role="status">{notice}</p>}
+      {page === "Versions" && <Versions app={app} refresh={refresh} />}
+      {page === "Données" && <Data app={app} />}
+      {page === "Code" && <Code app={app} />}
+      {owner && page === "Accès" && <Access app={app} refresh={refresh} />}
+      {owner && page === "Journal" && <Audit app={app} />}
+    </section>
+  );
+}
+
+type ChangesProps = { app: AppDetail; refresh: (text: string) => void };
+
+function Diff({ revision }: { revision: RevisionSummary }) {
+  if (!revision.changes.length) return <p>Aucun changement de données ou de droits déclaré.</p>;
+  return (
+    <ul className="changes">
+      {revision.changes.map((change, i) => (
+        <li key={i} className={change.startsWith("-") ? "danger" : ""}>
+          <code>{change}</code>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Versions({ app, refresh }: ChangesProps) {
+  const previews = app.revisions.filter((r) => r.preview);
+  const history = app.revisions.filter((r) => !r.preview);
+  const preview = (revision: RevisionSummary) =>
+    "/apps/" + encodeURIComponent(app.slug) + "/preview/" + encodeURIComponent(revision.id);
+  function activate(revision: RevisionSummary) {
+    if (app.role !== "owner" || revision.id === app.revisionId) return null;
+    const operation = revision.preview ? "promote" : "rollback";
+    return (
+      <Confirm
+        label={revision.preview ? "Publier" : "Restaurer"}
+        title={revision.preview ? "Publier cette révision ?" : "Restaurer cette révision ?"}
+        action={async () => {
+          const result = await call(operation, { revisionId: revision.id }, { version: app.version });
+          refresh("Version " + result.version + " en ligne.");
+        }}
+      >
+        <p>
+          La révision <code>{revision.id}</code> remplacera la v{app.version} pour tous les membres. Les
+          données en ligne et les membres actuels seront conservés.
+        </p>
+        {revision.preview ? (
+          <Diff revision={revision} />
+        ) : (
+          <p>Les droits des connecteurs reviendront à ceux de cette révision.</p>
+        )}
+      </Confirm>
+    );
+  }
+  return (
+    <div className="studio-grid">
+      <div>
+        <h2>
+          Aperçus <span className="count">{previews.length}</span>
+        </h2>
+        <p>
+          Données isolées, connecteurs simulés ou désactivés.{" "}
+          {app.role === "editor" && "Publication et restauration réservées au propriétaire."}
+        </p>
+        {!previews.length && (
+          <div className="sheet">Aucun aperçu en attente. Retrouvez les commandes dans Code.</div>
+        )}
+        {previews.map((r) => {
+          const stale = r.baseVersion !== app.version;
+          return (
+            <article className="sheet" key={r.id}>
+              <div className="row flow">
+                <span className="tag pending">
+                  {stale ? "Obsolète" : "En attente"} · base v{r.baseVersion}
+                </span>
+                <small>{date(r.createdAt)}</small>
+              </div>
+              <h3>
+                {r.authorName} · <code title={r.id}>{r.id.slice(0, 8)}</code>
+              </h3>
+              <small>Modifications des données et des accès</small>
+              <Diff revision={r} />
+              {stale && (
+                <p>Repartez de la v{app.version} dans un nouveau dossier et reportez vos modifications.</p>
+              )}
+              {!stale && (
+                <div className="actions">
+                  <a className="button" href={preview(r)}>
+                    Voir l’aperçu <ArrowUpRight />
+                  </a>
+                  {activate(r)}
+                </div>
+              )}
+            </article>
+          );
+        })}
+        <h2 className="subhead">Historique des publications</h2>
+        <ul className="records">
+          {history.map((r) => (
+            <li key={r.id}>
+              <div>
+                <strong>{r.authorName}</strong> · <code>{r.id.slice(0, 8)}</code>
+                <small>Création le {date(r.createdAt)}</small>
+                <details>
+                  <summary>Changements à la création</summary>
+                  <code>{r.id}</code>
+                  <Diff revision={r} />
+                </details>
+              </div>
+              {r.id === app.revisionId ? (
+                <span className="tag live">En ligne · v{app.version}</span>
+              ) : (
+                activate(r)
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <aside className="sheet">
+        <span className="tag live">En ligne · v{app.version}</span>
+        <h3>{app.name}</h3>
+        <small>
+          {app.ownerName} · {date(app.updatedAt)}
+        </small>
+        {app.description && <p>{app.description}</p>}
+        <hr />
+        <strong>Connexions personnelles</strong>
+        {!app.connections.length && <p>Aucun connecteur demandé.</p>}
+        {app.connections.map((c) => (
+          <p key={c.alias}>
+            <strong>{c.alias}</strong> · {services[c.status]}
+            <small>
+              {c.connector} · {c.allow.join(", ")}
+            </small>
+          </p>
+        ))}
+        <a className="text-link" href="/connections">
+          Mes connexions
+        </a>
+      </aside>
+    </div>
+  );
+}
+
+function Access({ app, refresh }: ChangesProps) {
+  const { data, error, retry } = useLoad((signal) => call("members", {}, {}, signal));
+  const [target, setTarget] = useState("");
+  const [role, setRole] = useState<"editor" | "viewer">("viewer");
+  if (!data) return <Loading error={error} retry={retry} />;
+  const active = data.members.filter(
+    (m) => !m.disabled && !app.members.some((a) => a.id === m.id && a.role === "owner"),
+  );
+  const selected = active.find((m) => m.id === target);
+  return (
+    <>
+      <h2>Partager avec l’équipe</h2>
+      <p>
+        Un lecteur utilise la version en ligne. Un éditeur peut aussi récupérer le code, consulter ses données
+        autorisées et proposer des aperçus.
+      </p>
+      <div className="row flow sheet">
+        <select aria-label="Membre" value={target} onChange={(e) => setTarget(e.target.value)}>
+          <option value="">Choisir un membre actif</option>
+          {active.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name} · {m.email}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Rôle"
+          value={role}
+          onChange={(e) => setRole(e.target.value === "editor" ? "editor" : "viewer")}
+        >
+          <option value="viewer">Lecteur</option>
+          <option value="editor">Éditeur</option>
+        </select>
+        {selected && (
+          <Confirm
+            label="Appliquer"
+            title="Confirmer l’accès"
+            action={async () => {
+              await call("grant", { slug: app.slug, userId: selected.id }, { role });
+              refresh("Accès mis à jour.");
+            }}
+          >
+            <p>
+              {selected.email} aura le rôle « {roles[role]} » dans {app.name}.
+            </p>
+          </Confirm>
+        )}
+      </div>
+      <ul className="records">
+        {app.members.map((member) => (
+          <li key={member.id}>
+            <div>
+              <strong>{member.name}</strong>
+              <small>{member.email}</small>
+            </div>
+            <span>{roles[member.role]}</span>
+            {member.role !== "owner" && (
+              <Confirm
+                label="Retirer"
+                danger
+                title="Retirer l’accès ?"
+                action={async () => {
+                  await call("remove", { slug: app.slug, userId: member.id }, {});
+                  refresh("Accès retiré.");
+                }}
+              >
+                <p>
+                  {member.email} perdra l’accès à {app.name}.
+                </p>
+              </Confirm>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function Audit({ app }: { app: AppDetail }) {
+  const { data, error, retry } = useLoad((signal) => call("audit", { slug: app.slug }, {}, signal));
+  if (!data) return <Loading error={error} retry={retry} />;
+  return (
+    <>
+      <h2>Journal d’activité</h2>
+      {!data.events.length && <p>Aucun événement.</p>}
+      <ul className="records">
+        {data.events.map((event) => (
+          <li key={event.id}>
+            <div>
+              <strong>{event.action}</strong>
+              <small>
+                {app.members.find((m) => m.id === event.actorId)?.name ?? event.actorId ?? "Système"} ·{" "}
+                {date(event.createdAt)}
+              </small>
+              <code>{JSON.stringify(event.details)}</code>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function Code({ app }: { app: AppDetail }) {
+  const dir = app.slug + "-v" + app.version;
+  return (
+    <div className="studio-grid">
+      <div className="guide">
+        <h2>Reprendre la v{app.version}</h2>
+        <p>
+          Connectez la CLI avec un{" "}
+          <a className="text-link" href="/tokens">
+            jeton personnel
+          </a>
+          , puis récupérez les sources dans un nouveau dossier.
+        </p>
+        <CopyLine label="la connexion" value={"milk login " + location.origin} />
+        <CopyLine
+          label="les sources"
+          value={`milk checkout ${location.origin}/apps/${app.slug} --into ${dir}\ncd ${dir}`}
+        />
+        <p>
+          Générez le client typé et lancez le serveur local. Utilisez uniquement des données fictives dans{" "}
+          <code>milk/fixtures.json</code> pour simuler les connecteurs.
+        </p>
+        <CopyLine label="le développement" value={"milk types\nmilk dev"} />
+        <p>Après vos modifications, reconstruisez le dossier frontend du projet et proposez un aperçu.</p>
+        <CopyLine label="la commande d’aperçu" value="milk deploy --preview --json" />
+      </div>
+      <aside className="sheet">
+        <h2>SDK navigateur</h2>
+        <p>
+          Chargez le SDK avant le module de l’application. Les exemples typés de chaque table figurent dans
+          Données.
+        </p>
+        <CopyLine label="le script SDK" value={'<script src="/sdk.js"></script>'} />
+        <CopyLine
+          label="le profil"
+          value={'import { milk } from "./milk/client";\nconst user = await milk.auth.getUser();'}
+        />
+        <p>
+          <a href="/registry/" className="text-link">
+            Parcourir le registre
+          </a>
+        </p>
+      </aside>
+    </div>
+  );
+}

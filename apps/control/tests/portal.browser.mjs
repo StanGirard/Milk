@@ -11,7 +11,7 @@ const guest = { id: "b", name: "Léo Petit", email: "leo@example.test" };
 const now = new Date().toISOString();
 const expiresAt = new Date(Date.now() + 86400000).toISOString();
 
-function fixtures() {
+function fixtures(origin) {
   const apps = [
     ["point-du-matin", "Point du matin", "owner", "Alice Martin"],
     ["signal", "Signal", "editor", "Émile Laurent"],
@@ -71,6 +71,25 @@ function fixtures() {
         return me();
       case "GET /api/apps":
         return state.expired ? 401 : state.unavailable ? 503 : { apps: state.apps };
+      case "GET /api/apps/point-du-matin":
+      case "GET /api/apps/signal": {
+        const app = apps.find(item => operation === "GET /api/apps/" + item.slug);
+        return {
+          ...app, database: "disabled", connections: [], tables: [], members: [],
+          revisions: [{
+            id: "r-1", createdAt: now, authorName: actor.name,
+            baseVersion: app.version, preview: true, changes: [],
+          }],
+        };
+      }
+      case "POST /api/apps/point-du-matin/frame":
+        return body.revisionId === apps[0].revisionId ? { url: origin + "_milk/live/index.html" } : 409;
+      case "POST /api/apps/signal/frame":
+        return body.revisionId === "r-1" ? { url: origin + "_milk/preview/index.html" } : 409;
+      case "GET /api/connectors":
+        return { connectors: [{ id: "crispy@1", name: "Crispy", tools: ["crispy_find_tenders"] }] };
+      case "GET /api/connections":
+        return { connections: [] };
       case "PUT /api/apps/signal/favorite":
         if (state.refuse) return 403;
         apps[1].favorite = body.favorite;
@@ -111,7 +130,7 @@ test("Control Center browser contract", async (t) => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const origin = server.resolvedUrls.local[0];
-  const { state, respond } = fixtures();
+  const { state, respond } = fixtures(origin);
   const errors = [];
   const requests = [];
   async function openPage(mobile) {
@@ -126,6 +145,10 @@ test("Control Center browser contract", async (t) => {
     });
     page.setDefaultTimeout(5000);
     page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("**/_milk/**", route => route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: route.request().url().includes("/preview/") ? "Aperçu Signal" : "Point du matin",
+    }));
     await page.route("**/api/**", async (route) => {
       const request = route.request();
       const operation = request.method() + " " + new URL(request.url()).pathname;
@@ -206,11 +229,17 @@ test("Control Center browser contract", async (t) => {
   await search.fill("matin");
   await search.press("Enter");
   await page.waitForURL("**/apps/point-du-matin");
+  await expect(page.frameLocator("iframe").locator("body")).toHaveText("Point du matin");
+  await expect(page.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts");
   await page.goto("/");
   await link("Studio de Signal").click();
   await page.waitForURL("**/studio/signal");
+  await expect(link("Voir l’aperçu")).toHaveAttribute("href", "/apps/signal/preview/r-1");
+  await expect(button("Publier")).toHaveCount(0);
   await link("Connexions").click();
   await page.waitForURL("**/connections");
+  await expect(heading("Crispy")).toBeVisible();
+  await expect(button("Connecter")).toBeVisible();
   await link("Équipe").click();
   await expect(button("Désactiver")).toBeVisible();
   await screenshot("members");
@@ -306,6 +335,7 @@ test("Control Center browser contract", async (t) => {
   await expect(page).toHaveTitle("signal · Milk");
   await expect(page).toHaveURL(/\/apps\/signal\/preview\/r-1$/);
   await expect(page.getByRole("banner")).toHaveCount(0);
+  await expect(page.frameLocator("iframe").locator("body")).toHaveText("Aperçu Signal");
 
   await page.goto(invite);
   await expect(button("Se déconnecter")).toBeVisible();
