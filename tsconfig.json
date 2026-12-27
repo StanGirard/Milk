@@ -11,6 +11,13 @@
     "types": ["node"]
   },
   "files": ["node_modules/bun-types/sqlite.d.ts"],
-  "include": ["apps/**/*.ts", "apps/**/*.tsx", "packages/**/*.ts", "packages/**/*.tsx", "tests/**/*.ts", "scripts/**/*.ts", "*.ts"],
+  "include": [
+    "apps/**/*",
+    "packages/**/*",
+    "examples/**/*",
+    "tests/**/*",
+    "scripts/**/*",
+    "*.ts"
+  ],
   "exclude": ["**/dist", "**/node_modules"]
 }
