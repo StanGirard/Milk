@@ -1,0 +1,73 @@
+import { readFile } from "node:fs/promises";
+import type { Pool, PoolClient } from "pg";
+import { z } from "zod";
+import {
+  FilesSchema, ManifestSchema, type DatabaseSchema, type Seed,
+} from "../../../../packages/core/src/index.js";
+
+export type ProvisionDatabase = (client: PoolClient, request: {
+  appId: string;
+  environment: "production" | "preview";
+  revisionId: string;
+  actorId: string;
+  schema: DatabaseSchema;
+  seed?: Seed;
+}) => Promise<void>;
+
+const revision = z.strictObject({
+  id: z.string(),
+  appId: z.string(),
+  authorId: z.string(),
+  baseVersion: z.int().nonnegative(),
+  manifest: ManifestSchema,
+  source: FilesSchema,
+  assets: FilesSchema,
+  changes: z.array(z.string()),
+  createdAt: z.date(),
+});
+export type StoredRevision = z.infer<typeof revision>;
+
+export class MetadataStore {
+  constructor(readonly pool: Pool) {}
+
+  async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    let discard = false;
+    try {
+      await client.query("BEGIN");
+      const result = await work(client);
+      const end = await client.query("COMMIT");
+      if (end.command !== "COMMIT") throw new Error("Metadata transaction aborted");
+      return result;
+    } catch (error) {
+      try {
+        await client.query("ROLLBACK");
+      } catch {
+        discard = true;
+      }
+      throw error;
+    } finally {
+      client.release(discard);
+    }
+  }
+
+  // Internal storage primitive. Callers must authorize before retrieving source.
+  async getRevision(slug: string, revisionId: string): Promise<StoredRevision | null> {
+    const { rows } = await this.pool.query(`
+      SELECT r.id, r.app_id AS "appId", r.author_id AS "authorId",
+             r.base_version AS "baseVersion", r.manifest, r.source, r.assets,
+             r.changes, r.created_at AS "createdAt"
+      FROM milk.revisions r JOIN milk.apps a ON r.app_id = a.id
+      WHERE a.slug = $1 AND r.id = $2`, [slug, revisionId]);
+    return rows.length ? revision.parse(rows[0]) : null;
+  }
+}
+
+export async function migrate(pool: Pool): Promise<void> {
+  const sql = await readFile("apps/server/migrations/001_metadata.sql", "utf8");
+  await new MetadataStore(pool).transaction(async (client) => {
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('milk.metadata'), 1)");
+    await client.query("SET LOCAL search_path = pg_catalog");
+    await client.query(sql);
+  });
+}
