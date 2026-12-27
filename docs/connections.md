@@ -12,7 +12,7 @@ import { registerConnections } from "./connections/index.js"
 const connections = registerConnections(app, {
   pool, secret, requireActor: auth.requireActor, requireAdmin: auth.requireAdmin,
 })
-// Pass connections to registerRuntime.
+// Pass connections to registerRuntime and connectionStatus: connections.status to registerPublisher.
 ```
 
 Use the stable MILK_SECRET as secret. Set MILK_CRISPY_URL to the trusted
@@ -23,8 +23,9 @@ reports disabled and cannot save a Crispy token.
 
 Personal bearer tokens use compact JWE with jose (direct A256GCM). HKDF
 derives a key per actor, connector version and endpoint from MILK_SECRET.
-Changing the secret or moving an endpoint requires reconnecting. Deleting a
-binding revokes Milk's access. Revoke the token at its issuer too if exposed.
+Changing the secret or moving an endpoint makes the stored binding unusable.
+Restoring the original settings reactivates it unless the member replaced
+or deleted it. Deleting a binding revokes Milk's access. Revoke the token at its issuer too if exposed.
 A request already received by a provider cannot be recalled.
 
 ## Studio
@@ -35,7 +36,10 @@ local storage, app code, source files and frames.
 
 1. GET `/api/connectors` for versions and approved tool names. GET
    `/api/connections` for the caller's usable bindings and timestamps.
-   Show **Connecter** even before the first personal token is available.
+   A catalog entry with `available: false` is **Désactivé**. Hide **Connecter**
+   and **Remplacer** in this case. The optional `inactive` array on
+   `/api/connections` lists only the caller's unusable connector IDs so
+   **Révoquer** remains available even when the endpoint is disabled.
 2. For another provider, an administrator enters its trusted HTTPS MCP
    endpoint. POST `/api/connectors/discover` with `{url, token?}`. Use an
    optional personal discovery token independently of existing bindings.
@@ -60,8 +64,14 @@ local storage, app code, source files and frames.
 
 ## Runtime and types
 
-Use `await connections.status(actorId, manifest)` after authorizing app
-detail. Use `await connections.tools(connector)` server-side for type
+App detail calls `connections.status(actorId, manifest, client)` after
+authorization, using the live revision and the same transaction client.
+An unknown version or unapproved tool yields `error`. A missing operator
+endpoint yields `disabled`. Otherwise the caller's locally decryptable
+binding yields `ready`, and a missing or unusable binding yields
+`disconnected`. Status never contacts the provider or verifies the account.
+
+Use `await connections.tools(connector)` server-side for type
 generation. It returns approved Tool metadata with an optional outputSchema.
 Expose only the aliases and tools the manifest allows. Use unknown for
 untyped results. Neither metadata nor a manifest grants access.
@@ -151,7 +161,9 @@ References, regexes, formats and unknown keywords are unsupported.
 Re-register changed definitions as a new version.
 
 From the repository root after `npm ci`, run
-`node --import tsx --test tests/connections/connections.test.ts`.
+`node --import tsx --test tests/connections/connections.test.ts tests/composition/status.test.ts`.
+After `npm run build`, run `node --test tests/composition/status.browser.mjs`
+with PostgREST and Playwright Chromium installed to check the portal across restarts.
 The suite uses real auth, disposable PostgreSQL and a synthetic MCP server
 on loopback. Only the test harness substitutes the HTTP client destination.
 Use an unprivileged user with initdb and pg_ctl available via PATH or pg_config.

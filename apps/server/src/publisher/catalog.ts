@@ -89,7 +89,12 @@ export async function checkout(client: PoolClient, app: Access): Promise<Checkou
   return { ...await live(client, app), revisionId: app.revision_id, version: app.version };
 }
 
-async function connections(client: PoolClient, actor: string, manifest: Manifest): Promise<AppDetail["connections"]> {
+export type ConnectionStatusReader = (
+  actor: string, manifest: Manifest, client: PoolClient,
+) => Promise<AppDetail["connections"]>;
+
+// Standalone publishers without a connection service only know about stored rows.
+async function storedConnections(actor: string, manifest: Manifest, client: PoolClient): Promise<AppDetail["connections"]> {
   const { rows } = await client.query<{ connector: string }>(
     "select connector from milk.user_connections where user_id=$1", [actor]);
   const connected = new Set(rows.map(row => row.connector));
@@ -98,7 +103,9 @@ async function connections(client: PoolClient, actor: string, manifest: Manifest
   }));
 }
 
-export async function detail(client: PoolClient, app: Access, actor: string): Promise<AppDetail> {
+export async function detail(
+  client: PoolClient, app: Access, actor: string, status: ConnectionStatusReader = storedConnections,
+): Promise<AppDetail> {
   const { rows: [info] } = await client.query<SummaryRow>(summary + " and a.id=$2", [actor, app.id]);
   const { rows: [current] } = await client.query<{ manifest: Manifest; ready: boolean }>(
     `select r.manifest, exists(select from milk.environments e where e.app_id=r.app_id
@@ -107,7 +114,7 @@ export async function detail(client: PoolClient, app: Access, actor: string): Pr
   const result: AppDetail = {
     ...summarize(info), members: [], revisions: [], tables: [],
     database: current.manifest.services?.database ? (current.ready ? "ready" : "error") : "disabled",
-    connections: await connections(client, actor, current.manifest),
+    connections: await status(actor, current.manifest, client),
   };
   if (app.role === "viewer") return result;
   if (current.manifest.services?.database) {

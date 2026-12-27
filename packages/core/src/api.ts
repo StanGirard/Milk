@@ -27,7 +27,9 @@ export const ConnectionStatusSchema = z.strictObject({
   alias: connectionAlias, connector: connectorId, allow: z.array(toolName), status: ServiceStatusSchema,
 });
 export type ConnectionStatus = z.infer<typeof ConnectionStatusSchema>;
-export const ConnectorSchema = z.strictObject({ id: connectorId, name, tools: z.array(toolName) });
+export const ConnectorSchema = z.strictObject({
+  id: connectorId, name, tools: z.array(toolName), available: z.boolean().optional(),
+});
 export type Connector = z.infer<typeof ConnectorSchema>;
 export const UserConnectionSchema = z.strictObject({ connector: connectorId, updatedAt: time });
 export type UserConnection = z.infer<typeof UserConnectionSchema>;
@@ -137,7 +139,7 @@ export const routes = {
   rollback: route("POST", "/api/revisions/:revisionId/rollback", change, DeployResultSchema),
   catalog: route("GET", "/api/connectors", empty, z.strictObject({ connectors: z.array(ConnectorSchema) })),
   connections: route("GET", "/api/connections", empty, z.strictObject({
-    connections: z.array(UserConnectionSchema),
+    connections: z.array(UserConnectionSchema), inactive: z.array(connectorId).optional(),
   })),
   connect: route("PUT", "/api/connections/:connector", z.strictObject({
     credentials: record(z.string().min(1), z.string().min(1)).refine((v) => Object.keys(v).length > 0),

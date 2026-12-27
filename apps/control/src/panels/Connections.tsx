@@ -10,11 +10,11 @@ type Done = (notice: string) => void;
 
 export function Connections({ isAdmin }: PanelProps) {
   const { data, error, retry } = useLoad(async (signal) => {
-    const [{ connectors }, { connections }] = await Promise.all([
+    const [{ connectors }, { connections, inactive = [] }] = await Promise.all([
       call("catalog", {}, {}, signal),
       call("connections", {}, {}, signal),
     ]);
-    return { connectors, connections };
+    return { connectors, connections, inactive };
   });
   const [notice, setNotice] = useState("");
   const [dialog, setDialog] = useState<Connector | "import">();
@@ -47,7 +47,9 @@ export function Connections({ isAdmin }: PanelProps) {
       {!data.connectors.length && <p>Aucun connecteur disponible dans cet espace.</p>}
       <div className="connector-list">
         {data.connectors.map((connector) => {
+          const disabled = connector.available === false;
           const account = data.connections.find((c) => c.connector === connector.id);
+          const inactive = data.inactive.includes(connector.id);
           return (
             <article key={connector.id} className="sheet">
               <div className="row flow">
@@ -58,8 +60,16 @@ export function Connections({ isAdmin }: PanelProps) {
                     <small>{connector.id}</small>
                   </div>
                 </div>
-                <span className={account ? "tag live" : "tag"}>{account ? "Connecté" : "Non connecté"}</span>
+                <span className={account ? "tag live" : "tag"}>
+                  {disabled ? "Désactivé" : account ? "Jeton enregistré" : "Non connecté"}
+                </span>
               </div>
+              {(disabled || inactive) && (
+                <p>
+                  {disabled && "L’administration a désactivé ce connecteur. "}
+                  {inactive && "Votre jeton enregistré est inutilisable avec la configuration actuelle."}
+                </p>
+              )}
               <details>
                 <summary>Opérations autorisées ({connector.tools.length})</summary>
                 {connector.tools.map((tool) => (
@@ -70,7 +80,7 @@ export function Connections({ isAdmin }: PanelProps) {
               </details>
               {account && <small>Mis à jour le {date(account.updatedAt)}</small>}
               <div className="actions">
-                {account && (
+                {(account || inactive) && (
                   <Confirm
                     label="Révoquer"
                     title="Révoquer la connexion ?"
@@ -80,12 +90,14 @@ export function Connections({ isAdmin }: PanelProps) {
                       done("Connexion révoquée.");
                     }}
                   >
-                    <p>Toutes vos applications perdront l’accès à {connector.name} avec ce jeton.</p>
+                    <p>Le jeton enregistré pour {connector.name} sera supprimé pour toutes vos applications.</p>
                   </Confirm>
                 )}
-                <button className="button" onClick={() => setDialog(connector)}>
-                  {account ? "Remplacer" : "Connecter"}
-                </button>
+                {!disabled && (
+                  <button className="button" onClick={() => setDialog(connector)}>
+                    {account || inactive ? "Remplacer" : "Connecter"}
+                  </button>
+                )}
               </div>
             </article>
           );
@@ -98,7 +110,9 @@ export function Connections({ isAdmin }: PanelProps) {
               connector={dialog}
               close={() => setDialog(undefined)}
               done={done}
-              replace={data.connections.some((c) => c.connector === dialog.id)}
+              replace={
+                data.inactive.includes(dialog.id) || data.connections.some((c) => c.connector === dialog.id)
+              }
             />
           )}
     </section>

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import {
   ConnectionCallSchema, type ConnectionCall, type ConnectionStatus,
   type Connector, type Input, type Manifest, type UserConnection,
@@ -46,40 +46,53 @@ export function service(pool: Pool, secret: string, open: OpenClient, crispyUrl?
     return rows[0] ?? fail("NOT_FOUND");
   }
 
-  async function catalog() {
-    const { rows } = await pool.query<Recipe>("SELECT id,name,tools FROM milk.connectors ORDER BY id");
-    return [builtin, ...rows].map(summary);
+  async function catalog(db: Pool | PoolClient = pool, ids?: string[]) {
+    const { rows } = await db.query<Recipe>(
+      "SELECT id,name,tools FROM milk.connectors WHERE ($1::text[] IS NULL OR id=ANY($1)) ORDER BY id",
+      [ids]);
+    const first = summary(builtin);
+    if (!builtin.url) first.available = false;
+    return [first, ...rows.map(summary)];
   }
 
-  async function bindings(actorId: string): Promise<UserConnection[]> {
-    const { rows } = await pool.query<{
-      connector: string; updated_at: Date; ciphertext: string; url: string;
-    }>(`SELECT c.connector,c.updated_at,c.ciphertext,coalesce(r.url,$2) AS url
+  async function bindings(actorId: string, db: Pool | PoolClient = pool, ids?: string[]) {
+    const { rows } = await db.query<{
+      connector: string; updated_at: Date; ciphertext: string; url: string | null;
+    }>(`SELECT c.connector,c.updated_at,c.ciphertext,
+          CASE WHEN c.connector=$2 THEN $3 ELSE r.url END AS url
         FROM milk.user_connections c LEFT JOIN milk.connectors r ON r.id=c.connector
-        WHERE c.user_id=$1 ORDER BY c.connector`, [actorId, builtin.url]);
-    const active = [];
+        WHERE c.user_id=$1 AND ($4::text[] IS NULL OR c.connector=ANY($4)) ORDER BY c.connector`,
+        [actorId, builtin.id, builtin.url, ids]);
+    const connections: UserConnection[] = [];
+    const inactive: string[] = [];
     for (const row of rows) {
-      if (!row.url) continue;
-      try {
-        await credentials.open(actorId, row.connector, row.url, row.ciphertext);
-        active.push({ connector: row.connector, updatedAt: row.updated_at.toISOString() });
-      } catch {
-        // A rotated application secret or endpoint requires reconnecting.
+      if (row.url) {
+        try {
+          await credentials.open(actorId, row.connector, row.url, row.ciphertext);
+          connections.push({ connector: row.connector, updatedAt: row.updated_at.toISOString() });
+          continue;
+        } catch {
+          // A rotated application secret or endpoint requires reconnecting.
+        }
       }
+      inactive.push(row.connector);
     }
-    return active;
+    return inactive.length ? { connections, inactive } : { connections };
   }
 
-  async function status(actorId: string, manifest: Manifest): Promise<ConnectionStatus[]> {
-    const available = await catalog();
-    const bound = await bindings(actorId);
-    return Object.entries(manifest.connections ?? {}).map(([alias, { connector, allow }]) => {
+  async function status(actorId: string, manifest: Manifest, client?: PoolClient): Promise<ConnectionStatus[]> {
+    const entries = Object.entries(manifest.connections ?? {});
+    if (!entries.length) return [];
+    const ids = entries.map(([, item]) => item.connector);
+    const available = await catalog(client, ids);
+    const { connections } = await bindings(actorId, client, ids);
+    return entries.map(([alias, { connector, allow }]) => {
       const item = available.find(c => c.id === connector);
       const valid = item && allow.every(tool => item.tools.includes(tool));
       return {
         alias, connector, allow,
-        status: !valid ? "error" : connector === crispyId && !builtin.url ? "disabled" :
-          bound.some(c => c.connector === connector) ? "ready" : "disconnected",
+        status: !valid ? "error" : item.available === false ? "disabled" :
+          connections.some(c => c.connector === connector) ? "ready" : "disconnected",
       };
     });
   }
@@ -189,7 +202,8 @@ export function service(pool: Pool, secret: string, open: OpenClient, crispyUrl?
     runtime: {
       call: (ctx: CallContext) => safe(() => call(ctx)),
       tools: (id: string) => safe(async () => structuredClone((await recipe(id)).tools)),
-      status: (actor: string, manifest: Manifest) => safe(() => status(actor, manifest)),
+      status: (actor: string, manifest: Manifest, client?: PoolClient) =>
+        safe(() => status(actor, manifest, client)),
     },
   };
 }

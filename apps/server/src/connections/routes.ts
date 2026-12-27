@@ -52,7 +52,7 @@ export function mount(app: Hono, options: ConnectionOptions, open: OpenClient) {
   }
 
   app.get(routes.catalog.path, route(false, async () => ({ connectors: await api.catalog() })));
-  app.get(routes.connections.path, route(false, async (_, actor) => ({ connections: await api.bindings(actor) })));
+  app.get(routes.connections.path, route(false, (_, actor) => api.bindings(actor)));
   app.put(routes.connect.path, route(false, async (c, actor) => {
     const input = await body(c, routes.connect.input.extend({
       credentials: z.strictObject({ token: bearer }),
