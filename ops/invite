@@ -7,8 +7,8 @@ fi
 # Parse the generated file as data. Never source it.
 origin=$(sed -n 's/^PUBLIC_ORIGIN=//p' .env)
 token=$(sed -n 's/^MILK_BOOTSTRAP_TOKEN=//p' .env)
-if [[ ! $token =~ ^[0-9a-f]{64}$ || ! $origin =~ ^(http://localhost:3000|https://[a-z0-9.-]+)$ ]]; then
+if [[ ! $token =~ ^[0-9a-f]{64}$ || ! $origin =~ ^(http://localhost:3000|https://[a-z0-9.-]+(:443)?)$ ]]; then
   echo 'Missing or invalid bootstrap configuration' >&2
   exit 1
 fi
-printf '%s/join#token=%s\n' "$origin" "$token"
+printf '%s/join#token=%s\n' "${origin%:443}" "$token"

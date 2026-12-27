@@ -28,6 +28,7 @@ services:
       POSTGREST_BIN: ${POSTGREST_BIN:-/usr/local/bin/postgrest}
       MILK_SECRET: ${MILK_SECRET:?Run ./ops/init}
       MILK_BOOTSTRAP_TOKEN: ${MILK_BOOTSTRAP_TOKEN:-}
+      MILK_CRISPY_URL:
     ports:
       - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
 

@@ -52,8 +52,17 @@ For an existing installation edit only `PUBLIC_ORIGIN` to the new HTTPS
 origin first. Use the same profile for subsequent stack operations. Caddy
 persists certificate state and forwards all requests to Milk. It has no
 static app directory. Keep app content behind Milk's access controls.
-Use the canonical origin in the browser. Include a nonstandard public
-port if applicable and omit any path or trailing slash.
+The Compose HTTPS profile supports public port 443 only. Use
+`PUBLIC_ORIGIN=https://milk.example.org` without a path or trailing slash.
+The initializer accepts an explicit `:443` and removes it from the saved
+origin. The local HTTP setup uses `http://localhost:3000`.
+
+## Optional Crispy upstream
+
+To enable Crispy, add `MILK_CRISPY_URL=https://crispy.example.org` to
+`.env`, replacing the placeholder with a trusted HTTPS upstream. Recreate
+the Milk service to apply the change. Leave the variable unset when unused.
+Only the Milk service receives this setting.
 
 ## Standalone image and Railway
 
@@ -170,7 +179,7 @@ new database only after recovery succeeds.
 
 ## Regression checks
 
-Run `./ops/test-config` with Compose v2, Caddy and util-linux `script` on PATH. Run
+Run `./ops/test-config` with Node, Compose v2, Caddy and util-linux `script` on PATH. Run
 `./ops/test-recovery` as an unprivileged user with native PostgreSQL tools
 (including `initdb` and `pg_ctl`), Node 24 or 22.22+, and PostgREST v18.0
 on PATH or specified by `POSTGREST_BIN`. The test uses the repository metadata

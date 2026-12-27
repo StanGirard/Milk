@@ -14,9 +14,10 @@ reject() {
     exit 1
   fi
 }
-unset POSTGRES_PASSWORD MILK_DB_PASSWORD MILK_SECRET MILK_BOOTSTRAP_TOKEN PUBLIC_ORIGIN PORT
+unset POSTGRES_PASSWORD MILK_DB_PASSWORD MILK_SECRET MILK_BOOTSTRAP_TOKEN PUBLIC_ORIGIN PORT MILK_CRISPY_URL
 reject "${compose[@]}" config --quiet
 reject "$root/ops/init" http://milk.example.org
+reject "$root/ops/init" https://milk.example.org:8443
 reject "$root/ops/init" https://milk.example.org/path
 reject "$root/ops/init" 'https://milk.example.org?x'
 "$root/ops/init"
@@ -36,5 +37,29 @@ mv .env .env.local
 "$root/ops/init" https://milk.example.org
 "${compose[@]}" --profile https config --quiet
 [[ $("${compose[@]}" --profile https config --services | sort) == $'caddy\nmilk\npostgres' ]]
-PUBLIC_ORIGIN=https://milk.example.org PORT=3000 caddy adapt --config Caddyfile >/dev/null
+# Keep the rendered test environment in the pipe, never in logs.
+check_profile() {
+  "${compose[@]}" --profile https config --format json | node -e '
+    const { milk, caddy, postgres } = JSON.parse(require("fs").readFileSync(0)).services;
+    const origin = "https://milk.example.org";
+    if (milk.environment.PUBLIC_ORIGIN !== origin || caddy.environment.PUBLIC_ORIGIN !== origin ||
+        !caddy.ports.some(p => p.target === 443 && String(p.published) === "443") ||
+        (milk.environment.MILK_CRISPY_URL ?? "") !== process.argv[1] ||
+        "MILK_CRISPY_URL" in caddy.environment || "MILK_CRISPY_URL" in postgres.environment)
+      process.exit(1);
+  ' "$1"
+}
+check_profile ""
+mv .env .env.https
+"$root/ops/init" https://milk.example.org:443
+echo 'MILK_CRISPY_URL=https://crispy.example.org' >> .env
+check_profile https://crispy.example.org
+sed -i 's|^PUBLIC_ORIGIN=.*|PUBLIC_ORIGIN=https://milk.example.org:443|' .env
+script -qec ./invite /dev/null | tr -d '\r' |
+  grep -Ex 'https://milk[.]example[.]org/join#token=[0-9a-f]{64}' >/dev/null
+sed -i 's|^PUBLIC_ORIGIN=.*|PUBLIC_ORIGIN=https://milk.example.org:8443|' .env
+reject script -qec ./invite /dev/null
+PUBLIC_ORIGIN=https://milk.example.org PORT=3000 caddy adapt --config Caddyfile |
+  node -e 'const { servers } = JSON.parse(require("fs").readFileSync(0)).apps.http;
+    if (!Object.values(servers).some(s => s.listen.includes(":443"))) process.exit(1)'
 echo 'Config initialization, error cases and proxy profiles passed.'
