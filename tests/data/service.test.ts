@@ -230,6 +230,32 @@ test("private PostgREST with a CREATEROLE database owner", async t => {
     assert.equal((await api.query(newer))[0].stage, "later");
   });
 
+  await t.test("disable skips provisioning and historical activation retains physical data", async () => {
+    const environment = async () => (await owner.query(`SELECT schema_name, role_name, definition
+      FROM milk.environments WHERE app_id = 'a' AND environment = 'production'`)).rows[0];
+    const installed = await environment();
+    assert.deepEqual(installed.definition, added);
+    await publish("a", "disabled", "production", null);
+    assert.deepEqual(await environment(), installed);
+    await assert.rejects(api.query({ ...newer, revisionId: "disabled" }), { code: "NO_DATABASE" });
+    await assert.rejects(api.query(newer), { code: "NO_DATABASE" });
+
+    // Also cover appending the activation before calling the provisioner.
+    await store.transaction(async client => {
+      const { rows } = await client.query(`UPDATE milk.apps SET version = version + 1, revision_id = 'one'
+        WHERE id = 'a' RETURNING version`);
+      await client.query("INSERT INTO milk.activations VALUES ('a', $1, 'one', 'alice')", [rows[0].version]);
+      await provisionDatabase(client, { ...primary, schema });
+    });
+    assert.deepEqual(await environment(), installed);
+    assert.deepEqual(await query({ ...select, columns: "body" }), [{ body: "mine" }]);
+    await assert.rejects(query({ ...select, columns: "stage" }), { status: 400 });
+    await publish("a", "four", "production", added);
+    assert.equal((await api.query(newer))[0].stage, "later");
+    const tasks = await api.query({ ...newer, query: { ...select, table: "tasks", columns: "label" } });
+    assert.deepEqual(tasks, [{ label: "new" }]);
+  });
+
   await t.test("readiness overlap and failed candidate preserve the serving login", async () => {
     const secret = randomBytes(32).toString("hex");
     const serving = await restart(secret);

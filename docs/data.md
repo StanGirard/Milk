@@ -64,13 +64,17 @@ store the immutable revision and use the same transaction client for
 `provisionDatabase(client, { appId, environment, revisionId, actorId, schema, seed })`
 as defined by `ProvisionDatabase`. Pass the validated schema from the
 revision and only synthetic fixtures. The publisher owns commit and rollback.
-For an app without a database, omit provisioning. Reject removal of an
-existing database in new revisions at the publisher boundary.
+Skip provisioning entirely when the selected manifest has no database,
+including when disabling a previously enabled service. Keep the stored
+environment intact. The live revision check rejects stale requests and the
+manifest check denies database access for the disabled revision.
 
 Each preview revision gets its own schema and role. Only the first creation
 of a preview can seed rows, attributed to the preview author. Production
 ignores seed rows. Promotions use the production environment. Call the
-same provisioner on rollback with the historical schema to reset grants.
+same provisioner on rollback with the previously activated revision ID
+and its exact historical schema to reset grants. Do this in the activation
+transaction, before or after appending the activation record.
 The production definition records all installed tables and columns. New
 revisions must preserve these names, types and visibility. Rollback keeps
 the physical data, restricts grants and projects only the active fields,
