@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as playwright from "@playwright/test";
+import { installation, random } from "../composition/installation.mjs";
+
+const { expect } = playwright;
+// Engines disagree on the Origin header they send. Chromium alone cannot tell
+// whether people on Safari and Firefox are able to sign up or change anything.
+const engines = (process.env.MILK_ENGINES ?? "firefox,webkit").split(",");
+
+test("signup, sign-in and writes work in " + engines.join(" and "), async t => {
+  const { origin, bootstrap } = await installation(t, { signup: true });
+  const first = await fetch(origin + "/api/join", {
+    method: "POST", headers: { origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ token: bootstrap, name: "Camille", email: "camille@example.org", password: random() }),
+  });
+  assert.equal(first.status, 200);
+
+  for (const engine of engines) {
+    await t.test(engine, async t => {
+      const browser = process.env.MILK_ENGINE_WS
+        ? await playwright[engine].connect(process.env.MILK_ENGINE_WS) : await playwright[engine].launch();
+      t.after(() => browser.close());
+      const page = await browser.newPage({ baseURL: origin, viewport: { width: 390, height: 844 }, locale: "fr-FR" });
+      const button = name => page.getByRole("button", { name, exact: true });
+      const email = engine + "@example.org";
+      const password = random();
+      const slug = "notes-" + engine;
+
+      await page.goto("/register");
+      await page.getByLabel("Nom de l’organisation").fill("Studio " + engine);
+      await page.getByLabel("Pseudo").fill("lou_42");
+      await page.locator("[name=email]").fill(email);
+      await page.locator("[name=password]").fill(password);
+      await button("Créer mon organisation").click();
+      await expect(page.getByRole("heading", { name: "Partir d’un modèle" })).toBeVisible();
+
+      await page.getByRole("button", { name: /^Signal/ }).click();
+      await page.getByLabel("Adresse de l’application").fill(slug);
+      await button("Créer et ouvrir").click();
+      await expect(page).toHaveURL(origin + "/apps/" + slug);
+      // The frame itself is issued by a POST, then loads through the SDK port.
+      await expect(page.frameLocator("iframe").getByRole("heading").first()).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: "Connecté" })).toBeVisible();
+
+      await page.context().clearCookies();
+      await page.goto("/");
+      await page.locator("[name=email]").fill(email);
+      await page.locator("[name=password]").fill(password);
+      await button("Se connecter").click();
+      await expect(page.getByRole("link", { name: /Signal/ }).first()).toBeVisible();
+    });
+  }
+});

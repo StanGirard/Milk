@@ -115,7 +115,7 @@ test("signup requires opt-in and bootstrap, validates, limits and rolls back fai
   process.env.MILK_SIGNUP_ENABLED = "TRUE";
   await register(403);
   process.env.MILK_SIGNUP_ENABLED = "true";
-  for (const invalid of [{ name: " " }, { name: "123" }, { name: "https://example.org" }, { email: "bad" }, { organization: "  " },
+  for (const invalid of [{ name: " " }, { name: "·" }, { name: "https://example.org" }, { email: "bad" }, { organization: "  " },
     { organizationId: "default" }, { password: "short" }]) await register(400, invalid);
   await pool.query('ALTER TABLE public."session" ADD CONSTRAINT reject_new CHECK (false) NOT VALID');
   await register(503);

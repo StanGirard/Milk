@@ -126,7 +126,7 @@ export const routes = {
   context: route("GET", "/api/context", empty, z.strictObject({ user: ActorSchema, organization: OrganizationSchema })),
   options: route("GET", "/api/options", empty, PortalOptionsSchema),
   register: route("POST", "/api/register", login.extend({
-    name: OrganizationNameSchema.regex(/\p{L}/u).regex(/^[\p{L}\p{M}\p{Zs}.'’·\p{Pd}]+$/u),
+    name: OrganizationNameSchema.regex(/[\p{L}\p{N}]/u).regex(/^[\p{L}\p{M}\p{N}\p{Zs}_.'’·\p{Pd}]+$/u),
     email: email.max(254),
     password: z.string().min(8).max(128),
     organization: OrganizationNameSchema,

@@ -47,7 +47,7 @@ test("organization signup, real starters, private checkout, sharing and a cross-
   const viewerMail = "lou@example.org";
   await guest.goto("/register");
   await guest.getByLabel("Nom de l’organisation").fill("Studio Indigo");
-  await guest.getByLabel("Nom complet").fill("Lou Martin");
+  await guest.getByLabel("Pseudo").fill("Lou Martin");
   await guest.locator("[name=email]").fill(viewerMail);
   await guest.locator("[name=password]").fill(random());
   await button(guest, "Créer mon organisation").tap();
