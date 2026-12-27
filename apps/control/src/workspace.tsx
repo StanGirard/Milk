@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { routes } from "../../../packages/core/src/index.js";
+import { routes, type Output } from "../../../packages/core/src/index.js";
 import { useOptions, useOrganization } from "./organizations.js";
 import { KeyRound, Mail, UserPlus } from "lucide-react";
 import type { Actor, CliToken, InventoryItem, WorkspaceMember } from "./model.js";
@@ -301,8 +301,39 @@ function Directory({ user }: { user: Actor }) {
   );
 }
 
+function PendingInvitations() {
+  const { data, error, retry } = useResource<Output<"pendingInvites">>("/invites");
+  const [confirm, setConfirm] = useState<Confirmation>();
+  if (!data || error) return <Loading error={error} retry={retry} />;
+  if (!data.invites.length) return <p className="notice">Aucune invitation en attente.</p>;
+  return (
+    <>
+      <ul className="records">
+        {data.invites.map(invite => (
+          <li key={invite.id}>
+            <div>
+              <strong>{invite.email ?? "Lien sans adresse réservée"}</strong>
+              <small>{invite.sent ? "E-mail envoyé" : "Lien créé"} · Expire le {formatTime(invite.expiresAt)}</small>
+            </div>
+            <button className="button danger" onClick={() => setConfirm({
+              title: "Révoquer cette invitation ?",
+              detail: "Le lien" + (invite.email ? " pour " + invite.email : "") + " cessera immédiatement de fonctionner.",
+              label: "Révoquer", destructive: true,
+              action: async () => {
+                await request("/invites/" + encodeURIComponent(invite.id), "DELETE");
+                retry();
+              },
+            })}>Révoquer</button>
+          </li>
+        ))}
+      </ul>
+      {confirm && <Confirm value={confirm} close={() => setConfirm(undefined)} />}
+    </>
+  );
+}
+
 export function Members({ user }: { user: Actor }) {
-  const [inventory, setInventory] = useState(false);
+  const [section, setSection] = useState("Membres");
   const [inviting, setInviting] = useState(false);
   return (
     <div className="panel">
@@ -313,15 +344,13 @@ export function Members({ user }: { user: Actor }) {
           Inviter
         </button>
       </div>
-      <div className="switcher" role="group" aria-label="Gestion de l’équipe">
-        <button aria-pressed={!inventory} onClick={() => setInventory(false)}>
-          Membres
-        </button>
-        <button aria-pressed={inventory} onClick={() => setInventory(true)}>
-          Inventaire
-        </button>
+      <div className="switcher team-sections" role="group" aria-label="Gestion de l’équipe">
+        {["Membres", "Invitations", "Inventaire"].map(item => (
+          <button key={item} aria-pressed={section === item} onClick={() => setSection(item)}>{item}</button>
+        ))}
       </div>
-      {inventory ? <Inventory /> : <Directory user={user} />}
+      {section === "Inventaire" ? <Inventory /> : section === "Invitations"
+        ? <PendingInvitations key={String(inviting)} /> : <Directory user={user} />}
       {inviting && <Issue close={() => setInviting(false)} />}
     </div>
   );

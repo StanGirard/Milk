@@ -70,3 +70,11 @@ export async function enroll(client: PoolClient, bootstrapToken: string | undefi
   await client.query("INSERT INTO milk.workspace_members(user_id, is_admin, organization_id) VALUES ($1, $2, $3)",
     [id, admin, organization]);
 }
+
+// Both password changes and recovery invalidate every outstanding recovery
+// link and CLI credential, including those for other organizations.
+export async function revokeCredentials(client: PoolClient, userId: string) {
+  await client.query(`DELETE FROM public.verification WHERE identifier = 'milk-reset' AND value = $1`, [userId]);
+  await client.query(`UPDATE milk.cli_tokens SET revoked_at = now()
+    WHERE user_id = $1 AND revoked_at IS NULL`, [userId]);
+}

@@ -151,6 +151,7 @@ test("Google code exchange, account isolation and portal session", async t => {
   assert.equal(session.isAdmin, false);
   const membership = await (await request("/api/organizations", undefined, guestCookie)).json();
   assert.equal(membership.current, "default");
+  assert.equal(membership.loginProvider, "google");
   assert.equal(membership.organizations.length, 1);
   assert.equal((await request("/api/invites/accept", { token }, guestCookie)).status, 403);
   await pool.query("UPDATE milk.workspace_members SET disabled=true WHERE user_id=$1", [me.user.id]);

@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import type { Actor } from "../../../../packages/core/src/index.js";
 import { sessionSettings } from "../auth/session.js";
 import { registerGoogle } from "./google.js";
+import { registerRecovery } from "./recovery.js";
 import { registerMail } from "./mail.js";
 
 export interface IdentityOptions {
@@ -17,4 +18,5 @@ export function registerIdentity(app: Hono, options: IdentityOptions): void {
   sessionSettings(options.publicOrigin, options.secret);
   registerGoogle(app, options);
   registerMail(app, options);
+  registerRecovery(app, options);
 }

@@ -18,6 +18,7 @@ export const MembershipsSchema = z.strictObject({
   current: id,
   organizations: z.array(OrganizationSchema),
   destination: id.optional(),
+  loginProvider: z.literal("google").optional(),
 }).refine(({ current, organizations, destination }) =>
   organizations.some(org => org.id === current) &&
   (!destination || organizations.some(org => org.id === destination)));

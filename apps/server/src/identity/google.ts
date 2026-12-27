@@ -5,7 +5,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 import { GoogleReturnSchema, routes } from "../../../../packages/core/src/index.js";
 import { digest, issue } from "../auth/credentials.js";
-import { attemptLimit, body, fail } from "../auth/http.js";
+import { attemptLimit, body, fail, requireBrowser } from "../auth/http.js";
 import type { IdentityOptions } from "./index.js";
 import { signIn } from "./session.js";
 
@@ -34,7 +34,7 @@ export function registerGoogle(app: Hono, options: IdentityOptions) {
 
   app.post(routes.google.path, async c => {
     c.header("Cache-Control", "no-store");
-    if (c.req.header("Origin") !== publicOrigin || c.req.header("Authorization") !== undefined) fail(403);
+    requireBrowser(c, publicOrigin);
     if (!clientId || !secret) fail(503);
     const { returnTo = "/", invitation } = await body(c, routes.google.input);
     const invitationHash = invitation && digest(invitation);

@@ -11,13 +11,18 @@ export function useOptions() {
   return PortalOptionsSchema.safeParse(data).data;
 }
 
-const selection = MembershipsSchema.transform(({ current, organizations, destination }) => ({
+const selection = MembershipsSchema.transform(({ current, organizations, destination, loginProvider }) => ({
+  loginProvider,
   active: organizations.find((org) => org.id === current),
   target: organizations.find((org) => org.id === destination && org.id !== current),
   organizations,
 }));
 
 const Organizations = createContext<ReturnType<typeof selection.parse> | null>(null);
+
+export function useLoginProvider() {
+  return useContext(Organizations)?.loginProvider;
+}
 
 export function useOrganization() {
   return useContext(Organizations)?.active;

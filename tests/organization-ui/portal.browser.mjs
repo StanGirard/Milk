@@ -62,6 +62,14 @@ async function fixture(t, mobile = false) {
       case "POST /api/organizations/default/switch":
         state.current = "default";
         return selection();
+      case "POST /api/password/request": return body.email === user.email ? ok : 400;
+      case "POST /api/password/reset":
+        return body.token === state.token && body.newPassword === state.password ? ok : 400;
+      case "GET /api/invites": return { invites: state.revoked ? [] :
+        [{ id: "pending", email: guest, createdAt: now, expiresAt: now, sent: state.emailed }] };
+      case "DELETE /api/invites/pending":
+        state.revoked = true;
+        return ok;
       case "POST /api/invites":
         return body.email === guest ? { token: state.token, expiresAt: now } : 400;
       case "POST /api/invites/email":
@@ -166,6 +174,36 @@ test("a link to a different organization waits for confirmation and keeps the re
   await expect(active("Atelier Indigo")).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/studio/signal");
   expect(state.current).toBe("default");
+});
+
+test("password recovery and invitation revocation on a narrow phone", async t => {
+  const { page, state, shot, click, fill } = await fixture(t, true);
+  await page.goto("/members");
+  await click("Invitations");
+  await expect(page.getByText(guest)).toBeVisible();
+  await shot("pending-invites");
+  await click("Révoquer");
+  await page.getByRole("dialog").getByRole("button", { name: "Révoquer" }).tap();
+  await expect(page.getByText("Aucune invitation en attente.")).toBeVisible();
+  state.signedIn = false;
+  await page.goto("/login");
+  await click("Mot de passe oublié ?");
+  await fill("Adresse e-mail de votre compte", user.email);
+  await click("Recevoir un lien");
+  await expect(page.getByRole("status")).toContainText("15 minutes");
+  await page.goto("/reset#token=" + encodeURIComponent(state.token));
+  const field = page.locator("input[name=newPassword]");
+  await expect(field).toBeVisible();
+  expect(new URL(page.url()).hash).toBe("");
+  await shot("reset");
+  await field.fill(state.password);
+  await click("Enregistrer mon mot de passe");
+  await expect(page.getByRole("status")).toContainText("a été modifié");
+  expect(state.signedIn).toBe(false);
+  await page.goto("/reset#token=expired");
+  await field.fill(state.password);
+  await click("Enregistrer mon mot de passe");
+  await expect(page.getByRole("alert")).toContainText("expiré");
 });
 
 test("a direct signup URL opens the organization form", async t => {

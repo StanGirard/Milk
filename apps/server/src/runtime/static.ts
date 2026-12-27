@@ -66,7 +66,7 @@ export function registerStatic(app: Hono) {
     if (!/^\/assets\/(?:[\w-]+\/)*[\w-]+\.[\w]+$/.test(path)) return c.notFound();
     return sendFile(c, "dist/web" + path);
   });
-  for (const path of ["/", "/login", "/register", "/join", "/members", "/tokens", "/connections",
+  for (const path of ["/", "/login", "/register", "/join", "/reset", "/members", "/tokens", "/connections",
     "/studio/:slug", "/apps/:slug", "/apps/:slug/preview/:revisionId"]) {
     const shell = (c: Context) => sendFile(c, "dist/web/index.html");
     app.get(path, shell);

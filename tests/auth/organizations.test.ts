@@ -174,10 +174,26 @@ test("session switches isolate roles, invitations, administration and deployment
   assert.equal((await call("/role", bearer(second.token))).data, null);
 
   const email = "bob@example.org";
+  const pending = "/api/invites";
+  const firstLink = await invite(alice, email);
+  const invitations = (await call(pending, alice)).data.invites;
+  assert.equal(invitations.length, 1);
+  assert.equal(invitations[0].email, email);
+  assert.equal(invitations[0].sent, false);
+  assert.equal(JSON.stringify(invitations).includes(firstLink), false);
+  assert.deepEqual((await call(pending, other)).data.invites, []);
+  const revoke = pending + "/" + invitations[0].id;
+  await call(revoke, other, {}, 404, "DELETE");
+  await call(revoke, alice, {}, 200, "DELETE");
+  await call(revoke, alice, {}, 404, "DELETE");
+  await call("/api/join", {}, { token: firstLink, name: "Bob", email, password: random() }, 401);
   const token = await invite(alice, email);
   const password = random();
   const bob = await call("/api/join", {}, { token, name: "Bob", email, password });
   const bobId = bob.data.user.id;
+  assert.deepEqual((await call(pending, alice)).data.invites, []);
+  await call(pending, bob.session, undefined, 403);
+  await call(revoke, bob.session, {}, 403, "DELETE");
   assert.equal(await current(bob.session), design);
   await call(orgs + "/default/switch", bob.session, {}, 404);
   await call(orgs + "/" + design, bob.session, { name: "Wrong" }, 403, "PATCH");

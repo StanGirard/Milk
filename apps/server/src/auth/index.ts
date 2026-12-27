@@ -9,8 +9,9 @@ import {
   routes, type Actor, type Input, type WorkspaceMember,
 } from "../../../../packages/core/src/index.js";
 import { activeMember, listMembers, lookupRole, selectedOrganization, setMember, share, type Membership } from "./access.js";
-import { bearerHash, digest, enroll, issue, type Enrollment } from "./credentials.js";
-import { attemptLimit, body, fail, param } from "./http.js";
+import { bearerHash, digest, enroll, issue, revokeCredentials, type Enrollment } from "./credentials.js";
+import { attemptLimit, body, fail, param, requireBrowser } from "./http.js";
+import { registerInvites } from "./invites.js";
 import { registerOrganizations } from "./organizations.js";
 
 declare module "hono" {
@@ -50,8 +51,7 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
   const limitJoin = attemptLimit();
 
   function browser(c: Context) {
-    if (c.req.header("Authorization") !== undefined) fail(403);
-    if (!["GET", "HEAD"].includes(c.req.method) && c.req.header("Origin") !== publicOrigin) fail(403);
+    requireBrowser(c, publicOrigin);
   }
 
   function readSession(c: Context) {
@@ -186,8 +186,7 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
           returnHeaders: true,
         });
         await pinSession(client, result.response.token, c.get("milkOrganizationId"));
-        await client.query(`UPDATE milk.cli_tokens SET revoked_at = now()
-          WHERE user_id = $1 AND revoked_at IS NULL`, [user.id]);
+        await revokeCredentials(client, user.id);
         return result.headers;
       }).catch(error => {
         if (error instanceof APIError) {
@@ -209,20 +208,7 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
       return c.json({ ok: true });
     });
 
-    app.post(routes.invite.path, async c => {
-      const admin = await requireAdmin(c);
-      const { email } = await body(c, routes.invite.input);
-      const token = issue();
-      const { rows } = await pool.query(`
-        INSERT INTO milk.invites(token_hash, email, created_by, organization_id, expires_at)
-        SELECT $1, $2, user_id, organization_id, now() + interval '24 hours'
-          FROM milk.workspace_members WHERE user_id = $3 AND organization_id = $4
-           AND is_admin AND NOT disabled FOR SHARE
-        RETURNING expires_at AS "expiresAt"`,
-        [digest(token), email?.toLowerCase(), admin.id, c.get("milkOrganizationId")]);
-      if (!rows.length) fail(403);
-      return c.json({ token, expiresAt: rows[0].expiresAt });
-    });
+    registerInvites(app, pool, requireAdmin);
     app.get(routes.members.path, async c => {
       return c.json({ members: await listMembers(pool, await required(c)) });
     });

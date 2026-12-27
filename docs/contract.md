@@ -59,8 +59,12 @@ Never return stored token hashes or encrypted credentials.
 |login|POST /login|{email,password}|Me|
 |join|POST /join|{token,name,email,password}|Me|
 |changePassword|POST /password|{currentPassword,newPassword}|Ok|
+|requestReset|POST /password/request|{email}|Ok|
+|resetPassword|POST /password/reset|{token,newPassword}|Ok|
 |logout|POST /logout|{}|Ok|
 |invite|POST /invites|{email?}|{token,expiresAt}|
+|pendingInvites|GET /invites|{}|{invites:{id,email,createdAt,expiresAt,sent}[]}|
+|revokeInvite|DELETE /invites/:id|{}|Ok|
 |acceptInvite|POST /invites/accept|{token}|Memberships|
 |emailInvite|POST /invites/email|{token,email}|Ok|
 |members|GET /members|{}|{members:WorkspaceMember[]}|
@@ -109,7 +113,16 @@ Password changes require an active browser session and matching Origin.
 Supply the current password and a different new password (8–128 characters).
 An incorrect current password returns 400 with code `invalid_current_password`.
 Success rotates the browser cookie and revokes all previous sessions and CLI
-tokens belonging to this user.
+tokens belonging to this user. When mail is configured, a password reset
+request returns the same result for unknown, disabled, Google-only and
+password accounts. The last group can receive a one-use link valid for
+15 minutes. A completed reset revokes every session, CLI token and
+outstanding reset link for the account. It does not sign the user in.
+
+Only organization administrators can list or revoke pending invitations.
+An invitation may have a null email. Sent indicates acceptance by the mail
+relay. The list never returns invitation secrets. Revocation invalidates
+the link for both password and Google enrollment.
 
 AppSummary {slug,name,description,role,revisionId,version,updatedAt,ownerName,
 favorite:boolean,hasCover?:true}. Only app members can fetch cover bytes
@@ -171,7 +184,8 @@ created_at are reserved. Seed maps table names to arrays of JSON rows.
 ## Organizations and portal services
 
 Organization is `{id,name,isAdmin}`. Memberships is
-`{current,organizations:Organization[],destination?}`. A direct app link
+`{current,organizations:Organization[],destination?,loginProvider?}`.
+A Google identity has `loginProvider` set to `google`. A direct app link
 can ask for an authorized destination by slug. Only a POST switches the
 session. An optional `X-Milk-Organization` header asserts the expected
 organization for stale-tab protection. It cannot grant access. The Google

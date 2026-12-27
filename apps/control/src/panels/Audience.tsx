@@ -23,16 +23,17 @@ export function Audience({ slug }: { slug: string }) {
       <div className="row flow">
         <strong>Toute l’organisation · {organization?.name}</strong>
         <button className={data.organization ? "button primary" : "button"} role="switch"
-          aria-label="Lecture pour toute l’organisation" aria-checked={data.organization}
+          aria-label="Accès pour toute l’organisation" aria-checked={data.organization}
           disabled={change.pending} onClick={() => change.run(async () => {
             AudienceSchema.parse(await request(path, "PUT", { organization: !data.organization }));
             retry();
           }, "Impossible de modifier l’accès. Vérifiez vos droits.")}>
-          {data.organization ? "Lecture activée" : "Lecture désactivée"}
+          {data.organization ? "Accès activé" : "Accès désactivé"}
         </button>
       </div>
-      <p>Les membres actifs pourront utiliser la version publiée et ses outils.
-        Seuls les éditeurs et le propriétaire auront accès au code.</p>
+      <p>Les membres actifs pourront utiliser l’application et y enregistrer des données.
+        Les accès individuels restent valables si vous désactivez cette option.
+        Seuls les éditeurs et le propriétaire ont accès au code.</p>
       <Failure error={change.error} />
     </div>
   );

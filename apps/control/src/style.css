@@ -306,6 +306,11 @@ dialog .guide .copy.row { margin: 0; }
   .top .wrap:has(.organization) nav svg { display: block; }
   .organization ~ .account svg { display: none; }
 }
+.auth .forgot { justify-self: center; padding: 5px 0; font-size: 14px; }
+.team-sections { max-width: 100%; flex-wrap: wrap; }
+@media (max-width: 420px) {
+  .team-sections button { font-size: 13px; padding-inline: 8px; }
+}
 .auth .auth-link { padding: 12px 0; margin-top: 8px; font-size: 15px; }
 .divider { display: flex; align-items: center; gap: 12px; }
 .divider::before, .divider::after { content: ""; height: 1px; flex: 1; background: var(--line); }

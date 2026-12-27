@@ -7,12 +7,17 @@ import { claimInvite, createOrganization } from "./credentials.js";
 import { attemptLimit, body, fail, param } from "./http.js";
 
 async function list(db: Pool | PoolClient, user: string, current: string): Promise<Memberships> {
-  const { rows } = await db.query<Organization>(`
-    SELECT o.id, o.name, m.is_admin AS "isAdmin"
+  const { rows } = await db.query<Organization & { google: boolean }>(`
+    SELECT o.id, o.name, m.is_admin AS "isAdmin",
+      EXISTS (SELECT FROM public.account WHERE "userId" = $1 AND "providerId" = 'google') AS google
       FROM milk.workspace_members m JOIN milk.organizations o ON o.id = m.organization_id
      WHERE m.user_id = $1 AND NOT m.disabled ORDER BY m.created_at, o.id`, [user]);
   if (!rows.some(row => row.id === current)) fail(401);
-  return { current, organizations: rows };
+  const memberships: Memberships = {
+    current, organizations: rows.map(({ id, name, isAdmin }) => ({ id, name, isAdmin })),
+  };
+  if (rows[0].google) memberships.loginProvider = "google";
+  return memberships;
 }
 
 export function registerOrganizations(app: Hono, store: MetadataStore, sessionActor: (c: Context) => Promise<Actor>) {

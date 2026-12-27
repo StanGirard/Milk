@@ -103,7 +103,7 @@ const login = z.strictObject({ email, password: z.string().min(1) });
 const organization = z.strictObject({ name: OrganizationNameSchema });
 const host = z.strictObject({ host: z.string().min(1).max(247) });
 const domain = host.extend({ verified: z.boolean(), target: name, challenge: name });
-const inviteToken = z.string().regex(/^[\w-]{43}$/);
+const singleUseToken = z.string().regex(/^[\w-]{43}$/);
 export const GoogleReturnSchema = z.string().refine(path => path === "/" || path === "/join" ||
   (path.startsWith("/apps/") && SlugSchema.safeParse(path.slice(6).replace(/\/$/, "")).success));
 const issued = z.strictObject({ token: id, expiresAt: time });
@@ -126,7 +126,7 @@ export const routes = {
     organization: OrganizationNameSchema,
   }), MeSchema),
   google: route("POST", "/api/auth/google", z.strictObject({
-    returnTo: GoogleReturnSchema.optional(), invitation: inviteToken.optional(),
+    returnTo: GoogleReturnSchema.optional(), invitation: singleUseToken.optional(),
   }).refine(value => !value.invitation || value.returnTo === "/join"),
     z.strictObject({ url: z.url({ protocol: /^https$/ }) })),
   organizations: route("GET", "/api/organizations", empty, MembershipsSchema),
@@ -140,11 +140,21 @@ export const routes = {
     newPassword: z.string().min(8).max(128),
   }).refine(({ currentPassword, newPassword }) =>
     currentPassword.normalize("NFKC") !== newPassword.normalize("NFKC")), OkSchema),
+  requestReset: route("POST", "/api/password/request", z.strictObject({
+    email: email.max(254).toLowerCase(),
+  }), OkSchema),
+  resetPassword: route("POST", "/api/password/reset", z.strictObject({
+    token: singleUseToken, newPassword: z.string().min(8).max(128),
+  }), OkSchema),
   logout: route("POST", "/api/logout", empty, OkSchema),
   invite: route("POST", "/api/invites", z.strictObject({ email: email.optional() }), issued),
+  pendingInvites: route("GET", "/api/invites", empty, z.strictObject({
+    invites: z.array(z.strictObject({ id, email: email.nullable(), createdAt: time, expiresAt: time, sent: z.boolean() })),
+  })),
+  revokeInvite: route("DELETE", "/api/invites/:id", empty, OkSchema),
   acceptInvite: route("POST", "/api/invites/accept", z.strictObject({ token: id.max(256) }), MembershipsSchema),
   emailInvite: route("POST", "/api/invites/email",
-    z.strictObject({ email: email.max(254).toLowerCase(), token: inviteToken }), OkSchema),
+    z.strictObject({ email: email.max(254).toLowerCase(), token: singleUseToken }), OkSchema),
   members: route("GET", "/api/members", empty, z.strictObject({ members: z.array(WorkspaceMemberSchema) })),
   setMember: route("PATCH", "/api/members/:userId", z.strictObject({
     isAdmin: z.boolean().optional(), disabled: z.boolean().optional(),
