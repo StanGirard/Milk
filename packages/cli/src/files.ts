@@ -34,7 +34,7 @@ export function read(file: string): Buffer {
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.nlink !== 1) fail("UNSAFE_PATH", "Expected an unlinked regular file.");
+    if (!stat.isFile() || stat.nlink !== 1) fail("UNSAFE_PATH", "Expected a regular file without hard links.");
     if (stat.size > MAX_FILE_BYTES) fail("LIMIT", "File exceeds 5 MiB: " + file);
     return readFileSync(fd);
   } finally {

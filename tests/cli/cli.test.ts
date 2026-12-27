@@ -273,6 +273,7 @@ test("installed milk CLI against the HTTP contract", async t => {
     const limited = await run(work, ["deploy", "--dry-run", "--source", "unrelated.txt"]);
     assert.ok(limited.source.includes("unrelated.txt") && !limited.source.includes("src/milk-ui/brief.js"));
     await run(work, ["link", origin]);
+    await run(work, ["deploy", "--preview"], { error: "CHECKOUT_REQUIRED" });
     await run(work, ["deploy"], { vars: { MILK_TOKEN: token, MILK_ORIGIN: origin, XDG_CONFIG_HOME: join(root, "empty") } });
     await run(work, ["deploy"], { error: "PREVIEW_REQUIRED" });
   });
@@ -310,11 +311,15 @@ test("installed milk CLI against the HTTP contract", async t => {
     await run(work, ["deploy", "--preview"], { error: "SECRET" });
     writeFileSync(path("web/leak.js"), 'const config={"access_token":"synthetic-value"}');
     await run(work, ["deploy", "--preview"], { error: "SECRET" });
+    writeFileSync(path("web/leak.js"), token);
+    await run(work, ["deploy", "--preview"], { error: "SECRET" });
     unlinkSync(path("web/leak.js"));
     writeFileSync(path("src/binary"), Buffer.from([0, 255]));
     await run(work, ["deploy", "--preview"], { error: "BINARY_SOURCE" });
     assert.equal(requests.length, count);
     const app = apps.get("sample")!;
+    checkoutOverride = { ...app, source: { ...app.source, "unexpected.txt": Buffer.from(token).toString("base64") } };
+    await run(root, ["checkout", origin + "/apps/sample"], { error: "SECRET" });
     for (const name of ["../escape", ".milk/link.json", ".git/config", "web/.env"]) {
       checkoutOverride = { ...app, source: { ...app.source, [name]: "" } };
       await run(root, ["checkout", origin + "/apps/sample"], { error: name.startsWith("..") ? "BAD_RESPONSE" : "UNSAFE_PATH" });

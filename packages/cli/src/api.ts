@@ -4,7 +4,7 @@ import { isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { z } from "zod";
-import { routes, type Input, type Output, MAX_DEPLOY_BYTES } from "../../core/src/index.js";
+import { routes, type Input, type Output, type Files, MAX_DEPLOY_BYTES } from "../../core/src/index.js";
 import { fail, CliError } from "./errors.js";
 import { inspect, jsonFile, optional, save } from "./files.js";
 
@@ -85,12 +85,26 @@ export async function login(value: string, piped: boolean) {
   return { origin, authenticated: true };
 }
 
+// The active device token is opaque. Check decoded file bytes too, even
+// when a pasted token has no recognizable assignment or provider prefix.
+function rejectToken(files: Files, token: string) {
+  for (const [name, data] of Object.entries(files)) {
+    if (name.includes(token) || Buffer.from(data, "base64").includes(token)) {
+      fail("SECRET", "Remove the device credential from the project.");
+    }
+  }
+}
+
 type Endpoint = "detail" | "me" | "deploy" | "checkout" | "promote" | "rollback";
 export async function request<K extends Endpoint>(
   origin: string, operation: K, input: Input<K>, id = "", token = tokenFor(origin),
 ): Promise<Output<K>> {
   if (!/^[!-~]{1,8192}$/.test(token)) fail("INVALID_TOKEN", "Supply a single CLI token.");
   if (id === "." || id === "..") fail("INVALID_ID", "Invalid revision.");
+  if ("source" in input) {
+    rejectToken(input.source, token);
+    rejectToken(input.assets, token);
+  }
   const route = routes[operation];
   const path = route.path.replace(/:(revisionId|slug)/, () => encodeURIComponent(id));
   const body = route.method === "GET" ? undefined : JSON.stringify(route.input.parse(input));
@@ -134,6 +148,7 @@ export async function request<K extends Endpoint>(
     if (!result.success || (operation !== "me" && JSON.stringify(data).includes(token))) {
       fail("BAD_RESPONSE", "Invalid server response.");
     }
+    if ("source" in result.data) rejectToken(result.data.source, token);
     return result.data as Output<K>;
   } catch (error) {
     if (error instanceof CliError) throw error;

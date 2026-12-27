@@ -28,10 +28,11 @@ function checkPath(file: string) {
 // password field metadata in a minified JSX bundle.
 const credential = String.raw`(?<![\w-])(?:\w+_)?(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|authorization|database_url|access[_-]?key|clientSecret|accessToken|authToken)\b`;
 const sensitive = [
+  /(?:_authToken|_password)\s*=\s*\S+/i,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /\b(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|xox[baprs]-|AKIA|ASIA)[a-zA-Z0-9_-]{12,}/,
   /\bBearer\s+[a-z0-9._~+/-]{8,}/i,
-  /\b[a-z]{1,32}:\/\/[^\s/]+:[^\s/]+@/i,
+  /\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s/]+:[^\s/]+@/i,
   new RegExp(credential + /\s*=\s*["'`][^"'`\r\n]+/.source, "i"),
   new RegExp(/(?:^|[,{])\s*["']?/.source + credential + /["']?\s*:\s*["'`][^"'`\r\n]+/.source, "im"),
   new RegExp(/^\s*(?:export\s+)?/.source + credential + /\s*[:=]\s*[\w./+~-]+\s*;?\s*$/.source, "im"),

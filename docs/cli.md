@@ -1,0 +1,159 @@
+# Milk CLI
+
+Use Node 22.22+ on the 22.x line, or Node 24.x. Install the executable from
+your trusted Milk server. Substitute its origin for the example below.
+
+```sh
+npm install -g https://milk.example.org/downloads/milk-cli.tgz
+milk login https://milk.example.org
+mkdir mon-app
+cd mon-app
+milk init mon-app --design
+milk deploy --dry-run --json
+milk deploy --json
+```
+
+Create a dedicated device token in the portal and paste it at the hidden
+prompt. The portal displays it once. Login verifies the token with
+`GET /api/me` and saves it for that origin. The first deploy creates a
+private app. Open the returned `url` as a signed-in member.
+
+## Author locally
+
+`milk init [slug]` works in the **current directory**, including outside Git.
+It derives the default slug from the directory name. It preserves an existing
+manifest, page and agent instructions. The static starter uses
+`frontend: web`. Edit `web/index.html` and open it locally. With `--design`,
+init creates a missing `DESIGN.md` and references it in a new manifest.
+
+For an existing project, set `frontend` in `milk.yaml` to the directory
+containing the built `index.html`. Run your own reviewed build locally.
+For Vite, set `base: "./"` and `frontend: dist`. Keep asset references
+relative apart from Milk's `/sdk.js`. The CLI never installs project
+dependencies, runs builds or executes downloaded scripts.
+
+To add tables and connector calls, see [the contract](contract.md) and
+[the browser SDK](sdk.md). Run `milk types` after editing the schema or
+connections and before building. It writes the typed module
+`milk/client.ts` and refuses to replace a custom module. Load `/sdk.js`
+before importing the generated module.
+
+### Copy public shadcn blocks
+
+`milk init mon-app --registry https://milk.example.org` adds the single
+`registries["@milk"]` entry `https://milk.example.org/r/{name}.json` in
+`components.json`. With no origin after `--registry`, Milk uses
+`MILK_ORIGIN` or the last login. It preserves other registries and settings
+and refuses to replace a different `@milk` entry. This option only configures
+the public shadcn catalog. It sends no credentials, fetches no code, installs
+no dependencies and leaves the deployment target unchanged. It does not
+configure an npm registry, a private catalog or a runtime dependency.
+
+For a vanilla shadcn project, configure the local `@/*` alias to
+`./src/*`. Review and copy blocks following [the registry guide](registry.md).
+Keep your edited copies in `src/milk-ui/`. To serve a framework-free brief,
+run the following from the project root after adding `@milk/brief` and its
+`@milk/deadlines` dependency. Use a fresh destination.
+
+```sh
+mkdir web/milk-ui
+cp src/milk-ui/brief.js src/milk-ui/brief.css src/milk-ui/deadlines.js web/milk-ui/
+```
+
+Link `./milk-ui/brief.css` and import `./milk-ui/brief.js` from
+`web/index.html`. Keep `frontend: web`. Copy again after edits, review
+`milk deploy --dry-run --json`, then run `milk deploy --json`. The default
+snapshot includes both your custom source and the static web tree.
+
+## Review the snapshot
+
+The dry run works offline without login and lists source and asset paths.
+Add `--artifact` to save the validated create payload to a new
+`.milk/artifact.json` with mode 0600. Treat it as private source code.
+Keep `.milk/` out of Git. The CLI never uploads this directory.
+
+- Assets are rooted at `frontend`. Milk requires `index.html`.
+- Editable source always includes `milk.yaml`, referenced design, schema
+  and seed files, plus root package metadata and text lockfiles
+  (npm, pnpm, Yarn and Bun).
+- Defaults add `src/`, `web/`, `public/`, `milk/`, root `index.html`,
+  `components.json`, README, DESIGN and AGENTS Markdown, JS and TS configs,
+  Vite, Tailwind and PostCSS configs, and root JS or TS tests and specs.
+  All three [pilots](pilots.md) use these defaults.
+- `--source src index.html vite.config.ts shared` replaces the optional
+  defaults with exact relative files or directories. Repeat the selection
+  on each deploy, including after checkout. Include `web` explicitly when
+  customizing source for a hand-edited static site. Asset selection stays
+  separate. There is no blanket repository upload or Git dependency.
+- Hidden paths, dependencies, common credential files and test output are
+  excluded. Explicit unsafe paths, links, binary editable source and detected
+  credentials fail validation. Keep binary output in the build directory
+  outside the selected source. Use UTF-8 for source. Review selected files
+  for sensitive data yourself. Pattern matching cannot identify every secret.
+- Each tree allows 1,000 files and 5 MiB per file. Total decoded limits
+  are 10 MiB for source and 20 MiB for assets. See [contract](contract.md)
+  for request limits.
+
+## Propose and activate updates
+
+```sh
+milk checkout https://milk.example.org/apps/mon-app --into review
+cd review
+# Inspect the project, edit, then rebuild locally if needed.
+milk deploy --preview --json
+```
+
+Without `--into`, checkout uses a new `./mon-app`. It refuses existing
+destinations. Checkout restores the live editable files and pins the origin,
+slug, version and revision in `.milk/link.json`. The original first deploy
+also saves a pin. Updates require `--preview` and send the pinned version.
+The live URL stays stable. Share the private preview URL with the owner.
+
+After review, the owner can run `milk promote <preview-revision-id> --json`
+from a linked project. To reactivate a previous live revision, use
+`milk rollback <previous-live-revision-id> --json`. Both commands check that
+the revision belongs to the linked app and send its pinned base version.
+The server enforces permissions and version checks. Neither command
+rewrites local source. When `needsCheckout` is true or a conflict occurs,
+check out the latest live app to a new directory and reapply desired edits.
+
+## Unattended use
+
+```sh
+printf '%s\\n' "$DEVICE_TOKEN" | milk login https://milk.example.org --token-stdin --json
+milk link https://milk.example.org --json
+milk deploy --json
+```
+
+Use a protected secret input and disable shell tracing. Both login modes
+verify the same dedicated token. The per-origin files live under
+`$XDG_CONFIG_HOME/milk/` or `~/.config/milk/` with mode 0600. Use HTTPS
+except for loopback HTTP tests. Redirects are refused. Revoke lost or expired
+device credentials in the portal.
+
+`milk link <origin>` pins the target for a new project. Otherwise a new
+deployment uses `MILK_ORIGIN` or the last login. For ephemeral CI, supply
+both `MILK_ORIGIN` and `MILK_TOKEN` through the environment and omit login.
+A different origin from the saved link or checkout URL fails closed.
+For an update start with checkout to obtain the base.
+
+Use `--json` for one JSON object on stdout. Failures exit nonzero with
+`{"error":{"code":"…","message":"…"}}`. Deploy and activation return
+`slug`, `url`, `stableUrl`, `revisionId`, `version`, `preview`, `changes` and
+`needsCheckout`. Checkout includes the stable URL, revision, version and
+destination. Check live state before retrying a write after a network error.
+
+## Build and test
+
+From the repository root run `npm ci`, `npm run check` and `npm run build`.
+The build creates `dist/cli.mjs` and `dist/milk-cli.tgz`. Serve the archive
+as `/downloads/milk-cli.tgz`. It contains an executable with bundled npm
+dependencies, the browser SDK and package metadata.
+
+Run `node --import tsx --test tests/cli/cli.test.ts` for the isolated
+loopback installation, terminal and pipe login, PostgreSQL workspace auth,
+publisher contract fixture, Vite and pilot tests. Use an unprivileged account
+with native PostgreSQL tools and util-linux `script` for the terminal test.
+The local runtime integration point is `packages/cli/src/dev.ts`. The
+adapter receives an optional port and runs in the current project.
+Until the runtime is integrated, `milk dev` reports `DEV_UNAVAILABLE`.
