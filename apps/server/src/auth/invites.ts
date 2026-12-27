@@ -27,6 +27,7 @@ export function registerInvites(app: Hono, pool: Pool, requireAdmin: (c: Context
         FROM milk.invites i
         JOIN milk.workspace_members m ON m.organization_id = i.organization_id
         LEFT JOIN public.verification v ON v.identifier = 'milk-invite' AND v.id = 'milk-invite-' || i.token_hash
+          AND v.value = 'sent'
        WHERE i.organization_id = $1 AND m.user_id = $2 AND m.is_admin AND NOT m.disabled
          AND i.used_at IS NULL AND i.expires_at > clock_timestamp()
        ORDER BY i.created_at DESC, i.id`, [c.get("milkOrganizationId"), admin.id]);
