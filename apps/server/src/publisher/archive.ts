@@ -5,35 +5,11 @@ import {
   DatabaseSchemaSchema, DeployInputSchema, ManifestSchema, SeedSchema,
   type DeployInput, type Files, type Manifest,
 } from "../../../../packages/core/src/index.js";
+import { hasArchiveCredential } from "../../../../packages/core/src/credential.js";
 import { fail } from "./errors.js";
 
 const privateName = /^(?:node_modules|__macosx|__pycache__|id_(?:rsa|ed25519|dsa|ecdsa)|credentials?|secrets?|private|real[-_]data|production[-_]data|service[-_]account|kubeconfig|netrc|passwd|shadow|thumbs\.db)(?:[._-]|$)/i;
 const privateExtension = /\.(?:env|local)(?:\.|$)|\.(?:pem|key|pfx|p12|keystore|sqlite3?|db|sql|dump|bak|zip|tar|gz|tgz|7z|rar|lnk|symlink)$/i;
-
-// A whole, optionally quoted key keeps JSX values like "new-password" out
-// of the match. A bare identifier after a JS property name can be code.
-const credential = /(["']?)(?:\w+_)?(?:password|passwd|(?:client[-_]?)?secret|(?:access[-_]?|refresh[-_]?|auth[-_]?)?token|api[_-]?key|database_url|authorization|access[_-]?key|private[_-]?key)\1/.source;
-const assignment = credential + /\s*(?::|=(?![=>]))\s*/.source;
-const bareValue = /[^\s"'`,;{}()]+[ \t]*;?[ \t]*$/.source;
-const literal = /\s*(?:"[^"]|'[^']|`[^`]|\d+\b)/.source;
-const secretPatterns = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-  /(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|xox[baprs]-|AKIA|ASIA)[\w-]{12,}/,
-  /\bmilk_(?:cli_)?[\w-]{24,}/i,
-  /eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/i,
-  /Bearer\s+[\w.~+/=-]{8,}|:\/\/[^/\s:@]+:[^/\s@]+@/i,
-  /(?:_authToken|_password)\s*=\s*\S+/i,
-  // A colon after a member access can be a ternary (e.g. ok ? user.token : "missing").
-  new RegExp(/(?<![\w-])/.source + credential + /(?:\s*\])?\s*=/.source + literal, "i"),
-  new RegExp(/(?:^[ \t]*|[,{]\s*)/.source + credential + /\s*:/.source + literal, "im"),
-  // In scripts, only flag bare shell exports or compact KEY=value records
-  // with long token-like values. A type or member reference can occupy a whole line.
-  new RegExp(/^[ \t]*export[ \t]+/.source + credential + "=" + bareValue, "im"),
-  new RegExp(/^[ \t]*/.source + credential + /=[\w+\/-]{16,}=*[ \t]*$/.source, "im"),
-  new RegExp(/[?&#]/.source + credential + /=(?![=>]|\$\{)[^\s"',;{}&]+/.source, "i"),
-];
-const configLine = new RegExp(/^[ \t]*(?:export[ \t]+)?/.source + assignment + bareValue, "im");
-const dataAssignment = new RegExp(/(?<![\w-])/.source + assignment + /["'`]?[^\s"'`,;{}]{4,}/.source, "i");
 
 // Minifiers emit YAML's parser markers verbatim as one-character string
 // constants. Recognize only those assignments in built JS during the C0 check.
@@ -66,10 +42,7 @@ function checkTree(files: Files, source: boolean) {
   for (const [path, encoded] of Object.entries(files)) {
     checkPath(path, paths, files);
     const bytes = Buffer.from(encoded, "base64");
-    const raw = bytes.toString("latin1");
-    if (bytes.toString("base64") !== encoded || secretPatterns.some(pattern => pattern.test(raw))) throw Error();
-    // Retain the broader unquoted check for data files and other non-script content.
-    if (!/\.[cm]?[jt]sx?$/i.test(path) && (configLine.test(raw) || dataAssignment.test(raw))) throw Error();
+    if (bytes.toString("base64") !== encoded || hasArchiveCredential(path, bytes.toString("latin1"))) throw Error();
     // Only identified binary formats may bypass UTF-8 validation in editable trees.
     const signature = bytes.subarray(0, 12).toString("hex");
     const binary = /\.(png|jpe?g|gif|webp|woff2?|wasm|ico)$/i.exec(path)?.[1].toLowerCase();

@@ -298,7 +298,9 @@ test("installed milk CLI against the HTTP contract", async t => {
     mkdirSync(join(app, "src"));
     const files = {
       "src/types.ts": "interface Login {\n  password: string;\n  token: string;\n}\n",
-      "src/runtime.ts": "token = currentToken;\npassword = fields.password;\n",
+      "src/runtime.ts": "token = currentToken;\npassword = fields.password;\n" +
+        "token=currentSessionAccessToken\n" +
+        'const auth = {token:`${session.token}`, authorization:`Bearer ${getToken()}`};',
       "web/form.js": 'const fields={password:ke().min(1),token:wt.optional()};\n' +
         'const link=isCli?issued.token:`${location.origin}/join#token=${encodeURIComponent(issued.token)}`;',
     };
@@ -313,9 +315,13 @@ test("installed milk CLI against the HTTP contract", async t => {
     for (const [path, text] of [
       ["src/leak.ts", 'token = "example";'],
       ["src/leak.ts", "password = 123456;"],
+      ["src/leak.ts", 'token = `example`;'],
+      ["src/leak.ts", 'token = `\\${escaped}`;'],
       ["src/leak.ts", "token=" + "x".repeat(24)],
       ["src/leak.ts", "export API_KEY=example"],
       ["src/settings.yaml", "password: example"],
+      ["src/settings.yaml", "config: {password: example}"],
+      ["src/settings.yaml", "- token: example"],
       ["web/leak.js", 'const link="/join#token=' + "x".repeat(24) + '";'],
     ]) {
       writeFileSync(join(app, path), text);

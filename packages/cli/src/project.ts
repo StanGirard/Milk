@@ -8,6 +8,7 @@ import {
   MAX_FILES, MAX_FILE_BYTES, MAX_ASSET_BYTES, MAX_SOURCE_BYTES, validateFiles,
   type Files, type Manifest,
 } from "../../core/src/index.js";
+import { hasArchiveCredential } from "../../core/src/credential.js";
 import { generateClient } from "../../sdk/src/generate.js";
 import { fail } from "./errors.js";
 import { directory, inspect, optional, read, save } from "./files.js";
@@ -23,29 +24,6 @@ function checkPath(file: string) {
     fail("UNSAFE_PATH", "Refusing unsafe, hidden or credential paths.");
   }
 }
-
-// Mirror publisher assignment checks without bundling the server in the CLI.
-const credential = /(["']?)(?:\w+_)?(?:password|passwd|(?:client[-_]?)?secret|(?:access[-_]?|refresh[-_]?|auth[-_]?)?token|api[_-]?key|database_url|authorization|access[_-]?key|private[_-]?key)\1/.source;
-const assignment = credential + /\s*(?::|=(?![=>]))\s*/.source;
-const bareValue = /[^\s"'`,;{}()]+[ \t]*;?[ \t]*$/.source;
-const literal = /\s*(?:"[^"]|'[^']|`[^`]|\d+\b)/.source;
-const sensitive = [
-  /(?:_authToken|_password)\s*=\s*\S+/i,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-  /\b(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|xox[baprs]-|AKIA|ASIA)[a-zA-Z0-9_-]{12,}/,
-  /\bBearer\s+[a-z0-9._~+/-]{8,}/i,
-  /\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s/]+:[^\s/]+@/i,
-  new RegExp(/(?<![\w-])/.source + credential + /(?:\s*\])?\s*=/.source + literal, "i"),
-  new RegExp(/(?:^[ \t]*|[,{]\s*)/.source + credential + /\s*:/.source + literal, "im"),
-  // In scripts, only flag bare shell exports or compact KEY=value records
-  // with long token-like values. A type or member reference can occupy a whole line.
-  new RegExp(/^[ \t]*export[ \t]+/.source + credential + "=" + bareValue, "im"),
-  new RegExp(/^[ \t]*/.source + credential + /=[\w+\/-]{16,}=*[ \t]*$/.source, "im"),
-  new RegExp(/[?&#]/.source + credential + /=(?![=>]|\$\{)[^\s"',;{}&]+/.source, "i"),
-  /\bmilk_(?:cli_)?[a-z0-9_-]{24,}/i,
-  /\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/,
-];
-const configLine = new RegExp(/^[ \t]*(?:export[ \t]+)?/.source + assignment + bareValue, "im");
 
 // Match the publisher's archive signatures without bundling server code.
 // A signature only exempts matching files from text validation.
@@ -78,8 +56,7 @@ function optionalMedia(path: string) {
 
 function scan(file: string, bytes: Buffer, source: boolean) {
   const text = bytes.toString("latin1");
-  if (sensitive.some(pattern => pattern.test(text)) ||
-      (!/\.[cm]?[jt]sx?$/i.test(file) && configLine.test(text)) ||
+  if (hasArchiveCredential(file, text) ||
       (process.env.MILK_TOKEN && text.includes(process.env.MILK_TOKEN))) {
     fail("SECRET", "Possible credential in " + file + ". Remove it before publishing.");
   }

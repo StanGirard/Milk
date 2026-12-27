@@ -63,6 +63,31 @@ for (const tree of ["source", "assets"] as const) {
     rejects("config.txt", "token = abc");
   });
 
+  test(tree + " distinguishes dynamic templates from constant credentials", () => {
+    const dynamic = [
+      'const auth = {token:`${session.token}`, authorization:`Bearer ${getToken()}`};',
+      'token = `${"prefix"}-${session.token}`;',
+      'password = `prefix-${input.value}-suffix`;',
+      'clientSecret = `escaped \\` delimiter ${value}`;',
+    ].join("\n");
+    assert.equal(check("auth.ts", dynamic).input[tree]["auth.ts"], encode(dynamic));
+    for (const literal of [
+      'token = `example`;', 'const auth = {password:`plain`};',
+      'password = `\\${escaped}`;', 'token = `${"example"}`;',
+      'token = `milk_cli_' + "x".repeat(24) + '${suffix}`;',
+    ]) rejects("auth.ts", dynamic + "\n" + literal);
+  });
+
+  test(tree + " distinguishes long runtime identifiers from raw credential records", () => {
+    const reference = "token=currentSessionAccessToken";
+    const script = "function update(currentSessionAccessToken) {\n" + reference + "\n}";
+    assert.equal(check("form.js", script).input[tree]["form.js"], encode(script));
+    check("form.js", "user=loadUser()\n" + reference);
+    rejects("form.js", "MODE=test\n" + reference + "\n");
+    rejects("settings.ini", reference);
+    rejects("settings.yaml", "- token: example");
+  });
+
   test(tree + " rejects credential literals alongside valid expressions", () => {
     const value = "x".repeat(24);
     for (const literal of [
