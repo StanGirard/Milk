@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { test } from "node:test";
+import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
+import { clientId, cookies, origin, owner, portal } from "./portal.js";
+
+const start = "/api/auth/google";
+const callback = "/api/auth/callback/google";
+const email = "member@milk.example";
+
+test("Google code exchange, account isolation and portal session", async t => {
+  const { request, bootstrap, listen, pool, organizations } = await portal(t);
+  const closed = await listen(false);
+  const disabled = await listen(false, false);
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const other = await generateKeyPair("RS256");
+  let exchanges = 0;
+  let claims: JWTPayload = {};
+  let challenge = "";
+  let signingKey = privateKey;
+  const exchangesSeen: string[] = [];
+
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    if (String(url) === "https://www.googleapis.com/oauth2/v3/certs") {
+      return Response.json({ keys: [{ ...await exportJWK(publicKey), kid: "test" }] });
+    }
+    exchanges++;
+    const params = new URLSearchParams(String(init.body));
+    exchangesSeen.push(JSON.stringify([
+      String(url), init.method, init.redirect, params.get("client_id"), params.get("redirect_uri"),
+      params.get("grant_type"), params.get("code"),
+      createHash("sha256").update(params.get("code_verifier") ?? "").digest("base64url") === challenge,
+    ]));
+    const id_token = await new SignJWT(claims).setProtectedHeader({ alg: "RS256", kid: "test" }).sign(signingKey);
+    return Response.json({ id_token, access_token: "unused", refresh_token: "unused" });
+  });
+
+  async function begin(overrides: JWTPayload = {}, call = request, returnTo = "/apps/notes") {
+    const res = await call(start, { returnTo });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.getSetCookie()[0], /HttpOnly/i);
+    assert.match(res.headers.getSetCookie()[0], /Secure/i);
+    assert.match(res.headers.getSetCookie()[0], /SameSite=Lax/i);
+    const url = new URL((await res.json()).url);
+    assert.equal(url.origin + url.pathname, "https://accounts.google.com/o/oauth2/v2/auth");
+    const q = url.searchParams;
+    assert.equal(q.get("redirect_uri"), origin + callback);
+    assert.equal(q.get("code_challenge_method"), "S256");
+    assert.equal(q.has("client_secret"), false);
+    challenge = q.get("code_challenge")!;
+    const now = Math.floor(Date.now() / 1000);
+    claims = {
+      sub: "subject", email, name: "Member", email_verified: true, nonce: q.get("nonce"),
+      iss: "https://accounts.google.com", aud: clientId, exp: now + 600, iat: now, ...overrides,
+    };
+    const path = callback + "?code=synthetic&state=" + q.get("state");
+    const cookie = cookies(res);
+    return (browser = cookie, suffix = "") => call(path + suffix, undefined, browser);
+  }
+  function denied(res: Response) {
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get("location"), "/login?error=google");
+    assert.doesNotMatch(cookies(res), /session_token/);
+  }
+
+  assert.equal((await disabled(start, {})).status, 503);
+  assert.equal((await request(start, {}, "", "https://foreign.example")).status, 403);
+  assert.equal((await request("/api/auth/milk-google", {})).status, 404);
+  for (const returnTo of ["//evil.example", "/apps/../login", "/join#token=abc", "/apps/a%2fb", "/\\evil"]) {
+    assert.equal((await request(start, { returnTo })).status, 400);
+  }
+  denied(await (await begin())()); // Bootstrap must happen separately.
+  const ownerCookie = await bootstrap();
+  denied(await (await begin({}, closed))());
+  denied(await (await begin({ email: owner }))());
+  for (const bad of [
+    { email_verified: false }, { nonce: "wrong" }, { aud: "other" }, { iss: "other" },
+    { exp: 1 }, { azp: "other" },
+  ]) denied(await (await begin(bad))());
+  signingKey = other.privateKey;
+  denied(await (await begin())());
+  signingKey = privateKey;
+  assert.equal((await pool.query("SELECT 1 FROM public.account WHERE \"providerId\"='google'")).rowCount, 0);
+  const expired = await begin();
+  await pool.query("UPDATE public.verification SET \"expiresAt\" = now()");
+  const before = exchanges;
+  denied(await expired());
+  const cancelled = await begin();
+  denied(await cancelled(undefined, "&error=denied"));
+  denied(await cancelled());
+  assert.equal(exchanges, before);
+
+  if (!organizations) {
+    // Standalone v1 must roll back registration without the shared migration.
+    denied(await (await begin())());
+    assert.equal((await pool.query('SELECT 1 FROM public."user"')).rowCount, 1);
+    await pool.query(`INSERT INTO public."user" (id,name,email,"emailVerified") VALUES ('u','Member',$1,true)`, [email]);
+    await pool.query(`INSERT INTO public.account(id,"providerId","accountId","userId") VALUES ('a','google','subject','u')`);
+    await pool.query("INSERT INTO milk.workspace_members(user_id,is_admin) VALUES ('u',true)");
+  }
+
+  const finish = await begin();
+  const count = exchanges;
+  denied(await finish(""));
+  const responses = await Promise.all([finish(), finish()]);
+  assert.equal(exchanges, count + 1);
+  const success = responses.find(res => res.headers.get("location") === "/apps/notes");
+  assert.ok(success);
+  denied(responses.find(res => res !== success)!);
+  const cookie = cookies(success);
+  assert.match(cookie, /session_token=/);
+  const me = await (await request("/api/me", undefined, cookie)).json();
+  assert.equal(me.user.email, email);
+  assert.equal(me.isAdmin, true);
+  const tokens = await pool.query(`SELECT "accessToken", "refreshToken", "idToken" FROM public.account
+    WHERE "providerId" = 'google'`);
+  assert.deepEqual(tokens.rows, [{ accessToken: null, refreshToken: null, idToken: null }]);
+  if (organizations) {
+    const result = await pool.query("SELECT organization_id FROM milk.workspace_members WHERE user_id=$1", [me.user.id]);
+    assert.equal(result.rowCount, 1);
+    assert.notEqual(result.rows[0].organization_id, "default");
+  }
+  const again = await (await begin({}, closed, "/join"))();
+  assert.equal(again.headers.get("location"), "/join");
+  assert.equal((await pool.query("SELECT 1 FROM milk.workspace_members")).rowCount, 2);
+  if (organizations) {
+    const invite = await request("/api/invites", { email }, ownerCookie);
+    assert.equal(invite.status, 200);
+    const { token } = await invite.json();
+    const accepted = await request("/api/invites/accept", { token }, cookies(again));
+    assert.equal(accepted.status, 200);
+    const list = await accepted.json();
+    assert.equal(list.current, "default");
+    assert.equal(list.organizations.length, 2);
+    assert.equal((await (await request("/api/me", undefined, cookies(again))).json()).isAdmin, false);
+    assert.equal((await (await request("/api/me", undefined, cookie)).json()).isAdmin, true);
+  }
+  await pool.query("UPDATE milk.workspace_members SET disabled=true WHERE user_id=$1", [me.user.id]);
+  denied(await (await begin())());
+  assert.equal((await (await request("/api/me", undefined, cookie)).json()).user, null);
+  for (const seen of exchangesSeen) assert.deepEqual(JSON.parse(seen), [
+    "https://oauth2.googleapis.com/token", "POST", "error", clientId, origin + callback,
+    "authorization_code", "synthetic", true,
+  ]);
+});
