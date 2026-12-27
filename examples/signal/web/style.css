@@ -120,6 +120,10 @@ textarea:disabled {
   background: #0c261f;
   border-radius: 6px;
 }
+.monitor[inert] #hint,
+.monitor[inert] .reading {
+  display: none;
+}
 .plot,
 .reading {
   padding: clamp(18px, 2.4vw, 32px);

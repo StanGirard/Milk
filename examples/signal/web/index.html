@@ -20,17 +20,17 @@
           <p id="interval" role="status">Chargement des relevés…</p>
         </div>
         <nav aria-label="Plage des derniers relevés">
-          <button disabled data-hours="12">12 h</button><button disabled data-hours="24">24 h</button
+          <button disabled data-hours="12">12 h</button
+          ><button disabled data-hours="24">24 h</button
           ><button disabled data-hours="48">48 h</button>
         </nav>
       </div>
-      <section class="monitor">
+      <section class="monitor" inert>
         <div class="plot">
           <h2>Évolution de la houle</h2>
-          <p id="hint" hidden>Sélectionnez une heure sur le tracé ou avec les flèches du clavier.</p>
+          <p id="hint">Sélectionnez une heure sur le tracé ou avec les flèches du clavier.</p>
           <div
             id="chart"
-            inert
             tabindex="0"
             role="slider"
             aria-label="Relevé horaire"

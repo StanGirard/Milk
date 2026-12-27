@@ -147,7 +147,6 @@ get("save").onclick = () => {
 get("retry").onclick = () => sync();
 range(24);
 ranges.forEach((button) => (button.disabled = false));
-chart.inert = false;
-get("hint").hidden = false;
+document.querySelector(".monitor").inert = false;
 new ResizeObserver(plot).observe(chart);
 sync();
