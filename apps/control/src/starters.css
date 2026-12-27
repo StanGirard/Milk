@@ -1,5 +1,5 @@
-.first-app { max-width: 1080px; }
-.first-app > h1 { margin-bottom: clamp(24px, 4vw, 42px); }
+.first-app { max-width: 1140px; }
+.first-app > .lead { font-size: 18px; margin: 14px 0 clamp(28px, 4vw, 44px); max-width: 60ch; }
 .starters { container-type: inline-size; }
 .starters > p { max-width: 68ch; margin: 8px 0 20px; }
 .starter-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
@@ -38,7 +38,6 @@
 }
 .agent-guide { border-top: 1px solid var(--line); margin-top: 34px; padding-top: 26px; }
 .agent-guide h2 { display: flex; align-items: center; gap: 9px; }
-.agent-guide .guide, .first-app > .guide { max-width: 620px; }
 dialog .starters h2, dialog .agent-guide h2 { font-size: 18px; }
 dialog .starters > p { font-size: 14px; }
 .starter-form {
