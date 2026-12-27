@@ -8,6 +8,10 @@ Les tables sont vides à la création. Congés, Déjeuner du jeudi et Stock de
 l’atelier tournent aussi sur la page d’accueil, avec des lignes fictives
 gardées en mémoire par la page.
 
+Une application créée depuis un modèle est une copie indépendante. Elle ne suit
+pas les versions suivantes du modèle. Pour y reporter une colonne ajoutée ici,
+remplissez-la d’abord dans les lignes existantes, sinon l’écran les ignore.
+
 ## Congés
 
 Dans `examples/conges`, cliquez sur un jour ouvré pour poser une absence ou la

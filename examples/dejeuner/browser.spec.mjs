@@ -13,8 +13,10 @@ for (const width of [280, 390, 1280]) {
     const tables = { places: [], votes: [] };
     let actor = "Alice";
     let fail = false;
+    let held;
+    let reads = 0;
     await page.exposeFunction("actor", () => actor);
-    await page.exposeFunction("query", (table, action, value, filters) => {
+    await page.exposeFunction("query", async (table, action, value, filters) => {
       if (fail) return { data: null, error: { message: "fixture error" } };
       const rows = tables[table].filter((row) => filters.every(([key, expected]) => row[key] === expected));
       if (action === "insert") {
@@ -25,7 +27,12 @@ for (const width of [280, 390, 1280]) {
       }
       if (action === "update") for (const row of rows) Object.assign(row, value);
       if (action === "delete") tables[table] = tables[table].filter((row) => !rows.includes(row));
-      return { data: action === "insert" ? [] : rows, error: null };
+      const data = action === "insert" ? [] : rows.map((row) => ({ ...row }));
+      if (action === "select" && held) {
+        reads += 1;
+        await held;
+      }
+      return { data, error: null };
     });
     await page.route("**/*", (route) => {
       const { origin, pathname } = new URL(route.request().url());
@@ -83,12 +90,31 @@ for (const width of [280, 390, 1280]) {
     await expect(status).toHaveText("Le 13 mai. Chez Nadia est en tête.");
     await expect(place("Chez Nadia")).toBeFocused();
     await expect(place("Chez Nadia")).toContainText("1");
+    // A slow refresh never brings back the votes from before a click, and never
+    // announces the next week before its votes are there.
+    const refresh = async () => {
+      const answer = Promise.withResolvers();
+      reads = 0;
+      held = answer.promise;
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await expect.poll(() => reads).toBe(2);
+      held = undefined;
+      return answer.resolve;
+    };
+    let release = await refresh();
+    await press(place("La crêperie"));
+    await expect(status).toHaveText("Le 13 mai. La crêperie du port est en tête.");
+    release();
+    await page.waitForTimeout(100);
+    await expect(place("La crêperie")).toHaveAttribute("aria-pressed", "true");
     actor = "Basile";
     // The next week starts without votes and keeps the places. A page left open
     // shows it before it takes a vote.
     await page.clock.setFixedTime(new Date(2027, 4, 14, 10));
+    release = await refresh();
     await press(place("Chez Nadia"));
     await expect(status).toHaveText("Le 20 mai. Aucun vote.");
+    release();
     expect(tables.votes.every(({ week }) => week === "2027-05-13")).toBe(true);
     await expect(page.locator("li")).toHaveCount(2);
     fail = true;

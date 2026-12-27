@@ -5,7 +5,9 @@ let user;
 let places = [];
 let votes = [];
 let busy = true;
+// The week on screen changes together with its votes.
 let date = thursday();
+let latest = 0;
 
 function thursday() {
   const date = new Date();
@@ -61,17 +63,22 @@ function render() {
   get("status").textContent = "Le " + long.format(date) + ". " + (places.length ? result + "." : "Proposez la première adresse.");
 }
 
+// An answer that a newer request or a vote has overtaken is dropped.
 async function load() {
+  const turn = ++latest;
+  const next = thursday();
   get("retry").hidden = true;
-  date = thursday();
   try {
-    user = await milk.auth.getUser();
+    const reader = await milk.auth.getUser();
     const results = await Promise.all([
       milk.from("places").select("id, name, note, created_at"),
-      milk.from("votes").select("place, user_id, display_name, created_at").eq("week", iso(date)),
+      milk.from("votes").select("place, user_id, display_name, created_at").eq("week", iso(next)),
     ]);
+    if (turn !== latest) return;
     const failed = results.find((result) => result.error);
     if (failed) throw failed.error;
+    user = reader;
+    date = next;
     const oldest = (a, b) => (a.created_at < b.created_at ? -1 : 1);
     places = results[0].data.filter((place) => place.name).sort(oldest);
     // Two devices can each add a first vote. The latest one counts.
@@ -79,6 +86,7 @@ async function load() {
     busy = false;
     render();
   } catch {
+    if (turn !== latest) return;
     get("status").textContent = "Votes indisponibles.";
     get("retry").hidden = false;
   }
@@ -88,6 +96,7 @@ async function load() {
 async function change(action) {
   const focused = document.activeElement?.dataset?.id;
   busy = true;
+  latest += 1;
   render();
   const { error } = await action();
   busy = false;
