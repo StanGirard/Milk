@@ -86,7 +86,7 @@ export async function deploy(options: DeployOptions) {
   const { payload, skippedBinaryAssets } = snapshot(options.source);
   const notice = skippedBinaryAssets.length ? {
     skippedBinaryAssets,
-    warnings: ["Binary assets omitted from editable source and checkout. Use UTF-8 representations for rebuilds or supply assets through dist/ or the configured frontend."],
+    warnings: ["Unsupported binary assets omitted from editable source and checkout. Use UTF-8 representations for rebuilds or supply assets through dist/ or the configured frontend."],
   } : {};
   const slug = payload.manifest.app;
   if (options.dryRun) {

@@ -321,7 +321,7 @@ test("installed milk CLI against the HTTP contract", async t => {
     await run(app, ["deploy", "--dry-run"], { error: "SECRET" });
   });
 
-  await t.test("default source omits binary assets while Vite and web output retain exact bytes", async () => {
+  await t.test("supported binaries survive Vite build, checkout and preview byte for byte", async () => {
     const app = join(root, "media");
     await run(root, ["init", "media", "--frontend", "dist"]);
     mkdirSync(join(app, "src"));
@@ -335,36 +335,86 @@ test("installed milk CLI against the HTTP contract", async t => {
     writeFileSync(join(app, "public/mark.svg"), "<svg/>");
     await buildVite({ root: app, base: "./", configFile: false, logLevel: "silent", build: { assetsInlineLimit: 0 } });
 
-    const omitted = ["public/body.woff2", "src/dot.png"];
     const dry = await run(app, ["deploy", "--dry-run", "--artifact"]);
-    assert.deepEqual(dry.skippedBinaryAssets, omitted);
-    assert.match(dry.warnings[0], /checkout.*UTF-8.*dist/);
+    assert.equal(dry.skippedBinaryAssets, undefined);
     const payload = routes.deploy.input.parse(JSON.parse(read(join(app, dry.artifact))));
     assert.ok(Object.hasOwn(payload.source, "public/mark.svg"));
     assert.equal(payload.assets["body.woff2"], font.toString("base64"));
     assert.ok(Object.values(payload.assets).includes(png.toString("base64")));
     const result = await run(app, ["deploy"]);
-    assert.deepEqual(result.skippedBinaryAssets, omitted);
+    assert.equal(result.skippedBinaryAssets, undefined);
     assert.deepEqual(requests.at(-1), payload);
-    await run(root, ["checkout", result.url, "--into", "media-copy"]);
-    for (const file of omitted) {
-      assert.ok(!Object.hasOwn(payload.source, file));
-      assert.ok(!existsSync(join(root, "media-copy", file)));
-    }
-    await run(app, ["deploy", "--dry-run", "--source", "src"], { error: "BINARY_SOURCE" });
+    const copy = join(root, "media-copy");
+    await run(root, ["checkout", result.url, "--into", copy]);
+    assert.deepEqual(readFileSync(join(copy, "src/dot.png")), png);
+    assert.deepEqual(readFileSync(join(copy, "public/body.woff2")), font);
+    await buildVite({ root: copy, base: "./", configFile: false, logLevel: "silent", build: { assetsInlineLimit: 0 } });
+    await run(copy, ["deploy", "--preview"]);
+    assert.deepEqual(requests.at(-1)!.source, payload.source);
+    assert.deepEqual(requests.at(-1)!.assets, payload.assets);
+    const explicit = await run(app, ["deploy", "--dry-run", "--source", "src", "public"]);
+    assert.ok(explicit.source.includes("src/dot.png"));
+    assert.ok(explicit.source.includes("public/body.woff2"));
     const original = read(join(app, "milk.yaml"));
     writeFileSync(join(app, "milk.yaml"), original + "design: src/dot.png\n");
+    const required = await run(app, ["deploy", "--dry-run", "--source", "index.html"]);
+    assert.ok(required.source.includes("src/dot.png"));
+    writeFileSync(join(app, "src/dot.png"), font);
     await run(app, ["deploy", "--dry-run"], { error: "BINARY_SOURCE" });
+  });
 
+  await t.test("publisher signatures require matching extensions and never bypass credential checks", async () => {
     await run(root, ["init", "static-media"]);
     const web = join(root, "static-media");
-    writeFileSync(join(web, "web/dot.png"), png);
-    const preview = await run(web, ["deploy", "--dry-run"]);
-    assert.deepEqual(preview.skippedBinaryAssets, ["web/dot.png"]);
-    assert.ok(preview.assets.includes("dot.png"));
-    assert.ok(!preview.source.includes("web/dot.png"));
-    writeFileSync(join(web, "web/dot.png"), Buffer.concat([png, Buffer.from('{"password":"synthetic"}')]));
+    const signatures = {
+      PNG: "89504e470d0a1a0a", jpg: "ffd8ff", jpeg: "ffd8ff", gif: "47494638",
+      webp: "524946460400000057454250", woff: "774f4646", woff2: "774f4632",
+      wasm: "0061736d01000000", ico: "00000100",
+    };
+    for (const [ext, magic] of Object.entries(signatures)) {
+      writeFileSync(join(web, "web/item." + ext), Buffer.from(magic + "00ff", "hex"));
+    }
+    const result = await run(web, ["deploy"]);
+    const payload = requests.at(-1)!;
+    await run(root, ["checkout", result.url, "--into", "static-copy"]);
+    for (const ext of Object.keys(signatures)) {
+      const name = "item." + ext;
+      const bytes = readFileSync(join(web, "web", name));
+      assert.equal(payload.assets[name], bytes.toString("base64"));
+      assert.equal(payload.source["web/" + name], payload.assets[name]);
+      assert.deepEqual(readFileSync(join(root, "static-copy/web", name)), bytes);
+    }
+    const file = join(web, "web/item.PNG");
+    const png = readFileSync(file);
+    writeFileSync(file, Buffer.from("89504e470d0a00", "hex"));
+    await run(web, ["deploy", "--dry-run"], { error: "BINARY_SOURCE" });
+    writeFileSync(file, png);
+    mkdirSync(join(web, "src"));
+    const local = join(web, "src/item.png");
+    const leak = Buffer.concat([png, Buffer.from('{"password":"synthetic"}')]);
+    writeFileSync(local, leak);
     await run(web, ["deploy", "--dry-run"], { error: "SECRET" });
+    unlinkSync(local);
+    writeFileSync(file, leak);
+    await run(web, ["deploy", "--dry-run"], { error: "SECRET" });
+    checkoutOverride = { ...apps.get("static-media"), source: { ...payload.source, "src/item.png": leak.toString("base64") } };
+    await run(root, ["checkout", result.url, "--into", "unsafe-media"], { error: "SECRET" });
+    assert.ok(!existsSync(join(root, "unsafe-media")));
+    checkoutOverride = undefined;
+  });
+
+  await t.test("unsupported optional binary media still produce actionable warnings", async () => {
+    await run(root, ["init", "extra-media"]);
+    const app = join(root, "extra-media");
+    writeFileSync(join(app, "web/movie.mp4"), Buffer.from([0, 255]));
+    const dry = await run(app, ["deploy", "--dry-run"]);
+    assert.deepEqual(dry.skippedBinaryAssets, ["web/movie.mp4"]);
+    assert.match(dry.warnings[0], /checkout.*UTF-8.*dist/);
+    assert.ok(dry.assets.includes("movie.mp4"));
+    assert.ok(!dry.source.includes("web/movie.mp4"));
+    await run(app, ["deploy", "--dry-run", "--source", "web"], { error: "BINARY_SOURCE" });
+    const result = await run(app, ["deploy"]);
+    assert.deepEqual(result.skippedBinaryAssets, dry.skippedBinaryAssets);
   });
 
   const work = join(root, "author");

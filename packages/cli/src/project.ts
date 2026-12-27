@@ -40,17 +40,31 @@ const sensitive = [
   /\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/,
 ];
 
-const binary = (bytes: Buffer) => !isUtf8(bytes) || bytes.includes(0);
-const media = /^(?:src|public|web)\/.+\.(?:png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp[34]|wav|ogg|webm|wasm)$/i;
+// Match the publisher's archive signatures without bundling server code.
+// A signature only exempts matching files from text validation.
+const signatures: Record<string, RegExp> = {
+  png: /^89504e470d0a1a0a/, jpg: /^ffd8ff/, jpeg: /^ffd8ff/, gif: /^47494638/,
+  webp: /^52494646.{8}57454250/, woff: /^774f4646/, woff2: /^774f4632/,
+  wasm: /^0061736d01000000/, ico: /^00000100/,
+};
+
+function supportedBinary(file: string, bytes: Buffer) {
+  const ext = /\.([a-z0-9]+)$/i.exec(file)?.[1].toLowerCase();
+  return ext && Object.hasOwn(signatures, ext) && signatures[ext].test(bytes.subarray(0, 12).toString("hex"));
+}
+
+const binary = (bytes: Buffer) => !isUtf8(bytes) || /[\x00-\x08\x0b\x0e-\x1f]/.test(bytes.toString("latin1"));
+const optionalMediaType = /^(?:src|public|web)\/.+\.(?:avif|bmp|ttf|otf|eot|mp[34]|wav|ogg|webm)$/i;
 
 function scan(file: string, bytes: Buffer, source: boolean) {
-  if (source && binary(bytes)) {
-    fail("BINARY_SOURCE", "Expected UTF-8 editable source: " + file + ". Use a text representation or build into dist/.");
-  }
   const text = bytes.toString("latin1");
   if (sensitive.some(pattern => pattern.test(text)) ||
       (process.env.MILK_TOKEN && text.includes(process.env.MILK_TOKEN))) {
     fail("SECRET", "Possible credential in " + file + ". Remove it before publishing.");
+  }
+  if (source && !supportedBinary(file, bytes) && binary(bytes)) {
+    fail("BINARY_SOURCE", "Unsupported binary or mismatched signature in " + file +
+      ". Use UTF-8, a supported binary format, or build into dist/.");
   }
 }
 
@@ -150,9 +164,9 @@ function collect(paths: string[], { frontend, optionalRoots = [] }: Collection =
       }
     } else if (!Object.hasOwn(files, path)) {
       const bytes = read(file);
-      // Only optional defaults can omit binary media. Explicit selections,
-      // required files and untrusted checkout trees remain strictly textual.
-      if (optionalMedia && media.test(path) && binary(bytes)) {
+      // Only optional defaults may omit media outside the publisher's
+      // source formats. A malformed supported file must fail validation.
+      if (optionalMedia && optionalMediaType.test(path) && binary(bytes)) {
         scan(file, bytes, false);
         skippedBinaryAssets.push(path);
         return;
