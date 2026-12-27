@@ -213,6 +213,31 @@ The server enforces permissions and version checks. Neither command
 rewrites local source. When `needsCheckout` is true or a conflict occurs,
 check out the latest live app to a new directory and reapply desired edits.
 
+## Hand over or delete an app
+
+```sh
+milk transfer mon-app lea@example.org --yes
+milk delete mon-app --yes
+```
+
+Both commands take the slug explicitly and work from any directory. They use
+the server linked to the current project, otherwise the last login. Without
+`--yes` they describe the effect, exit with `CONFIRMATION_REQUIRED` and send
+nothing. Check the server and organization with `milk whoami --json` first.
+
+`milk transfer` makes another active member of the token's organization the
+owner. You become an editor. Only the new owner can hand the app back.
+
+`milk delete` permanently removes the app with its versions, access and all
+its data. Local files stay in place. In the project linked to that app, the
+command also forgets the pinned version, so `milk deploy` would publish a new
+private app with an empty database. Other checkouts keep an obsolete pin. Do
+not reuse them if the slug has been taken by another app.
+
+Both commands require ownership. An organization administrator can also run
+them while the owner's account is disabled. See
+[ownership and deletion](publisher.md#ownership-and-deletion).
+
 ## Unattended use
 
 ```sh
