@@ -49,9 +49,9 @@ chunk and three.js in another, after the text. `scene.ts` sets the camera
 stops, one per screen of the story, `sea.ts` runs the waves and `products.ts`
 builds the objects. Their labels are drawn from the `Cover` SVGs.
 
-The scene stops drawing when it leaves the screen or the tab is hidden, lowers
-its resolution when frames run late and freezes on a machine without a graphics
-card. Reduced motion gets still pictures. Without WebGL, after a lost
+The scene stops drawing when it leaves the screen or the tab is hidden. It
+lowers its resolution while that makes late frames faster and turns into still
+pictures on a machine without a graphics card. Reduced motion gets still pictures. Without WebGL, after a lost
 context or if the chunk fails to load, the covers illustrate the same text.
 
 ## Stale tabs

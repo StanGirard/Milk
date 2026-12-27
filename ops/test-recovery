@@ -96,7 +96,14 @@ SQL
 ops/backup milk "$tmp/backup"
 reject ops/backup milk "$tmp/backup"
 [[ $(stat -c %a "$tmp/backup") == 700 && $(stat -c %a "$tmp/backup/database.dump") == 600 ]]
-psql -Xq -v ON_ERROR_STOP=1 -d milk -c 'ALTER ROLE milk_test_b BYPASSRLS'
+# Milk can stay up during a backup. Roles that change under the dump void it.
+mkdir "$tmp/bin"
+printf '%s\n' '#!/bin/sh' "psql -Xq -d milk -c 'ALTER ROLE milk_test_b NOINHERIT'" \
+  "exec '$(command -v pg_dump)' \"\$@\"" > "$tmp/bin/pg_dump"
+chmod 700 "$tmp/bin/pg_dump"
+reject env PATH="$tmp/bin:$PATH" ops/backup milk "$tmp/changed"
+[[ -s $tmp/changed/database.dump && ! -e $tmp/changed/SHA256SUMS ]]
+psql -Xq -v ON_ERROR_STOP=1 -d milk -c 'ALTER ROLE milk_test_b INHERIT BYPASSRLS'
 reject ops/backup milk "$tmp/unsafe"
 pg_ctl -D "$tmp/source" -m fast -w stop >/dev/null
 

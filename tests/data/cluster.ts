@@ -37,6 +37,8 @@ export async function cluster(t: TestContext) {
   let data = "";
   async function stop() {
     await service?.close();
+    // A backend still closing may report the shutdown below.
+    pool?.on("error", () => {});
     await pool?.end();
     if (running) run("pg_ctl", "-D", data, "-m", "fast", "-w", "stop");
     running = false;

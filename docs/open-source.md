@@ -14,9 +14,13 @@ node --test scripts/licenses.test.mjs
 
 Le [générateur](../scripts/licenses.mjs) lit le [verrou npm](../package-lock.json) sans interroger le registre. Le tableau JSON est trié par chemin d’installation. Il conserve les versions imbriquées et les variantes facultatives des autres plateformes. Chaque objet JSON donne le nom, la version, la source npm et la licence déclarée. `missingLicense` signale une licence absente, `UNLICENSED` ou une référence à un fichier à examiner. Le processus sort alors avec le code 1.
 
-- `devOnly`, `optional` et `devOptional` reprennent les indicateurs npm. L’[image](../Dockerfile) installe les dépendances de production avec `npm ci --omit=dev`.
+- `devOnly`, `optional` et `devOptional` reprennent les indicateurs npm. L’[image](../Dockerfile) installe les dépendances de production avec `npm ci --omit=dev`, puis retire React et ses types, que npm garde comme dépendance facultative de Better Auth. Tout ce qui sert au portail est déjà compilé dans `dist/web`.
 - `bundledIn` identifie les modules qui contribuent au code de la CLI téléchargeable, du portail ou du SDK via des compilations en mémoire avec esbuild et Vite. Une liste vide reste compatible avec une dépendance externe du serveur.
 - Le rapport couvre les paquets npm. Les composants système, les dépendances internes des images de base et les outils facultatifs ont leurs propres inventaires. Conservez les fichiers de licence et d’attribution des distributions concernées.
+
+## Suivre les dépendances
+
+`npm audit --omit=dev` interroge le registre npm sur les versions installées par le serveur. [Dependabot](../.github/dependabot.yml) propose chaque semaine les mises à jour npm, Docker et GitHub Actions, regroupées. Une version npm ou une action attend au moins sept jours. L’intégration continue vérifie que chaque paquet verrouillé déclare une licence.
 
 ## Dépendances directes et code livré
 
@@ -44,12 +48,14 @@ Les sources sont indiquées par dépôt GitHub. Les versions exactes figurent da
 
 | Composant | Auteur ou projet · source | Licence principale | Périmètre |
 | --- | --- | --- | --- |
-| Node.js | Contributeurs Node.js · `nodejs/node` | MIT | CLI, serveur et compilation, image Node 24 |
+| Node.js | Contributeurs Node.js · `nodejs/node` | MIT | CLI, serveur et compilation, image Node 24 épinglée |
 | npm | npm et contributeurs · `npm/cli` | Artistic-2.0 | Installation et scripts |
 | PostgreSQL 18 | PostgreSQL Global Development Group · `postgres/postgres` | PostgreSQL | Base séparée |
 | PostgREST v18.0 | Contributeurs PostgREST · `PostgREST/postgrest` | MIT | Binaire privé dans l’image Milk |
 | Moby, Docker CLI, Compose v2 | Projets Moby et Docker · `moby/moby`, `docker/cli`, `docker/compose` | Apache-2.0 | Hébergement par [Compose](../compose.yaml) |
 | Caddy 2 | Matthew Holt et contributeurs · `caddyserver/caddy` | Apache-2.0 | Profil HTTPS facultatif |
+| age | Filippo Valsorda et contributeurs · `FiloSottile/age` | BSD-3-Clause | Chiffrement facultatif des sauvegardes |
+| rclone | Nick Craig-Wood et contributeurs · `rclone/rclone` | MIT | Copie distante facultative des sauvegardes |
 | shadcn | shadcn · `shadcn-ui/ui` | MIT | Copie facultative de blocs |
 | esbuild | Evan Wallace · `evanw/esbuild` | MIT | Compilation |
 | Vite, @vitejs/plugin-react | Équipe Vite · `vitejs/vite`, `vitejs/vite-plugin-react` | MIT | Compilation du portail |

@@ -10,12 +10,26 @@ listener on an ephemeral port. Keep inbound traffic blocked.
 ```sh
 npm ci
 npx --no-install playwright install chromium firefox webkit
+SHADCN_TELEMETRY_DISABLED=1 npx -y shadcn@4.24.1 --version
 npm run check
 npm run build
+node scripts/check-built.mjs
+```
+
+The third command fills the npm cache for the offline
+[registry round trip](registry-roundtrip.md). The last one runs every check
+below except the image, Compose and recovery checks. To run only the workspace
+journeys described in the next section, use
+
+```sh
 node --test tests/e2e/acceptance.browser.mjs tests/e2e/organizations.browser.mjs tests/e2e/engines.browser.mjs
 ```
 
-The last command runs separately from the unit and integration suite. Rebuild
+The SDK check keeps Chromium's own sandbox on. On Ubuntu 23.10 and later, it
+needs unprivileged user namespaces
+([Chromium notes](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md)).
+
+Browser checks run separately from the unit and integration suite. Rebuild
 after product changes. Each size (1280 × 900 desktop and 390 × 844 touch)
 starts with a new loopback PostgreSQL cluster, private PostgREST, server,
 browser contexts and CLI homes. The [installation helper](../tests/composition/installation.mjs)
@@ -52,6 +66,19 @@ policy blocks anything. These engines send `Origin: null` for requests that
 Chromium sends with the page origin, and the server only accepts its own. Set
 `MILK_ENGINES=firefox` when WebKit is unavailable on the host.
 
+## Continuous integration
+
+[The workflow](../.github/workflows/ci.yml) runs on pull requests and on `main`,
+as an unprivileged user, with read-only permissions and no secrets.
+
+| Job | Commands |
+| --- | --- |
+| Types and tests, on Node 22 and 24 | `npm run typecheck`, `npm test`, `node scripts/licenses.mjs` |
+| Build and browser | `npm run build`, `node scripts/check-built.mjs` |
+| Image, install and recovery | `docker build`, `scripts/smoke.mjs` [against the image](server.md#isolated-smoke-test), `ops/test-config`, `ops/test-recovery`, `ops/test-install` |
+
+The `CI` job succeeds only if all of them do.
+
 ## Additional checks
 
 Run these commands after the build. The SMTP test needs OpenSSL. It starts
@@ -65,8 +92,11 @@ node --import tsx --test apps/control/tests/account.browser.ts apps/control/test
 node --import tsx --test tests/dev/installed.mjs tests/distribution/notices.mjs tests/identity/smtp.mjs
 node scripts/check-registry-roundtrip.mjs
 node --import tsx --test tests/registry-roundtrip/chat.browser.mjs
+node --import tsx --test packages/sdk/test/browser.mjs tests/runtime/browser.ts tests/runtime/services.mjs
+npx --no-install playwright test examples/*/browser.spec.mjs --workers=1
 ./ops/test-config
 ./ops/test-recovery
+./ops/test-install
 ```
 
 ## Evidence and failures

@@ -26,9 +26,12 @@ listening. Forward public traffic to Node only. Preserve the canonical Host
 including its port and terminate public TLS at the proxy. Forwarded headers
 never select the public origin. Only GET and HEAD on `/healthz` accept an
 internal Host. Expect 200 when a database query and PostgREST readiness both
-succeed, otherwise 503 or a connection failure during startup. Restart the
-service if the child exits. SIGTERM stops accepting requests, drains HTTP
-for up to ten seconds, then stops PostgREST and closes the pool.
+succeed, otherwise 503 or a connection failure during startup. Once started,
+the server replaces a PostgREST child that exits, and `/healthz` returns 503
+until the new one is ready. Compose does not restart an unhealthy container,
+so monitor `/healthz` and restart the service if the 503 lasts. SIGTERM stops
+accepting requests, drains HTTP for up to ten seconds, then stops PostgREST
+and closes the pool. Allow at least 15 seconds before SIGKILL.
 
 Do not log sensitive paths, headers or bodies at proxies. In particular,
 `/_milk/` URLs carry short-lived asset capabilities. Only these assets and
@@ -53,6 +56,18 @@ npm ci
 npm run check
 npm run build
 node --test scripts/smoke.mjs
+```
+
+To run the same test against a built image on Linux, copy its `dist/` first.
+The container shares the host network and must exit cleanly on SIGTERM.
+
+```sh
+docker build -t milk:local .
+rm -rf dist
+container=$(docker create milk:local)
+docker cp "$container:/milk/dist" dist
+docker rm "$container"
+MILK_IMAGE=milk:local node --test scripts/smoke.mjs
 ```
 
 The test takes no deployment URL. It creates a temporary local PostgreSQL
