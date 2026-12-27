@@ -1,0 +1,57 @@
+# Code et licences
+
+Le code original de Milk est sous [licence MIT](../LICENSE), © 2026 Milk contributors, y compris les [blocs du registre et leur utilitaire](../examples/registry/LICENSE). Les dépendances, icônes et outils conservent leurs licences et notices propres.
+
+## Reproduire l’inventaire npm
+
+À la racine, avec Node.js 22.x dès 22.22 ou 24.x et npm, choisissez un fichier de sortie hors du dépôt.
+
+```sh
+npm ci
+node scripts/licenses.mjs > ../milk-licenses.json
+node --test scripts/licenses.test.mjs
+```
+
+Le [générateur](../scripts/licenses.mjs) lit le [verrou npm](../package-lock.json) sans interroger le registre. Le tableau JSON est trié par chemin d’installation. Il conserve les versions imbriquées et les variantes facultatives des autres plateformes. Chaque objet JSON donne le nom, la version, la source npm et la licence déclarée. `missingLicense` signale une licence absente, `UNLICENSED` ou une référence à un fichier à examiner. Le processus sort alors avec le code 1.
+
+- `devOnly`, `optional` et `devOptional` reprennent les indicateurs npm. L’[image](../Dockerfile) installe les dépendances de production avec `npm ci --omit=dev`.
+- `bundledIn` identifie les modules qui contribuent au code de la CLI téléchargeable, du portail ou du SDK via des compilations en mémoire avec esbuild et Vite. Une liste vide reste compatible avec une dépendance externe du serveur.
+- Le rapport couvre les paquets npm. Les composants système, les dépendances internes des images de base et les outils facultatifs ont leurs propres inventaires. Conservez les fichiers de licence et d’attribution des distributions concernées.
+
+## Dépendances directes et code livré
+
+Les sources sont indiquées par dépôt GitHub. Les versions exactes figurent dans le rapport. Le SDK navigateur fonctionne sans bibliothèque npm embarquée.
+
+| Composant | Auteur ou projet · source | Licence | Usage |
+| --- | --- | --- | --- |
+| Hono, @hono/node-server | Yusuke Wada · `honojs/hono`, `honojs/node-server` | MIT | Serveur HTTP |
+| Better Auth | Bereket Engida · `better-auth/better-auth` | MIT | Comptes et sessions |
+| pg | Brian Carlson · `brianc/node-postgres` | MIT | Serveur, PostgreSQL |
+| jose | Filip Skokan · `panva/jose` | MIT | Serveur, jetons et chiffrement |
+| Ajv | Evgeny Poberezkin · `ajv-validator/ajv` | MIT | Serveur, validation des connecteurs |
+| Undici | Matteo Collina et contributeurs · `nodejs/undici` | MIT | Serveur, appels HTTP |
+| Commander | TJ Holowaychuk · `tj/commander.js` | MIT | CLI |
+| tar | Isaac Z. Schlueter · `isaacs/node-tar` | BlueOak-1.0.0 | Création de l’archive CLI et extraction de l’environnement local si fourni |
+| yaml | Eemeli Aro · `eemeli/yaml` | ISC | Serveur, CLI, portail |
+| Zod | Colin McDonnell · `colinhacks/zod` | MIT | Serveur, CLI, portail |
+| React, React DOM, Scheduler | Meta et contributeurs · `facebook/react` | MIT | Portail, Scheduler transitif |
+| lucide-react | Lucide · `lucide-icons/lucide`, Cole Bemis · `feathericons/feather` | ISC, MIT pour les icônes dérivées de Feather | Portail, voir les deux notices de lucide-react |
+
+## Infrastructure et outillage
+
+| Composant | Auteur ou projet · source | Licence principale | Périmètre |
+| --- | --- | --- | --- |
+| Node.js | Contributeurs Node.js · `nodejs/node` | MIT | CLI, serveur et compilation, image Node 24 |
+| npm | npm et contributeurs · `npm/cli` | Artistic-2.0 | Installation et scripts |
+| PostgreSQL 18 | PostgreSQL Global Development Group · `postgres/postgres` | PostgreSQL | Base séparée |
+| PostgREST v18.0 | Contributeurs PostgREST · `PostgREST/postgrest` | MIT | Binaire privé dans l’image Milk |
+| Moby, Docker CLI, Compose v2 | Projets Moby et Docker · `moby/moby`, `docker/cli`, `docker/compose` | Apache-2.0 | Hébergement par [Compose](../compose.yaml) |
+| Caddy 2 | Matthew Holt et contributeurs · `caddyserver/caddy` | Apache-2.0 | Profil HTTPS facultatif |
+| shadcn | shadcn · `shadcn-ui/ui` | MIT | Copie facultative de blocs |
+| esbuild | Evan Wallace · `evanw/esbuild` | MIT | Compilation |
+| Vite, @vitejs/plugin-react | Équipe Vite · `vitejs/vite`, `vitejs/vite-plugin-react` | MIT | Compilation du portail |
+| TypeScript | Microsoft · `microsoft/TypeScript` | Apache-2.0 | Vérification des types |
+| @types/node, pg, react et react-dom | DefinitelyTyped · `DefinitelyTyped/DefinitelyTyped` | MIT | Déclarations de types |
+| bun-types | Bun · `oven-sh/bun` | MIT | Déclaration SQLite |
+| tsx | Hiroki Osame · `privatenumber/tsx` | MIT | Tests TypeScript |
+| Playwright et @playwright/test | Microsoft · `microsoft/playwright` | Apache-2.0 | Tests navigateur |

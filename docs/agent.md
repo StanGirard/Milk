@@ -1,0 +1,23 @@
+# Confier une modification à un agent local
+
+Ouvrez le dossier contenant `milk.yaml` avec votre outil habituel. Pour reprendre une application publiée, utilisez les commandes de **Studio → Code** dans un dossier neuf. Inspectez les sources avant de les exécuter. La [connexion CLI](quickstart.md#créer-un-projet) se fait dans votre terminal. Gardez jetons et données privées hors de la conversation.
+
+## Exemple à donner à l’agent
+
+> Dans cette application Milk, ajoute un filtre « Cette semaine » aux échéances. Garde le style existant, le schéma et les droits. Vérifie les dates limites et la liste vide sur téléphone et ordinateur avec des données fictives. Reconstruis le site si nécessaire. Montre-moi les changements et la liste de fichiers de `milk deploy --dry-run --json`. Arrête-toi avant tout envoi.
+
+L’agent travaille sur les fichiers locaux. Milk conserve les sources sélectionnées à chaque publication. Un autre éditeur peut donc reprendre le travail avec son propre outil. Pour proposer une version, suivez le [parcours de révision](quickstart.md#reprendre-et-réviser).
+
+## Option pour les agents compatibles
+
+Le [guide portable milk](../skills/milk/SKILL.md) tient dans un fichier. Si votre agent lit `.agents/skills/` dans le projet, vous pouvez le copier depuis la racine du dépôt Milk. Remplacez le chemin par celui d’un projet existant. La copie s’arrête si le dossier `milk` existe déjà.
+
+```sh
+projet=/chemin/vers/le-projet
+test -d "$projet" &&
+  mkdir -p "$projet/.agents/skills" &&
+  mkdir "$projet/.agents/skills/milk" &&
+  cp skills/milk/SKILL.md "$projet/.agents/skills/milk/"
+```
+
+> $milk Ajoute une vue compacte à ce journal. Teste-la sur téléphone et prépare la liste des fichiers à publier sans rien envoyer.
