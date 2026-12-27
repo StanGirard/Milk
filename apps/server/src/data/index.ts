@@ -1,8 +1,7 @@
 import type { Pool } from "pg";
-import { parse } from "yaml";
 import type { DbQuery } from "../../../../packages/core/src/index.js";
 import { launch, safe } from "./postgrest.js";
-import { DataError, definition, extendsSchema, requestFor } from "./validation.js";
+import { DataError, definition, extendsSchema, requestFor, revisionSchema } from "./validation.js";
 
 export { provisionDatabase } from "./provision.js";
 export { DataError } from "./validation.js";
@@ -41,7 +40,7 @@ async function resolveScope(pool: Pool, request: DataRequest) {
     )`, [appId, environment, revisionId, actorId]);
   const scope = rows[0];
   if (!scope?.file) throw new DataError(404, "NO_DATABASE", "Database not available");
-  const schema = definition(parse(Buffer.from(scope.file, "base64").toString("utf8"), { maxAliasCount: 0 }));
+  const schema = revisionSchema(scope.file);
   extendsSchema(schema, definition(scope.definition));
   return { actorId, schema, role: scope.role_name, profile: scope.schema_name };
 }

@@ -75,10 +75,14 @@ ignores seed rows. Promotions use the production environment. Call the
 same provisioner on rollback with the previously activated revision ID
 and its exact historical schema to reset grants. Do this in the activation
 transaction, before or after appending the activation record.
-The production definition records all installed tables and columns. New
-revisions must preserve these names, types and visibility. Rollback keeps
-the physical data, restricts grants and projects only the active fields,
-including for wildcard reads and mutation results.
+The production definition records every installed table and column.
+New previews and promotions must preserve the active revision's tables
+and columns. After rollback they can omit fields added in a later release.
+A preview gets just its declared schema. Promotion retains the union of
+installed and declared fields in production. Reusing a hidden name with
+a different column type or table visibility returns 409. Grants and
+projections follow the active revision, including for wildcard reads and
+mutation results.
 
 The publisher transaction sends config and schema notifications on commit.
 The private configuration function exposes only generated data schema names
@@ -102,6 +106,27 @@ changing their attribution. Select supports comma-separated fields or
 `*`. Update and delete require equality filters. Values and filters must
 match the schema. SQL expressions, system columns and PostgREST control
 parameters are unavailable to apps.
+
+## Query limits
+
+Runtime and Studio use the same limits. The port's 10 MiB JSON input
+budget still applies. The data service also enforces these limits and
+reports a status of 413 with the indicated error code.
+
+| Limit | Error code | Behavior |
+| --- | --- | --- |
+| 8,192 bytes | `QUERY_TOO_LARGE` | Applies to the supplied column list and the complete encoded REST path and query string. Includes the expanded projection, all equality filters and bulk column names. Rejected before the request is sent. |
+| 1,000 rows | `TOO_MANY_ROWS` | Per select, insert batch, update or delete. No partial result or partial mutation on row overflow. |
+| 10 MiB | `DATA_TOO_LARGE` | Maximum PostgREST response body in bytes before JSON parsing, plus the compact UTF-8 port limit on returned rows. |
+
+Percent encoding can expand text and JSON filters. For large values, use
+an equality filter on the generated ID. Narrow the projection or filters
+when a result is too large. PostgREST can return one extra row to detect
+select overflow. Insert batch size is checked before sending, and strict
+`max-affected` rejects oversized updates and deletes transactionally.
+The server cancels oversized response streams. A write can already have
+committed when its response exceeds the byte budget. Check the affected
+rows before retrying.
 
 ## SDK row and write types
 

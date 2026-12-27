@@ -7,13 +7,38 @@ import { escapeIdentifier, type Pool } from "pg";
 import { SignJWT } from "jose";
 import { isPortJson } from "../../../../packages/core/src/records.js";
 import { MetadataStore } from "../base/index.js";
-import { DataError, invalid, type requestFor } from "./validation.js";
+import { DataError, invalid, maxRows, tooManyRows, type requestFor } from "./validation.js";
 
 const host = "127.0.0.1";
 const login = "milk_authenticator";
 
 function unavailable() {
   return new DataError(503, "DATA_UNAVAILABLE", "Database service unavailable");
+}
+
+const maxResultBytes = 10 * 1024 * 1024;
+
+// Bound error bodies as well as row arrays, even without a Content-Length.
+export async function readResult(response: Response) {
+  const reader = response.body?.getReader();
+  if (!reader) throw unavailable();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxResultBytes) {
+        await reader.cancel();
+        throw new DataError(413, "DATA_TOO_LARGE", "Database response exceeds 10 MiB");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return JSON.parse(Buffer.concat(chunks, size).toString("utf8"));
 }
 
 async function configure(pool: Pool, password: string) {
@@ -123,6 +148,8 @@ export async function launch(pool: Pool, databaseUrl: string, bin: string, insta
       PGRST_ADMIN_SERVER_HOST: host,
       PGRST_ADMIN_SERVER_PORT: admin,
       PGRST_DB_URI: uri.href,
+      // One sentinel row makes overflow distinguishable from an exact fit.
+      PGRST_DB_MAX_ROWS: String(maxRows + 1),
       PGRST_JWT_SECRET: jwtSecret,
       PGRST_DB_PRE_CONFIG: "milk_rest.configure",
       PGRST_DB_SCHEMAS: "milk_empty",
@@ -172,6 +199,9 @@ export async function launch(pool: Pool, databaseUrl: string, bin: string, insta
     await delay(250);
   }
   async function execute(profile: string, role: string, actor: string, request: ReturnType<typeof requestFor>) {
+    const prefer = request.method === "PATCH" || request.method === "DELETE"
+      ? `return=representation,handling=strict,max-affected=${maxRows}`
+      : "return=representation";
     const token = await new SignJWT({ role }).setProtectedHeader({ alg: "HS256" })
       .setSubject(actor).setIssuedAt().setExpirationTime("30s").sign(key);
     for (let attempt = 0; attempt < 10 && !closed; attempt++) {
@@ -180,11 +210,13 @@ export async function launch(pool: Pool, databaseUrl: string, bin: string, insta
         signal: AbortSignal.timeout(10_000),
         headers: {
           Authorization: "Bearer " + token, "Content-Type": "application/json",
-          "Accept-Profile": profile, "Content-Profile": profile, Prefer: "return=representation",
+          "Accept-Profile": profile, "Content-Profile": profile, Prefer: prefer,
         },
       });
-      const result = await response.json();
+      const result = await readResult(response);
+      if (result?.code === "PGRST124") tooManyRows();
       if (response.ok && Array.isArray(result)) {
+        if (result.length > maxRows) tooManyRows();
         if (!isPortJson(result)) throw new DataError(413, "DATA_TOO_LARGE", "Database result exceeds port limits");
         return result as Record<string, unknown>[];
       }

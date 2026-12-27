@@ -1,3 +1,4 @@
+import { parse } from "yaml";
 import {
   DatabaseSchemaSchema, DbQuerySchema, SeedSchema,
   type DatabaseSchema, type DbQuery,
@@ -35,6 +36,10 @@ export function definition(value: unknown) {
   return parsed.data;
 }
 
+export function revisionSchema(file: string) {
+  return definition(parse(Buffer.from(file, "base64").toString("utf8"), { maxAliasCount: 0, logLevel: "error" }));
+}
+
 export function extendsSchema(previous: DatabaseSchema, next: DatabaseSchema) {
   for (const [name, table] of Object.entries(previous.tables)) {
     const target = next.tables[name];
@@ -66,6 +71,19 @@ export function validateSeed(schema: DatabaseSchema, value: unknown) {
   return parsed.data;
 }
 
+export const maxRows = 1000;
+const maxTargetBytes = 8192;
+
+export function tooManyRows(): never {
+  throw new DataError(413, "TOO_MANY_ROWS", "Database query exceeds 1000 rows");
+}
+
+function checkTarget(value: string) {
+  if (Buffer.byteLength(value) > maxTargetBytes) {
+    throw new DataError(413, "QUERY_TOO_LARGE", "Encoded database query exceeds 8192 bytes");
+  }
+}
+
 const methods = { select: "GET", insert: "POST", delete: "DELETE", update: "PATCH" };
 
 export function requestFor(schema: DatabaseSchema, input: DbQuery) {
@@ -76,6 +94,7 @@ export function requestFor(schema: DatabaseSchema, input: DbQuery) {
   const target = schema.tables[table];
   const readable = { ...generated, ...target.columns };
   // Never pass a wildcard to the server. A later release may have added fields.
+  if (columns) checkTarget(columns);
   const fields = columns === undefined || columns.trim() === "*"
     ? Object.keys(readable) : columns.split(",").map(key => key.trim());
   if (fields.some(key => !Object.hasOwn(readable, key))) invalid();
@@ -85,13 +104,18 @@ export function requestFor(schema: DatabaseSchema, input: DbQuery) {
   for (const { column, value } of filters) {
     validateValue(readable, column, value);
     const literal = target.columns[column] === "json" ? JSON.stringify(value) : String(value);
+    // Bound before percent encoding and stop accumulating as soon as the
+    // combined target exceeds the budget (including multibyte values).
+    checkTarget(literal);
     params.append(column, value === null ? "is.null" : "eq." + literal);
+    checkTarget(params.toString());
   }
 
   if (action === "insert" || action === "update") {
     if (!values || (action === "update" && Array.isArray(values))) invalid();
     const rows = Array.isArray(values) ? values : [values];
     if (!rows.length) invalid();
+    if (rows.length > maxRows) tooManyRows();
     for (const row of rows) validateRow(target, row);
     // Specify bulk columns explicitly so sparse rows work without expanding
     // the payload to a potentially huge dense matrix in memory.
@@ -99,5 +123,7 @@ export function requestFor(schema: DatabaseSchema, input: DbQuery) {
       params.set("columns", [...new Set(rows.flatMap(row => Object.keys(row)))].join(","));
     }
   } else if (values !== undefined) invalid();
-  return { path: "/" + table + "?" + params, method: methods[action], body: JSON.stringify(values) };
+  const path = "/" + table + "?" + params;
+  checkTarget(path);
+  return { path, method: methods[action], body: JSON.stringify(values) };
 }

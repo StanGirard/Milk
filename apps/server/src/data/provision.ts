@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { escapeIdentifier as ident, type PoolClient } from "pg";
 import type { DatabaseSchema, Seed } from "../../../../packages/core/src/index.js";
 import type { ProvisionDatabase } from "../base/index.js";
-import { definition, extendsSchema, invalid, validateSeed } from "./validation.js";
+import { definition, extendsSchema, invalid, revisionSchema, validateSeed } from "./validation.js";
 
 const sqlType = { text: "text", boolean: "boolean", number: "double precision", json: "jsonb" };
 const subject = "(current_setting('request.jwt.claims', true)::jsonb ->> 'sub')";
@@ -77,6 +77,20 @@ async function seedPreview(client: PoolClient, namespace: string, seed: Seed, ac
   }
 }
 
+// A rollback hides later columns without dropping them. A new branch only
+// needs to extend the active revision, but it cannot redefine a hidden name.
+function mergeInstallation(physical: DatabaseSchema, next: DatabaseSchema) {
+  const merged = { tables: { ...physical.tables } };
+  for (const [name, table] of Object.entries(next.tables)) {
+    merged.tables[name] = {
+      visibility: table.visibility,
+      columns: { ...physical.tables[name]?.columns, ...table.columns },
+    };
+  }
+  extendsSchema(physical, merged);
+  return merged;
+}
+
 export const provisionDatabase: ProvisionDatabase = async (client, request) => {
   const { appId, environment, revisionId, actorId } = request;
   if (!actorId || !["production", "preview"].includes(environment)) invalid();
@@ -97,16 +111,25 @@ export const provisionDatabase: ProvisionDatabase = async (client, request) => {
   let installed = schema;
   if (live) {
     const physical = definition(live.definition);
-    const history = await client.query(`SELECT FROM milk.activations
-      WHERE app_id = $1 AND revision_id = $2
-        AND version < (SELECT max(version) FROM milk.activations WHERE app_id = $1)`,
-    [appId, revisionId]);
-    if (environment === "production" && history.rowCount) {
+    const { rows: [active] } = await client.query(`
+      SELECT r.manifest #> '{services,database}' IS NOT NULL AS enabled,
+        r.source ->> (r.manifest #>> '{services,database,schema}') AS file,
+        EXISTS (SELECT FROM milk.activations
+          WHERE app_id = $1 AND revision_id = $2
+            AND version < (SELECT max(version) FROM milk.activations WHERE app_id = $1)) AS historical
+      FROM milk.apps a JOIN milk.revisions r ON r.app_id = a.id AND r.id = a.revision_id
+      WHERE a.id = $1`, [appId, revisionId]);
+    if (environment === "production" && active.historical) {
       // Keep all physical columns through rollback, including their types.
       extendsSchema(schema, physical);
       installed = physical;
     } else {
-      extendsSchema(physical, schema);
+      if (active.enabled) {
+        if (!active.file) invalid();
+        extendsSchema(revisionSchema(active.file), schema);
+      }
+      const merged = mergeInstallation(physical, schema);
+      if (environment === "production") installed = merged;
     }
   }
   const target = existing ?? await createEnvironment(client);

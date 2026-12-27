@@ -133,6 +133,28 @@ test("private PostgREST with a CREATEROLE database owner", async t => {
     assert.equal((await query(select)).length, 1);
   });
 
+  await t.test("encoded filter bounds apply before select, update and delete", async () => {
+    const value = "a".repeat(8192 - "/notes?select=id&body=eq.".length);
+    const [row] = await query({ ...select, action: "insert", values: { body: value } });
+    const exact = { ...select, columns: "id", filters: [{ column: "body", value }] };
+    assert.deepEqual(await query(exact), [{ id: row.id }]);
+    const tooLarge = { status: 413, code: "QUERY_TOO_LARGE" };
+    for (const filter of [
+      { column: "body", value: value + "a" },
+      { column: "body", value: "é".repeat(1500) },
+      { column: "payload", value: { note: "x".repeat(100_000) } },
+    ]) {
+      const table = filter.column === "payload" ? "votes" : "notes";
+      const values: DbQuery["values"] = table === "votes" ? { ok: true } : { body: "changed" };
+      const request = { ...exact, table, filters: [filter] };
+      await assert.rejects(query(request), tooLarge);
+      await assert.rejects(query({ ...request, action: "update", values }), tooLarge);
+      await assert.rejects(query({ ...request, action: "delete" }), tooLarge);
+    }
+    await assert.rejects(query({ ...exact, filters: Array(2).fill({ column: "body", value: "x".repeat(4100) }) }), tooLarge);
+    assert.deepEqual(await query({ ...exact, action: "delete" }), [{ id: row.id }]);
+  });
+
   await t.test("app, disabled database, actor and preview isolation", async () => {
     assert.deepEqual(await api.query({ ...primary, appId: "b", revisionId: "two", query: select }), []);
     await assert.rejects(api.query({ ...primary, appId: "c", revisionId: "three", query: select }), { status: 404 });
@@ -164,13 +186,41 @@ test("private PostgREST with a CREATEROLE database owner", async t => {
     assert.equal((await query(select)).length, 1);
   });
 
-  async function checkRoles(connection: typeof config) {
+  const other = (input: DbQuery) => api.query({ ...primary, appId: "b", revisionId: "two", query: input });
+  await t.test("row limits reject overflow without partial reads or mutations", async () => {
+    const rows = Array.from({ length: 1000 }, () => ({ body: "batch" }));
+    const tooMany = { status: 413, code: "TOO_MANY_ROWS" };
+    await assert.rejects(other({ ...select, action: "insert", values: [...rows, rows[0]] }), tooMany);
+    await other({ ...select, action: "insert", values: rows });
+    assert.equal((await other(select)).length, 1000);
+    const [extra] = await other({ ...select, action: "insert", values: rows[0] });
+    const filters = [{ column: "body", value: "batch" }];
+    await assert.rejects(other(select), tooMany);
+    await assert.rejects(other({ ...select, action: "update", values: { body: "bad" }, filters }), tooMany);
+    await assert.rejects(other({ ...select, action: "delete", filters }), tooMany);
+    await other({ ...select, action: "delete", filters: [{ column: "id", value: extra.id }] });
+    assert.equal((await other({ ...select, action: "delete", filters })).length, 1000);
+    assert.deepEqual(await other(select), []);
+  });
+
+  await t.test("large results fail explicitly and narrow projections remain available", async () => {
+    const body = "é".repeat(512 * 1024);
+    for (let i = 0; i < 2; i++) {
+      await other({ ...select, action: "insert", columns: "id", values: Array(5).fill({ body, user: "large" }) });
+    }
+    const filters = [{ column: "user", value: "large" }];
+    await assert.rejects(other({ ...select, filters }), { status: 413, code: "DATA_TOO_LARGE" });
+    assert.equal((await other({ ...select, filters, columns: "id" })).length, 10);
+    await other({ ...select, action: "delete", filters, columns: "id" });
+  });
+
+  async function checkRoles(connection: typeof config, expected: number) {
     const login = new Client({ ...connection, user: "milk_authenticator" });
     await login.connect();
     try {
       const { rows } = await login.query(`SELECT rolname FROM pg_roles
         WHERE rolname LIKE 'milk_role_%' ORDER BY rolname`);
-      assert.equal(rows.length, 4);
+      assert.equal(rows.length, expected);
       const first = rows[0].rolname;
       const path = "milk_data_" + first.slice("milk_role_".length) + ".notes";
       await assert.rejects(login.query("SELECT * FROM " + path), { code: "42501" });
@@ -191,7 +241,7 @@ test("private PostgREST with a CREATEROLE database owner", async t => {
       await login.end();
     }
   }
-  await t.test("authenticator and tenant ACLs", () => checkRoles(config));
+  await t.test("authenticator and tenant ACLs", () => checkRoles(config, 4));
 
   const added = structuredClone(schema);
   added.tables.notes.columns.stage = "text";
@@ -256,6 +306,27 @@ test("private PostgREST with a CREATEROLE database owner", async t => {
     assert.deepEqual(tasks, [{ label: "new" }]);
   });
 
+  await t.test("rollback permits a fresh preview and promotion based on the active schema", async () => {
+    await publish("a", "one", "production");
+    const wrongType = structuredClone(schema);
+    wrongType.tables.notes.columns.stage = "boolean";
+    await assert.rejects(publish("a", "wrong", "preview", wrongType), { status: 409 });
+    const wrongVisibility = structuredClone(schema);
+    wrongVisibility.tables.tasks = { visibility: "personal", columns: { label: "text" } };
+    await assert.rejects(publish("a", "wrong", "preview", wrongVisibility), { status: 409 });
+
+    await publish("a", "fresh", "preview", schema);
+    const fresh = { ...primary, revisionId: "fresh", query: select };
+    const [row] = await api.query({ ...fresh, environment: "preview" });
+    assert.equal(row.body, "fixture");
+    assert.equal("stage" in row, false);
+    await publish("a", "fresh", "production", schema);
+    assert.equal((await api.query(fresh))[0].body, "mine");
+    await assert.rejects(api.query({ ...fresh, query: { ...select, columns: "stage" } }), { status: 400 });
+    await publish("a", "four", "production", added);
+    assert.equal((await api.query(newer))[0].stage, "later");
+  });
+
   await t.test("readiness overlap and failed candidate preserve the serving login", async () => {
     const secret = randomBytes(32).toString("hex");
     const serving = await restart(secret);
@@ -311,7 +382,7 @@ test("private PostgREST with a CREATEROLE database owner", async t => {
     assert.equal(await recovered.api.ready(), true);
     assert.equal((await recovered.api.query(newer))[0].stage, "later");
     assert.deepEqual(await recovered.api.query({ ...newer, actorId: "bob" }), []);
-    await checkRoles(recovered.config);
+    await checkRoles(recovered.config, 5);
     await recovered.api.close();
     await assert.rejects(startData({
       pool: recovered.owner, databaseUrl: recovered.databaseUrl, postgrestBin: "/missing/postgrest",
