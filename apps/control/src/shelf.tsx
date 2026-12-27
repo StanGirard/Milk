@@ -34,6 +34,14 @@ function Guide() {
         label="la consigne pour l’agent"
         value="Lis DESIGN.md. Crée dans web/ un carnet de notes en français avec des données fictives hors ligne. Ajoute web/milk-cover.png (960 × 600). Vérifie avec milk deploy --dry-run --json sans publier."
       />
+      <details>
+        <summary>Tester en local avec Docker Compose (facultatif)</summary>
+        <p>
+          Lancez <code>milk dev</code> et ouvrez l’URL affichée. Après chaque modification, relancez{" "}
+          <code>milk dev</code> pour synchroniser les fichiers, puis actualisez la page.{" "}
+          <code>milk stop</code> arrête les services et conserve vos données locales.
+        </p>
+      </details>
       <p>
         Vérifiez les fichiers, puis publiez depuis le dossier qui contient <code>milk.yaml</code>.
         Vous seul y aurez accès au départ.
