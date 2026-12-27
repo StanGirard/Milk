@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { bundleDev } from "../dev/build.mjs";
 import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -29,9 +31,16 @@ try {
     engines: { node: "^22.22.0 || ^24.0.0" },
     bin: { milk: "cli.mjs" },
   }));
+  const files = ["package/package.json", "package/cli.mjs", "package/sdk.js"];
+  // Standalone CLI-only builds have no portal to serve.
+  if (existsSync("dist/web/index.html")) {
+    await bundleDev(join(cwd, "context"));
+    await copyFile("dist/dev.tgz", join(dir, "dev.tgz"));
+    files.push("package/dev.tgz");
+  }
   await create({
     cwd, file: resolve("dist/milk-cli.tgz"), gzip: true, portable: true, noMtime: true,
-  }, ["package/package.json", "package/cli.mjs", "package/sdk.js"]);
+  }, files);
 } finally {
   await rm(cwd, { recursive: true, force: true });
 }
