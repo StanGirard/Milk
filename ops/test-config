@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+root=$(cd "$(dirname "$0")/.." && pwd)
+compose=(docker compose)
+if [[ -n ${COMPOSE_BIN-} ]]; then compose=("$COMPOSE_BIN"); fi
+tmp=$(mktemp -d)
+trap 'find "$tmp" -delete' EXIT
+cp "$root"/{compose.yaml,Caddyfile} "$tmp"
+cd "$tmp"
+reject() {
+  if "$@" >/dev/null 2>&1; then
+    echo "Unexpected success: $1" >&2
+    exit 1
+  fi
+}
+unset POSTGRES_PASSWORD MILK_DB_PASSWORD MILK_SECRET MILK_BOOTSTRAP_TOKEN PUBLIC_ORIGIN PORT
+reject "${compose[@]}" config --quiet
+reject "$root/ops/init" http://milk.example.org
+reject "$root/ops/init" https://milk.example.org/path
+reject "$root/ops/init" 'https://milk.example.org?x'
+"$root/ops/init"
+[[ $(stat -c %a .env) == 600 ]]
+reject "$root/ops/init"
+reject "$root/ops/invite"
+# Assert the interactive URL shape without writing the link to logs or disk.
+cp "$root/ops/invite" ./invite
+script -qec ./invite /dev/null | tr -d '\r' |
+  grep -Ex 'http://localhost:3000/join#token=[0-9a-f]{64}' >/dev/null
+chmod 0640 .env
+reject script -qec ./invite /dev/null
+chmod 0600 .env
+"${compose[@]}" config --quiet
+[[ $("${compose[@]}" config --services | sort) == $'milk\npostgres' ]]
+mv .env .env.local
+"$root/ops/init" https://milk.example.org
+"${compose[@]}" --profile https config --quiet
+[[ $("${compose[@]}" --profile https config --services | sort) == $'caddy\nmilk\npostgres' ]]
+PUBLIC_ORIGIN=https://milk.example.org PORT=3000 caddy adapt --config Caddyfile >/dev/null
+echo 'Config initialization, error cases and proxy profiles passed.'

@@ -9,7 +9,6 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./ops/init-db.sql:/docker-entrypoint-initdb.d/10-milk.sql:ro
-      - ./ops:/ops:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "milk"]
       interval: 5s

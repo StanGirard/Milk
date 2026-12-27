@@ -13,7 +13,7 @@ if [[ -e .env || -L .env ]]; then
   exit 1
 fi
 
-tmp=$(mktemp .milk-init.XXXXXXXX)
+tmp=$(mktemp .env.init.XXXXXXXX)
 trap 'unlink "$tmp"' EXIT
 {
   printf 'PUBLIC_ORIGIN=%s\nPORT=3000\nPOSTGREST_BIN=/usr/local/bin/postgrest\nMILK_DB_NAME=milk\n' "$origin"
