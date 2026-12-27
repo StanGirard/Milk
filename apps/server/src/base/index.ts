@@ -64,6 +64,12 @@ export class MetadataStore {
   }
 }
 
+// Early installations accepted unrestricted display names. Keep the
+// stored value intact until an administrator explicitly renames it.
+export function displayOrganizationName(value?: string) {
+  return OrganizationNameSchema.safeParse(value).data ?? "Mon organisation";
+}
+
 export async function migrate(pool: Pool): Promise<void> {
   const sql = await readFile("apps/server/migrations/001_metadata.sql", "utf8");
   await new MetadataStore(pool).transaction(async (client) => {
@@ -71,7 +77,7 @@ export async function migrate(pool: Pool): Promise<void> {
     await client.query("SET LOCAL search_path = pg_catalog");
     await client.query(sql);
     await client.query("SELECT set_config('milk.organization_name', $1, true)",
-      [OrganizationNameSchema.parse(process.env.MILK_ORGANIZATION_NAME?.trim() || "Mon organisation")]);
+      [displayOrganizationName(process.env.MILK_ORGANIZATION_NAME)]);
     await client.query(organizations);
   });
 }

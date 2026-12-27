@@ -4,7 +4,7 @@ import type { Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { sessionDatabase, sessionSettings } from "./session.js";
 import type { Pool, PoolClient } from "pg";
-import { MetadataStore } from "../base/index.js";
+import { displayOrganizationName, MetadataStore } from "../base/index.js";
 import {
   routes, type Actor, type Input, type WorkspaceMember,
 } from "../../../../packages/core/src/index.js";
@@ -149,7 +149,7 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
         "SELECT name FROM milk.organizations WHERE id = $1", [member.organizationId]);
       if (!rows.length) fail(403);
       return c.json({ user: actor(member), organization: {
-        id: member.organizationId, name: rows[0].name, isAdmin: member.isAdmin,
+        id: member.organizationId, name: displayOrganizationName(rows[0].name), isAdmin: member.isAdmin,
       } });
     });
     app.get(routes.me.path, async c => {

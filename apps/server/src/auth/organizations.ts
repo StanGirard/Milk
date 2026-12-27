@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
 import type { Pool, PoolClient } from "pg";
 import { routes, SlugSchema, type Actor, type Memberships, type Organization } from "../../../../packages/core/src/index.js";
-import { MetadataStore } from "../base/index.js";
+import { displayOrganizationName, MetadataStore } from "../base/index.js";
 import { selectedOrganization } from "./access.js";
 import { claimInvite, createOrganization } from "./credentials.js";
 import { attemptLimit, body, fail, param } from "./http.js";
@@ -14,7 +14,7 @@ async function list(db: Pool | PoolClient, user: string, current: string): Promi
      WHERE m.user_id = $1 AND NOT m.disabled ORDER BY m.created_at, o.id`, [user]);
   if (!rows.some(row => row.id === current)) fail(401);
   const memberships: Memberships = {
-    current, organizations: rows.map(({ id, name, isAdmin }) => ({ id, name, isAdmin })),
+    current, organizations: rows.map(({ id, name, isAdmin }) => ({ id, name: displayOrganizationName(name), isAdmin })),
   };
   if (rows[0].google) memberships.loginProvider = "google";
   return memberships;

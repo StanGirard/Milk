@@ -77,7 +77,7 @@ Never return stored token hashes or encrypted credentials.
 |apps|GET /apps|{}|{apps:AppSummary[]}|
 |audience|GET /apps/:slug/audience|{}|{organization:boolean}|
 |setAudience|PUT /apps/:slug/audience|{organization:boolean}|{organization:boolean}|
-|domains|GET /apps/:slug/domains|{}|{domains:Domain[],managed?:string,allowCustom?:false}|
+|domains|GET /apps/:slug/domains|{}|{domains:Domain[],managed?:string,allowCustom?:false,inactive?:string[]}|
 |addDomain|POST /apps/:slug/domains|{host}|Domain|
 |verifyDomain|POST /apps/:slug/domains/verify|{host}|Domain|
 |removeDomain|DELETE /apps/:slug/domains|{host}|Ok|

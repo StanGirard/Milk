@@ -26,8 +26,9 @@ test("owner session, org isolation, global collision, proof rotation and host ga
   let txt = "";
   let cname = target;
   let duringLookup = async () => {};
-  const app = compose({
-    publicOrigin, secret: random(), bootstrapToken, crispyUrl: undefined,
+  const secret = random();
+  const instance = () => compose({
+    publicOrigin, secret, bootstrapToken, crispyUrl: undefined,
     databaseUrl: "", port: 443, postgrestBin: "",
   }, pool, {
     async ready() { return true; }, async close() {}, async query() { assert.fail(); },
@@ -39,6 +40,7 @@ test("owner session, org isolation, global collision, proof rotation and host ga
     },
     async resolveCname() { return [cname]; },
   });
+  let app = instance();
   async function api(path: string, cookie: string, input?: object, status = 200, method = input ? "POST" : "GET") {
     const res = await app.request(publicOrigin + path, {
       method, headers: { host, origin: publicOrigin, cookie, "content-type": "application/json" },
@@ -153,6 +155,12 @@ test("owner session, org isolation, global collision, proof rotation and host ga
   assert.equal(reclaimed.verified, false);
   assert.deepEqual((await api(domains, owner)).json, { domains: [], managed });
   assert.equal((await api(other + "/verify", member, body)).json.verified, false);
+  delete process.env.MILK_DOMAIN_TARGET;
+  app = instance();
+  const onlyManaged = { domains: [], managed: "other." + host, allowCustom: false };
+  assert.deepEqual((await api(other, member)).json, { ...onlyManaged, inactive: [alias] });
+  await api(domains, owner, body, 404, "DELETE");
+  await api(other, member, body, 503);
   await api(other, member, body, 200, "DELETE");
-  assert.deepEqual((await api(other, member)).json, { domains: [], managed: "other." + host });
+  assert.deepEqual((await api(other, member)).json, onlyManaged);
 });

@@ -106,7 +106,9 @@ async function fixture(t, mobile = false) {
       case "PUT /api/apps/signal/audience":
         state.audience = body.organization;
         return { organization: state.audience };
-      case "GET /api/apps/signal/domains": return { domains: state.domains };
+      case "GET /api/apps/signal/domains": return state.managedOnly
+        ? { domains: [], inactive: state.domains.map(row => row.host), managed: "signal.milk.example.test", allowCustom: false }
+        : { domains: state.domains };
       case "POST /api/apps/signal/domains":
         if (body.host !== "signal.example.test") return 400;
         state.domains.push({ host: body.host, verified: false, challenge: "milk-example",
@@ -204,6 +206,21 @@ test("password recovery and invitation revocation on a narrow phone", async t =>
   await field.fill(state.password);
   await click("Enregistrer mon mot de passe");
   await expect(page.getByRole("alert")).toContainText("expiré");
+});
+
+test("an owner can release an inactive alias when only managed addresses are enabled", async t => {
+  const { page, state, click, button } = await fixture(t, true);
+  state.managedOnly = true;
+  state.domains.push({ host: "signal.example.test" });
+  await page.goto("/studio/signal");
+  await click("Domaines");
+  await expect(page.getByText("signal.example.test", { exact: true })).toBeVisible();
+  await expect(button("Ajouter")).toHaveCount(0);
+  await expect(button("Vérifier le DNS")).toHaveCount(0);
+  await click("Supprimer");
+  await page.getByRole("dialog").getByRole("button", { name: "Supprimer" }).tap();
+  await expect(page.getByText(/réservation est inactive/)).toHaveCount(0);
+  await expect(button("Copier l’adresse Milk")).toBeVisible();
 });
 
 test("a direct signup URL opens the organization form", async t => {

@@ -18,7 +18,9 @@ same way, including an unknown one. Only the canonical portal authorizes
 the user and loads the app.
 
 Set `MILK_DOMAIN_TARGET` as well to allow additional customer-owned hostnames.
-Leaving it empty limits the instance to managed app addresses.
+Leaving it empty limits the instance to managed app addresses. Existing
+custom reservations that no longer have a route appear as inactive.
+Owners can still delete them in Studio to release the hostnames.
 
 ## Connect a subdomain
 

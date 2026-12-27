@@ -51,6 +51,7 @@ test("v1 upgrade preserves records, legacy inserts and organization-specific key
     INSERT INTO milk.user_connections VALUES ('u','legacy','another');
     INSERT INTO milk.app_domains(host,app_id,challenge) VALUES ('app.example.org','a','proof');
   `);
+  setting(t, "MILK_ORGANIZATION_NAME", "x".repeat(130));
   await migrate(pool);
   for (const table of ["workspace_members","invites","cli_tokens","apps","connectors","user_connections"]) {
     const rows = await pool.query(`SELECT 1 FROM milk.${table} WHERE organization_id='default'`);
@@ -136,6 +137,13 @@ test("session switches isolate roles, invitations, administration and deployment
   const { session: alice, data } = await bootstrap();
   const id = data.user.id;
   const orgs = "/api/organizations";
+  const legacy = "Previously accepted\n" + "x".repeat(130);
+  await pool.query("UPDATE milk.organizations SET name=$1 WHERE id='default'", [legacy]);
+  await migrate(pool);
+  assert.equal((await call(orgs, alice)).data.organizations[0].name, "Mon organisation");
+  assert.equal((await call("/api/context", alice)).data.organization.name, "Mon organisation");
+  assert.equal((await pool.query("SELECT name FROM milk.organizations WHERE id='default'")).rows[0].name, legacy);
+  await call(orgs + "/default", alice, { name: "Team" }, 200, "PATCH");
   const current = async (session: Headers) => (await call(orgs, session)).data.current;
   const mint = async (session: Headers) => (await call("/api/tokens", session, { name: "Build" })).data;
   const bearer = (token: string) => ({ authorization: "Bearer " + token });

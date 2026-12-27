@@ -167,6 +167,7 @@ export const routes = {
   setAudience: route("PUT", "/api/apps/:slug/audience", AudienceSchema, AudienceSchema),
   domains: route("GET", "/api/apps/:slug/domains", empty, z.strictObject({
     domains: z.array(domain), managed: name.optional(), allowCustom: z.literal(false).optional(),
+    inactive: z.array(name).optional(),
   })),
   addDomain: route("POST", "/api/apps/:slug/domains", host, domain),
   verifyDomain: route("POST", "/api/apps/:slug/domains/verify", host, domain),

@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { routes } from "../../../../packages/core/src/index.js";
 import { digest } from "../auth/credentials.js";
 import { attemptLimit, body, fail } from "../auth/http.js";
-import { MetadataStore } from "../base/index.js";
+import { displayOrganizationName, MetadataStore } from "../base/index.js";
 import type { IdentityOptions } from "./index.js";
 import { delivery } from "./delivery.js";
 
@@ -59,7 +59,7 @@ export function registerMail(app: Hono, { pool, publicOrigin, requireAdmin }: Id
       if (!claimed.rowCount) return;
       limitRecipient(email);
       const link = publicOrigin + "/join#token=" + encodeURIComponent(token);
-      await send({ to: email, id, ...message(rows[0].name, link) });
+      await send({ to: email, id, ...message(displayOrganizationName(rows[0].name), link) });
     }).catch(error => {
       if (error instanceof HTTPException) throw error;
       fail(503);

@@ -11,7 +11,7 @@ const hostname = z.string().max(247).regex(
   /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}(?:[a-z]{2,63}|xn--[a-z0-9-]+)$/i,
 );
 const domain = routes.addDomain.output.extend({ host: hostname });
-const list = routes.domains.output.extend({ domains: z.array(domain) });
+const list = routes.domains.output.extend({ domains: z.array(domain), inactive: z.array(hostname).optional() });
 type Domain = z.infer<typeof domain>;
 
 function Records({ host, target, challenge }: Domain) {
@@ -34,7 +34,24 @@ function Records({ host, target, challenge }: Domain) {
   );
 }
 
-function Alias({ item, path, refresh }: { item: Domain; path: string; refresh: (message: string) => void }) {
+interface DomainActions {
+  path: string;
+  refresh: (message: string) => void;
+}
+
+function RemoveAlias({ host, path, refresh }: DomainActions & { host: string }) {
+  return (
+    <Confirm label="Supprimer" danger title="Supprimer le domaine ?" action={async () => {
+      const result = await request(path, "DELETE", { host });
+      if (result.ok !== true) throw new Error();
+      refresh(`Domaine ${host} supprimé. Pensez à retirer les enregistrements DNS.`);
+    }}>
+      <p>La réservation de {host} sera libérée. L’adresse Milk restera accessible.</p>
+    </Confirm>
+  );
+}
+
+function Alias({ item, path, refresh }: DomainActions & { item: Domain }) {
   const { host, verified } = item;
   const { run, error, pending } = useAction();
   const [waiting, setWaiting] = useState(false);
@@ -53,18 +70,7 @@ function Alias({ item, path, refresh }: { item: Domain; path: string; refresh: (
       <Failure error={error} />
       {waiting && !error && <p role="status">Enregistrements introuvables. Vérifiez les valeurs DNS puis réessayez plus tard.</p>}
       <div className="actions">
-        {!pending && <Confirm
-          label="Supprimer"
-          danger
-          title="Supprimer le domaine ?"
-          action={async () => {
-            const result = await request(path, "DELETE", { host });
-            if (result.ok !== true) throw new Error();
-            refresh(`Domaine ${host} supprimé. Pensez à retirer les enregistrements DNS.`);
-          }}
-        >
-          <p>La redirection depuis {host} sera désactivée. L’adresse Milk restera accessible.</p>
-        </Confirm>}
+        {!pending && <RemoveAlias host={host} path={path} refresh={refresh} />}
         {!verified && (
           <button className="button primary" disabled={pending} onClick={() => run(async () => {
             const result = domain.parse(await request(path + "/verify", "POST", { host }));
@@ -126,8 +132,15 @@ export function Domains({ slug }: { slug: string }) {
           </form>}
           <Failure error={add.error} />
           {notice && <small role="status">{notice}</small>}
-          {data.allowCustom !== false && !data.domains.length &&
+          {data.allowCustom !== false && !data.domains.length && !data.inactive?.length &&
             <div className="sheet">Aucun domaine personnalisé pour cette application.</div>}
+          {data.inactive?.map(host => (
+            <article key={host} className="sheet">
+              <strong>{host}</strong>
+              <p>Cette réservation est inactive avec la configuration actuelle de Milk.</p>
+              <RemoveAlias host={host} path={path} refresh={refresh} />
+            </article>
+          ))}
           {data.domains.map((item) => <Alias key={item.host} item={item} path={path} refresh={refresh} />)}
         </div>
       )}

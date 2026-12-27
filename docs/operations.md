@@ -67,6 +67,8 @@ origin. The local HTTP setup uses `http://localhost:3000`.
 Set these in the private Compose environment or on the Milk service and
 recreate Milk after changes. Keep provider secrets out of the frontend.
 The public `GET /api/options` reports four configuration flags only.
+Older, invalid organization names display as `Mon organisation` until
+an administrator renames them. Startup preserves the stored names.
 
 | Setting | Purpose |
 | --- | --- |

@@ -36,7 +36,7 @@ export function registerDomains(app: Hono, {
     if (!target && !appDomain) fail(503);
     const slug = SlugSchema.safeParse(c.req.param("slug"));
     if (!slug.success) fail(400);
-    const organization = c.get("milkOrganizationId") ?? "default";
+    const organization = c.get("milkOrganizationId") ?? fail(403);
     const { rows } = await pool.query<{ id: string; owner_id: string }>(
       "SELECT id, owner_id FROM milk.apps WHERE slug = $1 AND organization_id = $2",
       [slug.data, organization],
@@ -55,12 +55,23 @@ export function registerDomains(app: Hono, {
   app.get(route, async c => {
     const { appId, slug } = await owner(c);
     const managed = appDomain && slug + "." + appDomain;
-    if (!target) return c.json({ domains: [], managed, allowCustom: false });
     const { rows } = await pool.query<RecordRow>(
       "SELECT host, challenge, verified_at IS NOT NULL AS verified FROM milk.app_domains WHERE app_id = $1 ORDER BY host",
       [appId],
     );
-    return c.json({ domains: rows.map(row => ({ ...row, target: cname(row.host) })), managed });
+    // A changed target, reserved host or managed-only configuration
+    // must not prevent an owner from releasing an earlier reservation.
+    const domains = [];
+    const inactive = [];
+    for (const row of rows) {
+      const destination = candidate(row.host) && cname(row.host);
+      if (destination) domains.push({ ...row, target: destination });
+      else inactive.push(row.host);
+    }
+    return c.json({
+      domains, managed, allowCustom: target ? undefined : false,
+      inactive: inactive.length ? inactive : undefined,
+    });
   });
 
   app.post(route, async c => {
@@ -80,7 +91,8 @@ export function registerDomains(app: Hono, {
   });
 
   app.delete(route, async c => {
-    const { appId, host } = await change(c);
+    const { appId } = await owner(c);
+    const host = hostname((await body(c, routes.removeDomain.input)).host, true) ?? fail(400);
     const result = await pool.query("DELETE FROM milk.app_domains WHERE host = $1 AND app_id = $2", [host, appId]);
     if (!result.rowCount) fail(404);
     return c.json({ ok: true });
