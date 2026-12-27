@@ -17,11 +17,21 @@ try {
     const find = selector => page.locator(selector)
     const wait = (selector, text) => find(selector).filter({ hasText: text }).first().waitFor()
     const fail = value => find("#failure").setChecked(value)
+    const install = name => "npx shadcn@4.24.1 add @milk/" + name
+    async function copy(id, expected) {
+      assert.equal(await find("#" + id).textContent(), expected)
+      await find("#" + id + " + button").click()
+      await wait("#copy-status", "Commande copiée.")
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected)
+    }
+
     async function show(name) {
       const link = find('.menu a[href="#' + name + '"]')
       if (width < 500) await link.tap()
       else await link.click()
       await find("#demo-" + name).waitFor()
+      assert.equal(await find("#install").textContent(), install(name))
+      assert.equal(await find("#copy-status").textContent(), "")
       if (name === "data-table") await find("tbody tr").first().waitFor()
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
       if (process.argv[2]) {
@@ -29,8 +39,18 @@ try {
       }
     }
 
-    await page.goto(url)
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
+    await page.goto(url + "?demo=1#dashboard")
     await show("dashboard")
+    await copy("install", install("dashboard"))
+    await find("summary").click()
+    const setup = "npx shadcn@4.24.1 registry add '@milk=" + new URL(url).origin + "/r/{name}.json'"
+    await copy("setup", setup)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    if (process.argv[2]) {
+      await page.screenshot({ path: join(process.argv[2], width + "-setup.png"), fullPage: true })
+    }
+    await find("summary").click()
     assert.equal(await find("figure button").count(), 14)
     assert.ok(await find("figure [aria-current]").evaluate(node =>
       node.getBoundingClientRect().right <= node.parentElement.getBoundingClientRect().right))
@@ -117,8 +137,17 @@ try {
     await show("brief")
     await find("#urgent").check()
     assert.equal(await find("#view li").count(), 2)
+    await copy("install", install("brief"))
     await find("#board").click()
+    await copy("install", install("triage"))
     assert.equal(await find("#view article").count(), 2)
+    await find("#review").click()
+    assert.equal(await find("#install").textContent(), install("brief"))
+    await page.context().clearPermissions()
+    await page.context().grantPermissions([])
+    await find("#install + button").click()
+    await wait("#copy-status", "Copiez le texte sélectionné")
+    assert.equal(await page.evaluate(() => window.getSelection().toString()), install("brief"))
     assert.deepEqual(errors, [])
     console.log(width, "gallery checks passed")
     await page.close()

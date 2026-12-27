@@ -37,7 +37,11 @@ python3 -m http.server 8086 --bind 127.0.0.1 --directory dist/registry
 
 ## Découvrir et copier les blocs
 
-Dans un autre terminal, ouvrir un projet de test avec un `components.json` shadcn et un alias `@/*` vers `./src/*`. Vérifier que le nom local `@milk` est libre. Pour le serveur temporaire, exécuter les commandes suivantes.
+Dans la galerie Milk, ouvrir **Configurer le registre @milk**. La commande utilise l’origine de la page et le chemin `/r/{name}.json`. L’exécuter une fois dans le projet shadcn, puis copier la commande du bloc actif. Les boutons **Revue** et **Tableau** alternent entre `@milk/brief` et `@milk/triage`. Si le navigateur bloque le presse-papiers, copier manuellement le texte sélectionné.
+
+Sur un hébergement statique séparé, adapter l’URL à l’emplacement réel des JSON. Par exemple, si `dist/registry/` est publié sous `/catalogue/`, utiliser `npx shadcn@4.24.1 registry add '@milk=https://milk.example.org/catalogue/{name}.json'`. La galerie seule (`dist/web/registry/`) ne contient pas ces JSON.
+
+Pour le serveur temporaire à la racine, ouvrir un projet de test avec un `components.json` shadcn et un alias `@/*` vers `./src/*`. Vérifier que le nom local `@milk` est libre. Pour le serveur temporaire, exécuter les commandes suivantes.
 
 ```sh
 npx shadcn@4.24.1 registry add '@milk=http://127.0.0.1:8086/{name}.json'

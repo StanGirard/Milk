@@ -17,10 +17,12 @@
 </head>
 <body>
   <header class="mast">
-    <strong><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-      <rect width="32" height="32" rx="10" fill="#145849"/>
-      <path d="M8 22V10l8 10 8-10v12" fill="none" stroke="#dbf590" stroke-width="3" stroke-linejoin="round"/>
-    </svg>Milk</strong>
+    <strong>
+      <svg aria-hidden="true" viewBox="0 0 32 38" width="30" height="36" fill="currentColor">
+        <path fill-rule="evenodd" d="M19 1C17 8 1 14 1 24a14.5 13 0 0 0 29 0C30 17 24 6 19 1ZM6 24c.5-4 4-7 7-8-2 3-3 5-3 8 0 2 1 4 0 5s-4-1-4-5Z"/>
+      </svg>
+      milk
+    </strong>
     <span>Catalogue de blocs</span>
     <a href="./LICENSE">Licence MIT ↗</a>
   </header>
@@ -35,9 +37,24 @@
       <a href="#brief"><svg><path d="M3 3h14v15H3zM6 7h8m-8 4h8m-8 3h4"/></svg>Revue et tri</a>
     </nav>
     <main>
-      <code id="slug"></code>
       <h1 id="heading"></h1>
       <p id="hint"></p>
+      <div class="install">
+        <div class="command">
+          <code id="install"></code>
+          <button type="button" aria-label="Copier la commande d’installation">Copier</button>
+        </div>
+        <details>
+          <summary>Configurer le registre @milk</summary>
+          <p>Dans un projet shadcn, ajoutez le registre une seule fois avant d’installer un bloc.</p>
+          <div class="command">
+            <code id="setup"></code>
+            <button type="button" aria-label="Copier la commande de configuration">Copier</button>
+          </div>
+          <p>Hébergement statique ? Remplacez l’adresse par celle du catalogue JSON en gardant <code>{name}.json</code>.</p>
+        </details>
+        <span id="copy-status" role="status" aria-atomic="true"></span>
+      </div>
       <div class="preview">
         <div class="bar">
           <span>Données fictives</span>

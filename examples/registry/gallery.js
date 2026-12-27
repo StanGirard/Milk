@@ -114,8 +114,30 @@ get("demo-file-explorer").prepend(fileExplorer({
   }
 }))
 
+const cli = "npx shadcn@4.24.1"
+get("setup").textContent = cli + " registry add '@milk=" + location.origin + "/r/{name}.json'"
+const copyStatus = get("copy-status")
+for (const row of document.querySelectorAll(".command")) {
+  const code = row.querySelector("code")
+  row.querySelector("button").onclick = async () => {
+    const command = code.textContent
+    copyStatus.textContent = ""
+    try {
+      await navigator.clipboard.writeText(command)
+      if (code.textContent === command) copyStatus.textContent = "Commande copiée."
+    } catch {
+      if (code.textContent !== command) return
+      window.getSelection().selectAllChildren(code)
+      copyStatus.textContent = "Copie automatique indisponible. Copiez le texte sélectionné."
+    }
+  }
+}
+document.querySelector(".install details").ontoggle = () => { copyStatus.textContent = "" }
+
 function sourceLinks(name) {
-  get("slug").textContent = "@milk/" + name
+  const command = cli + " add @milk/" + name
+  if (get("install").textContent !== command) copyStatus.textContent = ""
+  get("install").textContent = command
   get("module").href = "./src/" + name + ".js"
   get("styles").href = "./src/" + name + ".css"
 }
