@@ -2,7 +2,7 @@
 import { Command, CommanderError } from "commander";
 import { ZodError } from "zod";
 import { login } from "./api.js";
-import { dev } from "./dev.js";
+import { dev, stop } from "./dev.js";
 import { CliError, fail } from "./errors.js";
 import { init } from "./init.js";
 import { types } from "./project.js";
@@ -43,6 +43,7 @@ for (const op of ["promote", "rollback"] as const) {
   cli.command(op + " <revision>").description("Activate a revision as owner using the pinned version")
     .action(id => run(activate(op, id)));
 }
+cli.command("stop").description("Stop local Milk, retaining project data").action(() => run(stop()));
 cli.command("dev").description("Start the local runtime")
   .option("--port <port>", "local port")
   .action(options => {
@@ -50,7 +51,7 @@ cli.command("dev").description("Start the local runtime")
     if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) {
       fail("INVALID_PORT", "Expected port 1–65535.");
     }
-    return dev({ port });
+    return run(dev({ port }));
   });
 
 try {
