@@ -30,7 +30,8 @@ connexion échoue et les deux comptes restent distincts.
 Fermer les inscriptions laisse les comptes Google actifs se reconnecter.
 Une personne invitée peut créer son compte Google directement dans
 l’organisation qui l’invite, même si les inscriptions sont fermées. Un
-compte existant accepte explicitement l’invitation après connexion.
+compte existant accepte explicitement l’invitation après connexion. Un compte
+désactivé partout rejoint directement l’organisation qui l’invite.
 
 Le portail envoie `POST /api/auth/google` avec un objet JSON et ouvre le champ
 `url` de la réponse. Pour une invitation, conservez le jeton dans l’onglet

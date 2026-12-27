@@ -143,11 +143,12 @@ ignores this file even on failure. Never include real data in fixtures.
 ## Provider requirements and verification
 
 The registered URL pins an HTTPS origin and path without userinfo, query
-or fragment. Socket lookups reject private, local and special addresses.
+or fragment. Socket lookups query the system's DNS servers directly, ignore
+the hosts file and reject private, local and special addresses.
 Redirects are disabled. Use network egress controls as defense in depth.
 Each operation initializes a fresh Streamable HTTP session with a 15 s
-deadline, 2 MiB per response, 16 list pages, 256 tools, 256 KiB of accepted
-metadata and 64 KiB of call arguments. JSON and SSE responses must return
+deadline, 2 MiB per response, 16 list pages, 256 tools, 256 KiB of read-only
+tool metadata and 64 KiB of call arguments. A final DELETE ends the session. JSON and SSE responses must return
 the matching JSON-RPC ID. Return structuredContent or one JSON text item.
 Credential fields and echoes of the current bearer are rejected.
 

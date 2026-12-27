@@ -50,9 +50,16 @@ sign in again. For each terminal, create a new token in **Jetons CLI** and
 run `milk login <origin>` again.
 
 Login, join and password changes have separate in-memory limits per server
-process. Each accepts up to 100 attempts per minute, with a maximum of 10
-per normalized email (login and join) or member (password changes).
-Disabling a member invalidates their browser sessions and CLI tokens in that organization.
+process. Each accepts up to 10 attempts per minute for one normalized email
+(login and join) or member (password changes). Everyone shares 100 logins
+and password changes, and 1,000 joins, password reset requests and Google
+sign-in starts. Milk does not trust forwarded client addresses, so anyone
+can use up the login attempts of an address or the shared total. A browser
+that signed in to the account in the past year keeps a separate allowance
+through the `milk-known` cookie, which only `/api/login` receives. Limit
+`/api/login` per client address on the proxy to protect first sign-ins.
+Disabling a member invalidates their browser sessions, CLI tokens and
+unused invitations in that organization.
 Re-enabling requires a fresh login. Existing app grants remain in storage.
 
 With delivery configured, password accounts can also request a reset.

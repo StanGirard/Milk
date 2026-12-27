@@ -78,6 +78,10 @@ export async function setMember(pool: Pool, organization: string, admin: string,
       await client.query(`
         UPDATE milk.cli_tokens SET revoked_at = now()
          WHERE user_id = $1 AND organization_id = $2 AND revoked_at IS NULL`, [target, organization]);
+      // Otherwise a link they kept lets them back in under another address.
+      await client.query(`
+        UPDATE milk.invites SET expires_at = clock_timestamp() WHERE created_by = $1 AND organization_id = $2
+           AND used_at IS NULL AND expires_at > clock_timestamp()`, [target, organization]);
     }
     await client.query(`
       UPDATE milk.workspace_members SET is_admin = coalesce($2, is_admin),

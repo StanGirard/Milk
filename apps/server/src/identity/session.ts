@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { createAuthEndpoint } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
-import { sessionDatabase, sessionSettings } from "../auth/session.js";
+import { dropExpiredSessions, sessionDatabase, sessionSettings } from "../auth/session.js";
 import type { PoolClient } from "pg";
 import { claimInvitationHash, createOrganization } from "../auth/credentials.js";
 import { MetadataStore } from "../base/index.js";
@@ -25,7 +25,15 @@ async function resolveUser(client: PoolClient, profile: Profile, signup: boolean
     const active = await client.query(`
       SELECT 1 FROM milk.workspace_members WHERE user_id = $1 AND NOT disabled
       LIMIT 1 FOR SHARE`, [userId]);
-    if (!active.rowCount) throw new Error("Account unavailable");
+    if (!active.rowCount) {
+      // Disabled everywhere. Only an invitation from another organization
+      // lets them in, as they cannot sign in first to accept it.
+      const org = invitationHash && await claimInvitationHash(client, invitationHash, email);
+      const joined = org && await client.query(`
+        INSERT INTO milk.workspace_members (organization_id, user_id) VALUES ($1, $2)
+        ON CONFLICT DO NOTHING`, [org, userId]);
+      if (!joined || !joined.rowCount) throw new Error("Account unavailable");
+    }
     // Identity follows Google's stable subject. The unique email constraint
     // rejects collisions and rolls back the transaction without linking users.
     if (original !== email) {
@@ -33,7 +41,7 @@ async function resolveUser(client: PoolClient, profile: Profile, signup: boolean
         UPDATE public."user" SET email = $1, "emailVerified" = true, "updatedAt" = now()
          WHERE id = $2`, [email, userId]);
     }
-    return { id: userId, joined: false };
+    return { id: userId, joined: !active.rowCount };
   }
 
   if ((!signup && !invitationHash) || !(await client.query("SELECT 1 FROM milk.workspace_members LIMIT 1")).rowCount) {
@@ -64,6 +72,7 @@ export function signIn({ pool, publicOrigin, secret }: IdentityOptions, profile:
   invitationHash?: string) {
   return new MetadataStore(pool).transaction(async client => {
     const { id, joined } = await resolveUser(client, profile, signup, invitationHash);
+    await dropExpiredSessions(client, id);
     const auth = betterAuth({
       ...sessionSettings(publicOrigin, secret),
       database: sessionDatabase(client),

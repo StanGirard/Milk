@@ -128,9 +128,15 @@ test("workspace identity over HTTP and PostgreSQL", async t => {
     assert.ok((await local.call("logout", { cookie })).cookies.length);
     assert.equal((await local.call("me", { cookie })).data.user, null);
     const other = await call("login", { input: login });
-    await pool.query(`UPDATE public."session" SET "expiresAt" = now() - interval '1 day'
+    const expire = () => pool.query(`UPDATE public."session" SET "expiresAt" = now() - interval '1 day'
       WHERE id = (SELECT id FROM public."session" ORDER BY "createdAt" DESC LIMIT 1)`);
+    await expire();
     await call("members", { cookie: other.cookie }, 401);
+    // Browsers drop expired cookies, so nothing else ever deletes these rows.
+    await call("login", { input: login });
+    await expire();
+    await call("login", { input: login });
+    assert.equal((await pool.query(`SELECT 1 FROM public."session" WHERE "expiresAt" <= now()`)).rowCount, 0);
   });
 
   await t.test("email binding, expired invites and rollback of duplicate account claim", async () => {
@@ -249,6 +255,24 @@ test("workspace identity over HTTP and PostgreSQL", async t => {
     }
     await call("login", { input: login }, 429);
     await call("join", { input: join }, 429);
+  });
+
+  await t.test("an outsider cannot use up the attempts of a browser that signed in before", async () => {
+    const server = await listen(t, options);
+    const { cookie, cookies } = await server.call("login", { input: login });
+    assert.match(cookies[0], /session_token=/);
+    assert.match(cookies[1], /^milk-known=\S+; .*Path=\/api\/login; HttpOnly; Secure; SameSite=Strict$/);
+    const wrong = { ...login, password: random() };
+    for (let i = 0; i < 9; i++) await server.call("login", { input: wrong }, 401);
+    await server.call("login", { input: login }, 429);
+    await server.call("login", { input: login, cookie: cookie.replace(/.$/, "") }, 429);
+    await server.call("login", { input: login, cookie });
+    // That browser proves one account only, and its attempts are bounded too.
+    const guess = { ...wrong, email: "other@milk.local" };
+    for (let i = 0; i < 10; i++) await server.call("login", { input: guess, cookie }, 401);
+    await server.call("login", { input: guess, cookie }, 429);
+    for (let i = 0; i < 9; i++) await server.call("login", { input: wrong, cookie }, 401);
+    await server.call("login", { input: login, cookie }, 429);
   });
 });
 

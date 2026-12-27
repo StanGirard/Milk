@@ -37,3 +37,8 @@ export function sessionDatabase(client: PoolClient) {
   });
   return { dialect, type: "postgres", transaction: false } as const;
 }
+
+// Expired cookies never come back, so sign-in is the time to drop their rows.
+export async function dropExpiredSessions(client: PoolClient, userId: string) {
+  await client.query('DELETE FROM public."session" WHERE "userId" = $1 AND "expiresAt" <= now()', [userId]);
+}

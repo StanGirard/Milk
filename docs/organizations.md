@@ -56,7 +56,9 @@ The server derives the selection from the authenticated session or token.
 New invitees use `/api/join`. Existing accounts sign in and accept with the
 single-use token. For an email-bound invite the server checks the account
 email. An invite cannot overwrite or reactivate a membership. Failed
-acceptance rolls back the claim.
+acceptance rolls back the claim. An account disabled in all its organizations
+cannot sign in. It joins another one through `/api/join`, `/api/register` or
+an invitation link with Google, using its existing password or Google account.
 
 ## Server integration
 
@@ -68,8 +70,8 @@ of the app's organization qualify.
 
 Password login and legacy sessions with no selection use the oldest active
 membership. Switching affects only the current session. CLI tokens stay
-pinned to the issuing organization. Disabling a member revokes sessions
-and tokens for that organization. Password rotation is account-wide and
+pinned to the issuing organization. Disabling a member revokes sessions,
+tokens and the unused invitations they issued for that organization. Password rotation is account-wide and
 keeps the current selection on the replacement cookie.
 
 Run `node --import tsx --test tests/auth/*.test.ts apps/server/src/base/postgres.test.ts`
