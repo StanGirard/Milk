@@ -43,7 +43,7 @@ export async function bundleDev(cwd) {
   const html = await readFile("dist/web/index.html", "utf8");
   await writeFile(join(cwd, "dist/web/index.html"), html.replace("<body>", `<body>
     <style>body .milk-player{height:calc(100dvh - 24px)}</style>
-    <aside style="height:24px;box-sizing:border-box;text-align:center;background:#332500;color:white;padding:4px 10px;font:13px sans-serif">Démo locale · Connexions simulées</aside>`));
+    <aside style="height:24px;box-sizing:border-box;text-align:center;background:#332500;color:white;padding:4px 10px;font:13px sans-serif">Démo locale · Données fictives</aside>`));
   await create({
     cwd, file: resolve("dist/dev.tgz"), gzip: true, portable: true, noMtime: true,
   }, ["Dockerfile", "compose.yaml", "init-db.sql", "package.json", "package-lock.json", "apps", "dist"]);

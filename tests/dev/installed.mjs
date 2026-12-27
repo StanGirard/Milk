@@ -71,12 +71,23 @@ test("clean CLI install, local session, data, fixtures, sandbox and refresh", as
   for (const [path, bytes] of Object.entries(media)) write("web/" + path, bytes);
   const remote = { ...env, DOCKER_HOST: "ssh://example.invalid", MILK_ORIGIN: "https://example.invalid" };
   const blocked = command => JSON.parse(run(milk, [command, "--json"], { cwd: app, env: remote }, 1)).error.code;
+  const listener = createServer().listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  try {
+    const denied = run(milk, ["dev", "--port", String(listener.address().port), "--json"],
+      { cwd: app, env: remote }, 1);
+    assert.equal(JSON.parse(denied).error.code, "PORT_IN_USE");
+    assert.ok(listener.listening);
+  } finally {
+    listener.close();
+  }
   assert.equal(blocked("dev"), "LOCAL_ONLY");
   assert.ok(statSync(join(app, "milk/client.ts")).size);
   const home = join(root, ".milk-dev");
   const state = join(home, readdirSync(home)[0]);
   const password = join(state, "password.txt");
   const before = statSync(password);
+  assert.equal(statSync(state).mode & 0o777, 0o700);
   assert.equal(before.mode & 0o777, 0o600);
   assert.equal(statSync(join(state, "compose.env")).mode & 0o777, 0o600);
   assert.equal(blocked("stop"), "LOCAL_ONLY");
@@ -137,20 +148,26 @@ test("clean CLI install, local session, data, fixtures, sandbox and refresh", as
   const page = await browser.newPage();
   page.setDefaultTimeout(10000);
   try {
-    await page.goto(origin + "/login");
+    await page.goto(origin + "/apps/notes");
     await page.locator('[name="email"]').fill("dev@example.test");
     await page.locator('[name="password"]').fill(settings.DEV_PASSWORD);
     await page.locator("form button.primary").click();
-    await page.waitForURL(origin + "/");
-    await page.goto(origin + "/apps/notes");
-    await page.getByText("Démo locale · Connexions simulées").waitFor();
+
+    await page.getByText("Démo locale · Données fictives").waitFor();
     await page.frameLocator("iframe").getByText("Démo locale", { exact: true }).waitFor();
+    await page.setViewportSize({ width: 360, height: 740 });
+    const bounds = await page.locator("iframe").boundingBox();
+    assert.ok(bounds.y >= 24 && bounds.y + bounds.height <= 740);
     await page.goto(origin + "/studio/notes");
     await page.getByRole("heading", { name: "notes", exact: true }).first().waitFor();
   } catch {
     throw Error("Local browser login, sandbox or Studio failed at " + new URL(page.url()).pathname);
   }
   const path = "/api/apps/notes";
+  const mixed = await fetch(origin + "/api/me", {
+    headers: { authorization: "Bearer invalid", cookie: "other=unrelated" },
+  });
+  assert.equal(mixed.status, 403);
   assert.equal((await fetch(origin + path)).status, 401);
   async function call(suffix = "", body) {
     const response = await page.request.fetch(origin + path + suffix, {
@@ -176,10 +193,23 @@ test("clean CLI install, local session, data, fixtures, sandbox and refresh", as
   write("web/index.html", "<h1>Modifié</h1>");
   refresh();
   assert.equal((await call()).version, 2);
+  const { url: edited } = await call("/frame", { revisionId: (await call()).revisionId });
+  assert.equal(await (await fetch(edited)).text(), "<h1>Modifié</h1>");
   assert.deepEqual((await call("/data/notes")).rows.map(r => r.body).sort(), ["initial", "saved"]);
   assert.equal((await fetch(url)).status, 409);
   schema.tables.notes.columns.body = "number";
   write("milk/schema.yaml", schema);
   refresh(1);
   assert.equal((await call()).version, 2);
+  schema.tables.notes.columns.body = "text";
+  schema.tables.notes.columns.extra = "number";
+  write("milk/schema.yaml", schema);
+  unlinkSync(join(app, "milk/fixtures.json"));
+  refresh();
+  const next = await call();
+  assert.equal(next.version, 3);
+  const missing = await call("/runtime", { revisionId: next.revisionId,
+    request: { id: "2", op: "connections.call", args: fixture } });
+  assert.equal(missing.error.code, "DISCONNECTED");
+  assert.deepEqual((await call("/data/notes")).rows.map(r => r.extra), [null, null]);
 });

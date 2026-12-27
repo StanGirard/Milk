@@ -54,7 +54,9 @@ export function registerConnections(app: Hono, options: ConnectionOptions) {
     [appId, revisionId, actorId]);
     if (!row) fail("FORBIDDEN");
     if (granted(row.manifest, row.slug, call) !== crispyId || call.tool !== crispy.name) fail("TOOL_DENIED");
-    if (!validator(crispy.inputSchema)(call.input)) fail("INVALID_REQUEST");
+    if (Buffer.byteLength(JSON.stringify(call.input)) > 65536 || !validator(crispy.inputSchema)(call.input)) {
+      fail("INVALID_REQUEST");
+    }
     if (!row.fixture) fail("DISCONNECTED");
     try {
       const bytes = Buffer.from(row.fixture, "base64");
@@ -62,7 +64,7 @@ export function registerConnections(app: Hono, options: ConnectionOptions) {
       const data = jsonObject.parse(JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes)));
       checkPayload(data);
       const output = jsonObject.parse(data[call.alias])[call.tool];
-      if (!validator(crispy.outputSchema!)(output)) fail("INVALID_RESPONSE");
+      if (!crispy.outputSchema || !validator(crispy.outputSchema)(output)) fail("INVALID_RESPONSE");
       return projectCrispy(output);
     } catch {
       fail("INVALID_RESPONSE");

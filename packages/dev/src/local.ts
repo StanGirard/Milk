@@ -6,6 +6,8 @@ export function compose(...args: Parameters<typeof production>) {
   const app = production(...args);
   const prefix = "milk_dev_" + args[0].port + "_";
   return { async fetch(request: Request) {
+    // Let the production gateway reject mixed cookie/bearer requests.
+    if (request.headers.has("authorization")) return app.fetch(request);
     const cookies = request.headers.get("cookie")?.split(/;\s*/)
       .filter(pair => pair.startsWith(prefix)).map(pair => pair.slice(prefix.length));
     if (cookies?.length) request.headers.set("cookie", cookies.join("; "));

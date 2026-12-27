@@ -51,6 +51,7 @@ cli.command("dev").description("Start the local runtime")
     if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) {
       fail("INVALID_PORT", "Expected port 1–65535.");
     }
+    if (port === 80) fail("INVALID_PORT", "Use a non-default HTTP port for a canonical localhost URL.");
     return run(dev({ port }));
   });
 

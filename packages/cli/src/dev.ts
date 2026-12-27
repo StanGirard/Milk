@@ -17,7 +17,9 @@ const random = () => randomBytes(32).toString("hex");
 function project() {
   const root = realpathSync(".");
   const home = localRoot(join(homedir(), ".milk-dev"));
-  if (home === root || home.startsWith(root + sep)) fail("UNSAFE_PATH", "Keep Milk state outside the project.");
+  if (home === root || home.startsWith(root + sep) || root.startsWith(home + sep) || root === sep) {
+    fail("UNSAFE_PATH", "Keep Milk state outside the project.");
+  }
   const name = "milkdev-" + hash(join(home, hash(root))).slice(0, 24);
   return { name, state: join(home, name) };
 }
@@ -65,18 +67,22 @@ async function context(state: string) {
 
 function docker(cwd: string, name: string, file: string) {
   // No project .env, remote context, Compose overrides or deployment env.
-  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: homedir(), DEV_DOWNLOAD: basename(cwd) + ".tgz" };
+  const env: NodeJS.ProcessEnv = {
+    PATH: process.env.PATH, HOME: homedir(), DEV_DOWNLOAD: basename(cwd) + ".tgz",
+  };
   const run = (args: string[], input?: string) => spawnSync("docker", args, {
     cwd, env, input, encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
   });
-  if (process.env.DOCKER_CONTEXT) env.DOCKER_CONTEXT = process.env.DOCKER_CONTEXT;
-  const host = process.env.DOCKER_HOST ||
-    run(["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]).stdout?.trim();
-  if (!host) fail("DOCKER_REQUIRED", "Start local Docker with Compose v2.");
-  if (!host.startsWith("unix:///")) fail("LOCAL_ONLY", "Use a local Unix socket Docker context.");
-  delete env.DOCKER_CONTEXT;
-  env.DOCKER_HOST = host;
   return (port: number, args: string[], input?: string) => {
+    if (!env.DOCKER_HOST) {
+      if (process.env.DOCKER_CONTEXT) env.DOCKER_CONTEXT = process.env.DOCKER_CONTEXT;
+      const host = process.env.DOCKER_HOST ||
+        run(["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]).stdout?.trim();
+      if (!host) fail("DOCKER_REQUIRED", "Start local Docker with Compose v2.");
+      if (!host.startsWith("unix:///")) fail("LOCAL_ONLY", "Use a local Unix socket Docker context.");
+      delete env.DOCKER_CONTEXT;
+      env.DOCKER_HOST = host;
+    }
     env.DEV_PORT = String(port);
     return run(["compose", "-p", name, "--env-file", file, "-f", "compose.yaml", ...args], input);
   };
@@ -109,6 +115,7 @@ export async function choosePort(requested?: number, previous?: number, running 
 async function setup(stop: boolean) {
   const { name, state } = project();
   if (!directory(state, !stop)) fail("NO_PROJECT", "No local Milk project in this directory.");
+  privatePath(dirname(state));
   privatePath(state);
   const env = join(state, "compose.env");
   const passwordFile = join(state, "password.txt");
@@ -132,15 +139,18 @@ export async function dev({ port: requested }: { port?: number }) {
   types();
   const { payload, skippedBinaryAssets } = snapshot();
   const { name, compose, previous, passwordFile, portFile } = await setup(false);
-  const running = !!previous && compose(previous, ["port", "milk", String(previous)])
+  const running = !!previous && (!requested || previous === requested) && compose(previous, ["port", "milk", String(previous)])
     .stdout?.trim() === "127.0.0.1:" + previous;
-  const port = await choosePort(requested, previous, running);
-  const up = compose(port, ["up", "--build", "--wait", "--wait-timeout", "150"]);
-  if (up.status !== 0) {
-    if (/port is already allocated|address already in use/i.test(up.stderr ?? "")) {
-      fail("PORT_IN_USE", "Port unavailable on localhost: " + port);
+  let port = await choosePort(requested, previous, running);
+  // Another project may claim the probed port during a cold build.
+  for (let attempt = 0; ; attempt++) {
+    const up = compose(port, ["up", "--build", "--wait", "--wait-timeout", "150"]);
+    if (up.status === 0) break;
+    if (!/port is already allocated|address already in use/i.test(up.stderr ?? "")) {
+      fail("COMPOSE_FAILED", "Check local Docker, Compose v2, image pulls and build connectivity.");
     }
-    fail("COMPOSE_FAILED", "Check local Docker, Compose v2, image pulls and build connectivity.");
+    if (requested || attempt >= 2) fail("PORT_IN_USE", "Port unavailable on localhost: " + port);
+    port = await choosePort();
   }
   save(portFile, String(port), true);
   const sync = compose(port, ["exec", "-T", "milk", "node", "dist/sync.mjs"], JSON.stringify(payload));
@@ -152,8 +162,9 @@ export async function dev({ port: requested }: { port?: number }) {
   const slug = payload.manifest.app;
   return {
     project: name, mode: "Démo locale · Connexions simulées",
-    login: origin + "/login", email: "dev@example.test", passwordFile,
     url: origin + "/apps/" + slug, studio: origin + "/studio/" + slug,
+    instructions: "Ouvrez l’application. Pour vous connecter, utilisez l’adresse ci-dessous et le mot de passe du fichier privé.",
+    login: origin + "/login", email: "dev@example.test", passwordFile,
     skippedBinaryAssets,
   };
 }
