@@ -209,3 +209,14 @@ test("port size accounting includes UTF-8, escapes, keys and punctuation across 
     table: "notes", action: "insert", values: [...rows, row],
   } }).success, false);
 });
+
+test("password changes require two distinct credentials and no actor or session options", () => {
+  const schema = routes.changePassword.input;
+  const input = { currentPassword: "a".repeat(8), newPassword: "b".repeat(128) };
+  assert.ok(schema.safeParse(input).success);
+  for (const invalid of [
+    { currentPassword: "" }, { newPassword: "b".repeat(7) }, { newPassword: "b".repeat(129) },
+    { newPassword: input.currentPassword }, { newPassword: "ａ".repeat(8) },
+    { userId: "other" }, { revokeOtherSessions: false },
+  ]) assert.equal(schema.safeParse({ ...input, ...invalid }).success, false);
+});

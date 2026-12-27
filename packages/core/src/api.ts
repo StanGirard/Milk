@@ -106,6 +106,11 @@ export const routes = {
   me: route("GET", "/api/me", empty, MeSchema),
   login: route("POST", "/api/login", login, MeSchema),
   join: route("POST", "/api/join", login.extend({ token: id, name }), MeSchema),
+  changePassword: route("POST", "/api/password", z.strictObject({
+    currentPassword: z.string().min(1).max(128),
+    newPassword: z.string().min(8).max(128),
+  }).refine(({ currentPassword, newPassword }) =>
+    currentPassword.normalize("NFKC") !== newPassword.normalize("NFKC")), OkSchema),
   logout: route("POST", "/api/logout", empty, OkSchema),
   invite: route("POST", "/api/invites", z.strictObject({ email: email.optional() }), issued),
   members: route("GET", "/api/members", empty, z.strictObject({ members: z.array(WorkspaceMemberSchema) })),
