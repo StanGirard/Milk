@@ -109,11 +109,18 @@ never uploads this directory.
   on each deploy, including after checkout. Include `web` explicitly when
   customizing source for a hand-edited static site. Asset selection stays
   separate. There is no blanket repository upload or Git dependency.
-- Hidden paths, dependencies, common credential files and test output are
-  excluded. Explicit unsafe paths, links, binary editable source and detected
-  credentials fail validation. Keep binary output in the build directory
-  outside the selected source. Use UTF-8 for source. Review selected files
-  for sensitive data yourself. Pattern matching cannot identify every secret.
+- Checkout restores UTF-8 text only. With default selection, deploy and dry
+  run list omitted binary images, fonts, media and WebAssembly files under
+  `src/`, `public/` and `web/` in `skippedBinaryAssets` and return a warning.
+  The frontend still includes the built bytes. For example, Vite can copy a
+  font from `public/` into `dist/`. To rebuild from checkout alone, keep an
+  editable text representation such as SVG or a base64 data URL in source.
+  Otherwise restore the originals separately before rebuilding.
+- Explicit `--source` selections, required files and downloaded source must
+  be text. Unknown binaries still fail validation. Hidden paths, dependencies,
+  common credential files and test output are excluded. Unsafe paths, links
+  and detected credentials fail validation. Review selected files yourself.
+  Pattern matching cannot identify every secret.
 - Each tree allows 1,000 files and 5 MiB per file. Total decoded limits
   are 10 MiB for source and 20 MiB for assets. See [contract](contract.md)
   for request limits.

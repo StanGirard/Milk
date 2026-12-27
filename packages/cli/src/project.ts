@@ -40,9 +40,12 @@ const sensitive = [
   /\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/,
 ];
 
+const binary = (bytes: Buffer) => !isUtf8(bytes) || bytes.includes(0);
+const media = /^(?:src|public|web)\/.+\.(?:png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp[34]|wav|ogg|webm|wasm)$/i;
+
 function scan(file: string, bytes: Buffer, source: boolean) {
-  if (source && (!isUtf8(bytes) || bytes.includes(0))) {
-    fail("BINARY_SOURCE", "Expected UTF-8 editable source: " + file);
+  if (source && binary(bytes)) {
+    fail("BINARY_SOURCE", "Expected UTF-8 editable source: " + file + ". Use a text representation or build into dist/.");
   }
   const text = bytes.toString("latin1");
   if (sensitive.some(pattern => pattern.test(text)) ||
@@ -124,11 +127,17 @@ export function validateSource(manifest: Manifest, files: Files) {
   database(manifest, load);
 }
 
-function collect(paths: string[], frontend?: string): Files {
+type Collection = {
+  frontend?: string;
+  optionalRoots?: string[];
+};
+
+function collect(paths: string[], { frontend, optionalRoots = [] }: Collection = {}) {
+  const skippedBinaryAssets: string[] = [];
   const files: Files = Object.create(null);
   let remaining = frontend ? MAX_ASSET_BYTES : MAX_SOURCE_BYTES;
   let count = 0;
-  function visit(path: string) {
+  function visit(path: string, optionalMedia: boolean) {
     checkPath(path);
     const file = frontend ? frontend + "/" + path : path;
     if (!directory(dirname(file))) {
@@ -137,18 +146,26 @@ function collect(paths: string[], frontend?: string): Files {
     if (inspect(file)?.isDirectory()) {
       for (const name of readdirSync(file).sort()) {
         if (excluded.test(name)) continue;
-        visit(path + "/" + name);
+        visit(path + "/" + name, optionalMedia);
       }
     } else if (!Object.hasOwn(files, path)) {
       const bytes = read(file);
+      // Only optional defaults can omit binary media. Explicit selections,
+      // required files and untrusted checkout trees remain strictly textual.
+      if (optionalMedia && media.test(path) && binary(bytes)) {
+        scan(file, bytes, false);
+        skippedBinaryAssets.push(path);
+        return;
+      }
       remaining -= bytes.length;
       if (++count > MAX_FILES || remaining < 0) fail("LIMIT", "Too many files or bytes.");
       if (frontend) scan(file, bytes, false);
       files[path] = bytes.toString("base64");
     }
   }
-  for (const path of paths) visit(path.replace(/\/$/, ""));
-  return files;
+  for (const path of paths) visit(path.replace(/\/$/, ""), false);
+  for (const path of optionalRoots) visit(path, true);
+  return { files, skippedBinaryAssets };
 }
 
 const defaults = /^(?:src|public|web|milk|index\.html|components\.json|(?:README|DESIGN|AGENTS)\.md|(?:ts|js)config(?:\.[\w-]+)?\.json|(?:vite|postcss|tailwind)\.config\.[cm]?[jt]s|[\w.-]+\.(?:spec|test)\.[cm]?[jt]sx?)$/;
@@ -158,17 +175,17 @@ export function snapshot(allow?: string[]) {
   const manifest = manifestFrom();
   const frontend = manifest.frontend.replace(/\/$/, "");
   if (!directory(frontend)) fail("MISSING_FRONTEND", "Build the frontend directory first: " + frontend);
-  const assets = collect(readdirSync(frontend).filter(name => !excluded.test(name)).sort(), frontend);
+  const { files: assets } = collect(readdirSync(frontend).filter(name => !excluded.test(name)).sort(), { frontend });
   if (!Object.hasOwn(assets, "index.html")) fail("MISSING_INDEX", "Expected " + frontend + "/index.html");
   const root = readdirSync(".").sort();
-  const source = collect([
-    "milk.yaml", ...references(manifest), ...root.filter(name => metadata.test(name)),
-    ...(allow ?? root.filter(name => defaults.test(name))),
-  ]);
+  const required = ["milk.yaml", ...references(manifest), ...root.filter(name => metadata.test(name))];
+  const { files: source, skippedBinaryAssets } = collect([...required, ...(allow ?? [])], {
+    optionalRoots: allow ? [] : root.filter(name => defaults.test(name)),
+  });
   validateSource(manifest, source);
-  if (!Object.keys(source).some(path =>
-    path !== "milk.yaml" && !metadata.test(path) && !references(manifest).includes(path))) {
+  if (!Object.keys(source).some(path => !required.includes(path))) {
     fail("MISSING_SOURCE", "Select editable app files with --source.");
   }
-  return DeployInputSchema.parse({ manifest, source, assets });
+  const payload = DeployInputSchema.parse({ manifest, source, assets });
+  return { payload, skippedBinaryAssets };
 }

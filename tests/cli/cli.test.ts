@@ -321,6 +321,52 @@ test("installed milk CLI against the HTTP contract", async t => {
     await run(app, ["deploy", "--dry-run"], { error: "SECRET" });
   });
 
+  await t.test("default source omits binary assets while Vite and web output retain exact bytes", async () => {
+    const app = join(root, "media");
+    await run(root, ["init", "media", "--frontend", "dist"]);
+    mkdirSync(join(app, "src"));
+    mkdirSync(join(app, "public"));
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXkAAAAASUVORK5CYII=", "base64");
+    const font = Buffer.from("wOF2\0fixture");
+    writeFileSync(join(app, "index.html"), '<script type="module" src="./src/main.js"></script>');
+    writeFileSync(join(app, "src/main.js"), 'import image from "./dot.png"; window.image = image;');
+    writeFileSync(join(app, "src/dot.png"), png);
+    writeFileSync(join(app, "public/body.woff2"), font);
+    writeFileSync(join(app, "public/mark.svg"), "<svg/>");
+    await buildVite({ root: app, base: "./", configFile: false, logLevel: "silent", build: { assetsInlineLimit: 0 } });
+
+    const omitted = ["public/body.woff2", "src/dot.png"];
+    const dry = await run(app, ["deploy", "--dry-run", "--artifact"]);
+    assert.deepEqual(dry.skippedBinaryAssets, omitted);
+    assert.match(dry.warnings[0], /checkout.*UTF-8.*dist/);
+    const payload = routes.deploy.input.parse(JSON.parse(read(join(app, dry.artifact))));
+    assert.ok(Object.hasOwn(payload.source, "public/mark.svg"));
+    assert.equal(payload.assets["body.woff2"], font.toString("base64"));
+    assert.ok(Object.values(payload.assets).includes(png.toString("base64")));
+    const result = await run(app, ["deploy"]);
+    assert.deepEqual(result.skippedBinaryAssets, omitted);
+    assert.deepEqual(requests.at(-1), payload);
+    await run(root, ["checkout", result.url, "--into", "media-copy"]);
+    for (const file of omitted) {
+      assert.ok(!Object.hasOwn(payload.source, file));
+      assert.ok(!existsSync(join(root, "media-copy", file)));
+    }
+    await run(app, ["deploy", "--dry-run", "--source", "src"], { error: "BINARY_SOURCE" });
+    const original = read(join(app, "milk.yaml"));
+    writeFileSync(join(app, "milk.yaml"), original + "design: src/dot.png\n");
+    await run(app, ["deploy", "--dry-run"], { error: "BINARY_SOURCE" });
+
+    await run(root, ["init", "static-media"]);
+    const web = join(root, "static-media");
+    writeFileSync(join(web, "web/dot.png"), png);
+    const preview = await run(web, ["deploy", "--dry-run"]);
+    assert.deepEqual(preview.skippedBinaryAssets, ["web/dot.png"]);
+    assert.ok(preview.assets.includes("dot.png"));
+    assert.ok(!preview.source.includes("web/dot.png"));
+    writeFileSync(join(web, "web/dot.png"), Buffer.concat([png, Buffer.from('{"password":"synthetic"}')]));
+    await run(web, ["deploy", "--dry-run"], { error: "SECRET" });
+  });
+
   const work = join(root, "author");
   mkdirSync(work);
   const path = (name: string) => join(work, name);
@@ -398,6 +444,9 @@ test("installed milk CLI against the HTTP contract", async t => {
     const app = apps.get("sample")!;
     checkoutOverride = { ...app, source: { ...app.source, "unexpected.txt": Buffer.from(token).toString("base64") } };
     await run(root, ["checkout", origin + "/apps/sample"], { error: "SECRET" });
+    checkoutOverride = { ...app, source: { ...app.source, "src/image.png": Buffer.from([0, 255]).toString("base64") } };
+    await run(root, ["checkout", origin + "/apps/sample"], { error: "BINARY_SOURCE" });
+    assert.ok(!existsSync(join(root, "sample")));
     for (const name of ["../escape", ".milk/link.json", ".git/config", "web/.env"]) {
       checkoutOverride = { ...app, source: { ...app.source, [name]: "" } };
       await run(root, ["checkout", origin + "/apps/sample"], { error: name.startsWith("..") ? "BAD_RESPONSE" : "UNSAFE_PATH" });

@@ -83,12 +83,16 @@ function record(link: Link, result: DeployResult, preview: boolean, needsCheckou
 type DeployOptions = { preview?: boolean; dryRun?: boolean; artifact?: boolean; source?: string[] };
 export async function deploy(options: DeployOptions) {
   if (options.artifact && !options.dryRun) fail("USAGE", "Use --artifact with --dry-run.");
-  const payload = snapshot(options.source);
+  const { payload, skippedBinaryAssets } = snapshot(options.source);
+  const notice = skippedBinaryAssets.length ? {
+    skippedBinaryAssets,
+    warnings: ["Binary assets omitted from editable source and checkout. Use UTF-8 representations for rebuilds or supply assets through dist/ or the configured frontend."],
+  } : {};
   const slug = payload.manifest.app;
   if (options.dryRun) {
     const artifact = options.artifact ? ".milk/artifact.json" : undefined;
     if (artifact) save(artifact, JSON.stringify(payload));
-    return { dryRun: true, slug, artifact, source: Object.keys(payload.source), assets: Object.keys(payload.assets) };
+    return { dryRun: true, slug, artifact, ...notice, source: Object.keys(payload.source), assets: Object.keys(payload.assets) };
   }
   const link = project(slug);
   if (link.base && !options.preview) fail("PREVIEW_REQUIRED", "Use milk deploy --preview for updates.");
@@ -98,7 +102,7 @@ export async function deploy(options: DeployOptions) {
   const result = await request(link.origin, "deploy", {
     ...payload, ...(link.base && { version: link.base.version, preview: true }),
   });
-  return record(link, result, !!options.preview);
+  return { ...record(link, result, !!options.preview), ...notice };
 }
 
 export async function activate(operation: "promote" | "rollback", id: string) {
