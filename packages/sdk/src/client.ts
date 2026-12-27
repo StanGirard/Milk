@@ -2,6 +2,7 @@ import {
   MilkError,
   invalidResponse,
   isRecord,
+  type JsonObject,
   type QueryArgs,
   type Transport,
 } from "./transport.js";
@@ -102,9 +103,9 @@ export function createClient(transport: Transport) {
             action: "select",
             ...(columns === undefined ? {} : { columns }),
           }),
-        insert: (values: Row | Row[]) =>
+        insert: (values: JsonObject | JsonObject[]) =>
           query(transport, { table, action: "insert", values }),
-        update: (values: Row) =>
+        update: (values: JsonObject) =>
           query(transport, { table, action: "update", values }),
         delete: () => query(transport, { table, action: "delete" }),
       };
@@ -112,7 +113,7 @@ export function createClient(transport: Transport) {
     connections: namespace((alias) =>
       namespace(
         (tool) =>
-          (input: Row = {}) =>
+          (input: JsonObject = {}) =>
             transport.request("connections.call", { alias, tool, input }),
       ),
     ),

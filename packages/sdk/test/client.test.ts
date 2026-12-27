@@ -182,7 +182,7 @@ test("deadlines free capacity and expired writes are never sent on a late bind",
     transport.request("connections.call", {
       alias: "a",
       tool: "t",
-      input: { fn: () => {} },
+      input: new Proxy({}, {}),
     }),
     { code: "SEND_FAILED" },
   );

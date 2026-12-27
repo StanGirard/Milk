@@ -1,15 +1,19 @@
+// Structural equivalents of core's JSON request fields keep this entry standalone.
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+export type JsonObject = Record<string, Json>;
+
 export type QueryArgs = {
   table: string;
   action: "select" | "insert" | "update" | "delete";
   columns?: string;
-  values?: object | object[];
+  values?: JsonObject | JsonObject[];
   filters?: { column: string; value: unknown }[];
 };
 
 type Operations = {
   "auth.user": Record<string, never>;
   "db.query": QueryArgs;
-  "connections.call": { alias: string; tool: string; input: object };
+  "connections.call": { alias: string; tool: string; input: JsonObject };
 };
 
 export interface Transport {
@@ -36,10 +40,12 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 // MessagePort can carry more than the JSON values allowed on the wire.
 // Walk iteratively so a cyclic or deeply nested reply cannot exhaust the stack.
 function isJson(value: unknown) {
-  const stack = [value];
-  const seen = new Set<object>();
+  const stack: { item: unknown; leaving?: boolean }[] = [{ item: value }];
+  // Only a reference to an active ancestor forms a cycle. A completed
+  // subtree can be shared, and only needs to be validated once.
+  const state = new Map<object, "active" | "done">();
   while (stack.length) {
-    const item = stack.pop();
+    const { item, leaving } = stack.pop()!;
     if (
       item === null ||
       typeof item === "string" ||
@@ -48,9 +54,15 @@ function isJson(value: unknown) {
     )
       continue;
     if (!Array.isArray(item) && !isRecord(item)) return false;
-    if (seen.has(item)) return false;
-    seen.add(item);
-    for (const child of Object.values(item)) stack.push(child);
+    if (leaving) {
+      state.set(item, "done");
+      continue;
+    }
+    if (state.get(item) === "active") return false;
+    if (state.has(item)) continue;
+    state.set(item, "active");
+    stack.push({ item, leaving: true });
+    for (const child of Object.values(item)) stack.push({ item: child });
   }
   return true;
 }
@@ -96,6 +108,14 @@ export function createPortTransport({
 
   function receive({ data: response }: MessageEvent<unknown>) {
     if (!isRecord(response)) return;
+    if (
+      response["type"] === "milk:disconnect" &&
+      response["v"] === 1 &&
+      Object.keys(response).length === 2
+    ) {
+      close();
+      return;
+    }
     const { id, ok, data, error } = response;
     if (typeof id !== "string") return;
     const entry = take(id);
@@ -145,10 +165,25 @@ export function createPortTransport({
         return reject(new MilkError("BUSY", "Too many pending Milk requests"));
       }
       const id = String(++sequence);
-      const timer = setTimeout(() => {
+      const deadline = performance.now() + timeoutMs;
+      // postMessage snapshots immediately on a bound port. Give queued
+      // calls the same semantics, including synchronous clone errors.
+      if (!port) {
+        try {
+          args = structuredClone(args);
+        } catch {
+          return reject(
+            new MilkError("SEND_FAILED", "Cannot send Milk request"),
+          );
+        }
+      }
+      function expire() {
         take(id)?.reject(new MilkError("TIMEOUT", "Milk request timed out"));
-      }, timeoutMs);
+      }
+      const timer = setTimeout(expire, Math.ceil(deadline - performance.now()));
       function send() {
+        // A connect event can run ahead of an overdue timer.
+        if (performance.now() >= deadline) return expire();
         try {
           port?.postMessage({ id, op, args });
         } catch {

@@ -12,7 +12,7 @@
   let calls = 0;
   window.addEventListener("message", ({ source, data }) => {
     if (source !== app.contentWindow) return;
-    if (data === "done" && calls === 3 && ready === 2) {
+    if (data === "done" && calls === 4 && ready === 2) {
       output.value = "Passed";
       return;
     }
@@ -31,6 +31,11 @@
       if (op !== "db.query" || args.table !== "notes")
         throw Error("Unexpected request");
       calls++;
+      if (calls === 4) {
+        channel.port1.postMessage({ type: "milk:disconnect", v: 1 });
+        channel.port1.close();
+        return;
+      }
       if (args.action === "insert") rows.push(args.values);
       channel.port1.postMessage({ id, ok: true, data: rows });
     };
@@ -47,6 +52,11 @@
       await write;
       const read = await notes.select();
       if (read.data.length !== 1 || read.data[0].texte !== "hello") throw Error("Read after write failed");
+      const pending = await notes.select();
+      const later = await notes.select();
+      if (pending.error?.code !== "DISCONNECTED" || later.error?.code !== "DISCONNECTED") {
+        throw Error("Expected port shutdown");
+      }
       parent.postMessage("done", "*");
     <\/script>`;
 </script>

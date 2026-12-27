@@ -133,9 +133,15 @@ of `{column,value}` pairs. The SDK ignores unknown IDs. A malformed reply
 with a matching ID fails with `INVALID_RESPONSE`. The default limit of 128
 requests includes calls waiting for the handshake. Further calls fail with
 `BUSY`. The 30-second deadline includes connection time. Expired queued
-calls are discarded. After `TIMEOUT` on a sent write, check its outcome
-before retrying. A closed transport returns `DISCONNECTED` and a failed
-post returns `SEND_FAILED`.
+calls are discarded even if the browser delays timer callbacks. Queued
+requests snapshot their arguments when submitted. A clone or post failure
+returns `SEND_FAILED`. After `TIMEOUT` on a sent write, check its outcome
+before retrying.
+
+For an orderly shutdown, the parent sends `{type:"milk:disconnect",v:1}`
+on the bound port before closing it. This control message fails pending
+and future calls with `DISCONNECTED`. A silent crash can leave the browser
+without a close notification. In that case calls time out with `TIMEOUT`.
 
 To inject a port directly from a module in `packages/sdk/src/`, use the
 client and transport modules without running the browser entry.
@@ -158,5 +164,6 @@ failures with `MilkError`.
 Run `tsx --test packages/sdk/test/*.test.ts` for the MessageChannel, bundle
 and compiler tests. After building, run `node packages/sdk/test/browser.mjs`
 with Playwright's Chromium installed, or pass a Chromium executable path
-as the first argument. The browser test serves the fixture and bundle from
-local files through Playwright and exercises an opaque sandboxed iframe.
+as the first argument. The browser test serves only the fixture and bundle
+over loopback HTTP on a temporary port and exercises an opaque sandboxed
+iframe, including explicit port shutdown.

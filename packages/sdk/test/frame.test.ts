@@ -36,6 +36,8 @@ test(
     });
     runInNewContext(outputFiles[0]!.text, {
       window: frame,
+      performance,
+      structuredClone,
       setTimeout,
       clearTimeout,
     });
