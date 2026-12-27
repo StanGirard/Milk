@@ -42,6 +42,10 @@ export async function joinWorkspace(site, browser, viewport, name, admin) {
     baseURL: origin, viewport, hasTouch: viewport.width === 390, isMobile: viewport.width === 390,
   });
   page.setDefaultTimeout(8000);
+  page.on("console", message => {
+    if (secrets.some(value => message.text().includes(value))) site.consoleLeak = true;
+  });
+  page.on("pageerror", () => { site.pageError = true; });
   await page.goto(invite);
   await field(page, "Nom complet").fill(name);
   assert.ok(!new URL(page.url()).hash);
@@ -60,7 +64,8 @@ export async function joinWorkspace(site, browser, viewport, name, admin) {
   secrets.push(token);
   await page.reload();
   await expect(page.getByText("Portable")).toBeVisible();
-  assert.ok(!(await page.content()).includes(token));
+  site.check(await page.content());
+  site.check(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])));
 
   const home = join(root, name);
   mkdirSync(home);
