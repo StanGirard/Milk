@@ -20,20 +20,64 @@ test("generated client compiles standalone and rejects each invalid usage", (t) 
         },
       },
     },
-    { crispy: { allow: ["crispy_find_tenders"] } },
+    {
+      crispy: {
+        connector: "crispy@1",
+        identity: "viewer",
+        allow: ["crispy_find_tenders", "lookup"],
+      },
+      next: { connector: "crispy@2", allow: ["crispy_find_tenders"] },
+      bids: { connector: "crispy@1", allow: ["crispy_find_tenders"] },
+      unrelated: { connector: "other@1", allow: ["crispy_find_tenders"] },
+      offline: { allow: ["crispy_find_tenders"] },
+    },
   );
   writeFileSync(join(dir, "client.ts"), source);
-  const valid = `import milk, {milk as named} from "./client";
+  const valid = `import milk, { milk as named, type Row } from "./client.js";
 const notes = named.from("notes");
 const row = {texte:"hi",score:1,done:false,meta:[null,{}]};
+const generated = {...row, id:"x", user_id:"u", created_at:"now"};
+const full: Row<"notes"> = {...generated, texte:null, score:null, done:null, meta:null};
+const batch = [row];
+const withId = {...row, id:"x"};
+declare const mixed: typeof withId | typeof row;
+const withOwner = {...row, user_id:"u"};
+const withDate = {...row, created_at:"now"};
+const input = {deadline_within_days:7};
 async function check() {
   const user = await milk.auth.getUser();
   const result = await notes.select("id, texte").eq("score", 2);
-  if (result.data) result.data[0].texte.toUpperCase();
+  if (result.data) result.data[0].texte?.toUpperCase();
+  const all = await notes.select("*").eq("texte",null).eq("meta",null);
+  if (all.data) {
+    const {id,user_id,created_at,score,done} = all.data[0];
+    const metadata: string[] = [id,user_id,created_at];
+    score?.toFixed();
+    done?.valueOf();
+  }
+  await notes.insert(batch);
+  await notes.insert({meta:[1,{list:[null]}]});
+  await notes.insert([{texte:"x"},{score:1}] as const);
+  await notes.insert({score:null});
+  await notes.insert([{texte:"hi"},{done:null}]);
+  await notes.update({texte:null}).eq("score",null);
   await notes.insert([row]);
   await notes.update({done:true}).eq("user_id",user.id);
   await notes.delete().eq("id","n");
-  await milk.connections.crispy.crispy_find_tenders({deadline_within_days:7});
+  const {count,tenders} = await milk.connections.crispy.crispy_find_tenders({deadline_within_days:7});
+  count.toFixed();
+  for (const t of tenders) {
+    t.opportunityId.toUpperCase();
+    const optional: (string|null)[] = [t.externalId,t.buyer,t.title,t.deadline];
+    t.daysLeft?.toFixed();
+    const empty: typeof t = {
+      opportunityId:"x", externalId:null, buyer:null, title:null, deadline:null, daysLeft:null
+    };
+  }
+  const bids = await milk.connections.bids.crispy_find_tenders(input);
+  bids.tenders.map(t => t.title);
+  await milk.connections.offline.crispy_find_tenders();
+  await milk.connections.crispy.lookup({extra:true});
 }
 `;
   const invalid = [
@@ -45,7 +89,36 @@ async function check() {
     'notes.insert({...row,score:"one"});',
     'notes.update({id:"override"});',
     'notes.select("texte").then(r=>r.data?.[0].id);',
-    "milk.connections.crispy.other({});",
+    'notes.select("texte").then(r=>r.data?.[0].texte.toUpperCase());',
+    'notes.select().then(r=>r.data?.[0].score.toFixed());',
+    'notes.select().then(r=>r.data?.[0].done.valueOf());',
+    'notes.select().eq("id",null);',
+    'notes.insert({});',
+    'notes.insert([]);',
+    'notes.insert([row,{}]);',
+    'notes.insert({texte:"hi",wrong:true});',
+    'notes.update({});',
+    'notes.update({score:undefined});',
+    'notes.insert(full);',
+    'notes.insert(withId);',
+    'notes.update(mixed);',
+    'notes.insert([row,withOwner]);',
+    'notes.update(withDate);',
+    'notes.update({...row, id:undefined});',
+    'notes.insert([{...row,user_id:"u"}]);',
+    'notes.update({...row,created_at:null});',
+    'notes.update(generated);',
+    'const incomplete: Row<"notes"> = {id:"x",user_id:"u",created_at:"now"};',
+    'milk.connections.crispy.other({});',
+    'milk.connections.crispy.crispy_find_tenders();',
+    'milk.connections.crispy.crispy_find_tenders({deadline_within_days:"7"});',
+    'milk.connections.crispy.crispy_find_tenders({...input, extra:true});',
+    'milk.connections.crispy.crispy_find_tenders(input).then(r=>r.tenders[0].title.toUpperCase());',
+    'milk.connections.bids.crispy_find_tenders(input).then(r=>r.tenders[0].daysLeft.toFixed());',
+    'milk.connections.next.crispy_find_tenders(input).then(r=>r.tenders);',
+    'milk.connections.unrelated.crispy_find_tenders(input).then(r=>r.tenders);',
+    'milk.connections.offline.crispy_find_tenders(input).then(r=>r.tenders);',
+    'milk.connections.crispy.lookup().then(r=>r.tenders);',
     "milk.connections.other.crispy_find_tenders({});",
   ];
   const path = join(dir, "app.ts");
@@ -70,5 +143,13 @@ async function check() {
     errors
       .map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n"))
       .join("\n"),
+  );
+});
+
+test("then is reserved only for connection aliases and tools", () => {
+  assert.throws(() => generateClient({}, { then: { allow: ["find"] } }), /then/);
+  assert.throws(() => generateClient({}, { demo: { allow: ["then"] } }), /then/);
+  assert.doesNotThrow(() =>
+    generateClient({ then: { columns: { then: "json" } } }),
   );
 });

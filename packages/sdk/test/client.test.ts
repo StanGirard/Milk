@@ -35,7 +35,9 @@ test("queries send the exact operation, preserve filters, and execute each write
   const base = notes.select("id, texte");
   await base.eq("id", "n").eq("texte", "bonjour");
   await base;
+  await base.eq("texte", null);
   await notes.update({ texte: "salut" }).eq("id", "n");
+  await notes.update({ texte: null }).eq("id", "n");
   assert.deepEqual(await notes.delete().eq("id", "n"), {
     data: [],
     error: null,
@@ -51,7 +53,13 @@ test("queries send the exact operation, preserve filters, and execute each write
         filters: [filter, { column: "texte", value: "bonjour" }],
       },
       { action: "select", columns: "id, texte" },
+      {
+        action: "select",
+        columns: "id, texte",
+        filters: [{ column: "texte", value: null }],
+      },
       { action: "update", values: { texte: "salut" }, filters: [filter] },
+      { action: "update", values: { texte: null }, filters: [filter] },
       { action: "delete", filters: [filter] },
     ].map((args) => ({ op: "db.query", args: { table: "notes", ...args } })),
   );
@@ -86,7 +94,7 @@ test("connection proxies are not thenable and replies correlate in reverse order
   assert.equal(await tools, tools);
   const call = tools["crispy_find_tenders"]!;
   const input = { deadline_within_days: 7 };
-  const result = { tenders: [] };
+  const result = { count: 0, tenders: [] };
   const ids: string[] = [];
   parent.onmessage = ({ data }) => {
     assert.equal(typeof data.id, "string");
