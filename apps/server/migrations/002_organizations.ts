@@ -1,3 +1,6 @@
+// Bundle this SQL with the server. The local CLI distribution only ships
+// the original metadata SQL file alongside the compiled entry point.
+export const organizations = `
 -- Run under the metadata lock. Seed once so admin renames survive restarts.
 create table if not exists milk.organizations (
   id text primary key,
@@ -41,3 +44,4 @@ create table if not exists milk.app_domains (
   created_at timestamptz not null default now()
 );
 revoke all on milk.organizations, milk.app_domains from public;
+`;
