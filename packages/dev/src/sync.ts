@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { readFileSync } from "node:fs";
 import { DeployInputSchema, routes } from "../../core/src/index.js";
 
@@ -36,9 +37,21 @@ async function sync() {
       if (["INCOMPATIBLE_SCHEMA", "INVALID_DATA", "INVALID_ARCHIVE"].includes(code)) console.error(code);
       throw Error();
     }
-    const { revisionId } = routes.deploy.output.parse(await result.json());
-    if (version && !(await api("revisions/" + encodeURIComponent(revisionId) + "/promote", { version })).ok) {
-      throw Error();
+    // As in the CLI, z.httpUrl excludes localhost. Require the exact
+    // local origin and expected route for both responses.
+    const slug = payload.manifest.app;
+    const url = origin + "/apps/" + slug;
+    const schema = routes.deploy.output.extend({ slug: z.literal(slug), url: z.string() });
+    const release = schema.parse(await result.json());
+    const id = encodeURIComponent(release.revisionId);
+    if (release.version !== (version ?? 1) || release.preview !== !!version ||
+        release.url !== url + (version ? "/preview/" + id : "")) throw Error();
+    if (version) {
+      const response = await api("revisions/" + id + "/promote", { version });
+      if (!response.ok) throw Error();
+      const live = schema.parse(await response.json());
+      if (live.preview || live.version !== version + 1 || live.url !== url ||
+          live.revisionId !== release.revisionId) throw Error();
     }
   } finally {
     await api("logout", {});
