@@ -26,6 +26,8 @@ services:
       PUBLIC_ORIGIN: http://localhost:${DEV_PORT:?}
       PORT: ${DEV_PORT:?}
       DEV_PASSWORD: ${DEV_PASSWORD:?}
+    volumes:
+      - ../${DEV_DOWNLOAD:?}:/milk/dist/milk-cli.tgz:ro
     ports:
       - "127.0.0.1:${DEV_PORT}:${DEV_PORT}"
     healthcheck:

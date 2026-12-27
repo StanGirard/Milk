@@ -3,9 +3,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
-import { join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { extract } from "tar";
+import { create, extract } from "tar";
 import { fail } from "./errors.js";
 import { directory, inspect, localRoot, read, save } from "./files.js";
 import { snapshot, types } from "./project.js";
@@ -32,13 +32,28 @@ function privatePath(path: string) {
 
 async function context(state: string) {
   if (!inspect(archive)) fail("DEV_UNAVAILABLE", "Install the full Milk CLI download.");
-  const target = join(state, hash(read(archive)));
+  const cli = dirname(archive);
+  const target = join(state, hash(Buffer.concat([read(archive), read(join(cli, "cli.mjs"))])));
   if (!inspect(target)) {
     const stage = mkdtempSync(join(state, "build-"));
     try {
       await extract({ file: archive, cwd: stage, strict: true });
       // The postgres OS user reads this public initialization script.
       chmodSync(join(stage, "init-db.sql"), 0o644);
+      // Offer the same public download from the local guide. Mount it
+      // separately so the Docker context never contains a nested CLI.
+      const download = join(stage, "download.tgz");
+      if (inspect(join(cli, "package.json"))) {
+        const files = ["package.json", "cli.mjs", "sdk.js", "dev.tgz"];
+        for (const file of files) {
+          if (!inspect(join(cli, file))?.isFile()) fail("DEV_UNAVAILABLE", "Incomplete Milk package.");
+        }
+        await create({ cwd: cli, prefix: "package", file: download, gzip: true, portable: true }, files);
+      } else {
+        save(download, read(join(cli, "milk-cli.tgz")));
+      }
+      chmodSync(download, 0o644);
+      renameSync(download, target + ".tgz");
       renameSync(stage, target);
     } finally {
       rmSync(stage, { recursive: true, force: true });
@@ -50,7 +65,7 @@ async function context(state: string) {
 
 function docker(cwd: string, name: string, file: string) {
   // No project .env, remote context, Compose overrides or deployment env.
-  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: homedir() };
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: homedir(), DEV_DOWNLOAD: basename(cwd) + ".tgz" };
   const run = (args: string[], input?: string) => spawnSync("docker", args, {
     cwd, env, input, encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
   });
