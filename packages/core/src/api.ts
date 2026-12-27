@@ -55,7 +55,9 @@ export const InventoryItemSchema = z.strictObject({
   version, updatedAt: time, ownerName: name,
 });
 export type InventoryItem = z.infer<typeof InventoryItemSchema>;
-export const AppSummarySchema = InventoryItemSchema.extend({ role: RoleSchema, favorite: z.boolean() });
+export const AppSummarySchema = InventoryItemSchema.extend({
+  role: RoleSchema, favorite: z.boolean(), hasCover: z.literal(true).optional(),
+});
 export type AppSummary = z.infer<typeof AppSummarySchema>;
 export const AppDetailSchema = AppSummarySchema.extend({
   members: z.array(AppMemberSchema),
@@ -123,6 +125,7 @@ export const routes = {
   apps: route("GET", "/api/apps", empty, z.strictObject({ apps: z.array(AppSummarySchema) })),
   inventory: route("GET", "/api/admin/apps", empty, z.strictObject({ apps: z.array(InventoryItemSchema) })),
   detail: route("GET", "/api/apps/:slug", empty, AppDetailSchema),
+  cover: route("GET", "/api/apps/:slug/cover/:revisionId", empty, z.instanceof(Uint8Array)),
   favorite: route("PUT", "/api/apps/:slug/favorite", z.strictObject({ favorite: z.boolean() }), OkSchema),
   grant: route("PUT", "/api/apps/:slug/members/:userId", z.strictObject({
     role: RoleSchema.exclude(["owner"]),
