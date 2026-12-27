@@ -113,6 +113,9 @@ function initialize(name: string | undefined, options: InitOptions) {
     save("AGENTS.md", `# Editing this Milk app
 
 Read milk.yaml and the design notes first. Keep the French interface responsive and accessible.
+The player blocks form submission before onSubmit runs. Use a labelled input and a button
+with type="button" outside a form. Use onClick={save} in React or button.addEventListener("click", save)
+in plain JavaScript. Test Tab then Enter on the button in the player.
 Build locally. Use relative assets and load /sdk.js before the app module for data access.
 Run milk types after changing tables or connection permissions. Handle loading, empty and error states.
 Never put credentials in source, assets or seeds. Inspect milk deploy --dry-run --json before upload.

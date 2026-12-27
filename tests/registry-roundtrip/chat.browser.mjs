@@ -88,6 +88,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     await expect(input).toHaveAttribute("placeholder", "Écrire un message…");
     await activate();
     assert.equal(formWarnings, 0, "sandbox blocked form submission");
+    await expect(send).toHaveAttribute("type", "button");
     await expect(status).toHaveText("Saisissez un message.");
     await expect(input).toBeFocused();
     await input.fill("Bonjour");
@@ -111,7 +112,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     const attempt = { text, history: [] };
     assert.deepEqual(await input.evaluate(() => window.calls), [attempt, attempt]);
     await input.evaluate(() => window.reply("Bienvenue !"));
-    await expect(log.locator("[data-role=user] p")).toHaveText(text);
+    assert.equal(await log.locator("[data-role=user] p").innerText(), text);
     await expect(log.locator("[data-role=assistant] p")).toHaveText("Bienvenue !");
     await expect(empty).toHaveCount(0);
     await expect(status).toBeEmpty();
@@ -122,6 +123,15 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     await expect(send).toBeInViewport();
     assert.ok(await frame.locator("html").evaluate(el => el.scrollWidth <= el.clientWidth));
     await page.screenshot({ path: join(shots, viewport.width + ".png") });
+
+    await input.fill("Merci");
+    await activate();
+    await expect(status).toHaveText("Réponse en cours…");
+    assert.deepEqual(await input.evaluate(() => window.calls.at(-1)), {
+      text: "Merci", history: [{ role: "user", text }, { role: "assistant", text: "Bienvenue !" }],
+    });
+    await input.evaluate(() => window.reply("Avec plaisir."));
+    await expect(log.locator("[data-role=assistant] p")).toHaveText(["Bienvenue !", "Avec plaisir."]);
     assert.equal(navigations, 0);
     assert.equal(formWarnings, 0);
     assert.equal(blocked, 0);

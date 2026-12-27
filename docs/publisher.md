@@ -101,8 +101,8 @@ It exercises real invitations, CLI bearer authentication, grant changes and remo
 
 Start in the parent directory with the Milk CLI. Replace the example origin
 with your Milk server and use a device token from `/tokens` at the login
-prompt. The registry option configures the public `@milk` blocks listed at
-[/registry/](/registry/). The design option creates `DESIGN.md`.
+prompt. The registry option configures the public [`@milk` blocks](registry.md).
+Browse the gallery at `/registry/` on your Milk instance. The design option creates `DESIGN.md`.
 
 ```sh
 milk login https://milk.example.org

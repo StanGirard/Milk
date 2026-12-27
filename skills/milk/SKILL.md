@@ -19,6 +19,8 @@ Pour récupérer ou publier des sources, réutilise la connexion CLI de l’orig
 
 Lis les consignes du projet et son éventuel `DESIGN.md`. Pars du geste principal, par exemple comparer deux affiches côte à côte. Crée une interface originale lisible au toucher et au clavier. Pour un nouveau projet, la variante `milk init carnet --registry https://milk.example.org` configure les blocs shadcn publics de `/registry/`. Vérifie tout code tiers avant utilisation.
 
+Le lecteur bloque la soumission avant `onSubmit`. Place le champ étiqueté et le bouton `type="button"` hors du formulaire. Utilise `onClick={save}` en React ou `button.addEventListener("click", save)` en JavaScript. Teste Tab puis Entrée sur le bouton dans le lecteur.
+
 Le serveur attend un dossier statique avec `index.html` et des chemins relatifs. Pour un carnet personnel, adapte ces deux fichiers sans remplacer les déclarations existantes.
 
 `milk.yaml`
