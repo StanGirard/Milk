@@ -109,6 +109,27 @@ test("real PostgreSQL metadata and identities", async (t) => {
     ]) await assert.rejects(pool.query(statement), { code: "55000" });
   });
 
+  await t.test("MERGE cannot update or delete append-only rows", async () => {
+    await pool.query("insert into milk.audit(action) values ('created')");
+    for (const table of ["revisions", "activations", "connectors", "audit"]) {
+      const guards = await pool.query(`
+        select event_manipulation, action_orientation from information_schema.triggers
+        where event_object_schema = 'milk' and event_object_table = $1 and action_timing = 'BEFORE'
+        order by event_manipulation, action_orientation`, [table]);
+      assert.deepEqual(guards.rows, ["DELETE", "UPDATE"].flatMap(event_manipulation =>
+        ["ROW", "STATEMENT"].map(action_orientation => ({ event_manipulation, action_orientation }))));
+      const before = await pool.query(`select * from milk.${table} order by created_at, 1`);
+      assert.ok(before.rowCount);
+      for (const action of ["update set created_at = now()", "delete"]) {
+        await assert.rejects(pool.query(`
+          merge into milk.${table} using (values (1)) as source(n) on true
+          when matched then ${action}`), { code: "55000" });
+      }
+      await assert.rejects(pool.query(`delete from milk.${table} where false`), { code: "55000" });
+      assert.deepEqual((await pool.query(`select * from milk.${table} order by created_at, 1`)).rows, before.rows);
+    }
+  });
+
   await t.test("an unprivileged data role cannot read identity or app metadata", async () => {
     await pool.query("create role app_reader nologin");
     for (const table of ['public."user"', 'public."session"', 'public."account"', 'public."verification"',

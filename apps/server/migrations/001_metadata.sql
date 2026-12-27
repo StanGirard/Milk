@@ -186,6 +186,13 @@ begin
       execute format('create trigger append_only before update or delete or truncate on milk.%I
                       for each statement execute function milk.reject_mutation()', relation);
     end if;
+    -- Retain statement protection for TRUNCATE and zero-match writes.
+    -- Guard each affected row independently, including MERGE actions.
+    if not exists (select from pg_trigger where tgrelid = ('milk.' || relation)::regclass
+                   and tgname = 'append_only_row') then
+      execute format('create trigger append_only_row before update or delete on milk.%I
+                      for each row execute function milk.reject_mutation()', relation);
+    end if;
   end loop;
 end $$;
 revoke all on all tables in schema milk from public;
