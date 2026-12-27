@@ -21,17 +21,18 @@ async function fixture(t, mobile = false) {
   const baseURL = server.resolvedUrls.local[0];
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     baseURL, hasTouch: mobile, isMobile: mobile, locale: "fr-FR",
     viewport: mobile ? { width: 320, height: 720 } : { width: 1360, height: 900 },
     permissions: ["clipboard-read", "clipboard-write"],
   });
+  const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const state = {
     signedIn: true, current: "default", role: "owner", emailed: false, mailFails: true,
     options: { signup: true, google: true, domains: true, email: true },
     organizations: [{ id: "default", name: "Atelier Indigo", isAdmin: true }],
-    domains: [], audience: false, returns: [], googleUrl: "https://unknown.invalid/",
+    apps: [], tokens: [], domains: [], audience: false, returns: [], googleUrl: "https://unknown.invalid/",
     token: randomUUID() + "+/=", password: randomUUID(), requests: [], verify: false,
   };
   const selection = () => ({ current: state.current, organizations: state.organizations });
@@ -49,8 +50,16 @@ async function fixture(t, mobile = false) {
       case "GET /api/options": return state.options;
       case "GET /api/organizations": return state.destination && state.current !== state.destination
         ? { ...selection(), destination: state.destination } : selection();
-      case "GET /api/apps": return { apps: [] };
-      case "GET /api/tokens": return { tokens: [] };
+      case "GET /api/apps": return { apps: state.apps };
+      case "GET /api/connectors": return { connectors: [] };
+      case "GET /api/connections": return { connections: [] };
+      case "GET /api/tokens": return state.expired ? 401 : { tokens: state.tokens };
+      case "POST /api/tokens":
+        state.tokens = [{ id: "cli", name: body.name, createdAt: now, expiresAt: now }];
+        return { id: "cli", token: state.token, expiresAt: now };
+      case "DELETE /api/tokens/cli":
+        state.tokens = [];
+        return ok;
       case "GET /api/members": return { members: [{ ...user, isAdmin: true, disabled: false }] };
       case "POST /api/organizations":
         state.current = "new";
@@ -139,7 +148,10 @@ async function fixture(t, mobile = false) {
     const op = req.method() + " " + url.pathname;
     state.requests.push(op);
     if (req.headers().authorization) errors.push("unexpected bearer");
-    if (state.signedIn && req.method() !== "GET" && req.headers()["x-milk-organization"] !== state.current)
+    const selected = req.headers()["x-milk-organization"];
+    if (state.otherTab && selected && selected !== state.current)
+      return route.fulfill({ status: 403, json: { error: { code: "test", message: "test" } } });
+    if (state.signedIn && req.method() !== "GET" && selected !== state.current)
       errors.push("wrong selection " + op);
     const result = respond(op, req.postDataJSON());
     return typeof result === "number"
@@ -154,7 +166,17 @@ async function fixture(t, mobile = false) {
     expect(await page.evaluate(() => [document.documentElement, ...document.querySelectorAll("dialog")]
       .every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
     const brand = page.locator(".top .brand");
-    if (await brand.count()) expect((await brand.boundingBox()).height).toBeLessThan(45);
+    if (await brand.count()) {
+      const box = await brand.boundingBox();
+      expect(box.height).toBeLessThan(45);
+      const switcher = page.locator(".top .organization");
+      const end = await brand.evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getBoundingClientRect().right;
+      });
+      if (await switcher.count()) expect(end).toBeLessThanOrEqual((await switcher.boundingBox()).x);
+    }
     const dir = process.env.CONTROL_SCREENSHOTS;
     if (!dir) return;
     await mkdir(dir, { recursive: true });
@@ -162,6 +184,153 @@ async function fixture(t, mobile = false) {
   }
   return { page, state, shot, button, click, fill, active };
 }
+
+const catalog = Array.from({ length: 34 }, (_, i) => ({
+  slug: i === 30 ? "signal" : "app-" + i, name: i === 30 ? "Zone Signal" : "Application " + i,
+  description: "", ownerName: i % 2 ? "Émile Laurent" : user.name, role: "owner", version: 1,
+  revisionId: "live", updatedAt: now, favorite: false,
+}));
+
+test("pages change in place and Back restores the search, the position and focus", async t => {
+  const { page, state, button } = await fixture(t);
+  state.apps = catalog;
+  const link = name => page.getByRole("link", { name, exact: true });
+  const cards = page.getByRole("article");
+  await page.goto("/");
+  await expect(cards).toHaveCount(34);
+  await page.evaluate(() => { window.sameDocument = true; });
+  const before = state.requests.length;
+  await link("Connexions").click();
+  await expect(page.getByRole("heading", { name: "Connexions" })).toBeVisible();
+  await expect(page).toHaveTitle("Connexions · Milk");
+  await expect(page.locator("#content")).toBeFocused();
+  await expect(link("Connexions")).toHaveAttribute("aria-current", "page");
+  expect(state.requests.slice(before).toSorted()).toEqual(["GET /api/connections", "GET /api/connectors"]);
+  await page.goBack();
+  await expect(cards).toHaveCount(34);
+  const search = page.getByLabel("Rechercher une application");
+  await search.fill("signal zone");
+  await expect(cards).toHaveCount(1);
+  await link("Studio de Zone Signal").click();
+  await expect(button("Versions")).toBeVisible();
+  await page.goBack();
+  await expect(search).toHaveValue("signal zone");
+  await expect(cards).toHaveCount(1);
+  await search.fill("");
+  await expect(cards).toHaveCount(34);
+  await link("Studio de Zone Signal").scrollIntoViewIfNeeded();
+  const position = await page.evaluate(() => scrollY);
+  expect(position).toBeGreaterThan(1000);
+  await link("Studio de Zone Signal").click();
+  await expect(button("Versions")).toBeInViewport();
+  await page.goBack();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(position);
+  expect(await page.evaluate(() => window.sameDocument)).toBe(true);
+});
+
+test("a tab left on another organization explains itself before anything changes", async t => {
+  const { page, state, click, fill, active } = await fixture(t);
+  state.organizations.push({ id: "new", name: "Les îles", isAdmin: true });
+  await page.goto("/tokens");
+  await expect(page.getByText(/pas encore de jeton/)).toBeVisible();
+  state.current = "new";
+  state.otherTab = true;
+  await click("Nouveau jeton");
+  await fill("Nom du jeton", "Portable");
+  await click("Créer le jeton");
+  const dialog = page.getByRole("dialog", { name: "Organisation changée" });
+  await expect(dialog).toContainText("Un autre onglet a ouvert Les îles");
+  expect(state.tokens).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await click("Revenir à Atelier Indigo");
+  await expect(active("Atelier Indigo")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(state.current).toBe("default");
+  await expect(page.getByText(/pas encore de jeton/)).toBeVisible();
+  state.current = "new";
+  await page.getByRole("link", { name: "Équipe", exact: true }).click();
+  await click("Continuer dans Les îles");
+  await expect(active("Les îles")).toBeVisible();
+  await expect(page.getByText(user.email)).toBeVisible();
+});
+
+for (const mobile of [false, true]) {
+  test(`a new token fills the agent commands without being shown again at ${mobile ? 320 : 1360}px`, async t => {
+    const { page, state, shot, button, click, fill } = await fixture(t, mobile);
+    const copied = async name => {
+      await click("Copier " + name);
+      await expect(page.getByText("Copié", { exact: true })).toBeVisible();
+      return page.evaluate(() => navigator.clipboard.readText());
+    };
+    await page.goto("/tokens");
+    const site = new URL(page.url()).origin;
+    await expect(page.getByText(/pas encore de jeton/)).toBeVisible();
+    await click("Claude Code");
+    await expect(page.locator(".connect")).toContainText("Bearer VOTRE_JETON");
+    await click("Nouveau jeton");
+    await expect(page.getByLabel("Nom du jeton")).toBeFocused();
+    await page.keyboard.type("Portable");
+    await page.keyboard.press("Enter");
+    await expect(button("Copier le jeton")).toBeFocused();
+    await click("Terminé");
+    const kept = await page.evaluate(() => [document.documentElement.outerHTML, JSON.stringify(history.state),
+      ...Object.values(localStorage), ...Object.values(sessionStorage)].join());
+    expect(kept.includes(state.token)).toBe(false);
+    expect(await copied("la commande Claude Code") ===
+      `claude mcp add --transport http milk ${site}/mcp --header "Authorization: Bearer ${state.token}"`).toBe(true);
+    await click("Autre client MCP");
+    expect(JSON.stringify(JSON.parse(await copied("la configuration MCP"))) === JSON.stringify({ mcpServers: { milk: {
+      type: "http", url: site + "/mcp", headers: { Authorization: "Bearer " + state.token },
+    } } })).toBe(true);
+    await shot("connect-agent");
+    await click("CLI Milk");
+    expect(await copied("la connexion de la CLI")).toBe("milk login " + site);
+    await page.getByRole("link", { name: "Applications", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Votre première application" })).toBeVisible();
+    await page.goBack();
+    await click("Claude Code");
+    await expect(page.locator(".connect")).toContainText("Bearer VOTRE_JETON");
+    await click("Révoquer");
+    await expect(button("Annuler")).toBeFocused();
+    await page.getByRole("dialog").getByRole("button", { name: "Révoquer" }).click();
+    await expect(page.getByText("Le jeton « Portable » est révoqué.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Jetons actifs" })).toBeFocused();
+  });
+}
+
+test("an expired session says so and returns to the same page", async t => {
+  const { page, state, button, click, fill } = await fixture(t);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Votre première application" })).toBeVisible();
+  state.expired = true;
+  state.signedIn = false;
+  await page.getByRole("button", { name: /^Compte de/ }).click();
+  await page.getByRole("link", { name: "Jetons CLI", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Votre session a expiré");
+  state.expired = false;
+  await fill("Adresse e-mail", user.email);
+  await fill("Mot de passe", state.password);
+  await click("Se connecter");
+  await expect(button("Nouveau jeton")).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/tokens");
+});
+
+test("impatient clicks create one organization", async t => {
+  const { page, state, click, fill, active } = await fixture(t);
+  await page.goto("/");
+  await active("Atelier Indigo").click();
+  await click("Créer une organisation");
+  await fill("Nom de l’organisation", "Les îles");
+  // Keep the next document waiting while someone goes on clicking.
+  await page.route(url => url.pathname === "/", async route => {
+    await new Promise(resolve => setTimeout(resolve, 400));
+    return route.continue();
+  });
+  await page.evaluate(() => setInterval(() => document.querySelector("dialog .primary")?.click(), 20));
+  await expect(active("Les îles")).toBeVisible();
+  expect(state.requests.filter(op => op === "POST /api/organizations")).toHaveLength(1);
+});
 
 test("a link to a different organization waits for confirmation and keeps the requested app", async t => {
   const { page, state, click, active } = await fixture(t, true);
@@ -206,6 +375,10 @@ test("password recovery and invitation revocation on a narrow phone", async t =>
   await field.fill(state.password);
   await click("Enregistrer mon mot de passe");
   await expect(page.getByRole("alert")).toContainText("expiré");
+  await click("Demander un nouveau lien");
+  await fill("Adresse e-mail de votre compte", user.email);
+  await click("Recevoir un lien");
+  await expect(page.getByRole("status")).toContainText("15 minutes");
 });
 
 test("an owner can release an inactive alias when only managed addresses are enabled", async t => {
@@ -224,9 +397,14 @@ test("an owner can release an inactive alias when only managed addresses are ena
 });
 
 test("a direct signup URL opens the organization form", async t => {
-  const { page, state } = await fixture(t);
+  const { page, state, click } = await fixture(t);
   state.signedIn = false;
   await page.goto("/register");
+  await expect(page.getByLabel("Nom de l’organisation")).toBeVisible();
+  await expect(page).toHaveTitle("Créer mon organisation · Milk");
+  await click("J’ai déjà un compte Milk");
+  await expect(page).toHaveURL(/\/login$/);
+  await page.goBack();
   await expect(page.getByLabel("Nom de l’organisation")).toBeVisible();
 });
 
@@ -241,9 +419,9 @@ for (const mobile of [false, true]) {
     await click("Créer et ouvrir");
     await active("Collectif Lumière").click();
     await click("Renommer Collectif Lumière");
-    await fill("Nom de l’organisation", "Éditions du matin");
+    await fill("Nom de l’organisation", "Éditions du matin et des sciences sociales");
     await click("Enregistrer");
-    await active("Éditions du matin").click();
+    await active("Éditions du matin et des sciences sociales").click();
     await shot("organizations");
     await click("Atelier Indigo Administration");
     await expect(active("Atelier Indigo")).toBeVisible();

@@ -74,7 +74,7 @@ function Confirmation({
       {children}
       <Failure error={error} />
       <div className="actions">
-        <button className="button" disabled={busy} onClick={close}>
+        <button className="button" data-autofocus disabled={busy} onClick={close}>
           Annuler
         </button>
         <button
@@ -87,7 +87,7 @@ function Confirmation({
             })
           }
         >
-          {label}
+          {busy ? "Un instant…" : label}
         </button>
       </div>
     </Dialog>

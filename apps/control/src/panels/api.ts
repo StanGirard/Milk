@@ -8,7 +8,7 @@ import {
   type Operation,
   type Output,
 } from "../../../../packages/core/src/index.js";
-import { organizationHeaders, RequestError, sessionEvents } from "../api.js";
+import { organizationHeaders, reportStatus, RequestError } from "../api.js";
 
 // Local Milk also serves HTTP on localhost, which z.httpUrl() excludes.
 // These links must belong to the current control origin in all environments.
@@ -44,6 +44,7 @@ export function message(reason: unknown) {
         return "Trop de requêtes. Patientez un instant.";
     }
   }
+  if (reason instanceof TypeError) return "Connexion interrompue. Vérifiez le réseau et réessayez.";
   return "Service indisponible. Réessayez dans un instant.";
 }
 
@@ -62,6 +63,7 @@ export async function call<K extends Operation>(
   });
   const parsed = route.input.safeParse(input);
   if (!parsed.success) throw new FailureResponse(400);
+  const scope = organizationHeaders();
   const response = await fetch(path, {
     method: route.method,
     signal,
@@ -70,13 +72,13 @@ export async function call<K extends Operation>(
     mode: "cors",
     redirect: "error",
     headers: {
-      ...organizationHeaders(),
+      ...scope,
       ...(route.method === "GET" ? {} : { "Content-Type": "application/json", ...headers }),
     },
     body: route.method === "GET" ? undefined : JSON.stringify(parsed.data),
   });
   if (!response.ok) {
-    if (response.status === 401 && !signal?.aborted) sessionEvents.dispatchEvent(new Event("expired"));
+    if (!signal?.aborted) reportStatus(response.status, "X-Milk-Organization" in scope);
     const failure = ApiErrorSchema.safeParse(await response.json().catch(() => null));
     throw new FailureResponse(response.status, failure.data?.error);
   }
@@ -89,7 +91,8 @@ export async function call<K extends Operation>(
   return output.parse(await response.json()) as Output<K>;
 }
 
-export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>) {
+// With keep, a refresh leaves the current content (and focus) in place until it completes.
+export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, { keep = false } = {}) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -98,13 +101,15 @@ export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>) {
     const controller = new AbortController();
     const { signal } = controller;
     setError("");
-    setData(undefined);
+    if (!keep) setData(undefined);
     load(signal).then(
       (result) => {
         if (!signal.aborted) setData(result);
       },
       (reason) => {
-        if (!signal.aborted) setError(message(reason));
+        if (signal.aborted) return;
+        setData(undefined);
+        setError(message(reason));
       },
     );
     return () => controller.abort();
