@@ -6,23 +6,30 @@ Un lundi, vous publiez un tableau de suivi. Le mardi, une collègue récupère l
 
 [Publier ma première application](docs/quickstart.md) · [Héberger Milk](docs/quickstart.md#héberger-milk) · [Travailler avec un agent](docs/agent.md)
 
-## Partir d’une page
+## Développer en local
 
-Avec une invitation, Node.js 22.x dès 22.22 ou 24.x et npm, remplacez `https://milk.example.org` par l’origine de votre instance. Dans le menu de votre compte, créez un **jeton CLI**. Collez-le à l’invite masquée de `milk login`.
+Prévoyez Node.js 22.x dès 22.22 ou 24.x, npm et [Docker local avec Compose v2.24+](docs/development.md). Remplacez `https://milk.example.org` par l’origine de votre instance de confiance. Depuis le dossier parent, lancez votre première application sans jeton de publication.
 
 ```sh
 npm install -g https://milk.example.org/downloads/milk-cli.tgz
+milk init mon-app
+cd mon-app
+milk dev
+```
+
+Ouvrez le lien `url` affiché par la CLI. Connectez-vous au portail local avec `dev@example.test` et le mot de passe du fichier privé indiqué par `passwordFile`. Le lien `studio` ouvre les données et les versions du projet.
+
+Modifiez le titre dans `web/index.html`, relancez `milk dev` pour synchroniser la page et actualisez le navigateur. À la fin, `milk stop` arrête les services du projet et conserve vos données.
+
+## Publier sur votre instance
+
+Ouvrez le portail de votre équipe à l’adresse `https://milk.example.org` et connectez-vous avec votre compte membre. Dans **Jetons CLI**, créez un jeton et collez-le à l’invite masquée de `milk login`.
+
+```sh
 milk login https://milk.example.org
 ```
 
-Choisissez un identifiant disponible. Depuis le dossier parent, créez le projet puis ouvrez `web/index.html` dans votre éditeur.
-
-```sh
-milk init mon-app
-cd mon-app
-```
-
-Modifiez le titre et ouvrez le fichier dans votre navigateur. Exécutez la première commande et vérifiez les listes de fichiers. La seconde publie la page.
+Vérifiez les listes de fichiers avec la première commande avant de publier avec la seconde.
 
 ```sh
 milk deploy --dry-run --json

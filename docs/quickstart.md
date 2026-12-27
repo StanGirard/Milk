@@ -9,42 +9,39 @@ Ouvrez le lien privé à usage unique dans les 24 heures. Utilisez l’adresse i
 
 ## Créer un projet
 
-Installez Node.js 22.x dès 22.22 ou 24.x, avec npm et un répertoire global accessible en écriture. Remplacez partout `https://milk.example.org` par l’origine de votre serveur de confiance, sans chemin ni barre finale. Pour l’installation locale ci-dessous, utilisez `http://localhost:3000`.
+Installez Node.js 22.x dès 22.22 ou 24.x, avec npm et un répertoire global accessible en écriture. Remplacez partout `https://milk.example.org` par l’origine de votre serveur de confiance, sans chemin ni barre finale. Pour le serveur installé avec [le guide d’hébergement](#héberger-milk) sur votre machine, utilisez `http://localhost:3000`. Le portail de développement utilise son propre port.
 
 ```sh
 npm install -g https://milk.example.org/downloads/milk-cli.tgz
 milk --version
 ```
 
-Dans le portail, cliquez sur votre nom → **Jetons CLI → Nouveau jeton**. Nommez cet appareil, cliquez sur **Créer le jeton** puis copiez la valeur affichée une seule fois. Collez-la uniquement à l’invite masquée de cette commande.
-
-```sh
-milk login https://milk.example.org
-```
-
-Depuis le dossier parent, choisissez un identifiant libre en minuscules. Les commandes d’installation, de connexion et de création sont aussi disponibles dans **Publier une application** ou sur la page d’accueil vide.
+Pour développer en local, prévoyez Docker Engine 28+ ou Docker Desktop avec un moteur Linux local, un socket Unix et Compose v2.24+. Aucun compte distant ni jeton de publication n’est nécessaire. Depuis le dossier parent, choisissez un identifiant libre en minuscules.
 
 ```sh
 milk init mon-app
 cd mon-app
+milk dev
 ```
 
-Dans `web/index.html`, remplacez « Bienvenue chez vous. » par « Revue du lundi ». Ouvrez le fichier dans un navigateur et vérifiez le titre, aussi sur écran étroit. Cette page est autonome. Pour partir d’un projet existant, lancez `milk init` à sa racine. Avec Vite, utilisez `milk init --frontend dist`, vérifiez `frontend: dist` dans `milk.yaml` et configurez `base: "./"`. Compilez vous-même après chaque modification.
+### Tester et synchroniser
 
-### Tester avec les services locaux
+1. Ouvrez le lien `url` affiché par `milk dev`, par exemple `http://localhost:49152/apps/mon-app`. Gardez le port choisi par la CLI.
+2. Sur le portail local, connectez-vous avec `dev@example.test`. Ouvrez le fichier privé indiqué par `passwordFile` dans un éditeur local pour y lire le mot de passe. Après connexion, vous arrivez dans l’application. Ouvrez `studio` dans le même navigateur pour consulter les données et les versions.
+3. Dans `web/index.html`, remplacez « Bienvenue chez vous. » par « Revue du lundi ». Relancez `milk dev` depuis le dossier de `milk.yaml` pour synchroniser vos changements, puis actualisez la page. Vérifiez le titre sur grand écran et en vue mobile dans le navigateur.
+4. Lancez `milk stop` dans ce même dossier pour arrêter les services du projet. Relancez `milk dev` pour retrouver vos données et vos identifiants locaux.
 
-Pour une application utilisant le [SDK](sdk.md), l’ouverture du fichier seul ne suffit pas. Depuis le dossier contenant `milk.yaml`, lancez `milk types` après une modification du schéma ou des connexions, puis reconstruisez le frontend si nécessaire.
+Pour un projet existant sans manifeste, lancez `milk init` à sa racine. Avec Vite, utilisez `milk init --frontend dist`, vérifiez `frontend: dist` dans `milk.yaml` et configurez `base: "./"`. Lancez `milk types`, compilez le frontend puis synchronisez avec `milk dev`.
 
-Si `milk --help` propose `stop`, votre CLI inclut un environnement local. Prévoyez Docker local sur socket Unix et Compose v2.
-
-1. Lancez `milk dev` dans le dossier du projet. La commande choisit un port sur localhost.
-2. Ouvrez l’adresse `login`. Connectez-vous avec le compte de démonstration `email` et le mot de passe du fichier privé indiqué par `passwordFile`, puis ouvrez `url`.
-3. Relancez `milk dev` pour synchroniser vos modifications. Testez les états vide et déconnecté, puis la persistance après actualisation. Les connexions externes sont simulées.
-4. Lancez `milk stop` dans ce même dossier pour arrêter les services en conservant les données.
-
-Si la CLI renvoie `DEV_UNAVAILABLE`, cette distribution ne fournit pas cet environnement. Utilisez une instance Compose locale distincte avec des données fictives et suivez les étapes de publication ci-dessous sur cette instance.
+Pour les applications utilisant le [SDK](sdk.md), testez les états vide et déconnecté, puis la persistance après actualisation. Les connexions externes sont simulées. Le [guide de développement](development.md) détaille les ports, le stockage par projet et les données fictives.
 
 ## Publier et partager
+
+Ouvrez le portail de votre équipe à l’adresse `https://milk.example.org` et connectez-vous avec votre compte membre. Cliquez sur votre nom → **Jetons CLI → Nouveau jeton**. Nommez cet appareil, cliquez sur **Créer le jeton** puis copiez la valeur affichée une seule fois. Collez-la uniquement à l’invite masquée de cette commande.
+
+```sh
+milk login https://milk.example.org
+```
 
 Dans le projet, contrôlez hors ligne les listes `source` (fichiers récupérables) et `assets` (site servi). Vérifiez les omissions `skippedBinaryAssets`, les fichiers nécessaires à la reconstruction et l’absence de secrets. La [CLI](cli.md) détaille la sélection et les limites. Pour fixer explicitement la destination d’un nouveau projet, utilisez `milk link https://milk.example.org`.
 
@@ -68,7 +65,7 @@ cd mon-app-v1
 milk types
 ```
 
-Inspectez les sources avant toute exécution. Changez le titre en « Revue du mardi », reconstruisez si nécessaire et testez. Après contrôle du premier résultat, envoyez la proposition.
+Inspectez les sources avant toute exécution. Changez le titre en « Revue du mardi », reconstruisez si nécessaire et relancez `milk dev` pour tester la nouvelle page. Après contrôle du premier résultat, envoyez la proposition.
 
 ```sh
 milk deploy --dry-run --json

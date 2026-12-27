@@ -13,7 +13,7 @@ Respecte la demande et les autorisations déjà données. Une modification local
 - **Application publiée** — comme éditeur ou propriétaire, utilise l’URL stable fournie à la place de l’exemple. Depuis le parent, lance `milk checkout https://milk.example.org/apps/carnet --into revue`, puis `cd revue`. Choisis un dossier neuf.
 - **Création** — depuis le parent, lance `milk init carnet`, puis `cd carnet`. Pour adapter un projet local existant sans manifeste, lance `milk init` à sa racine. Avec Vite, utilise `milk init --frontend dist` et `base: "./"`.
 
-Réutilise la connexion CLI de l’origine visée. Si elle manque, laisse la personne exécuter `milk login https://milk.example.org` dans son terminal avec un jeton dédié saisi à l’invite masquée. Remplace l’origine par celle de son instance.
+Pour récupérer ou publier des sources, réutilise la connexion CLI de l’origine visée. Si elle manque, laisse la personne exécuter `milk login https://milk.example.org` dans son terminal avec un jeton dédié saisi à l’invite masquée. Remplace l’origine par celle de son instance.
 
 ## Construire localement
 
@@ -60,7 +60,8 @@ Laisse chaque membre associer son propre compte dans **Connexions**. Limite les 
 
 ## Vérifier et livrer
 
-1. Exécute les tests et la compilation du projet après examen. Si `milk --help` propose `stop`, utilise `milk dev` avec Docker local et Compose v2, relance-le après modification puis utilise `milk stop` en fin de test. Sinon, teste la page autonome ou utilise une instance d’essai autorisée pour le SDK. Contrôle sur ordinateur et mobile le chargement, le cas vide, les erreurs et la persistance.
+1. Après examen, exécute les tests et la compilation du projet. Depuis le dossier de `milk.yaml`, lance `milk dev --json` avec Docker local et Compose v2.24+. Aucun jeton distant n’est nécessaire. Transmets les liens `url` et `studio` et le chemin `passwordFile` à la personne qui teste. Elle ouvre `url` et se connecte au portail local avec `dev@example.test` et le mot de passe du fichier privé. Ne lis pas ce fichier.
+   Après chaque modification, reconstruis si nécessaire, relance `milk dev` pour synchroniser puis actualise la page. Contrôle sur ordinateur et mobile le chargement, le cas vide, les erreurs et la persistance. `milk stop` arrête les services du projet en conservant les données.
 2. Lance `milk deploy --dry-run --json`. Vérifie `source`, `assets` et les éventuels `skippedBinaryAssets`. Signale toute omission qui empêcherait une reconstruction. Écarte secrets et fichiers privés.
 3. Pour un envoi demandé, vérifie la cible. Utilise `milk deploy --json` pour une première publication privée ou `milk deploy --preview --json` pour une révision. Rapporte `url`, `stableUrl`, `revisionId` et les changements de schéma et de permissions. Le partage se règle séparément dans **Studio → Accès**.
 4. Après vérification de l’aperçu, seul le propriétaire peut exécuter `milk promote ID_APERCU --json` ou revenir à une ancienne publication avec `milk rollback ID_ANCIEN --json`. Remplace les identifiants par les `revisionId` correspondants. Le retour conserve les données et les membres, et rétablit les autorisations de connecteurs de la révision choisie. En cas de conflit ou de `needsCheckout: true`, récupère la version active dans un nouveau dossier et reporte les changements locaux.
