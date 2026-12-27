@@ -21,7 +21,9 @@ function Unavailable({ title, navigate }: Pick<PanelProps, "navigate"> & { title
     <section className="panel">
       <h1>{title}</h1>
       <p>Cette vue est indisponible pour le moment.</p>
-      <button className="button" onClick={() => navigate("/")}>Mes applications</button>
+      <button className="button" onClick={() => navigate("/")}>
+        Mes applications
+      </button>
     </section>
   );
 }

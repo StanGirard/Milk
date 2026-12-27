@@ -33,3 +33,27 @@ ring), `--radius` and `--gutter`. Colors follow system appearance.
 The shell provides `.button`, `.button.primary`, `.icon-button` and
 `.panel` (centered content with page gutters). Scope panel-specific styles
 locally. Use system fonts and French labels.
+
+## Local verification
+
+With the workspace dependencies and Playwright Chromium installed, run from
+the root. The first command exercises path matching independently of the UI.
+
+```sh
+node --import tsx --test apps/control/tests/routes.test.ts
+npx vite build apps/control --outDir ../../dist/web --emptyOutDir
+CONTROL_SCREENSHOTS=/tmp/screens node --test apps/control/tests/portal.browser.mjs
+```
+
+The browser test previews the production bundle on loopback and intercepts
+API requests inside Chromium. It covers both keyboard navigation on desktop
+and a touch viewport, including sign-in, invitations, one-time values,
+permissions, session expiry, filtering, persistence, errors and retry.
+Omit `CONTROL_SCREENSHOTS` to run without saving images. The fixtures exercise
+the client contract only. Test server authorization with the integrated
+service separately.
+
+Use Ctrl+K or Command+K to focus search, Escape to clear it and Enter to
+open a single match. Reloading an invitation after fragment removal
+requires reopening the original link. Neither invitations nor CLI tokens
+are saved to browser storage by the portal.

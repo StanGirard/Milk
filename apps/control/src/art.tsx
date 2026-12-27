@@ -1,0 +1,164 @@
+const series = (count: number) => Array.from({ length: count }, (_, i) => i);
+
+function Morning() {
+  return (
+    <>
+      <rect width="480" height="300" fill="#f8eed7" />
+      <g fill="#24241f" fontFamily="Georgia, 'Times New Roman', serif" textAnchor="middle">
+        <path d="M22 20h436v2H22zM22 90h436v1H22zM22 94h436v3H22z" />
+        <text
+          x="240"
+          y="76"
+          fontSize="61"
+          letterSpacing="-3.6"
+          fontWeight="bold"
+          textLength="411"
+          lengthAdjust="spacingAndGlyphs"
+        >
+          Point du matin
+        </text>
+      </g>
+      <circle cx="245" cy="195" r="72" fill="#fa4a24" />
+      <g fill="none" stroke="#24241f" strokeWidth="2.5">
+        <path d="M83 159q8 -3 14 5q4 -10 15 -10m-1 -18q6 -1 10 3q3 -6 10 -6m-72 48q5 -2 11 2q2 -6 8 -7" />
+      </g>
+      {series(3).map((layer) => (
+        <g key={layer} fill="#f8eed7" stroke="#272825">
+          {series(18).map((i) => {
+            const y = 186 + layer * 36 + i * 3.4;
+            const offset = layer * 110 + Math.sin(i / 5) * 16;
+            return (
+              <path
+                key={i}
+                strokeWidth={i % 5 === 0 ? 2.3 : 1.3}
+                d={`M${offset - 320} ${y} q70 -36 160 0 t160 0 t160 0 t160 0 t160 0 t160 0 v180h-960Z`}
+              />
+            );
+          })}
+        </g>
+      ))}
+    </>
+  );
+}
+
+function Signal({ miniature }: { miniature: boolean }) {
+  const trace =
+    "M0 169l32 0 7 -5 8 12 6 -7 19 0 5 -13 7 36 8 -50 5 27 33 0 8 -7 9 7 11 0 10 -39 9 67 9 -31 23 0 8 -8 8 11 9 0 13 -102 12 149 9 -84 9 45 8 -9 23 0 11 -9 8 9 28 0 7 -23 7 38 9 -17 23 0 7 -12 8 12 32 0 7 -9 8 9 30 0";
+  return (
+    <>
+      <rect width="480" height="300" fill="#131617" />
+      <g stroke="#303538" strokeWidth=".9">
+        {series(20).map((i) => (
+          <path key={i} d={`M${i * 25} 0v300M0 ${i * 25}h480`} />
+        ))}
+      </g>
+      <text
+        x={miniature ? 140 : 26}
+        y="70"
+        fill="#f6f8f0"
+        fontSize="54"
+        letterSpacing="-3"
+        fontWeight="600"
+        fontFamily="Arial,sans-serif"
+      >
+        Signal
+      </text>
+      <g fill="#c1fe45">
+        {series(5).map((i) => (
+          <rect key={i} x={392 + 11 * i} y={57 - i * 6} width="6" height={9 + i * 6} />
+        ))}
+        <path d={trace} stroke="#c1fe45" fill="none" strokeWidth="3" strokeLinejoin="round" />
+        <circle cx="247" cy="67" r="5" />
+        <circle cx="247" cy="67" r="11" fill="none" stroke="#c1fe45" />
+        {series(86).map((i) => {
+          const height = (7 + 35 * Math.sin(i / 8) ** 4) * (0.4 + Math.cos(5 * i) ** 2);
+          return (
+            <rect
+              key={i}
+              x={26 + i * 5}
+              y={274 - height}
+              width="2.6"
+              height={height}
+              opacity={0.4 + height / 90}
+            />
+          );
+        })}
+      </g>
+    </>
+  );
+}
+
+function Tracks() {
+  return (
+    <>
+      <rect width="480" height="300" fill="#ffbb93" />
+      <path d="M0 0h480v300H0Z" fill="#183fc3" />
+      <path d="M480 0A270 270 0 0 1 210 270H0v-94h210A176 176 0 0 0 386 0Z" fill="#ffbd95" />
+      <path d="M0 300v-86h228a108 108 0 0 0 108 -108V0h-93v106a15 15 0 0 1 -15 15H0Z" fill="#fa4826" />
+      <path d="M0 300L134 166l134 134Z" fill="#ffbd95" />
+      <path d="M42 300L176 166l134 134Z" fill="#202023" />
+      <path d="M85 300L219 166l134 134Z" fill="#fff3d9" />
+      <circle cx="426" cy="252" r="82" fill="#fa4826" />
+      <path d="M370 300l110 -110v110Z" fill="#ffbd95" />
+      <g stroke="#fff3d9" strokeWidth="6">
+        {series(12).map((i) => (
+          <path key={i} transform={`rotate(${15 * i} 398 84)`} d="M398 24v120" />
+        ))}
+      </g>
+      <text
+        x="24"
+        y="88"
+        fill="#fff3d9"
+        fontSize="77"
+        letterSpacing="-5"
+        fontWeight="800"
+        fontFamily="Arial,sans-serif"
+      >
+        Pistes
+      </text>
+    </>
+  );
+}
+
+function Pattern({ slug }: { slug: string }) {
+  const hash = Array.from(slug).reduce((n, letter) => (n * 31 + letter.charCodeAt(0)) >>> 0, 7);
+  const colors = [
+    ["#244542", "#dff39d", "#5bbda4"],
+    ["#c8befd", "#382561", "#ff7641"],
+    ["#f6ca60", "#212f43", "#ffedd5"],
+    ["#fa978b", "#73444b", "#f9edcc"],
+  ][hash % 4]!;
+  return (
+    <>
+      <rect width="480" height="300" fill={colors[0]} />
+      {series(15).map((i) => {
+        const bits = hash >>> (i * 2);
+        return (
+          <g
+            key={i}
+            transform={`translate(${40 + (i % 5) * 100} ${50 + Math.floor(i / 5) * 100}) rotate(${(bits % 4) * 90})`}
+          >
+            <path fill={colors[1]} d="M-50 -50 A100 100 0 0 1 50 50 H-50Z" />
+            <path fill={colors[2]} d={bits % 3 ? "M-50 0A50 50 0 0 1 0 50H-50Z" : "M-50 -50L50 50H-50Z"} />
+          </g>
+        );
+      })}
+    </>
+  );
+}
+
+export function Cover({ slug, miniature = false }: { slug: string; miniature?: boolean }) {
+  return (
+    <svg className="cover" aria-hidden="true" viewBox="0 0 480 300">
+      {slug === "point-du-matin" ? (
+        <Morning />
+      ) : slug === "signal" ? (
+        <Signal miniature={miniature} />
+      ) : slug === "pistes" ? (
+        <Tracks />
+      ) : (
+        <Pattern slug={slug} />
+      )}
+    </svg>
+  );
+}
