@@ -78,6 +78,23 @@ for (const tree of ["source", "assets"] as const) {
     ]) rejects("auth.ts", dynamic + "\n" + literal);
   });
 
+  test(tree + " treats escaped quoted values consistently inside and outside templates", () => {
+    for (const value of [String.raw`"a\"b"`, String.raw`'a\'b'`, String.raw`"a\\"`]) {
+      rejects("auth.ts", "token = " + value + ";");
+      const prefix = 'token = `${ ' + value + ' }';
+      rejects("auth.ts", prefix + '`;');
+      const dynamic = prefix + '${session.token}`;';
+      assert.equal(check("auth.ts", dynamic).input[tree]["auth.ts"], encode(dynamic));
+    }
+  });
+
+  test(tree + " checks the last interpolation after many constant segments", () => {
+    const prefix = 'const auth = {token:`' + '${"part"}${1}'.repeat(16_384);
+    rejects("auth.js", prefix + '`};');
+    const dynamic = prefix + '${session.token}`};';
+    assert.equal(check("auth.js", dynamic).input[tree]["auth.js"], encode(dynamic));
+  });
+
   test(tree + " distinguishes long runtime identifiers from raw credential records", () => {
     const reference = "token=currentSessionAccessToken";
     const script = "function update(currentSessionAccessToken) {\n" + reference + "\n}";

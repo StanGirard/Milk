@@ -26,13 +26,16 @@ const literalAssignments = [
 // Inspect only the assigned template. An escaped dollar or an interpolation
 // containing just a quoted value or number still represents a constant.
 function dynamicTemplate(text: string, start: number) {
+  // Match at the current offset without copying the remaining input. Consume
+  // escapes in pairs so an escaped quote cannot end the string.
+  const constant = /\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d+)\s*\}/sy;
   for (let i = start; i < text.length; i++) {
     if (text[i] === "\\") i++;
     else if (text[i] === "`") return false;
     else if (text.startsWith("${", i)) {
-      const constant = /^\s*(?:"[^"]*"|'[^']*'|\d+)\s*\}/.exec(text.slice(i + 2));
-      if (!constant) return true;
-      i += 1 + constant[0].length;
+      constant.lastIndex = i + 2;
+      if (!constant.test(text)) return true;
+      i = constant.lastIndex - 1;
     }
   }
   return false;

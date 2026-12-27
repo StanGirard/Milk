@@ -315,6 +315,7 @@ test("installed milk CLI against the HTTP contract", async t => {
     for (const [path, text] of [
       ["src/leak.ts", 'token = "example";'],
       ["src/leak.ts", "password = 123456;"],
+      ["src/leak.ts", 'token = `${"a\\"b"}`;'],
       ["src/leak.ts", 'token = `example`;'],
       ["src/leak.ts", 'token = `\\${escaped}`;'],
       ["src/leak.ts", "token=" + "x".repeat(24)],
