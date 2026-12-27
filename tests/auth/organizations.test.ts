@@ -189,9 +189,11 @@ test("session switches isolate roles, invitations, administration and deployment
   assert.equal((await call("/role", bob.session)).data, null);
   const accept = "/api/invites/accept";
   const bound = { token: await invite(other, email.toUpperCase()) };
-  await call(accept, alice, bound, 401);
+  await call(accept, {}, bound, 401);
+  await call(accept, alice, bound, 403);
+  assert.equal(await current(alice), design);
   await call(accept, bob.session, bound);
-  await call(accept, bob.session, bound, 401);
+  await call(accept, bob.session, bound, 403);
   assert.equal(await current(bob.session), "default");
   assert.equal((await call("/role", bob.session)).data, "viewer");
   await call(grant, other, { role: "editor" }, 200, "PUT");

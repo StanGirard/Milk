@@ -80,7 +80,8 @@ export function registerOrganizations(app: Hono, store: MetadataStore, sessionAc
     limitAccept(user.id);
     const { token } = await body(c, invitation);
     return c.json(await select(c, user, async db => {
-      const id = await claimInvite(db, token, user.email);
+      // The session is valid even when the invitation is not.
+      const id = await claimInvite(db, token, user.email) ?? fail(403);
       const added = await db.query(`
         INSERT INTO milk.workspace_members(organization_id, user_id) VALUES ($1, $2)
         ON CONFLICT DO NOTHING`, [id, user.id]);

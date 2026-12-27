@@ -107,7 +107,7 @@ export async function deploy(ctx: Context, archive: ReturnType<typeof validateAr
     const created = await client.query(`insert into milk.apps(id,slug,name,description,owner_id,revision_id,organization_id)
       values ($1,$2,$3,$4,$5,$6,$7) on conflict (slug) do nothing`,
     [appId, slug, manifest.name ?? slug, manifest.description ?? "", actor, revisionId, ctx.organizationId]);
-    if (!created.rowCount) conflict();
+    if (!created.rowCount) fail(409, "SLUG_TAKEN", "This app address is unavailable. Choose a different slug.");
   }
   const diff = changes(previous, manifest, db?.schema, preview);
   await client.query(`insert into milk.revisions(id,app_id,author_id,base_version,manifest,source,assets,changes)

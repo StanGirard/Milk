@@ -37,7 +37,7 @@ export async function claimInvite(client: PoolClient, token: string, email: stri
     UPDATE milk.invites SET used_at = now()
      WHERE token_hash = $1 AND used_at IS NULL AND expires_at > clock_timestamp()
        AND (email IS NULL OR email = $2) RETURNING organization_id`, [digest(token), email.toLowerCase()]);
-  return claim.rows[0]?.organization_id ?? fail(401);
+  return claim.rows[0]?.organization_id;
 }
 
 export type Enrollment = Input<"join"> | z.infer<typeof registration>;
@@ -60,7 +60,7 @@ export async function enroll(client: PoolClient, bootstrapToken: string | undefi
     organization = "default";
     admin = true;
   } else {
-    organization = await claimInvite(client, input.token, email);
+    organization = await claimInvite(client, input.token, email) ?? fail(401);
   }
 
   // The caller signs in through Better Auth on this same transaction.

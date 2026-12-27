@@ -44,7 +44,8 @@ test("switching a session isolates even the same app owner, admin and data actor
   await request(path + "/audience", "PUT", { organization: false }, 404);
   await request(path + "/frame", "POST", { revisionId }, 404);
   await request(path + "/runtime", "POST", runtime, 404);
-  await request("deploy", "POST", input, 409);
+  const unavailable = await request("deploy", "POST", input, 409);
+  assert.equal(unavailable.error.code, "SLUG_TAKEN");
   await request("deploy", "POST", { ...input, preview: true, version: 1 }, 404);
   await request("revisions/" + draft.revisionId + "/promote", "POST", { version: 1 }, 404);
   await request("revisions/" + revisionId + "/rollback", "POST", { version: 1 }, 404);
