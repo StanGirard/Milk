@@ -4,8 +4,9 @@ function problem(where: string, reason: string) {
   return new MilkError("INVALID_VALUE", "Invalid value for " + where + ": " + reason);
 }
 
-// The player drops a request it cannot validate. Apply JSON semantics here so
-// a missing field or a date works, and any other value fails at once by name.
+// The player refuses a request it cannot validate without naming the field.
+// Apply JSON semantics here so a missing field or a date works, and any other
+// value fails at once by name.
 function normalize(value: unknown, where: string, ancestors: object[] = []): unknown {
   if (value === null || typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number") {
