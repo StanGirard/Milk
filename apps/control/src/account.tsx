@@ -69,6 +69,7 @@ export function PasswordDialog({ email, close }: PasswordProps) {
             Mot de passe actuel
             <input
               ref={current}
+              data-autofocus
               type="password"
               name="currentPassword"
               autoComplete="current-password"
