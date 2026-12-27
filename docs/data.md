@@ -1,15 +1,15 @@
 # Private data service
 
 The server entry point imports `startData`, `provisionDatabase` and the
-`DataService` type from `apps/server/src/data/index.js`. Run one instance
-per dedicated database cluster. Use the database owner from
+`DataService` type from `apps/server/src/data/index.js`. Run one production replica
+per dedicated database cluster, allowing brief readiness overlap. Use the database owner from
 [operations](operations.md) for the pool and its matching PostgreSQL URI.
 The owner needs CREATEROLE, ownership of the database and its objects, and
 permission to create roles with the required memberships.
 
 ```ts
 await migrate(pool);
-const data = await startData({ pool, databaseUrl, postgrestBin });
+const data = await startData({ pool, databaseUrl, postgrestBin, secret: milkSecret });
 const rows = await data.query({
   actorId: actor.id, appId, environment: "production", revisionId,
   query: { table: "notes", action: "select", columns: "id, body" },
@@ -21,8 +21,7 @@ const rows = await data.query({
   endpoint, including on a fresh metadata database. Combine
   `await data.ready()` with the server's own database health check. On
   shutdown call `await data.close()` before closing the pool. Restart the
-  process after a child failure. Each start rotates the private login
-  password and generates a new JWT key, so avoid overlapping instances.
+  process after a child failure.
 - Pass `data.query` directly to runtime and Studio. It accepts a
   `DataRequest` containing the four trusted context fields above and a core
   `DbQuery`. It returns a promise of rows, including an empty array for no
@@ -34,6 +33,29 @@ const rows = await data.query({
   app membership, the live pointer or exact preview, and the selected
   revision's manifest. It reads the schema at the declared path in the
   stored base64 source tree. A missing database yields 404.
+
+## Readiness handover
+
+Pass the validated `MILK_SECRET` string unchanged as `secret` in production.
+The optional argument accepts a string of at least 32 UTF-8 bytes. Follow
+the stronger random generation requirements in [operations](operations.md).
+Omit it only for standalone or test instances with an isolated database.
+Omission generates a new random database password on each start.
+
+Node HKDF-SHA-256 derives a 32-byte password for `milk_authenticator` from
+the installation secret with salt `milk` and the dedicated context
+`postgres/milk_authenticator/password/v1`. Each startup sets the same hex
+password, including after restore. The child receives the derived login and
+a fresh, independent random JWT signing key. The installation secret and
+database owner's password stay in the parent.
+
+Keep the same installation secret on both processes during a rolling
+handover. Start the candidate, wait for readiness, switch traffic and close
+the retiring service. If the candidate fails, the serving process can still
+open fresh database connections. For the first transition from an ephemeral
+login or a change of installation secret, schedule a non-overlapping cutover.
+Changing the secret also affects encrypted connections. See the recovery
+guidance in [operations](operations.md).
 
 ## Publishing
 
@@ -100,5 +122,6 @@ Use an unprivileged OS account, PostgREST 18 and matching PostgreSQL 15–18
 server and client binaries on PATH. The suite starts disposable local
 clusters, uses the deployment initialization script, restricts trust to
 private Unix sockets and uses SCRAM for loopback REST database connections.
-It exercises the actual service before and after a role-aware backup and
+It tests overlapping processes, a failed candidate and fresh SCRAM connections
+from the surviving child. It also exercises a role-aware backup and
 restore into a new database. No hosted database or deployment URI is used.

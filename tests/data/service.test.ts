@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { Client } from "pg";
 import { MetadataStore } from "../../apps/server/src/base/index.js";
@@ -14,7 +16,7 @@ const primary = { appId: "a", environment: "production", revisionId: "one", acto
 const select: DbQuery = { table: "notes", action: "select" };
 
 test("private PostgREST with a CREATEROLE database owner", async t => {
-  const { owner, api, config, restart, restore } = await cluster(t);
+  const { owner, api, config, databaseUrl, restart, restore } = await cluster(t);
   const store = new MetadataStore(owner);
   await t.test("metadata only, no apps", async () => {
     assert.equal(await api.ready(), true);
@@ -226,6 +228,53 @@ test("private PostgREST with a CREATEROLE database owner", async t => {
     await assert.rejects(query({ ...select, table: "tasks" }), { status: 400 });
     await publish("a", "four", "production", added);
     assert.equal((await api.query(newer))[0].stage, "later");
+  });
+
+  await t.test("readiness overlap and failed candidate preserve the serving login", async () => {
+    const secret = randomBytes(32).toString("hex");
+    const serving = await restart(secret);
+    const options = { pool: owner, databaseUrl, secret };
+    await assert.rejects(startData({ ...options, secret: "" }), { status: 503 });
+    const candidate = await startData(options);
+    try {
+      assert.equal(await serving.ready(), true);
+      assert.equal(await candidate.ready(), true);
+      for (const service of [serving, candidate]) {
+        assert.equal((await service.query(newer))[0].stage, "later");
+      }
+    } finally {
+      await candidate.close();
+    }
+    await assert.rejects(startData({ ...options, postgrestBin: "/bin/false" }), { status: 503 });
+    assert.equal(await serving.ready(), true);
+    assert.equal((await serving.query(newer))[0].stage, "later");
+
+    // Existing connections survive password changes. Drop them on the
+    // disposable cluster so the original child must authenticate again.
+    const admin = new Client({ ...config, user: "postgres" });
+    await admin.connect();
+    try {
+      const { rows } = await admin.query(`SELECT pg_terminate_backend(pid, 5000) AS stopped
+        FROM pg_stat_activity WHERE datname = current_database() AND usename = 'milk_authenticator'`);
+      assert.ok(rows.length > 0 && rows.every(row => row.stopped));
+    } finally {
+      await admin.end();
+    }
+    const deadline = Date.now() + 15_000;
+    while (true) {
+      await delay(200);
+      if (await serving.ready()) {
+        const rows = await serving.query(newer).catch(error => {
+          if (error.status !== 503) throw error;
+          return null;
+        });
+        if (rows) {
+          assert.equal(rows[0].stage, "later");
+          break;
+        }
+      }
+      assert.ok(Date.now() < deadline, "Serving PostgREST failed to reconnect");
+    }
   });
 
   await t.test("restart, pg_dump and role-aware restore on a fresh cluster", async () => {

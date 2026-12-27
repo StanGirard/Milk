@@ -61,9 +61,9 @@ export async function cluster(t: TestContext) {
     const owner = pool = new Pool(config);
     await migrate(owner);
     const databaseUrl = `postgresql://milk@127.0.0.1:${port}/${database}`;
-    async function restart() {
+    async function restart(secret?: string) {
       await service?.close();
-      service = await startData({ pool: owner, databaseUrl });
+      service = await startData({ pool: owner, databaseUrl, secret });
       return service;
     }
     return {

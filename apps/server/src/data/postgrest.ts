@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { hkdfSync, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
@@ -56,7 +56,7 @@ async function configure(pool: Pool, password: string) {
     `);
     if (unsafe.rowCount) throw unavailable();
     await client.query(`GRANT CONNECT ON DATABASE ${escapeIdentifier(rows[0].db)} TO milk_authenticator`);
-    // password consists exclusively of random hex. Never forward SQL errors or
+    // The password is always hex. Never forward SQL errors or
     // the metadata owner's connection string to the child or log.
     await client.query(`ALTER ROLE milk_authenticator PASSWORD '${password}'`);
     await client.query(`
@@ -92,18 +92,27 @@ async function ports() {
   }
 }
 
-export async function launch(pool: Pool, databaseUrl: string, bin: string) {
+// The cluster-wide login must survive a readiness handover. Keep this
+// derivation stable across releases and separate from all other key uses.
+function loginPassword(installationSecret?: string) {
+  if (installationSecret === undefined) return randomBytes(32).toString("hex");
+  if (Buffer.byteLength(installationSecret) < 32) throw unavailable();
+  const bytes = hkdfSync("sha256", installationSecret, "milk", "postgres/milk_authenticator/password/v1", 32);
+  return Buffer.from(bytes).toString("hex");
+}
+
+export async function launch(pool: Pool, databaseUrl: string, bin: string, installationSecret?: string) {
   const uri = new URL(databaseUrl);
   if (!["postgres:", "postgresql:"].includes(uri.protocol)) throw unavailable();
   uri.username = login;
-  uri.password = randomBytes(32).toString("hex");
+  uri.password = loginPassword(installationSecret);
   // libpq query parameters can override credentials in the authority.
   for (const key of [...uri.searchParams.keys()]) {
     if (!["sslmode", "sslrootcert", "connect_timeout"].includes(key)) uri.searchParams.delete(key);
   }
   await configure(pool, uri.password);
-  const secret = randomBytes(32).toString("hex");
-  const key = new TextEncoder().encode(secret);
+  const jwtSecret = randomBytes(32).toString("hex");
+  const key = new TextEncoder().encode(jwtSecret);
   const [port, admin] = await ports();
   const child = spawn(bin, [], {
     stdio: "ignore",
@@ -114,7 +123,7 @@ export async function launch(pool: Pool, databaseUrl: string, bin: string) {
       PGRST_ADMIN_SERVER_HOST: host,
       PGRST_ADMIN_SERVER_PORT: admin,
       PGRST_DB_URI: uri.href,
-      PGRST_JWT_SECRET: secret,
+      PGRST_JWT_SECRET: jwtSecret,
       PGRST_DB_PRE_CONFIG: "milk_rest.configure",
       PGRST_DB_SCHEMAS: "milk_empty",
       PGRST_DB_EXTRA_SEARCH_PATH: "pg_catalog",
