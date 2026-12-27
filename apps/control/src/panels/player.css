@@ -17,6 +17,7 @@
 .milk-player svg { width: 16px; }
 .milk-player nav :is(a,button):hover { background: var(--soft); border-radius: 8px; }
 
+.milk-player .player-info { display: flex; flex-wrap: wrap; gap: 0 10px; line-height: 1.35; }
 .milk-player .preview-label {
   padding: 3px 8px;
   background: #faebbb;
@@ -24,7 +25,8 @@
   border-radius: 8px;
   font-size: 12px;
   line-height: 1.4;
-  flex: none;
+  flex-shrink: 0;
+  max-width: 45%;
 }
 @media (max-width: 480px) {
   .milk-player nav, .milk-player a, .milk-player nav button { padding-inline: 6px; }

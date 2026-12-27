@@ -25,12 +25,29 @@ Readers open the live player.
    into a fresh checkout. Restoring an earlier publication uses the current
    version as a precondition and preserves current memberships and data.
 
+## Synthetic connector data
+
+The **Données fictives** label identifies local and preview connector
+results. Optionally commit `milk/fixtures.json` with the editable sources,
+outside the frontend directory. Use UTF-8 JSON up to 256 KiB, keyed by
+manifest alias and then approved tool name. Studio’s **Code** section
+offers a copyable example for apps that allow Crispy tender search.
+
+```json
+{"crispy":{"crispy_find_tenders":{"count":0,"tenders":[]}}}
+```
+
+The server checks preview eligibility, the immutable source, grants and
+schemas. A missing or invalid fixture returns `PREVIEW_DENIED`. Preview
+calls use no personal binding or provider network. Production ignores
+fixtures. The player keeps the label outside the SDK result.
+
 ## Connections
 
 A member attaches their own token for a connector version in **Connexions**.
 Replacing or revoking it affects their apps using that version. An admin
 can discover an HTTPS endpoint, inspect schemas, select read operations
-individually and approve the version within ten minutes. Re-enter the
+individually and approve the version within ten minutes on the same service instance. Re-enter the
 optional discovery token for registration if required. Token fields clear
 on submission. The portal never persists these values locally.
 

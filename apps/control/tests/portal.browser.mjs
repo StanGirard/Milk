@@ -44,7 +44,7 @@ function fixtures(origin) {
   };
   const me = () => ({ user: state.user, isAdmin: state.isAdmin });
   const ok = { ok: true };
-  function respond(operation, body) {
+  function respond(operation, body, headers) {
     switch (operation) {
       case "GET /api/me":
         return me();
@@ -72,20 +72,28 @@ function fixtures(origin) {
       case "GET /api/apps":
         return state.expired ? 401 : state.unavailable ? 503 : { apps: state.apps };
       case "GET /api/apps/point-du-matin":
+      case "GET /api/apps/pistes":
       case "GET /api/apps/signal": {
         const app = apps.find(item => operation === "GET /api/apps/" + item.slug);
         return {
           ...app, database: "disabled", connections: [], tables: [], members: [],
-          revisions: [{
+          revisions: app.role === "viewer" ? [] : [{
             id: "r-1", createdAt: now, authorName: actor.name,
             baseVersion: app.version, preview: true, changes: [],
           }],
         };
       }
       case "POST /api/apps/point-du-matin/frame":
-        return body.revisionId === apps[0].revisionId ? { url: origin + "_milk/live/index.html" } : 409;
-      case "POST /api/apps/signal/frame":
-        return body.revisionId === "r-1" ? { url: origin + "_milk/preview/index.html" } : 409;
+      case "POST /api/apps/pistes/frame":
+      case "POST /api/apps/signal/frame": {
+        const app = apps.find(item => operation === "POST /api/apps/" + item.slug + "/frame");
+        const preview = body.revisionId === "r-1";
+        if (preview && app.role === "viewer") return 403;
+        if (!preview && body.revisionId !== app.revisionId) return 409;
+        if (headers["x-milk-version"] !== String(app.version) ||
+            headers["x-milk-environment"] !== (preview ? "preview" : "production")) return 409;
+        return { url: origin + "_milk/" + (preview ? "preview" : "live") + "/" + app.slug + ".html" };
+      }
       case "GET /api/connectors":
         return { connectors: [{ id: "crispy@1", name: "Crispy", tools: ["crispy_find_tenders"] }] };
       case "GET /api/connections":
@@ -147,13 +155,17 @@ test("Control Center browser contract", async (t) => {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.route("**/_milk/**", route => route.fulfill({
       contentType: "text/html; charset=utf-8",
-      body: route.request().url().includes("/preview/") ? "Aperçu Signal" : "Point du matin",
+      body: {
+        "/_milk/live/point-du-matin.html": "Point du matin",
+        "/_milk/live/pistes.html": "Pistes",
+        "/_milk/preview/signal.html": "Aperçu Signal",
+      }[new URL(route.request().url()).pathname],
     }));
     await page.route("**/api/**", async (route) => {
       const request = route.request();
       const operation = request.method() + " " + new URL(request.url()).pathname;
       requests.push(operation);
-      const result = respond(operation, request.postDataJSON());
+      const result = respond(operation, request.postDataJSON(), request.headers());
       return typeof result === "number"
         ? route.fulfill({ status: result, json: { error: { code: "fixture", message: "fixture" } } })
         : route.fulfill({ json: result });
@@ -231,7 +243,13 @@ test("Control Center browser contract", async (t) => {
   await page.waitForURL("**/apps/point-du-matin");
   await expect(page.frameLocator("iframe").locator("body")).toHaveText("Point du matin");
   await expect(page.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts");
-  await page.goto("/");
+  await expect(page.getByText("Données fictives")).toHaveCount(0);
+  await link("Milk").click();
+  await link("Pistes").click();
+  await expect(page.frameLocator("iframe").locator("body")).toHaveText("Pistes");
+  await expect(page.getByRole("banner")).toHaveCount(0);
+  await expect(link("Studio de Pistes")).toHaveCount(0);
+  await link("Milk").click();
   await link("Studio de Signal").click();
   await page.waitForURL("**/studio/signal");
   await expect(link("Voir l’aperçu")).toHaveAttribute("href", "/apps/signal/preview/r-1");
@@ -240,6 +258,8 @@ test("Control Center browser contract", async (t) => {
   await page.waitForURL("**/connections");
   await expect(heading("Crispy")).toBeVisible();
   await expect(button("Connecter")).toBeVisible();
+  expect(requests).toContain("GET /api/connectors");
+  expect(requests).toContain("GET /api/connections");
   await link("Équipe").click();
   await expect(button("Désactiver")).toBeVisible();
   await screenshot("members");
@@ -336,6 +356,8 @@ test("Control Center browser contract", async (t) => {
   await expect(page).toHaveURL(/\/apps\/signal\/preview\/r-1$/);
   await expect(page.getByRole("banner")).toHaveCount(0);
   await expect(page.frameLocator("iframe").locator("body")).toHaveText("Aperçu Signal");
+  await expect(page.getByText("Données fictives")).toBeVisible();
+  await expect(page.getByText("Connexions de test uniquement")).toBeVisible();
 
   await page.goto(invite);
   await expect(button("Se déconnecter")).toBeVisible();

@@ -163,13 +163,16 @@ export function Player({ slug, previewRevisionId, user, refresh }: PlayerProps) 
         {previewRevisionId !== undefined && (
           <strong className="preview-label">Aperçu{!open && " · Connexions de test"}</strong>
         )}
+        {(open || previewRevisionId !== undefined) && (
+          <span className="player-info">
+            {previewRevisionId !== undefined && <span>Données fictives</span>}
+            {open && <span role="status">{error ? "Hors ligne" : status}</span>}
+          </span>
+        )}
         {open && (
-          <>
-            <span role="status">{error ? "Hors ligne" : status}</span>
-            <button aria-label="Recharger" onClick={() => setAttempt((n) => n + 1)}>
-              <RefreshCw />
-            </button>
-          </>
+          <button aria-label="Recharger" onClick={() => setAttempt((n) => n + 1)}>
+            <RefreshCw />
+          </button>
         )}
         <button
           aria-expanded={open}

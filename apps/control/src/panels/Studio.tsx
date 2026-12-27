@@ -143,7 +143,7 @@ function Versions({ app, refresh }: ChangesProps) {
           Aperçus <span className="count">{previews.length}</span>
         </h2>
         <p>
-          Données isolées, connecteurs simulés ou désactivés.{" "}
+          Base isolée. Connecteurs désactivés ou alimentés par des données fictives.{" "}
           {app.role === "editor" && "Publication et restauration réservées au propriétaire."}
         </p>
         {!previews.length && (
@@ -331,6 +331,9 @@ function Audit({ app }: { app: AppDetail }) {
 
 function Code({ app }: { app: AppDetail }) {
   const dir = app.slug + "-v" + app.version;
+  const crispy = app.connections.find(
+    (entry) => entry.connector === "crispy@1" && entry.allow.includes("crispy_find_tenders"),
+  );
   return (
     <div className="studio-grid">
       <div className="guide">
@@ -347,13 +350,25 @@ function Code({ app }: { app: AppDetail }) {
           label="les sources"
           value={`milk checkout ${location.origin}/apps/${app.slug} --into ${dir}\ncd ${dir}`}
         />
-        <p>
-          Générez le client typé et lancez le serveur local. Utilisez uniquement des données fictives dans{" "}
-          <code>milk/fixtures.json</code> pour simuler les connecteurs.
-        </p>
+        <p>Générez le client typé et lancez le serveur local.</p>
         <CopyLine label="le développement" value={"milk types\nmilk dev"} />
         <p>Après vos modifications, reconstruisez le dossier frontend du projet et proposez un aperçu.</p>
         <CopyLine label="la commande d’aperçu" value="milk deploy --preview --json" />
+        <h2 className="subhead">Données fictives · local et aperçu</h2>
+        <p>
+          Pour simuler les connecteurs, ajoutez <code>milk/fixtures.json</code> aux sources, hors du dossier
+          frontend. Ce fichier facultatif contient du JSON UTF-8 (256 Kio maximum), classé par alias puis par
+          opération. La version en ligne l’ignore.
+        </p>
+        {crispy && (
+          <CopyLine
+            label="les données fictives"
+            value={JSON.stringify({ [crispy.alias]: { crispy_find_tenders: { count: 0, tenders: [] } } })}
+          />
+        )}
+        <small>
+          Sans réponse de test valide, l’aperçu renvoie PREVIEW_DENIED sans contacter le fournisseur.
+        </small>
       </div>
       <aside className="sheet">
         <h2>SDK navigateur</h2>

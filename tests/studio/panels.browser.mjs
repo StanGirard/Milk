@@ -24,6 +24,12 @@ test("owner review, typed reads, empty tables, copy, access, conflicts, activati
     "milk checkout " + baseURL + "apps/signal --into signal-v2\ncd signal-v2",
   );
   await expect(page.getByText("milk deploy --preview --json")).toBeVisible();
+  await expect(page.getByText("Données fictives · local et aperçu")).toBeVisible();
+  await button("Copier les données fictives").click();
+  expect(JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))).toEqual({
+    appels: { crispy_find_tenders: { count: 0, tenders: [] } },
+  });
+  await shot("studio-code");
   await button("Accès").click();
   await expect(page.locator("option[value=disabled]")).toHaveCount(0);
   await page.getByLabel("Membre", { exact: true }).selectOption("b");

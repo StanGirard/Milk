@@ -247,3 +247,57 @@ test("changing accounts while open never forwards the old app's request under th
   expect(state.frames).toEqual([{ revisionId: "current" }, { revisionId: "next" }]);
   await expect(page.getByRole("banner")).toHaveCount(0);
 });
+
+test("preview connector results stay synthetic and PREVIEW_DENIED never triggers live fallback", async (t) => {
+  const { page, state, button } = await player(t, true);
+  await page.goto("/apps/signal/preview/proposal");
+  await expect(page.frameLocator("iframe").locator("output")).toHaveText("Bonjour Lou Bernard");
+  await button("Réduire").click();
+  await expect(page.getByText("Données fictives")).toBeVisible();
+  const data = {
+    count: 1,
+    tenders: [
+      {
+        opportunityId: "demo-01",
+        externalId: null,
+        title: "Exemple fictif",
+        buyer: null,
+        deadline: null,
+        daysLeft: null,
+      },
+    ],
+  };
+  const calls = [];
+  await page.route("**/api/apps/signal/runtime", (route) => {
+    const request = route.request();
+    const { revisionId, request: operation } = request.postDataJSON();
+    calls.push({
+      revisionId,
+      environment: request.headers()["x-milk-environment"],
+      op: operation.op,
+      args: operation.args,
+    });
+    const result =
+      calls.length === 1
+        ? { ok: true, data }
+        : { ok: false, error: { code: "PREVIEW_DENIED", message: "Indisponible" } };
+    return route.fulfill({ json: { id: operation.id, ...result } });
+  });
+  const query = () =>
+    page
+      .frames()[1]
+      .evaluate(() =>
+        milk.connections.appels.crispy_find_tenders({ deadline_within_days: 7 }).catch((error) => error.code),
+      );
+  expect(await query()).toEqual(data);
+  expect(await query()).toBe("PREVIEW_DENIED");
+  const expected = {
+    revisionId: "proposal",
+    environment: "preview",
+    op: "connections.call",
+    args: { alias: "appels", tool: "crispy_find_tenders", input: { deadline_within_days: 7 } },
+  };
+  expect(calls).toEqual([expected, expected]);
+  expect(state.requests).not.toContain("/api/connections");
+  expect(state.frames).toEqual([{ revisionId: "proposal" }]);
+});
