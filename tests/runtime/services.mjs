@@ -51,8 +51,10 @@ test("invited editor and owner through the gateway and PostgREST", async t => {
         appId: "a", environment: revisionId === "live" ? "production" : "preview",
         actorId: owner.id, revisionId, schema, seed: { notes: [{ body: "sample" }] },
       });
+      if (revisionId === "live") {
+        await db.query("insert into milk.activations values ('a',1,'live',$1)", [owner.id]);
+      }
     }
-    await db.query("insert into milk.activations values ('a',1,'live',$1)", [owner.id]);
   });
   const grant = "apps/notes/members/" + editor.id;
   await request(grant, owner.cookie, { role: "editor" }, "PUT");
