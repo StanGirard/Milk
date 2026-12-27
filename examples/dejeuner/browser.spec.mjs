@@ -107,6 +107,18 @@ for (const width of [280, 390, 1280]) {
     release();
     await page.waitForTimeout(100);
     await expect(place("La crêperie")).toHaveAttribute("aria-pressed", "true");
+    // Coming back to the tab before a vote shows does not cut it short.
+    const answer = Promise.withResolvers();
+    reads = 0;
+    held = answer.promise;
+    await place("Chez Nadia").press("Enter");
+    await expect.poll(() => reads).toBe(2);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    held = undefined;
+    answer.resolve();
+    await expect(status).toHaveText("Le 13 mai. Chez Nadia est en tête.");
+    await expect(place("Chez Nadia")).toBeFocused();
+    expect(reads).toBe(2);
     actor = "Basile";
     // The next week starts without votes and keeps the places. A page left open
     // shows it before it takes a vote.

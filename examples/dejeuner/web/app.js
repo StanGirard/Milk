@@ -92,14 +92,15 @@ async function load() {
   }
 }
 
-// Resolves to true once saved. Disabled controls lose the focus, so it is given back.
+// Resolves to true once saved. The page stays busy until the new votes show.
+// Disabled controls lose the focus, so it is given back.
 async function change(action) {
   const focused = document.activeElement?.dataset?.id;
   busy = true;
   latest += 1;
+  get("retry").hidden = true;
   render();
   const { error } = await action();
-  busy = false;
   await load();
   if (focused) get("places").querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus();
   if (error) get("status").textContent = "Non enregistré. Réessayez.";
@@ -134,6 +135,6 @@ input.onkeydown = (event) => {
 };
 get("retry").onclick = load;
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !busy) void load();
+  if (!document.hidden && (!busy || !get("retry").hidden)) void load();
 });
 void load();
