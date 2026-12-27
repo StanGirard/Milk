@@ -6,3 +6,5 @@ dockerfilePath = "Dockerfile"
 healthcheckPath = "/healthz"
 healthcheckTimeout = 180
 restartPolicyType = "ON_FAILURE"
+# The server drains requests for up to 10 seconds after SIGTERM.
+drainingSeconds = 15

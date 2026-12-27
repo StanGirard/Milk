@@ -1,6 +1,6 @@
 # Milk
 
-[![CI](https://github.com/StanGirard/Milk/actions/workflows/ci.yml/badge.svg)](https://github.com/StanGirard/Milk/actions/workflows/ci.yml) [![Licence MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+[![CI](https://github.com/StanGirard/Milk/actions/workflows/ci.yml/badge.svg)](https://github.com/StanGirard/Milk/actions/workflows/ci.yml)
 
 **Votre agent de programmation crée une petite application interne sur votre ordinateur. Milk la partage avec votre équipe, à une adresse qui reste la même.**
 

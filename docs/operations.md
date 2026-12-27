@@ -5,11 +5,13 @@
 **Existing PostgreSQL 17 installation?** Follow the [migration procedure](#move-from-postgresql-17)
 before starting this Compose file. It starts a separate empty cluster.
 
-Use a clean checkout on Linux with Docker Compose v2, Bash, OpenSSL and
-GNU coreutils. Use a private operator account. Access to Docker is privileged.
+Use Linux with Git, Docker Compose v2, Bash, OpenSSL, curl, GNU coreutils
+and util-linux. Use a private operator account. Access to Docker is privileged.
 Keep backups and personal files outside the checkout.
 
 ```sh
+git clone https://github.com/StanGirard/Milk.git
+cd Milk
 ./ops/init
 docker compose config --quiet
 docker compose up -d --build --wait
@@ -18,7 +20,12 @@ curl -fsS http://localhost:3000/healthz
 ```
 
 Open the last command's one-time owner link in a private browser on the
-host. It uses `/join#token=…` so the token stays in the fragment. The command
+host. If port 3000 is taken, use `./ops/init http://localhost:4000` and the
+same port in the health check. After a first start, edit `PORT` and
+`PUBLIC_ORIGIN` in `.env` instead. A new `.env` would not match the passwords
+already stored in the volume.
+
+The owner link uses `/join#token=…` so the token stays in the fragment. The command
 requires an interactive terminal. Avoid screen sharing, recording, logs
 and shell tracing. After enrollment remove the bootstrap token value from
 `.env` in a private editor, then recreate Milk with
@@ -38,24 +45,45 @@ port. Compose runs `postgres:18-bookworm` with the project volume `pgdata18`
 mounted at `/var/lib/postgresql`. The image manages its versioned data
 directory there. This volume holds metadata, published assets, source,
 revisions and application data. Keep the project name stable and never use
-`down -v` on a live installation. Before a same-major update, back up, then
-run `docker compose up -d --build --wait` and check readiness and sign-in.
+`down -v` on a live installation.
+
+## Update
+
+[Back up](#back-up) first. Metadata migrations run at startup and only go
+forward, so returning to an older release means restoring that backup.
+
+```sh
+git pull --ff-only
+docker compose pull --ignore-buildable
+docker compose up -d --build --wait
+```
+
+The second command fetches the current PostgreSQL 18 minor release, and
+Caddy with the HTTPS profile. Check readiness, sign-in and an existing app.
+The Milk image pins its Node and PostgREST releases in the Dockerfile.
+Base image fixes therefore arrive with `git pull`.
 
 ## HTTPS on a custom domain
 
-Point DNS at the host and allow inbound TCP 80 and 443. For a new installation
-use the following commands, substituting your own lowercase hostname.
+Point DNS at the host and allow inbound TCP 80 and 443. UDP 443 is optional and
+enables HTTP/3. For a new installation use the following commands in a new
+clone, substituting your own lowercase hostname.
 
 ```sh
 ./ops/init https://milk.example.org
 docker compose --profile https up -d --build --wait
-curl -fsS https://milk.example.org/healthz
+curl -fsS --retry 10 --retry-delay 3 --retry-all-errors https://milk.example.org/healthz
 ./ops/invite
 ```
 
+Caddy requests its certificate after the containers start, so the first
+attempts can fail. If they keep failing, read `docker compose logs caddy`.
+
 For an existing installation edit only `PUBLIC_ORIGIN` to the new HTTPS
-origin first. Use the same profile for subsequent stack operations. Caddy
-persists certificate state and forwards all requests to Milk. It has no
+origin first. Use the same profile for subsequent stack operations, or add
+`COMPOSE_PROFILES=https` to `.env` to include Caddy in every command. Milk
+also listens on the host's loopback port 3000. Change `PORT` in `.env` before
+the first start if another service uses it. Caddy persists certificate state and forwards all requests to Milk. It has no
 static app directory. Keep app content behind Milk's access controls.
 The Compose HTTPS profile supports public port 443 only. Use
 `PUBLIC_ORIGIN=https://milk.example.org` without a path or trailing slash.
@@ -83,9 +111,34 @@ an administrator renames them. Startup preserves the stored names.
 | `MILK_APP_DOMAIN` | Managed app suffix, without `*.`, after wildcard DNS and TLS are live |
 | `MILK_PREVIOUS_ORIGIN` | Exact previous HTTPS origin during a portal move |
 
+For example, append `MILK_SIGNUP_ENABLED=true` to `.env`, then run
+`docker compose up -d --wait milk`. `GET /api/options` should show
+`"signup":true`.
+
 Choose a single delivery method. Leave the unused provider settings empty.
 See [Google and email](identity.md) for configuration and [app subdomains and portal moves](domains.md) for DNS proof,
 ingress routing, certificates and cutover steps.
+
+### SMTP relay with a private certificate authority
+
+Milk always verifies the relay's certificate. A relay with a private CA
+otherwise answers every send with a 503 in the portal. Save the public CA
+certificate outside the checkout and trust it in `compose.override.yaml`,
+which Compose loads automatically.
+
+```yaml
+services:
+  milk:
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/mail-ca.pem
+    volumes:
+      - /etc/milk/mail-ca.pem:/run/mail-ca.pem:ro
+```
+
+The file must be readable by UID 1000. Recreate Milk, then send yourself an
+invitation. Inside a container, `localhost` is the container itself. For a relay
+on the same host, use a name that resolves from the Compose network and matches
+the certificate.
 
 ## Optional Crispy upstream
 
@@ -97,10 +150,12 @@ Only the Milk service receives this setting.
 ## Standalone image and Railway
 
 Build with `docker build -t milk .`. The Node 24 image runs as UID 1000.
-The official PostgREST v18.0 image is pinned by multi-platform digest.
-Node starts its binary as a private loopback child. Publish only Node's
-HTTP port. The image checks compiled portal, SDK, CLI, download, migration
-and registry files at build time.
+The Node base and the official PostgREST v18.0 image are pinned by
+multi-platform digest. Node starts the PostgREST binary as a private loopback
+child. Publish only Node's HTTP port. The image checks compiled portal, SDK,
+CLI, download, migration and registry files at build time. On SIGTERM the
+server drains requests for up to 10 seconds, then stops PostgREST. Allow at
+least 15 seconds before SIGKILL. `compose.yaml` and `railway.toml` set this.
 
 Set runtime variables in the service's private configuration.
 
@@ -171,9 +226,9 @@ Reserve the separate PostgreSQL administrator for setup and recovery.
 
 ## Back up
 
-Schedule a quiet window. Stop Milk and other writers before the backup to
-keep cluster memberships in sync with the database snapshot. Substitute
-the current `MILK_DB_NAME` for `milk` after a recovery.
+Before maintenance, stop Milk and other writers so that nothing is written
+after the copy. Substitute the current `MILK_DB_NAME` for `milk` after a
+recovery.
 
 ```sh
 docker compose stop milk
@@ -183,7 +238,7 @@ docker compose up -d --wait milk
 
 Require a successful exit. Restart Milk even if backup fails and investigate
 before retiring the last good copy. The destination must be new and its
-parent must exist. The mode 0700 directory contains a custom-format
+parent must exist. A directory without `SHA256SUMS` is an incomplete copy. The mode 0700 directory contains a custom-format
 `pg_dump`, owner name, role and database grants SQL, and checksums. It omits
 cluster passwords and local configuration. Treat all files as sensitive.
 Database contents include authentication records and encrypted connection
@@ -195,6 +250,46 @@ monitor failures. A starting retention policy is 7 daily, 4 weekly and 12
 monthly copies. Test a full isolated restore monthly and before pruning.
 Adjust the schedule to your acceptable loss and recovery time.
 
+## Scheduled off-site copy
+
+`ops/backup-offsite` makes one backup, encrypts it with
+[age](https://github.com/FiloSottile/age) and uploads it with
+[rclone](https://rclone.org). Milk stays up. `pg_dump` reads a single snapshot,
+and the script refuses the copy if app roles change during the dump. That can
+happen when someone publishes or previews a new app with tables at that moment.
+Run it again in that case.
+
+1. On another machine run `age-keygen -o milk-backup.key`. Store that file with
+   the escrowed `MILK_SECRET`. The server only needs the public `age1…` value.
+   Without the key file no copy can be read.
+2. On the server install `age` and `rclone` (Debian and Ubuntu package both).
+   As the operator account run `rclone config` for your storage. Give it a
+   dedicated bucket and a credential that can add but not delete files. Set
+   retention and object lock on the bucket. The script never deletes a copy.
+3. Run it once by hand, then schedule it with `crontab -e`. Substitute the
+   checkout, the public key and the remote.
+
+   ```cron
+   17 3 * * * /srv/milk/ops/backup-offsite --compose milk age1examplepublickey offsite:milk-backups
+   ```
+
+A failure exits nonzero and prints the reason, which cron mails if the host can
+send mail. Otherwise append `&& curl -fsS https://monitor.example.org/milk` with
+the address of a service that alerts when the daily call is missing.
+Without `--compose` the script uses native PostgreSQL tools and libpq settings.
+
+To recover, download and decrypt a copy on the isolated host, then follow
+the next section with the extracted directory.
+
+```sh
+rclone copy offsite:milk-backups/milk-YYYYMMDDTHHMMSSZ.tar.age .
+age -d -i milk-backup.key milk-YYYYMMDDTHHMMSSZ.tar.age | tar -xf -
+```
+
+For a database on Railway, enable the volume's
+[scheduled backups](https://docs.railway.com/volumes/backups). They stay on
+Railway, so also copy the database off-site from a private maintenance host.
+
 ## Restore to an isolated cluster
 
 Use only trusted backups. Checksums detect corruption, not forgery. Restore
@@ -203,7 +298,8 @@ version (18 for current installations) and Milk release, a new Compose
 project with fresh volumes on an isolated host, and sufficient private
 temporary storage for the decoded SQL. Keep traffic and writers off the destination.
 
-1. In a new checkout run `./ops/init`. In a private editor add
+1. In a new clone, at the release that made the backup, run `./ops/init` with the
+   same port rules as [above](#start-on-localhost). In a private editor add
    `COMPOSE_PROJECT_NAME=milk18recovery` to `.env`, choosing an unused
    project name. Keep that name for all recovery commands. Replace
    `MILK_SECRET` with the escrowed original. Clear the bootstrap token.
@@ -289,6 +385,12 @@ For a deliberate logical migration, rehearse on an isolated host first.
    resume, plan for reconciling changes before switching back.
 
 ## Regression checks
+
+Run `./ops/test-install` with Docker Compose, Node, age, rclone and `script`.
+It installs the current checkout as a new project, enrolls an owner, opens
+signup, publishes an app, makes an encrypted copy while Milk runs, and
+recovers it as a second project. It uses two random loopback ports and removes
+its own containers, volumes and images.
 
 Run `./ops/test-config` with Node, Compose v2, Caddy and util-linux `script`
 on PATH. Set `COMPOSE_BIN` to the full path of a standalone Compose v2
