@@ -25,6 +25,8 @@ function cluster(t: TestContext) {
   let started = false;
   t.after(async () => {
     try {
+      // A backend still closing may report the shutdown below.
+      pool.on("error", () => {});
       await pool.end();
     } finally {
       if (started) run("pg_ctl", "-w", "-m", "fast", "stop");
