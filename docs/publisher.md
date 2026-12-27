@@ -103,7 +103,6 @@ prompt. The registry option configures the public `@milk` blocks listed at
 milk login https://milk.example.org
 milk init mon-app --design --registry https://milk.example.org
 cd mon-app
-milk dev
 ```
 
 Place an optional static `milk-cover.png` or `milk-cover.webp` beside the
@@ -114,7 +113,7 @@ the build. Use synthetic offline data for any screenshots. Aim for 960 × 600
 pixels with the subject near the center. Keep each side at most 2048 pixels
 and the file at most 512 KiB. A valid PNG takes precedence over WebP.
 
-Stop the local server, check the file lists with `milk deploy --dry-run --json`,
+Check the file lists with `milk deploy --dry-run --json`,
 then use `milk deploy --json` for the first private publication. The cover
 follows the live revision through promotion and rollback. Previews leave
 the shelf unchanged. Missing or unreadable images fall back to Milk artwork.
