@@ -64,7 +64,7 @@ async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest:
 }
 
 // A rejected call usually means a wrong table, column or tool name in the
-// app's code. Describe it from the validated request, never from upstream text.
+// app's code, or a query that outgrew its limits. Describe it from the validated request, never from upstream text.
 function rejection(request: PortRequest, code: string) {
   if (request.op === "db.query") return `Database ${request.args.action} on "${request.args.table}" rejected: ${code}`;
   if (request.op === "connections.call") return `Connector call ${request.args.alias}.${request.args.tool} rejected: ${code}`;
@@ -108,7 +108,7 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
       return c.json(response);
     } catch (error) {
       const failure = serviceFailure(error);
-      if (failure.status === 400) return reject(failure.error);
+      if (failure.status === 400 || failure.status === 413) return reject(failure.error);
       return c.json({ id, ok: false, error: failure.error });
     }
   });
