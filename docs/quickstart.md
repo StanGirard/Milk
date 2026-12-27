@@ -27,6 +27,8 @@ cd mon-app
 milk dev
 ```
 
+Le premier démarrage télécharge les images Docker et peut prendre plusieurs minutes. `milk guide` affiche les règles de construction d’une application, reprises dans le fichier `AGENTS.md` du projet pour votre agent. Chaque erreur indique la commande ou le fichier à corriger.
+
 ### Tester et synchroniser
 
 1. Ouvrez le lien `url` affiché par `milk dev`, par exemple `http://localhost:49152/apps/mon-app`. Gardez le port choisi par la CLI.
@@ -34,7 +36,7 @@ milk dev
 3. Dans `web/index.html`, remplacez « Bienvenue chez vous. » par « Revue du lundi ». Relancez `milk dev` depuis le dossier de `milk.yaml` pour synchroniser vos changements, puis actualisez la page. Vérifiez le titre sur grand écran et en vue mobile dans le navigateur.
 4. Lancez `milk stop` dans ce même dossier pour arrêter les services du projet. Relancez `milk dev` pour retrouver vos données et vos identifiants locaux.
 
-Pour un projet existant sans manifeste, lancez `milk init` à sa racine. Avec Vite, utilisez `milk init --frontend dist`, vérifiez `frontend: dist` dans `milk.yaml` et configurez `base: "./"`. Lancez `milk types`, compilez le frontend puis synchronisez avec `milk dev`.
+Pour un projet existant sans manifeste, lancez `milk init` à sa racine. Avec Vite, la commande choisit `frontend: dist`. Ajoutez `base: "./"` dans `vite.config`, compilez puis synchronisez avec `milk dev`. Pour un site statique, déplacez `index.html` et ses fichiers dans `web/` avant `milk init`. Lancez ensuite `milk deploy --dry-run --json` et corrigez les `warnings`, par exemple un script chargé depuis un CDN ou une page qui utilise `localStorage`. Le [guide du SDK](sdk.md#what-a-page-cannot-do) donne les solutions de remplacement.
 
 Pour les applications utilisant le [SDK](sdk.md), testez les états vide et déconnecté, puis la persistance après actualisation. Les connexions externes sont simulées. Le [guide de développement](development.md) détaille les ports, le stockage par projet et les données fictives.
 
@@ -46,13 +48,13 @@ Ouvrez le portail de votre équipe à l’adresse `https://milk.example.org` et 
 milk login https://milk.example.org
 ```
 
-Dans le projet, contrôlez hors ligne les listes `source` (fichiers récupérables) et `assets` (site servi). Vérifiez les omissions `skippedBinaryAssets`, les fichiers nécessaires à la reconstruction et l’absence de secrets. La [CLI](cli.md) détaille la sélection et les limites. Pour fixer explicitement la destination d’un nouveau projet, utilisez `milk link https://milk.example.org`.
+Dans le projet, contrôlez hors ligne les listes `source` (fichiers récupérables) et `assets` (site servi). Corrigez les `warnings`. Vérifiez les omissions (`excluded`, `notIncluded` et `skippedBinaryAssets`), les fichiers nécessaires à la reconstruction et l’absence de secrets. La [CLI](cli.md) détaille la sélection et les limites. Pour fixer explicitement la destination d’un nouveau projet, utilisez `milk link https://milk.example.org`.
 
 ```sh
 milk deploy --dry-run --json
 ```
 
-Une fois la sélection vérifiée, lancez `milk deploy --json`. Conservez le premier `revisionId` et ouvrez `url`. La v1 est privée.
+Une fois la sélection vérifiée, lancez `milk deploy --json`. Ouvrez `url`. La v1 est privée et ses tables sont vides. Le jeu de données `seed` ne remplit que la base locale et les aperçus.
 
 1. Pour une nouvelle personne, un administrateur choisit **Équipe → Inviter**, saisit son adresse et crée un lien valable 24 heures. Il peut le copier ou choisir **Envoyer par e-mail** si la [messagerie](identity.md) est configurée. **Équipe → Invitations** permet de révoquer un lien avant son utilisation.
 2. Après inscription, le propriétaire choisit **Studio → Accès**, le membre et son rôle, puis **Appliquer** et confirme. **Lecteur** permet d’utiliser la version en ligne, y compris de saisir des données. **Éditeur** permet aussi de récupérer le code et de proposer un aperçu.
@@ -84,7 +86,7 @@ Seul le propriétaire peut activer la proposition depuis un projet lié à la ve
 milk promote ID_APERCU --json
 ```
 
-Vérifiez le nouveau titre à l’adresse stable. Pour revenir à la première publication, utilisez son identifiant de révision, distinct du numéro de version.
+Vérifiez le nouveau titre à l’adresse stable. Pour revenir à la première publication, utilisez son identifiant de révision, distinct du numéro de version. `milk status --json` liste les identifiants, leur état et la version en ligne.
 
 ```sh
 milk rollback ID_V1 --json

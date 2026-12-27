@@ -1,11 +1,15 @@
 # Milk browser SDK
 
-Load the SDK once, before the app module, in both local development and
-published HTML. The hosting frame supplies the app, revision and viewer.
-Keep credentials out of the page.
+Load the SDK once, first in `<head>`, in both local development and
+published HTML. Milk then also records the files that fail to load. The
+hosting frame supplies the app, revision and viewer. Keep credentials out
+of the page.
 
 ```html
-<script src="/sdk.js"></script>
+<head>
+  <script src="/sdk.js"></script>
+</head>
+<!-- at the end of the body -->
 <script type="module" src="./app.js"></script>
 ```
 
@@ -46,6 +50,30 @@ try {
 you need with `select("id, texte")`, or use `select()` for all columns.
 Chain equality filters to narrow a query. The server enforces access to rows.
 
+### Sort, limit and expect one row
+
+```js
+const { data: recent, error } = await milk.from("notes")
+  .select("id, texte").order("created_at", { ascending: false }).limit(20);
+const { data: note } = await milk.from("notes").select().eq("id", id).maybeSingle();
+```
+
+| Method | Effect |
+| --- | --- |
+| `.eq(column, value)` | Keep rows equal to the value. `null` finds missing values. It is the only filter |
+| `.order(column, { ascending })` | Sort by a column, ascending by default. Repeat it to break ties. Missing values come last |
+| `.limit(count)` | Keep the first rows of a `select` |
+| `.single()` | Return one object, or the error `NO_ROWS` or `MULTIPLE_ROWS` |
+| `.maybeSingle()` | Return one object or `null` |
+| `.select(columns)` after a write | Choose the columns returned by `insert`, `update` or `delete` |
+
+Without `order`, the order of rows is not defined and can change after an
+update. Sorting and limiting happen in the browser, after the server has
+answered. A query that matches more than 1,000 rows fails with `TOO_MANY_ROWS`,
+even with a limit. Plan a column to filter on, such as `mois: text` or
+`archive: boolean`, for a table that grows. For pages of results, sort a loaded
+list and slice it, or use the [`@milk/data-table`](registry.md) block.
+
 ```js
 const added = await notes.insert({ texte: "À relire" });
 if (added.error) throw new Error(added.error.message);
@@ -59,6 +87,7 @@ if (id) {
 ```
 
 Queries execute on first await and reuse that result on subsequent awaits.
+A write that is never awaited is never sent.
 Each `eq` creates a separate query. Insert accepts one object or an array.
 Update and delete require at least one equality filter. Database operations
 resolve to `{ data: rows, error: null }` (including an empty array) or
@@ -73,6 +102,70 @@ Pass at least one declared column per write and at least one row per batch.
 On insert, omitted columns default to null. On update, omitted columns keep
 their values and explicit null clears them. Never send generated fields,
 even when copying an existing row.
+
+| Column | JavaScript value |
+| --- | --- |
+| `text` | A string. A `Date` is saved as ISO text. For a day without time, save the value of `<input type="date">` |
+| `number` | A finite number. Use `input.valueAsNumber` and check for an empty field |
+| `boolean` | `true` or `false` |
+| `json` | An object, a list or a scalar |
+
+An `undefined` property counts as omitted. `NaN`, functions, files and cyclic
+objects fail at once with `INVALID_VALUE` and the name of the column.
+
+### Bring existing rows
+
+The seed file only fills a new local database and previews. A published app
+starts empty. To bring data in, ship a `.json` file or offer a `<textarea>` to
+paste into, then insert the list from a button. An insert accepts up to 1,000
+rows. Show what will be added before saving and disable the button while saving.
+
+```js
+const rows = await (await fetch("./stock.json")).json();
+const { error } = await milk.from("articles").insert(rows);
+```
+
+### Errors
+
+`data` is null whenever `error` is set. Show a short message with a retry
+button and keep what the person typed. The browser console adds a `[milk]` hint
+for errors caused by the code.
+
+| Code | Usual cause |
+| --- | --- |
+| `NOT_EMBEDDED` | The page was opened directly. Use the `url` returned by `milk dev` |
+| `NO_DATABASE`, `INVALID_DATA` | A table or column is missing from the schema, or a value has another type. With TypeScript, `milk types` lets the compiler report it |
+| `INVALID_VALUE`, `INVALID_FILTER`, `INVALID_QUERY` | The value or the chain is wrong. Nothing was sent |
+| `FILTER_REQUIRED` | Add `.eq()` to an update or a delete |
+| `TOO_MANY_ROWS`, `QUERY_TOO_LARGE` | Narrow the query or split the batch |
+| `FORBIDDEN` | The account no longer has access |
+| `TIMEOUT`, `DISCONNECTED`, `BUSY` | Offer to retry. After a write, read the row again first |
+
+The SDK reports uncaught errors, unhandled rejections, missing files and
+blocked requests to Milk, and the server adds the queries it refuses. Read
+them per revision with [`milk status --json`](cli.md), under `problems`.
+
+## What a page cannot do
+
+The app runs in a sandboxed frame without an origin of its own. It loads only
+its own files, through relative URLs. `milk deploy --dry-run` reports most of
+the following uses with a file and line.
+
+| Blocked | Effect | Alternative |
+| --- | --- | --- |
+| CDN scripts, remote fonts, images and `fetch` | Request refused | Bundle the package, copy the file, or declare a [connection](connections.md) |
+| `localStorage`, `sessionStorage`, IndexedDB, cookies | Exception | Memory, or a personal table |
+| `alert`, `confirm`, `prompt`, `print` | Nothing. `confirm` returns `false` | A message or a `<dialog>` in the page |
+| Links to another page or site, `mailto:`, `location.reload()` | The app closes | Views in one page, `#anchors`, or an address to copy |
+| New tabs and windows | Nothing | An address to copy |
+| Downloads, `blob:` URLs, workers | Nothing or an exception | A `<textarea>` to copy, `data:` images |
+| `navigator.clipboard` | Exception | Select the text, then `document.execCommand("copy")` in the click |
+| `.csv`, `.txt`, `.md` and `.pdf` files | 404 | `.json`, a JavaScript module or HTML |
+| Files and lazy modules requested over five minutes after the page opened | 404 | Load them at the start |
+
+`location.hash`, `history.pushState`, `<dialog>`, `fetch("./file.json")`,
+inline scripts and inline styles work. `<form method="dialog">` counts as a
+submission, so close a dialog with `dialog.close()`.
 
 ## Call a tool
 

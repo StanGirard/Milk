@@ -10,6 +10,10 @@ Avec la CLI 1.1, vérifiez l’organisation cible avec `milk whoami --json` et r
 
 > Dans cette application Milk, ajoute un filtre « Cette semaine » aux échéances. Garde le style existant, le schéma et les droits. Vérifie les dates limites et la liste vide sur téléphone et ordinateur avec des données fictives. Reconstruis le site si nécessaire. Montre-moi les changements et la liste de fichiers de `milk deploy --dry-run --json`. Arrête-toi avant tout envoi.
 
+`milk init` crée un fichier `AGENTS.md` avec les règles de Milk, les tables, le SDK et les limites du lecteur. La commande `milk guide` affiche le même texte dans n’importe quel projet. Pour une nouvelle application, décrivez le geste principal, les personnes concernées et ce que chacune doit voir des données des autres.
+
+> Lance `milk guide`, puis crée une application Milk `permanences`. L’équipe technique y note les demandes des clients et les clôt. Tout le monde voit les mêmes demandes, triées par échéance. Remplis `DESIGN.md` avant de dessiner. Teste avec `milk dev` sur téléphone et ordinateur, avec une liste vide puis longue. Corrige les `warnings` de `milk deploy --dry-run --json` et arrête-toi avant tout envoi.
+
 L’agent travaille sur les fichiers locaux. Milk conserve les sources sélectionnées à chaque publication. Un autre éditeur peut donc reprendre le travail avec son propre outil. Pour proposer une version, suivez le [parcours de révision](quickstart.md#reprendre-et-réviser).
 
 Le lecteur Milk bloque la soumission avant `onSubmit`. Utilisez des champs étiquetés et un bouton `type="button"` avec `onClick={save}` en React ou `button.addEventListener("click", save)` en JavaScript. Dans `save`, vérifiez `form.reportValidity()` avant d’enregistrer. Gérez les raccourcis dans l’application et testez le bouton avec Tab puis Entrée ou Espace.
