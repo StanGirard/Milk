@@ -1,0 +1,75 @@
+import { readFile, realpath } from "node:fs/promises";
+import { resolve } from "node:path";
+import type { Context, Hono } from "hono";
+
+const types = new Map(Object.entries({
+  html: "text/html; charset=utf-8", htm: "text/html; charset=utf-8",
+  css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8",
+  mjs: "text/javascript; charset=utf-8", json: "application/json",
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif",
+  webp: "image/webp", avif: "image/avif", svg: "image/svg+xml", ico: "image/x-icon",
+  woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf", otf: "font/otf",
+  mp3: "audio/mpeg", mp4: "video/mp4", webm: "video/webm", ogg: "audio/ogg",
+  wasm: "application/wasm",
+}));
+
+export function mime(path: string) {
+  return types.get(/\.([a-z0-9]+)$/i.exec(path)?.[1].toLowerCase() ?? "");
+}
+
+export function opaqueResource(c: Context) {
+  c.header("Access-Control-Allow-Origin", "*");
+  c.header("Cross-Origin-Resource-Policy", "cross-origin");
+  c.header("Access-Control-Allow-Credentials", undefined);
+}
+
+async function sendFile(c: Context, path: string, type = mime(path)) {
+  if (!type) return c.notFound();
+  try {
+    // Only fixed paths and allowlisted segments under the deployment root.
+    if (await realpath(path) !== resolve(path)) return c.notFound();
+    const bytes = await readFile(path);
+    c.header("Content-Type", type);
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("Cache-Control", "public, no-cache");
+    return c.body(bytes);
+  } catch {
+    return c.notFound();
+  }
+}
+
+export function registerStatic(app: Hono) {
+  app.get("/sdk.js", c => {
+    opaqueResource(c);
+    return sendFile(c, "dist/sdk.js");
+  });
+  app.get("/downloads/milk-cli.tgz", c => {
+    c.header("Content-Disposition", 'attachment; filename="milk-cli.tgz"');
+    return sendFile(c, "dist/milk-cli.tgz", "application/gzip");
+  });
+  app.get("/r/:item", c => {
+    const name = c.req.param("item");
+    if (!/^[a-z0-9-]+\.json$/.test(name)) return c.notFound();
+    return sendFile(c, "dist/registry/" + name);
+  });
+  app.get("/registry", c => c.redirect("/registry/", 308));
+  app.get("/registry/*", c => {
+    const path = new URL(c.req.url).pathname.slice("/registry/".length) || "index.html";
+    if (path === "LICENSE") return sendFile(c, "examples/registry/LICENSE", "text/plain; charset=utf-8");
+    if (!/^(index\.html|gallery\.(css|js)|src\/[a-z0-9-]+\.(js|css)|assets\/(?:[\w-]+\/)*[\w-]+\.(png|jpe?g|svg|webp|woff2?))$/.test(path)) {
+      return c.notFound();
+    }
+    return sendFile(c, "examples/registry/" + path);
+  });
+  app.get("/assets/*", c => {
+    const path = new URL(c.req.url).pathname;
+    if (!/^\/assets\/(?:[\w-]+\/)*[\w-]+\.[\w]+$/.test(path)) return c.notFound();
+    return sendFile(c, "dist/web" + path);
+  });
+  for (const path of ["/", "/login", "/join", "/members", "/tokens", "/connections",
+    "/studio/:slug", "/apps/:slug", "/apps/:slug/preview/:revisionId"]) {
+    const shell = (c: Context) => sendFile(c, "dist/web/index.html");
+    app.get(path, shell);
+    if (path !== "/") app.get(path + "/", shell);
+  }
+}
