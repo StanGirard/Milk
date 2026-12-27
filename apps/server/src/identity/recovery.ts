@@ -10,8 +10,7 @@ import type { IdentityOptions } from "./index.js";
 export function registerRecovery(app: Hono, { pool, publicOrigin }: IdentityOptions) {
   const store = new MetadataStore(pool);
   const send = delivery(process.env);
-  const limitRequest = attemptLimit();
-  const limitReset = attemptLimit();
+  const limitRequest = attemptLimit(1000);
 
   async function sendLink(email: string) {
     if (!send) return;
@@ -62,7 +61,6 @@ export function registerRecovery(app: Hono, { pool, publicOrigin }: IdentityOpti
     requireBrowser(c, publicOrigin);
     const { token, newPassword } = await body(c, routes.resetPassword.input);
     const id = "milk-reset-" + digest(token);
-    limitReset(id);
     await store.transaction(async db => {
       // Always lock the account before the link. Concurrent resets, changes
       // and logins serialize on this same row, including across replicas.

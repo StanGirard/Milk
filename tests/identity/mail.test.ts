@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { EventEmitter, once } from "node:events";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { cookies, origin, portal } from "./portal.js";
 
 const send = "/api/invites/email";
@@ -79,4 +81,45 @@ test("admin-only explicit invitation delivery, retry, revocation and replay", as
   assert.equal((await request(send, invitation, admin)).status, 404); // Tenth sender attempt.
   assert.equal((await request(send, invitation, admin)).status, 429);
   assert.equal(outbound.length, 2);
+});
+
+test("a stalled mail relay leaves the database pool to other requests", async t => {
+  const { request, bootstrap, listen, pool } = await portal(t);
+  const relay = new EventEmitter();
+  let deliveries = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    if (++deliveries <= 10) await once(relay, "resume");
+    return Response.json({ ok: true });
+  });
+  const admin = await bootstrap();
+  const issue = async (email: string) =>
+    ({ email, token: (await (await request("/api/invites", { email }, admin)).json()).token as string });
+  const invitations = await Promise.all(Array.from({ length: 10 }, (_, i) => issue(i + email)));
+  const pending = invitations.map(invitation => request(send, invitation, admin));
+  for (let i = 0; i < 80 && deliveries < 10; i++) await delay(25);
+  assert.equal(deliveries, 10);
+  const listed = async () => {
+    const response = await Promise.race([request("/api/invites", undefined, admin), delay(3000, null)]);
+    assert.equal(response?.status, 200);
+    return (await response.json()).invites.map((invite: { sent: boolean }) => invite.sent);
+  };
+  try {
+    assert.deepEqual(await listed(), Array(10).fill(false));
+  } finally {
+    relay.emit("resume");
+    for (const response of await Promise.all(pending)) assert.equal(response.status, 200);
+  }
+  assert.deepEqual(await listed(), Array(10).fill(true));
+
+  // A process that stops during delivery leaves a claim, never a sent mark.
+  // Another process can retry once the claim expires.
+  const restarted = await listen(true);
+  await pool.query("UPDATE public.verification SET value='sending'");
+  assert.deepEqual(await listed(), Array(10).fill(false));
+  assert.equal((await restarted(send, invitations[0], admin)).status, 200);
+  assert.equal(deliveries, 10);
+  await pool.query(`UPDATE public.verification SET "expiresAt"=now()`);
+  assert.equal((await restarted(send, invitations[0], admin)).status, 200);
+  assert.equal(deliveries, 11);
+  assert.equal((await listed()).filter(Boolean).length, 1);
 });

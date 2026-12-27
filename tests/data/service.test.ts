@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { Client } from "pg";
@@ -424,6 +427,36 @@ test("private PostgREST with a CREATEROLE database owner", async t => {
       }
       assert.ok(Date.now() < deadline, "Serving PostgREST failed to reconnect");
     }
+  });
+
+  await t.test("a killed child is replaced until the service closes", async t => {
+    const root = await mkdtemp(join(tmpdir(), "milk-child-"));
+    t.after(() => rm(root, { recursive: true }));
+    const bin = join(root, "postgrest");
+    await writeFile(bin, `#!/bin/sh\necho $$ >> ${root}/pids\nexec ${process.env.POSTGREST_BIN || "postgrest"}\n`,
+      { mode: 0o700 });
+    const pids = async () => (await readFile(join(root, "pids"), "utf8")).trim().split("\n").map(Number);
+    const service = await startData({ pool: owner, databaseUrl, postgrestBin: bin });
+    try {
+      for (let round = 1; round <= 2; round++) {
+        assert.equal((await pids()).length, round);
+        process.kill((await pids()).at(-1)!, "SIGKILL");
+        const deadline = Date.now() + 10_000;
+        do {
+          assert.ok(Date.now() < deadline, "PostgREST was not replaced");
+          await delay(100);
+        } while ((await pids()).length === round || !await service.ready());
+        assert.equal((await service.query(newer))[0].stage, "later");
+      }
+      // Closing during the pause before a restart must cancel it.
+      process.kill((await pids()).at(-1)!, "SIGKILL");
+      await delay(200);
+    } finally {
+      await service.close();
+    }
+    await delay(1500);
+    assert.equal((await pids()).length, 3);
+    assert.equal(await service.ready(), false);
   });
 
   await t.test("restart, pg_dump and role-aware restore on a fresh cluster", async () => {

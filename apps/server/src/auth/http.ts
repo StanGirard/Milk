@@ -52,8 +52,9 @@ export async function body<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
 }
 
 // Bound both work and map size even if every request uses a different email.
-// No trust in caller-controlled forwarding headers.
-export function attemptLimit() {
+// No trust in caller-controlled forwarding headers. Anyone can spend the
+// shared total, so only raise it where a rejected request costs little.
+export function attemptLimit(shared = 100) {
   let reset = 0;
   let total = 0;
   const attempts = new Map<string, number>();
@@ -66,7 +67,7 @@ export function attemptLimit() {
     }
     const key = email.toLowerCase();
     const count = attempts.get(key) ?? 0;
-    if (total >= 100 || count >= 10) fail(429);
+    if (total >= shared || count >= 10) fail(429);
     total++;
     attempts.set(key, count + 1);
   };

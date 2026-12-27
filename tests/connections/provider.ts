@@ -21,8 +21,15 @@ export async function provider(t: TestContext) {
   };
   const sessions = new Map<string, string | undefined>();
   const server = createServer(async (req, res) => {
-    state.requests++;
     const { authorization } = req.headers;
+    if (req.method === "DELETE") {
+      const id = String(req.headers["mcp-session-id"]);
+      assert.equal(sessions.get(id), authorization);
+      assert.ok(sessions.delete(id));
+      res.writeHead(200).end();
+      return;
+    }
+    state.requests++;
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
     const rpc = JSON.parse(Buffer.concat(chunks).toString());

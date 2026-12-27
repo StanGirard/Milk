@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { betterAuth } from "better-auth";
 import { Pool } from "pg";
 import { MetadataStore, migrate } from "./index.js";
@@ -88,6 +89,30 @@ test("real PostgreSQL metadata and identities", async (t) => {
       await client.query("update milk.apps set version=2 where id='app'");
     }), { code: "23503" });
     assert.equal((await pool.query("select version from milk.apps")).rows[0].version, 1);
+  });
+
+  await t.test("a repeat migration never waits on or deadlocks with a serving release", async () => {
+    // Publishing locks the membership first and appends to the audit last.
+    await store.transaction(async client => {
+      await client.query("select from milk.workspace_members for share");
+      const candidate = migrate(pool);
+      assert.equal(await Promise.race([candidate.then(() => "migrated"), delay(3000, "blocked")]), "migrated");
+      await client.query("insert into milk.audit(action) values ('published')");
+    });
+    // An unknown or older marker still applies every idempotent statement.
+    await pool.query("comment on schema milk is 'older'; drop index milk.audit_by_app");
+    await migrate(pool);
+    assert.equal((await pool.query("select to_regclass('milk.audit_by_app') as index")).rows[0].index, "milk.audit_by_app");
+  });
+
+  await t.test("a connection lost inside a transaction rejects it without ending the process", async () => {
+    await assert.rejects(store.transaction(async client => {
+      const { rows: [{ pid }] } = await client.query("select pg_backend_pid() as pid");
+      await pool.query("select pg_terminate_backend($1, 2000)", [pid]);
+      await delay(100);
+      await client.query("select 1");
+    }));
+    assert.equal(await store.transaction(async client => (await client.query("select 1")).rowCount), 1);
   });
 
   await t.test("two previews coexist but production is unique", async () => {

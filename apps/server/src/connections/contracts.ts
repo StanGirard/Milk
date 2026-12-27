@@ -79,14 +79,18 @@ function supported(value: Json, depth = 0): boolean {
 }
 
 const ajv = new Ajv({ strict: true, ownProperties: true, allowUnionTypes: true, logger: false });
-export function validator(schema: Tool["inputSchema"]) {
-  const { $schema, ...body } = schema;
+function bounded({ $schema, ...body }: Tool["inputSchema"]) {
   if ($schema !== undefined && ![
     "https://json-schema.org/draft/2020-12/schema", "http://json-schema.org/draft-07/schema#",
   ].includes(String($schema))) fail("TOOL_DENIED");
   if (body.type !== "object" || Buffer.byteLength(JSON.stringify(body)) > 16384 || !supported(body)) {
     fail("TOOL_DENIED");
   }
+  return body;
+}
+
+export function validator(schema: Tool["inputSchema"]) {
+  const body = bounded(schema);
   try {
     return ajv.compile(body);
   } finally {
@@ -108,11 +112,21 @@ export function candidate(raw: unknown, token?: string): ApprovedTool | undefine
   if (annotations?.readOnlyHint === false || annotations?.destructiveHint === true) return;
   try {
     checkPayload(tool, token);
-    validator(tool.inputSchema);
-    if (tool.outputSchema) validator(tool.outputSchema);
+    bounded(tool.inputSchema);
+    if (tool.outputSchema) bounded(tool.outputSchema);
     return parsed.data;
   } catch {
     return;
+  }
+}
+
+export function compiles(tool: ApprovedTool) {
+  try {
+    validator(tool.inputSchema);
+    if (tool.outputSchema) validator(tool.outputSchema);
+    return true;
+  } catch {
+    return false;
   }
 }
 

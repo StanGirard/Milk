@@ -20,8 +20,9 @@ const rows = await data.query({
   Use PostgREST v18. Startup waits up to 30 seconds for its private readiness
   endpoint, including on a fresh metadata database. Combine
   `await data.ready()` with the server's own database health check. On
-  shutdown call `await data.close()` before closing the pool. Restart the
-  process after a child failure.
+  shutdown call `await data.close()` before closing the pool. A child that
+  exits is replaced after one second. Until it is ready, queries return 503
+  and are never replayed.
 - Pass `data.query` directly to runtime and Studio. It accepts a
   `DataRequest` containing the four trusted context fields above and a core
   `DbQuery`. It returns a promise of rows, including an empty array for no

@@ -30,7 +30,7 @@ export function registerGoogle(app: Hono, options: IdentityOptions) {
   const cookie = secure ? "__Host-milk-google" : "milk-google";
   const attributes = { path: "/", httpOnly: true, secure, sameSite: "Lax" } as const;
   const keys = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
-  const limit = attemptLimit();
+  const limit = attemptLimit(1000);
 
   app.post(routes.google.path, async c => {
     c.header("Cache-Control", "no-store");
