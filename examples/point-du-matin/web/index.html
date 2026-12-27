@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Point du matin</title>
+    <link rel="stylesheet" href="./triage.css" />
+    <link rel="stylesheet" href="./brief.css" />
+    <script src="/sdk.js"></script>
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <main>
+      <nav aria-label="Présentation">
+        <time id="today"></time>
+        <div>
+          <button id="review" aria-pressed="true">Journal</button
+          ><button id="board" aria-pressed="false">Tableau</button>
+        </div>
+      </nav>
+      <header>
+        <div>
+          <small>Le quotidien des appels d’offres</small>
+          <h1>Point du matin<span>.</span></h1>
+        </div>
+        <img src="./dawn.svg" alt="" />
+      </header>
+      <div class="tools">
+        <div>
+          <button id="week" aria-pressed="true">7 jours</button
+          ><button id="urgent" aria-pressed="false">D’ici 2 jours</button>
+        </div>
+        <div>
+          <button id="source">Exemples fictifs</button><button id="refresh">Actualiser</button>
+        </div>
+      </div>
+      <p id="notice" role="status"></p>
+      <div id="view"></div>
+      <footer>
+        Point du matin &nbsp; / &nbsp; Les notes sont privées, y compris sur les exemples.
+      </footer>
+    </main>
+    <dialog aria-labelledby="subject">
+      <div role="group" aria-label="Édition de la note">
+        <div class="tools">
+          <small>Note privée</small><button type="button" id="close">Fermer</button>
+        </div>
+        <h2 id="subject"></h2>
+        <label>Votre note<textarea rows="6" required maxlength="3000"></textarea></label>
+        <p id="feedback" role="status"></p>
+        <div class="tools">
+          <button type="button" id="remove">Supprimer</button
+          ><button type="button" id="save">Enregistrer</button>
+        </div>
+      </div>
+    </dialog>
+  </body>
+</html>

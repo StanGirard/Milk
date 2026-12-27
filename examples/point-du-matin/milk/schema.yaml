@@ -1,0 +1,6 @@
+tables:
+  notes:
+    visibility: personal
+    columns:
+      tender: text
+      body: text

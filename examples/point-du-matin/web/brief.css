@@ -1,0 +1,259 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  --ink: #201f19;
+  --paper: #faf6e9;
+  --accent: #b63212;
+  --rule: #bcb6a6;
+  background: var(--paper);
+  color: var(--ink);
+  margin: 0;
+  font:
+    18px/1.4 Georgia,
+    serif;
+}
+.dark {
+  --ink: #f8fafc;
+  --paper: #101c20;
+  --accent: #cefc7d;
+  --rule: #49606a;
+  color-scheme: dark;
+  font: 15px/1.5 system-ui;
+}
+main {
+  width: min(92%, 1080px);
+  margin: auto;
+}
+nav,
+.tools,
+header,
+.tools div,
+nav div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+nav,
+footer {
+  padding: 14px 0;
+  border-bottom: 1px solid;
+}
+nav time,
+small,
+footer,
+.milk-brief h2 {
+  font: 600 12px/1.4 monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+}
+button {
+  background: none;
+  cursor: pointer;
+  color: inherit;
+  border: 1px solid transparent;
+  font: 600 14px/1.3 system-ui;
+  padding: 10px 15px;
+  min-height: 44px;
+}
+button:hover,
+button:focus-visible {
+  border-color: currentColor;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+button[aria-pressed="true"],
+#save {
+  background: var(--ink);
+  color: var(--paper);
+}
+button:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+header {
+  flex-wrap: nowrap;
+  border-bottom: 5px double;
+  align-items: end;
+  padding-top: 26px;
+}
+header div {
+  padding-bottom: 22px;
+}
+header img {
+  width: 42%;
+}
+h1 {
+  font-size: clamp(36px, 7.35vw, 87px);
+  line-height: 1.05;
+  letter-spacing: -0.065em;
+  margin: 4px 0 0;
+}
+span,
+header small,
+.milk-brief em,
+#remove {
+  color: var(--accent);
+}
+.dark header {
+  padding-top: 20px;
+  border: 0;
+}
+.dark h1 {
+  font-size: 34px;
+}
+.dark header img {
+  display: none;
+}
+.dark button {
+  border-radius: 6px;
+}
+.tools {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule);
+}
+#source,
+#remove {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#refresh,
+.milk-brief button,
+.milk-triage button {
+  border-color: var(--rule);
+}
+#notice {
+  font:
+    italic 17px Georgia,
+    serif;
+}
+.dark #notice {
+  font: 14px system-ui;
+}
+.milk-brief h2 {
+  border-bottom: 2px solid;
+  padding: 12px 0;
+  margin: 0;
+}
+.milk-brief ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.milk-brief li {
+  display: grid;
+  grid-template-columns: 6% 1fr 14% auto;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--rule);
+  padding: 20px 0;
+}
+.milk-brief li strong {
+  display: block;
+  font-size: clamp(21px, 2.5vw, 31px);
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+.milk-brief li small {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.milk-brief li em {
+  font:
+    italic 32px Georgia,
+    serif;
+}
+.milk-brief li span {
+  font: 600 15px monospace;
+  white-space: nowrap;
+}
+.milk-brief li time {
+  display: block;
+  font-style: italic;
+  font-size: 16px;
+}
+.milk-brief li button:hover,
+.milk-triage button:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+footer {
+  margin: 30px 0;
+  border-top: 3px double;
+  font-size: 11px;
+}
+dialog {
+  width: min(92%, 500px);
+  padding: 16px 24px;
+  color: inherit;
+  background: var(--paper);
+  border: 1px solid;
+  overflow-wrap: anywhere;
+}
+dialog::backdrop {
+  background: #101c2099;
+}
+textarea {
+  width: 100%;
+  display: block;
+  margin-top: 6px;
+  font: 16px/1.5 system-ui;
+  padding: 10px;
+}
+@media (max-width: 710px) {
+  nav {
+    gap: 6px;
+  }
+  nav time {
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+  button {
+    padding: 8px;
+    font-size: 12px;
+  }
+  header {
+    display: block;
+    padding-top: 14px;
+  }
+  header div {
+    padding: 0;
+  }
+  header img {
+    display: block;
+    margin-left: auto;
+    width: 72%;
+  }
+  header small {
+    font-size: 10px;
+  }
+  h1 {
+    font-size: 14vw;
+  }
+  .tools {
+    gap: 4px;
+  }
+  .milk-brief li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 16px 0;
+  }
+  .milk-brief li em {
+    display: none;
+  }
+  .milk-brief li div:first-of-type {
+    grid-column: 1/-1;
+  }
+  .milk-brief li time {
+    display: inline;
+    margin-left: 8px;
+  }
+  .milk-brief li small {
+    font-size: 10px;
+  }
+}

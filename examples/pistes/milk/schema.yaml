@@ -1,0 +1,6 @@
+tables:
+  votes:
+    visibility: team
+    columns:
+      choice: text
+      display_name: text

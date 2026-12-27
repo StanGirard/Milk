@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 600" fill="#deff43" font-family="Arial,sans-serif">
+<rect width="420" height="600" fill="#171916"/>
+<defs>
+ <path id="step" d="M0 0h122v52h-44v-22H0Z"/>
+ <g id="stairs">
+  <use href="#step"/><use href="#step" x="78" y="52"/><use href="#step" x="156" y="104"/><use href="#step" x="234" y="156"/><use href="#step" x="312" y="208"/><use href="#step" x="390" y="260"/>
+ </g>
+ <clipPath id="strip"><path d="M0 140H420V470H0Z"/></clipPath>
+</defs>
+<g clip-path="url(#strip)">
+ <g transform="translate(-46 146) skewY(-25)">
+  <use href="#stairs"/><use href="#stairs" y="60"/><use href="#stairs" y="120"/><use href="#stairs" y="180"/><use href="#stairs" y="240"/><use href="#stairs" y="300"/>
+ </g>
+</g>
+<g font-size="126" font-weight="900" letter-spacing="-10">
+ <text x="9" y="112">ON</text><text x="232" y="577">DE</text>
+</g>
+<g font-size="18" font-weight="bold">
+ <text x="402" text-anchor="end" y="48">FESTIVAL</text><text x="402" text-anchor="end" y="70">DE MUSIQUES</text><text x="402" text-anchor="end" y="92">ÉLECTRONIQUES</text>
+ <text x="17" y="532">FRICHE DES EAUX</text><text x="17" y="555">VALBRUME</text><text x="17" y="578">12—14 JUIN</text>
+</g></svg>
