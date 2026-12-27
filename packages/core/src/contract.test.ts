@@ -165,3 +165,47 @@ test("only connection aliases and tool names reserve then", () => {
   const seed = { then: [{ then: { then: [1, null, true, "ok"] } }] };
   assert.deepEqual(SeedSchema.parse(seed), seed);
 });
+
+test("port validation visits shared subtrees once and budgets each serialized occurrence", () => {
+  let reads = 0;
+  let graph: unknown = { get leaf() { reads++; return 1; } };
+  for (let i = 0; i < 15; i++) graph = [graph, graph];
+
+  const request = (args: object) => PortRequestSchema.safeParse({ id: "1", op: "db.query", args });
+  const validate = () => {
+    const row = { payload: graph };
+    const filter = { column: "x", value: graph };
+    return [
+      PortResponseSchema.safeParse({ id: "1", ok: true, data: graph }),
+      PortRequestSchema.safeParse({ id: "1", op: "connections.call", args: {
+        alias: "demo", tool: "lookup", input: { first: graph, second: graph },
+      } }),
+      request({ table: "notes", action: "insert", values: [row, row] }),
+      request({ table: "notes", action: "select", filters: [filter, filter] }),
+    ];
+  };
+  for (const result of validate()) assert.ok(result.success);
+  assert.equal(reads, 4);
+
+  // The same graph is small in memory but exponentially large on the wire.
+  for (let i = 0; i < 30; i++) graph = { left: graph, right: graph };
+  for (const result of validate()) assert.equal(result.success, false);
+  assert.equal(reads, 8);
+});
+
+test("port size accounting includes UTF-8, escapes, keys and punctuation across shared rows", () => {
+  const parse = (data: unknown) => PortResponseSchema.safeParse({ id: "1", ok: true, data });
+  const row = { "é": 'a"b' };
+  const count = 1024;
+  const rows = Array(count).fill(row);
+  // Grow one shared string to hit the exact byte boundary without expanding the graph.
+  const limit = 10 * 1024 * 1024;
+  const bytesPerRow = Buffer.byteLength(JSON.stringify(row)) + 1;
+  row["é"] += "x".repeat(limit / count - bytesPerRow - 1);
+  const padding = "x".repeat(count - 4);
+  assert.ok(parse([...rows, padding]).success);
+  assert.equal(parse([...rows, padding + "x"]).success, false);
+  assert.equal(PortRequestSchema.safeParse({ id: "1", op: "db.query", args: {
+    table: "notes", action: "insert", values: [...rows, row],
+  } }).success, false);
+});

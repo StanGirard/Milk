@@ -15,37 +15,80 @@ export function record<V extends z.ZodType>(key: z.ZodString, value: V) {
     .pipe(schema);
 }
 
-// Use an explicit stack so deeply nested port data produces a validation
-// result rather than exhausting the call stack. Shared children are valid.
-export function isJson(value: unknown): boolean {
-  const ancestors = new Set<object>();
-  const pending: Array<{ value: unknown; leaving?: boolean }> = [{ value }];
+// A structured clone may be compact even when its JSON expansion is huge.
+// Count compact UTF-8 JSON, without ever stringifying a container.
+const maxPortBytes = 10 * 1024 * 1024;
+const encoder = new TextEncoder();
+function scalarBytes(value: string | number | boolean | null): number {
+  if (typeof value !== "string") return JSON.stringify(value).length;
+  if (value.length > maxPortBytes) return Infinity;
+  return encoder.encode(JSON.stringify(value)).length;
+}
+
+export function isJson(value: unknown, limit = Infinity): boolean {
+  // null marks an active ancestor. Completed subtrees cache their expanded
+  // byte cost so each edge is charged but each container is walked just once.
+  const sizes = new Map<object, number | null>();
+  const pending: Array<{ value: unknown; start?: number }> = [{ value }];
+  let bytes = 0;
   while (pending.length) {
-    const { value: item, leaving } = pending.pop()!;
-    if (item === null || typeof item === "string" || typeof item === "boolean" || Number.isFinite(item)) continue;
-    if (typeof item !== "object") return false;
-    if (leaving) {
-      ancestors.delete(item);
+    if (bytes > limit) return false;
+    const { value: item, start } = pending.pop()!;
+    if (item === null || typeof item === "string" || typeof item === "boolean" ||
+        (typeof item === "number" && Number.isFinite(item))) {
+      if (limit !== Infinity) bytes += scalarBytes(item);
       continue;
     }
-    if (ancestors.has(item)) return false;
-    ancestors.add(item);
-    pending.push({ value: item, leaving: true });
+    if (typeof item !== "object") return false;
+    if (start !== undefined) {
+      sizes.set(item, bytes - start);
+      continue;
+    }
+    const cached = sizes.get(item);
+    if (cached === null) return false;
+    if (cached !== undefined) {
+      if (limit !== Infinity) bytes += cached;
+      continue;
+    }
+
+    sizes.set(item, null);
+    pending.push({ value: item, start: bytes });
+    bytes += 2; // Brackets or braces.
     if (Array.isArray(item)) {
       if (Reflect.ownKeys(item).length !== item.length + 1) return false;
+      bytes += Math.max(0, item.length - 1);
+      if (bytes > limit) return false;
       for (let i = 0; i < item.length; i++) {
         if (!Object.hasOwn(item, i)) return false;
         pending.push({ value: item[i] });
       }
     } else {
       if (!isRecord(item)) return false;
-      for (const child of Object.values(item)) pending.push({ value: child });
+      const keys = Object.keys(item);
+      bytes += Math.max(0, keys.length - 1);
+      for (const key of keys) {
+        if (limit !== Infinity) bytes += scalarBytes(key) + 1; // Colon.
+        if (bytes > limit) return false;
+        pending.push({ value: item[key] });
+      }
     }
   }
-  return true;
+  return bytes <= limit;
 }
 
-export const jsonValue = z.custom<z.infer<z.ZodJSONSchema>>(
-  isJson, "Expected lossless JSON without cycles or __proto__ keys",
+type Json = z.infer<z.ZodJSONSchema>;
+type Row = Record<string, Json>;
+export const jsonValue = z.custom<Json>(
+  (value) => isJson(value), "Expected lossless JSON without cycles or __proto__ keys",
 );
 export const jsonObject = record(z.string(), jsonValue);
+
+// Validate the complete field together, including sharing across rows or filters.
+export const isPortJson = (value: unknown) => isJson(value, maxPortBytes);
+export const portJsonError = "Expected lossless JSON up to 10 MiB";
+export const portData = z.custom<Json>(isPortJson, portJsonError);
+// After isPortJson validates every container, only the row shape remains.
+const isRow = (value: unknown) => value !== null && typeof value === "object" && !Array.isArray(value);
+export const portInput = z.custom<Row>((value) => isRow(value) && isPortJson(value), portJsonError);
+export const portValues = z.custom<Row | Row[]>((value) =>
+  isPortJson(value) && (Array.isArray(value) ? value.every(isRow) : isRow(value)), portJsonError);

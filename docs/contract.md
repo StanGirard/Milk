@@ -181,5 +181,9 @@ PortRequest {id:string,op,args} is discriminated by op.
   and returns rows.
 - connections.call takes ConnectionCall {alias,tool,input:object} and returns JSON.
 
+Each port field `input`, `values`, `filters` and response `data` is limited to
+10 MiB of compact UTF-8 JSON. Shared objects are allowed and count once per
+occurrence toward the serialized size. Cycles are invalid.
+
 PortResponse is {id,ok:true,data} or {id,ok:false,error:{code,message}}.
 Parent supplies app and revision from its own context. No secrets on port.
