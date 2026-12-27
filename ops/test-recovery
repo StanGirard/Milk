@@ -19,8 +19,18 @@ trap cleanup EXIT
 start_cluster() {
   initdb -U postgres -A trust -D "$1" >/dev/null
   pg_ctl -D "$1" -o "-h 127.0.0.1 -k $tmp -p $PGPORT" -l "$1/log" -w start >/dev/null
-  createdb milk
-  MILK_DB_PASSWORD=$(openssl rand -hex 32) psql -Xq -v ON_ERROR_STOP=1 -d milk -f ops/init-db.sql
+  createdb -T template0 milk
+  MILK_DB_PASSWORD=$(openssl rand -hex 32) psql -Xq -1 -v ON_ERROR_STOP=1 -d milk -f ops/init-db.sql
+}
+check_owner() {
+  [[ $(psql -XAt -v ON_ERROR_STOP=1 -U milk -d "$1" <<'SQL'
+SELECT rolcanlogin AND rolcreaterole AND NOT rolsuper AND NOT rolbypassrls
+       AND NOT rolcreatedb AND NOT rolreplication AND datdba = r.oid
+       AND NOT has_database_privilege('public', current_database(), 'CONNECT, CREATE, TEMPORARY')
+FROM pg_roles r CROSS JOIN pg_database d
+WHERE r.rolname = current_user AND d.datname = current_database();
+SQL
+  ) == t ]]
 }
 reject() {
   if "$@" >/dev/null 2>&1; then
@@ -43,7 +53,18 @@ printf '%s\n' '#!/bin/sh' 'kill -TERM $$' > "$tmp/terminated"
 chmod 700 "$tmp/terminated"
 check_startup_failure "$tmp/terminated" 'PostgREST exited during startup (SIGTERM)'
 
+# Optionally exercise the logical upgrade with the old server and dump tools.
+target_path=$PATH
+if [[ -n ${PG17_BIN-} ]]; then
+  [[ $(pg_restore --version) == *" 18."* ]]
+  export PATH="$PG17_BIN:$PATH"
+  [[ $(pg_dump --version) == *" 17."* ]]
+fi
 start_cluster "$tmp/source"
+if [[ -n ${PG17_BIN-} ]]; then
+  [[ $(psql -XAt -c 'SHOW server_version_num') == 17???? ]]
+fi
+check_owner milk
 psql -Xq -1 -v ON_ERROR_STOP=1 -U milk -d milk -f "$migration"
 ops/backup milk "$tmp/empty"
 psql -Xq -v ON_ERROR_STOP=1 -U milk -d milk <<'SQL'
@@ -79,12 +100,17 @@ psql -Xq -v ON_ERROR_STOP=1 -d milk -c 'ALTER ROLE milk_test_b BYPASSRLS'
 reject ops/backup milk "$tmp/unsafe"
 pg_ctl -D "$tmp/source" -m fast -w stop >/dev/null
 
+export PATH="$target_path"
 start_cluster "$tmp/target"
+if [[ -n ${PG17_BIN-} ]]; then
+  [[ $(psql -XAt -c 'SHOW server_version_num') == 18???? ]]
+fi
 reject ops/restore "$tmp/backup" milk
 reject ops/restore "$tmp/backup" 'dbname=milk'
 ops/restore "$tmp/empty" blank
 [[ $(psql -XAt -d blank -c 'SELECT count(*) FROM milk.environments') == 0 ]]
 ops/restore "$tmp/backup" recovered
+check_owner recovered
 reject ops/restore "$tmp/backup" recovered
 reject ops/restore "$tmp/backup" collision
 [[ $(psql -XAt -d collision -c "SELECT to_regnamespace('milk') IS NULL") == t ]]
