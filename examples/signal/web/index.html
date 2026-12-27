@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Signal · Observatoire de la houle</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script src="/sdk.js"></script>
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <strong><img src="./wave.svg" alt="" />Signal</strong><span>Jeu de données fictif</span>
+      </header>
+      <div class="top">
+        <div>
+          <small>Observatoire de la houle &nbsp; / &nbsp; Bouée 04</small>
+          <h1>Les Roches vertes</h1>
+          <p id="interval"></p>
+        </div>
+        <nav aria-label="Plage des derniers relevés">
+          <button data-hours="12">12 h</button><button data-hours="24">24 h</button
+          ><button data-hours="48">48 h</button>
+        </nav>
+      </div>
+      <section class="monitor">
+        <div class="plot">
+          <h2>Évolution de la houle</h2>
+          <p id="hint">Sélectionnez une heure sur le tracé ou avec les flèches du clavier.</p>
+          <div
+            id="chart"
+            tabindex="0"
+            role="slider"
+            aria-label="Relevé horaire"
+            aria-describedby="hint"
+            aria-valuemin="1"
+          ></div>
+        </div>
+        <div class="reading" aria-live="polite">
+          <small id="time"></small>
+          <h2>Hauteur significative</h2>
+          <div class="number"><span id="height"></span> m</div>
+          <div class="bearing">
+            <div>
+              <h2>Provenance</h2>
+              <b id="direction"></b>
+            </div>
+            <svg viewBox="-60 -60 120 120" aria-hidden="true">
+              <circle
+                r="53"
+                fill="none"
+                stroke="currentColor"
+                stroke-dasharray="1 3.625"
+                stroke-width="6"
+              />
+              <circle r="44" fill="none" stroke="#365c50" />
+              <text y="-30" fill="currentColor" text-anchor="middle">N</text>
+              <path id="needle" fill="currentColor" d="M0 -29L10 17 0 10 -10 17Z" />
+            </svg>
+          </div>
+          <div class="stats">
+            <h2>Période</h2>
+            <b id="period"></b>
+          </div>
+        </div>
+      </section>
+      <div class="bottom">
+        <section class="journal">
+          <small>Journal collectif</small>
+          <h2 id="stamp"></h2>
+          <div role="group" aria-label="Nouvelle observation">
+            <label for="body">Observation de l’équipe à cette heure</label>
+            <textarea
+              id="body"
+              rows="3"
+              required
+              maxlength="1500"
+              placeholder="Décrivez un changement de houle…"
+            ></textarea>
+            <button type="button" id="save">Ajouter au journal</button>
+          </div>
+          <p id="status" role="status"></p>
+          <button hidden id="retry">Réessayer</button>
+          <ul id="entries"></ul>
+        </section>
+        <section class="table">
+          <h2>Relevés horaires</h2>
+          <p>Ouvrez une heure pour consulter son journal.</p>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Heure UTC</th>
+                  <th>Haut.</th>
+                  <th>Période</th>
+                  <th>Origine</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>
