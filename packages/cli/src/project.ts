@@ -1,11 +1,11 @@
 import { readdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, extname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { isUtf8 } from "node:buffer";
 import { parseDocument } from "yaml";
 import {
   DatabaseSchemaSchema, DeployInputSchema, ManifestSchema, SeedSchema,
-  MAX_FILES, MAX_ASSET_BYTES, MAX_SOURCE_BYTES, validateFiles,
+  MAX_FILES, MAX_FILE_BYTES, MAX_ASSET_BYTES, MAX_SOURCE_BYTES, validateFiles,
   type Files, type Manifest,
 } from "../../core/src/index.js";
 import { generateClient } from "../../sdk/src/generate.js";
@@ -53,8 +53,21 @@ function supportedBinary(file: string, bytes: Buffer) {
   return ext && Object.hasOwn(signatures, ext) && signatures[ext].test(bytes.subarray(0, 12).toString("hex"));
 }
 
+// The publisher rejects these C0 bytes even in otherwise valid UTF-8.
 const binary = (bytes: Buffer) => !isUtf8(bytes) || /[\x00-\x08\x0b\x0e-\x1f]/.test(bytes.toString("latin1"));
-const optionalMediaType = /^(?:src|public|web)\/.+\.(?:avif|bmp|ttf|otf|eot|mp[34]|wav|ogg|webm)$/i;
+// Only unsupported media in the default frontend source roots are optional.
+const optionalMediaExtensions = new Set([
+  "pdf", "avif", "bmp", "heic", "heif", "tif", "tiff",
+  "eot", "otf", "ttf",
+  "aac", "flac", "m4a", "mp3", "oga", "ogg", "opus", "wav",
+  "avi", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "ogv", "webm",
+]);
+
+function optionalMedia(path: string) {
+  const extension = extname(path).slice(1).toLowerCase();
+  return /^(src|public|web)\//.test(path) && !Object.hasOwn(signatures, extension) &&
+    optionalMediaExtensions.has(extension);
+}
 
 function scan(file: string, bytes: Buffer, source: boolean) {
   const text = bytes.toString("latin1");
@@ -151,22 +164,28 @@ function collect(paths: string[], { frontend, optionalRoots = [] }: Collection =
   const files: Files = Object.create(null);
   let remaining = frontend ? MAX_ASSET_BYTES : MAX_SOURCE_BYTES;
   let count = 0;
-  function visit(path: string, optionalMedia: boolean) {
+  function visit(path: string, fromDefaults: boolean) {
     checkPath(path);
     const file = frontend ? frontend + "/" + path : path;
     if (!directory(dirname(file))) {
       fail("MISSING_FILE", "Missing directory for " + file);
     }
-    if (inspect(file)?.isDirectory()) {
+    const stat = inspect(file);
+    if (stat?.isDirectory()) {
       for (const name of readdirSync(file).sort()) {
         if (excluded.test(name)) continue;
-        visit(path + "/" + name, optionalMedia);
+        visit(path + "/" + name, fromDefaults);
       }
     } else if (!Object.hasOwn(files, path)) {
+      const mayOmit = fromDefaults && optionalMedia(path);
+      // Oversized optional files can never enter the archive. Omit by
+      // metadata only after checking ancestors, the leaf and link count.
+      if (mayOmit && stat?.isFile() && stat.nlink === 1 && stat.size > MAX_FILE_BYTES) {
+        skippedBinaryAssets.push(path);
+        return;
+      }
       const bytes = read(file);
-      // Only optional defaults may omit media outside the publisher's
-      // source formats. A malformed supported file must fail validation.
-      if (optionalMedia && optionalMediaType.test(path) && binary(bytes)) {
+      if (mayOmit && binary(bytes)) {
         scan(file, bytes, false);
         skippedBinaryAssets.push(path);
         return;

@@ -3,8 +3,8 @@ import { execFile, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
-  cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
-  rmSync, statSync, symlinkSync, unlinkSync, writeFileSync,
+  cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
+  rmSync, statSync, symlinkSync, truncateSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { Hono } from "hono";
 import { serve } from "@hono/node-server";
@@ -18,7 +18,7 @@ import { promisify } from "node:util";
 import { build } from "esbuild";
 import { list } from "tar";
 import { build as buildVite } from "vite";
-import { routes, type Checkout, type DeployInput } from "../../packages/core/src/index.js";
+import { MAX_FILE_BYTES, routes, type Checkout, type DeployInput } from "../../packages/core/src/index.js";
 
 const execute = promisify(execFile);
 const read = (file: string) => readFileSync(file, "utf8");
@@ -415,6 +415,78 @@ test("installed milk CLI against the HTTP contract", async t => {
     await run(app, ["deploy", "--dry-run", "--source", "web"], { error: "BINARY_SOURCE" });
     const result = await run(app, ["deploy"]);
     assert.deepEqual(result.skippedBinaryAssets, dry.skippedBinaryAssets);
+  });
+
+  await t.test("common optional media are reported, while text and frontend bytes survive", async () => {
+    await run(root, ["init", "mixed-media"]);
+    const app = join(root, "mixed-media");
+    mkdirSync(join(app, "src/photos"), { recursive: true });
+    mkdirSync(join(app, "public"));
+    const media = ["public/guide.PDF", "public/music.m4a", "src/photos/one.heic",
+      "src/photos/two.tif", "src/photos/three.TIFF", "web/clip.MOV"];
+    const bytes = Buffer.from([0, 255, 1]);
+    for (const path of media) writeFileSync(join(app, path), bytes);
+    writeFileSync(join(app, "src/text.pdf"), "editable text");
+    const dry = await run(app, ["deploy", "--dry-run"]);
+    assert.deepEqual(dry.skippedBinaryAssets.slice().sort(), media.slice().sort());
+    const result = await run(app, ["deploy"]);
+    assert.deepEqual(result.skippedBinaryAssets, dry.skippedBinaryAssets);
+    const { source, assets } = requests.at(-1)!;
+    for (const path of media) assert.ok(!Object.hasOwn(source, path));
+    assert.equal(source["src/text.pdf"], Buffer.from("editable text").toString("base64"));
+    assert.equal(assets["clip.MOV"], bytes.toString("base64"));
+    // At exactly the limit even skipped bytes still undergo credential checks.
+    const secret = Buffer.from('{"password":"synthetic"}');
+    writeFileSync(join(app, "public/guide.PDF"), Buffer.concat([Buffer.alloc(MAX_FILE_BYTES - secret.length), secret]));
+    await run(app, ["deploy", "--dry-run"], { error: "SECRET" });
+  });
+
+  await t.test("only optional source media can bypass the per-file limit by omission", async () => {
+    await run(root, ["init", "large-media"]);
+    const app = join(root, "large-media");
+    mkdirSync(join(app, "src"));
+    const movie = join(app, "src/movie.mp4");
+    writeFileSync(movie, Buffer.from([0, 255]));
+    truncateSync(movie, 64 * 1024 * 1024); // Sparse source-only media.
+    const dry = await run(app, ["deploy", "--dry-run", "--artifact"]);
+    assert.deepEqual(dry.skippedBinaryAssets, ["src/movie.mp4"]);
+    assert.ok(!Object.hasOwn(JSON.parse(read(join(app, dry.artifact))).source, "src/movie.mp4"));
+    const result = await run(app, ["deploy"]);
+    assert.deepEqual(result.skippedBinaryAssets, dry.skippedBinaryAssets);
+    assert.ok(!Object.hasOwn(requests.at(-1)!.source, "src/movie.mp4"));
+    await run(app, ["deploy", "--dry-run", "--source", "src"], { error: "LIMIT" });
+    const manifest = read(join(app, "milk.yaml"));
+    writeFileSync(join(app, "milk.yaml"), manifest + "design: src/movie.mp4\n");
+    await run(app, ["deploy", "--dry-run"], { error: "LIMIT" });
+    writeFileSync(join(app, "milk.yaml"), manifest);
+    const linked = join(app, "src/alias.mov");
+    symlinkSync(movie, linked);
+    await run(app, ["deploy", "--dry-run"], { error: "UNSAFE_PATH" });
+    unlinkSync(linked);
+    linkSync(movie, linked);
+    await run(app, ["deploy", "--dry-run"], { error: "UNSAFE_PATH" });
+    unlinkSync(linked);
+    for (const file of ["web/clip.mov", "src/image.png", "src/other.bin"]) {
+      const path = join(app, file);
+      writeFileSync(path, Buffer.from("89504e470d0a1a0a", "hex"));
+      truncateSync(path, MAX_FILE_BYTES + 1);
+      await run(app, ["deploy", "--dry-run"], { error: "LIMIT" });
+      unlinkSync(path);
+    }
+  });
+
+  await t.test("editable UTF-8 follows publisher control-byte boundaries", async () => {
+    await run(root, ["init", "controls"]);
+    const app = join(root, "controls");
+    mkdirSync(join(app, "src"));
+    const path = join(app, "src/text.txt");
+    writeFileSync(path, "Été\t\n\f\r");
+    const dry = await run(app, ["deploy", "--dry-run"]);
+    assert.ok(dry.source.includes("src/text.txt"));
+    for (const control of [0x00, 0x08, 0x0b, 0x0e, 0x1f]) {
+      writeFileSync(path, "Été" + String.fromCharCode(control));
+      await run(app, ["deploy", "--dry-run"], { error: "BINARY_SOURCE" });
+    }
   });
 
   const work = join(root, "author");

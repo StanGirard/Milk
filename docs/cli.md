@@ -115,14 +115,32 @@ never uploads this directory.
   matching extension (case-insensitive) and the publisher's file signature.
   These bytes survive default selection, explicit `--source`, checkout and
   redeployment. SVG is UTF-8 text. A renamed or truncated binary with an
-  invalid signature fails validation. Credential checks apply to all bytes.
-- Default selection omits unsupported binary media such as MP4 and TTF from
-  editable source under `src/`, `public/` and `web/`. Deploy and dry run
-  report those paths in `skippedBinaryAssets` with a warning. The built
-  frontend still includes the original bytes. Keep a UTF-8 representation
-  for reproducible checkout or supply those assets separately through
-  `dist/`. Explicit selections, required files and downloaded source reject
-  unsupported binaries.
+  invalid signature fails validation. As in the publisher, text must decode
+  as UTF-8 and exclude C0 bytes `0x00–0x08`, `0x0B` and `0x0E–0x1F`. Tab,
+  line feed, form feed and carriage return are allowed.
+- Only default source selection under `src/`, `public/` and `web/` can omit
+  optional media. The extension list is case-insensitive and exhaustive.
+
+  | Kind | Extensions |
+  | --- | --- |
+  | Documents and images | pdf, avif, bmp, heic, heif, tif, tiff |
+  | Fonts | eot, otf, ttf |
+  | Audio | aac, flac, m4a, mp3, oga, ogg, opus, wav |
+  | Video | avi, m4v, mkv, mov, mp4, mpeg, mpg, ogv, webm |
+
+  Up to and including 5 MiB, Milk keeps valid text and scans binary media
+  for credentials before omitting them. Above 5 MiB, Milk checks paths,
+  file type and link count, then omits these optional files by extension
+  without reading their contents. Deploy and dry run list every omission
+  in `skippedBinaryAssets` with a warning. Checkout cannot restore those
+  files. Supply originals separately for rebuilding or use a supported
+  format.
+
+  Omission applies only to editable source. Required files, explicit
+  `--source` selections, supported formats and frontend assets keep the
+  5 MiB limit. For example, a 6 MiB `src/clip.mov` can be omitted, but a
+  6 MiB `web/clip.mov` fails when `frontend: web`. All included bytes
+  remain subject to credential checks.
 - Hidden paths, dependencies, common credential files and test output are
   excluded. Unsafe paths, links and detected credentials fail validation.
   Review selected files yourself. Pattern matching cannot identify every secret.
