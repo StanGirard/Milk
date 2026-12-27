@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+migration=${1:-apps/server/migrations/001_metadata.sql}
+[[ -f $migration ]] || { echo 'Provide the metadata migration path' >&2; exit 1; }
+tmp=$(mktemp -d)
+export PGHOST=127.0.0.1 PGUSER=postgres PGDATABASE=postgres
+export PGPORT=$((20000 + RANDOM))
+cleanup() {
+  for cluster in "$tmp/source" "$tmp/target"; do
+    if [[ -s $cluster/postmaster.pid ]]; then
+      pg_ctl -D "$cluster" -m fast -w stop >/dev/null || return 1
+    fi
+  done
+  find "$tmp" -delete
+}
+trap cleanup EXIT
+start_cluster() {
+  initdb -U postgres -A trust -D "$1" >/dev/null
+  pg_ctl -D "$1" -o "-h 127.0.0.1 -k $tmp -p $PGPORT" -l "$1/log" -w start >/dev/null
+  createdb milk
+  MILK_DB_PASSWORD=$(openssl rand -hex 32) psql -Xq -v ON_ERROR_STOP=1 -d milk -f ops/init-db.sql
+}
+reject() {
+  if "$@" >/dev/null 2>&1; then
+    echo "Unexpected success: $1" >&2
+    exit 1
+  fi
+}
+# A timeout (124) must not count as an expected process failure.
+check_startup_failure() {
+  local status=0
+  POSTGREST_BIN="$1" timeout 3s node ops/check-postgrest.mjs >"$tmp/startup.log" 2>&1 || status=$?
+  if [[ $status != 1 ]] || ! grep -Fq "$2" "$tmp/startup.log"; then
+    echo "Unexpected PostgREST failure status or diagnostic ($status)" >&2
+    exit 1
+  fi
+}
+check_startup_failure "$tmp/missing" ENOENT
+check_startup_failure /bin/false 'PostgREST exited during startup (1)'
+printf '%s\n' '#!/bin/sh' 'kill -TERM $$' > "$tmp/terminated"
+chmod 700 "$tmp/terminated"
+check_startup_failure "$tmp/terminated" 'PostgREST exited during startup (SIGTERM)'
+
+start_cluster "$tmp/source"
+psql -Xq -1 -v ON_ERROR_STOP=1 -U milk -d milk -f "$migration"
+ops/backup milk "$tmp/empty"
+psql -Xq -v ON_ERROR_STOP=1 -U milk -d milk <<'SQL'
+CREATE ROLE milk_authenticator LOGIN NOINHERIT;
+GRANT CONNECT ON DATABASE milk TO milk_authenticator;
+CREATE ROLE milk_test_a NOLOGIN NOINHERIT;
+CREATE ROLE milk_test_b NOLOGIN;
+GRANT milk_test_a TO milk_authenticator;
+CREATE SCHEMA app_a;
+CREATE SCHEMA app_b;
+CREATE TABLE app_a.notes (id serial PRIMARY KEY, label text);
+INSERT INTO app_a.notes (label) VALUES ('synthetic');
+ALTER TABLE app_a.notes ENABLE ROW LEVEL SECURITY;
+CREATE POLICY read_notes ON app_a.notes FOR SELECT TO milk_test_a USING (true);
+GRANT USAGE ON SCHEMA app_a TO milk_test_a;
+GRANT SELECT ON app_a.notes TO milk_test_a;
+BEGIN;
+INSERT INTO public."user" (id, name, email) VALUES ('owner', 'Example', 'owner@example.org');
+INSERT INTO milk.apps (id, slug, name, owner_id, revision_id)
+  VALUES ('a', 'notes', 'Notes', 'owner', 'r');
+INSERT INTO milk.revisions (id, app_id, author_id, base_version, manifest, source, assets)
+  VALUES ('r', 'a', 'owner', 0, '{}', '{}', '{"index.html":"synthetic"}');
+INSERT INTO milk.activations (app_id, version, revision_id, actor_id) VALUES ('a', 1, 'r', 'owner');
+INSERT INTO milk.environments (app_id, environment, revision_id, schema_name, role_name, definition)
+  VALUES ('a', 'production', 'r', 'app_a', 'milk_test_a', '{}'),
+         ('a', 'preview', 'r', 'app_b', 'milk_test_b', '{}');
+COMMIT;
+SQL
+ops/backup milk "$tmp/backup"
+reject ops/backup milk "$tmp/backup"
+[[ $(stat -c %a "$tmp/backup") == 700 && $(stat -c %a "$tmp/backup/database.dump") == 600 ]]
+psql -Xq -v ON_ERROR_STOP=1 -d milk -c 'ALTER ROLE milk_test_b BYPASSRLS'
+reject ops/backup milk "$tmp/unsafe"
+pg_ctl -D "$tmp/source" -m fast -w stop >/dev/null
+
+start_cluster "$tmp/target"
+reject ops/restore "$tmp/backup" milk
+reject ops/restore "$tmp/backup" 'dbname=milk'
+ops/restore "$tmp/empty" blank
+[[ $(psql -XAt -d blank -c 'SELECT count(*) FROM milk.environments') == 0 ]]
+ops/restore "$tmp/backup" recovered
+reject ops/restore "$tmp/backup" recovered
+reject ops/restore "$tmp/backup" collision
+[[ $(psql -XAt -d collision -c "SELECT to_regnamespace('milk') IS NULL") == t ]]
+printf x >> "$tmp/backup/database.dump"
+reject ops/restore "$tmp/backup" corrupt
+[[ $(psql -XAt -c "SELECT count(*) FROM pg_database WHERE datname='corrupt'") == 0 ]]
+pg_ctl -D "$tmp/target" -w restart -l "$tmp/target/log" >/dev/null
+[[ $(psql -XqAt -v ON_ERROR_STOP=1 -U milk_authenticator -d recovered -c 'SET ROLE milk_test_a; SELECT label FROM app_a.notes') == synthetic ]]
+reject psql -Xq -v ON_ERROR_STOP=1 -d recovered -c 'SET ROLE milk_test_b; SELECT * FROM app_a.notes'
+reject psql -Xq -v ON_ERROR_STOP=1 -d recovered -c 'SET ROLE milk_test_a; SELECT * FROM milk.environments'
+reject psql -Xq -v ON_ERROR_STOP=1 -d recovered -c 'SET ROLE milk_test_a; DELETE FROM app_a.notes'
+[[ $(psql -XAt -d recovered -c "SELECT NOT rolcanlogin AND NOT rolinherit AND NOT has_database_privilege(rolname, current_database(), 'CONNECT') FROM pg_roles WHERE rolname='milk_test_a'") == t ]]
+psql -Xq -v ON_ERROR_STOP=1 -U milk -d recovered -c 'ALTER ROLE milk_authenticator PASSWORD NULL'
+reject psql -Xq -v ON_ERROR_STOP=1 -U milk_authenticator -d recovered -c "SELECT * FROM app_a.notes"
+[[ $(psql -XAt -U milk -d recovered -c "SELECT assets->>'index.html' FROM milk.revisions") == synthetic ]]
+reject psql -Xq -v ON_ERROR_STOP=1 -U milk -d recovered -c 'DELETE FROM milk.revisions'
+node ops/check-postgrest.mjs
+echo 'Recovery, persistence, role isolation and refusal checks passed.'

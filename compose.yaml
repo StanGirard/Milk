@@ -1,0 +1,56 @@
+services:
+  postgres:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: milk
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run ./ops/init}
+      MILK_DB_PASSWORD: ${MILK_DB_PASSWORD:?Run ./ops/init}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./ops/init-db.sql:/docker-entrypoint-initdb.d/10-milk.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "milk"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  milk:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Run ./ops/init}
+      PORT: ${PORT:-3000}
+      DATABASE_URL: postgresql://milk:${MILK_DB_PASSWORD:?Run ./ops/init}@postgres:5432/${MILK_DB_NAME:-milk}
+      POSTGREST_BIN: ${POSTGREST_BIN:-/usr/local/bin/postgrest}
+      MILK_SECRET: ${MILK_SECRET:?Run ./ops/init}
+      MILK_BOOTSTRAP_TOKEN: ${MILK_BOOTSTRAP_TOKEN:-}
+      MILK_CRISPY_URL:
+    ports:
+      - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
+
+  caddy:
+    profiles: ["https"]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      milk:
+        condition: service_healthy
+    environment:
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Run ./ops/init}
+      PORT: ${PORT:-3000}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
