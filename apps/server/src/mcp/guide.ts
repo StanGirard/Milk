@@ -1,3 +1,5 @@
+import { reservedNames } from "../data/validation.js";
+
 export const instructions = `Milk publishes small internal web apps for a team: dashboards, trackers, votes, internal tools. \
 Each app gets a private URL, sign-in, sharing and its own database tables.
 Read read_guide before writing an app. create_app publishes a new private app at once. \
@@ -40,6 +42,9 @@ tables:
     columns: { body: text }
 \`\`\`
 
+Name tables and columns in lowercase snake_case, such as \`due_on\`. These names are reserved:
+${reservedNames.join(", ")}.
+
 Milk adds \`id\`, \`user_id\` and \`created_at\` to each row. Never declare or send them. Later versions
 can add tables and columns, but cannot remove, rename or change the type of existing ones. A preview
 starts empty. To show it with sample rows, add \`seed: milk/seed.json\` beside \`schema\`, with content like
@@ -64,8 +69,9 @@ const removed = await milk.from("choices").delete().eq("id", added.data[0].id);
 \`\`\`
 
 Queries resolve to \`{ data, error }\`. Always handle \`error\`. Filters are equality only, and an update
-or delete needs at least one. Sort and group in the page. A query returns up to 1,000 rows. Store
-dates as ISO text. Every column can be null.
+or delete needs at least one. Sort and group in the page. Store dates as ISO text. Every column can be
+null. A query that matches more than 1,000 rows fails with \`error.code === "TOO_MANY_ROWS"\` and there is
+no pagination. If a table can grow that far, add a column to filter on, such as a month.
 
 ## What the frame blocks
 
@@ -74,7 +80,11 @@ dates as ISO text. Every column can be null.
   images and woff2 fonts as base64.
 - \`<form>\` submission. Use \`<button type="button">\` with a click handler, and \`form.reportValidity()\`.
 - \`localStorage\`, \`sessionStorage\`, cookies, \`alert\`, \`confirm\`, \`prompt\`, new windows and downloads.
-  Keep durable state in a table and use \`<dialog>\` for confirmations.
+  Keep durable state in a table and use \`<dialog>\` for confirmations. Close it with \`dialog.close()\`,
+  since \`<form method="dialog">\` is blocked too.
+- \`blob:\` URLs and the clipboard. Use \`data:\` URLs for generated images.
+- Files loaded late: their addresses expire five minutes after the page opens. Load fonts, images and
+  modules at the start.
 
 For external data, an administrator registers a connector in Milk. The available ones are listed at
 the end of this guide. Declare a connector under \`connections\` in milk.yaml. Each person links their own account:

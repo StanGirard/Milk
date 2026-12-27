@@ -14,10 +14,11 @@ export type McpOptions = { pool: Pool; publicOrigin: string; requireActor(c: Con
 // What an agent can do next about an API refusal.
 const hints: Record<string, string> = {
   SLUG_TAKEN: "Choose another slug.",
-  VERSION_CONFLICT: "Someone published in the meantime. Call get_app and start again from the live version.",
+  VERSION_CONFLICT: "The live version changed. Call get_app and start again from the live version.",
   INCOMPATIBLE_SCHEMA: "Keep every existing table, column, type and visibility. You can only add tables and columns.",
   INVALID_ARCHIVE: "Check file names (no hidden, credential or archive files) and send text as UTF-8.",
   INVALID_DATA: "Check that the seed only uses declared tables and columns with matching types.",
+  TOO_MANY_ROWS: "The table has more than 1,000 rows. Read it from the app with a filter.",
   NOT_FOUND: "It does not exist or this person has no access. See list_apps.",
   not_found: "It does not exist or this person has no access. See list_apps.",
 };
@@ -49,7 +50,8 @@ export function registerMcp(app: Hono, { pool, publicOrigin, requireActor }: Mcp
     const tool = find(name);
     if (!tool) return;
     try {
-      const value = await tool.invoke({ api: client(authorization), store, origin: publicOrigin }, input);
+      const token = authorization.replace(/^Bearer\s+/i, "");
+      const value = await tool.invoke({ api: client(authorization), store, origin: publicOrigin, token }, input);
       return { content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }] };
     } catch (error) {
       // Unexpected failures keep their details on the server.
