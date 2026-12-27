@@ -22,12 +22,17 @@ test("each catalog entry ships editable sources at matching relative targets", a
   const read = async name => JSON.parse(await readFile(join(output, name + ".json"), "utf8"))
   const catalog = await read("registry")
   assert.equal(catalog.name, "milk")
-  assert.deepEqual(catalog.items.map(item => item.name).sort(), ["brief", "deadlines", "triage"])
+  assert.deepEqual(catalog.items.map(item => item.name).sort(), ["brief", "connection-state", "deadlines", "triage"])
   for (const entry of catalog.items) {
     const item = await read(entry.name)
-    assert.deepEqual(item.registryDependencies ?? [],
-      ["brief", "triage"].includes(entry.name) ? ["@milk/deadlines"] : [])
-    assert.equal(item.files.length, entry.type === "registry:block" ? 2 : 1)
+    assert.equal(item.name, entry.name)
+    const isView = ["brief", "triage"].includes(entry.name)
+    assert.deepEqual(item.registryDependencies ?? [], isView ? ["@milk/deadlines"] : [])
+    const extensions = entry.name === "deadlines" ? ["js"] : ["js", "css"]
+    assert.deepEqual(
+      item.files.map(file => file.target).sort(),
+      extensions.map(ext => `src/milk-ui/${entry.name}.${ext}`).sort()
+    )
     for (const file of item.files) {
       assert.equal(file.target, file.path.replace(/^src\//, "src/milk-ui/"))
       assert.ok(file.content.trim())

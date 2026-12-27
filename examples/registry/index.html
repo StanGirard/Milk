@@ -3,15 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Milk · Deux vues des mêmes échéances</title>
+  <title>Milk · Catalogue de blocs</title>
   <link rel="stylesheet" href="src/brief.css">
   <link rel="stylesheet" href="src/triage.css">
+  <link rel="stylesheet" href="src/connection-state.css">
   <style>
     :root { color-scheme: light; }
     * { box-sizing: border-box; }
     body { font: 14px/1.4 var(--font-sans, system-ui); color: var(--foreground, CanvasText); margin: 0; }
     main { max-width: 760px; margin: 24px auto; padding-inline: 16px; }
     .tools, .choices, footer, .filter { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .scenario { margin: 28px 0 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; }
+    select { padding: 8px; font: inherit; border-radius: 7px; background: white; color: #17342d; }
     .tools, footer { justify-content:space-between; }
     .tools { margin: 0 0 12px; }
     .choices { border:1px solid var(--border, #d6d6d6); border-radius:var(--radius, 10px); padding:3px; gap:2px; }
@@ -38,10 +41,21 @@
     </div>
     <div id="view" aria-live="polite"></div>
     <footer><code id="name"></code><span>Registre local · Données fictives</span></footer>
+    <label class="scenario">Prochaine réponse simulée
+      <select id="response">
+        <option value="success">Dossiers disponibles</option>
+        <option value="empty">Liste vide</option>
+        <option value="error">Erreur</option>
+        <option value="disconnected">Déconnexion</option>
+      </select>
+    </label>
+    <div id="connection"></div>
+    <footer><code>@milk/connection-state</code><span>Simulation locale</span></footer>
   </main>
   <script type="module">
     import { brief } from "./src/brief.js"
     import { triage } from "./src/triage.js"
+    import { connectionState } from "./src/connection-state.js"
     const rows = [
       { title: "Identité des musées", client: "Ville de Lille", days: 1 },
       { title: "Portail des médiathèques", client: "Métropole de Lyon", days: 2 },
@@ -62,6 +76,18 @@
     board.onclick = () => show(true)
     urgent.onchange = () => show(board.getAttribute("aria-pressed") === "true")
     show(false)
+
+    const response = document.getElementById("response")
+    document.getElementById("connection").append(connectionState({
+      label: "Suivi des dossiers",
+      async onConnect() {
+        const scenario = response.value
+        await new Promise(resolve => setTimeout(resolve, 800))
+        if (scenario === "error") throw new Error("Erreur simulée")
+        if (scenario === "disconnected") return null
+        return scenario === "empty" ? [] : rows
+      }
+    }))
   </script>
 </body>
 </html>

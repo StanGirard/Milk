@@ -72,6 +72,29 @@
         "access": [],
         "input": "Array<{ title: string, client: string, days: number }>"
       }
+    },
+    {
+      "name": "connection-state",
+      "type": "registry:block",
+      "title": "État de la connexion",
+      "description": "Présente une source déconnectée, le chargement, un résultat vide, une erreur avec nouvelle tentative ou une connexion réussie.",
+      "files": [
+        {
+          "type": "registry:file",
+          "path": "src/connection-state.js",
+          "target": "src/milk-ui/connection-state.js"
+        },
+        {
+          "type": "registry:file",
+          "path": "src/connection-state.css",
+          "target": "src/milk-ui/connection-state.css"
+        }
+      ],
+      "meta": {
+        "framework": "vanilla",
+        "access": [],
+        "input": "{ label: string, onConnect: () => Promise<unknown[] | null> }"
+      }
     }
   ]
 }
