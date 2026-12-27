@@ -4,7 +4,9 @@ import { MAX_DEPLOY_BYTES, routes, type Actor } from "../../../../packages/core/
 import { MetadataStore, type ProvisionDatabase } from "../base/index.js";
 import { validateArchive } from "./archive.js";
 import { fail } from "./errors.js";
-import { access, audit, catalog, checkout, detail, favorite, inventory, liveCover } from "./catalog.js";
+import {
+  access, audit, catalog, checkout, detail, favorite, inventory, liveCover, type ConnectionStatusReader,
+} from "./catalog.js";
 import { activate, deploy } from "./releases.js";
 
 export type PublisherDependencies = {
@@ -13,7 +15,7 @@ export type PublisherDependencies = {
   requireActor(c: Context): Promise<Actor>;
   requireAdmin(c: Context): Promise<Actor>;
   provisionDatabase: ProvisionDatabase;
-  connectionStatus?: import("./catalog.js").ConnectionStatusReader;
+  connectionStatus?: ConnectionStatusReader;
 };
 
 async function body(c: Context, limit = 16384): Promise<unknown> {

@@ -54,7 +54,7 @@ test("Studio and personal settings follow operator restarts and revocation", asy
   await expect(button("Révoquer")).toHaveCount(0);
   await capture("disabled");
 
-  await restart({ crispy: true });
+  await restart({ crispy: "original" });
   await studio("À connecter");
   await button("Connecter").click();
   try {
@@ -68,6 +68,15 @@ test("Studio and personal settings follow operator restarts and revocation", asy
   await expect(page.getByText("Jeton enregistré", { exact: true })).toBeVisible();
   await capture("saved");
 
+  await restart({ crispy: "moved" });
+  await studio("À connecter");
+  await expect(page.getByText(/jeton enregistré est inutilisable/)).toBeVisible();
+  await expect(button("Remplacer")).toBeVisible();
+  await expect(button("Révoquer")).toBeVisible();
+  await capture("moved");
+  await restart({ crispy: "original" });
+  await studio("Connecté");
+
   await restart();
   await studio("Désactivé");
   await expect(button("Remplacer")).toHaveCount(0);
@@ -78,7 +87,7 @@ test("Studio and personal settings follow operator restarts and revocation", asy
   await page.getByRole("dialog").getByRole("button", { name: "Révoquer" }).click();
   await expect(page.getByText("Connexion révoquée.")).toBeVisible();
   await expect(button("Révoquer")).toHaveCount(0);
-  await restart({ crispy: true });
+  await restart({ crispy: "original" });
   await studio("À connecter");
   await expect(button("Connecter")).toBeVisible();
 });

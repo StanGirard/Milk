@@ -64,8 +64,12 @@ export function Connections({ isAdmin }: PanelProps) {
                   {disabled ? "Désactivé" : account ? "Jeton enregistré" : "Non connecté"}
                 </span>
               </div>
-              {disabled && <p>Ce connecteur est désactivé par l’administration.</p>}
-              {inactive && <p>Votre jeton enregistré est inutilisable avec la configuration actuelle.</p>}
+              {(disabled || inactive) && (
+                <p>
+                  {disabled && "L’administration a désactivé ce connecteur. "}
+                  {inactive && "Votre jeton enregistré est inutilisable avec la configuration actuelle."}
+                </p>
+              )}
               <details>
                 <summary>Opérations autorisées ({connector.tools.length})</summary>
                 {connector.tools.map((tool) => (
@@ -106,7 +110,9 @@ export function Connections({ isAdmin }: PanelProps) {
               connector={dialog}
               close={() => setDialog(undefined)}
               done={done}
-              replace={data.inactive.includes(dialog.id) || data.connections.some((c) => c.connector === dialog.id)}
+              replace={
+                data.inactive.includes(dialog.id) || data.connections.some((c) => c.connector === dialog.id)
+              }
             />
           )}
     </section>

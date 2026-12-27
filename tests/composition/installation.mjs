@@ -93,10 +93,11 @@ export async function installation(t) {
     assert.equal(result.status, 0, "milk " + args[0]);
     return JSON.parse(result.stdout);
   }
-  return { root, origin, bootstrap, cli, stopDatabase, async restart({ crispy = false } = {}) {
+  return { root, origin, bootstrap, cli, stopDatabase, async restart({ crispy } = {}) {
     await stop();
     delete settings.MILK_BOOTSTRAP_TOKEN;
-    if (crispy) settings.MILK_CRISPY_URL = "https://synthetic.example/mcp";
+    if (crispy) settings.MILK_CRISPY_URL = crispy === "moved"
+      ? "https://synthetic.example/moved" : "https://synthetic.example/mcp";
     else delete settings.MILK_CRISPY_URL;
     await start();
   } };
