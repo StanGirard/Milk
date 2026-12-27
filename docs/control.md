@@ -40,6 +40,20 @@ last answer visible while it reloads. `useResource` also remembers it for the
 next visit in the same document. That cache lives in memory and is dropped
 when the session ends.
 
+## Front page
+
+When `/options` reports open signup, a visitor without a session sees
+`apps/control/src/home` at `/`. Private installations, failed Google returns
+and expired sessions show sign-in there instead. The page loads in its own
+chunk and three.js in another, after the text. `scene.ts` sets the camera
+stops, one per screen of the story, `sea.ts` runs the waves and `products.ts`
+builds the objects. Their labels are drawn from the `Cover` SVGs.
+
+The scene stops drawing when it leaves the screen or the tab is hidden, lowers
+its resolution when frames run late and freezes on a machine without a graphics
+card. Reduced motion gets still pictures. Without WebGL, after a lost
+context or if the chunk fails to load, the covers illustrate the same text.
+
 ## Stale tabs
 
 A 401 replaces the workspace with sign-in, says that the session expired and
@@ -80,6 +94,7 @@ node --import tsx --test apps/control/tests/routes.test.ts
 npx vite build apps/control --outDir ../../dist/web --emptyOutDir
 CONTROL_SCREENSHOTS=/tmp/screens node --test apps/control/tests/portal.browser.mjs
 node --test tests/organization-ui/portal.browser.mjs
+CONTROL_SCREENSHOTS=/tmp/screens node --test apps/control/tests/home.browser.mjs
 ```
 
 The browser test previews the production bundle on loopback and intercepts
@@ -87,6 +102,7 @@ API requests inside Chromium. It covers both keyboard navigation on desktop
 and a touch viewport, including sign-in, invitations, one-time values,
 permissions, session expiry, filtering, persistence, errors and retry.
 The organization spec adds navigation, two tabs, agent setup and repeated clicks.
+The home spec covers the front page with and without its scene.
 Omit `CONTROL_SCREENSHOTS` to run without saving images. The fixtures exercise
 the client contract only. Test server authorization with the integrated
 service separately.

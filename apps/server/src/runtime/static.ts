@@ -61,10 +61,19 @@ export function registerStatic(app: Hono) {
     }
     return sendFile(c, "examples/registry/" + path);
   });
-  app.get("/assets/*", c => {
+  app.get("/assets/*", async c => {
     const path = new URL(c.req.url).pathname;
     if (!/^\/assets\/(?:[\w-]+\/)*[\w-]+\.[\w]+$/.test(path)) return c.notFound();
-    return sendFile(c, "dist/web" + path);
+    const file = "dist/web" + path;
+    const brotli = /\bbr\b(?!\s*;\s*q=0(?:\.0*)?(?:,|$))/.test(c.req.header("Accept-Encoding") ?? "");
+    const packed = brotli ? await sendFile(c, file + ".br", mime(path)) : undefined;
+    const response = packed?.ok ? packed : await sendFile(c, file);
+    if (!response.ok) return response;
+    if (packed?.ok) response.headers.set("Content-Encoding", "br");
+    response.headers.set("Vary", "Accept-Encoding");
+    // The build puts a hash of the content in every name.
+    response.headers.set("Cache-Control", "public, max-age=31536000, immutable");
+    return response;
   });
   for (const path of ["/", "/login", "/register", "/join", "/reset", "/members", "/tokens", "/connections",
     "/studio/:slug", "/apps/:slug", "/apps/:slug/preview/:revisionId"]) {

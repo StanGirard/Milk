@@ -37,6 +37,8 @@ Les sources sont indiquées par dépôt GitHub. Les versions exactes figurent da
 | Zod | Colin McDonnell · `colinhacks/zod` | MIT | Serveur, CLI, portail |
 | React, React DOM, Scheduler | Meta et contributeurs · `facebook/react` | MIT | Portail, Scheduler transitif |
 | lucide-react | Lucide · `lucide-icons/lucide`, Cole Bemis · `feathericons/feather` | ISC, MIT pour les icônes dérivées de Feather | Portail, voir les deux notices de lucide-react |
+| three.js | Ricardo Cabello et contributeurs · `mrdoob/three.js` | MIT | Portail, page d’accueil |
+| Bagel Fat One, via Fontsource | The Bagel Fat Project Authors · `JAMO-TYPEFACE/BagelFat` | OFL-1.1 | Portail, police des titres de la page d’accueil |
 
 ## Infrastructure et outillage
 
@@ -52,7 +54,7 @@ Les sources sont indiquées par dépôt GitHub. Les versions exactes figurent da
 | esbuild | Evan Wallace · `evanw/esbuild` | MIT | Compilation |
 | Vite, @vitejs/plugin-react | Équipe Vite · `vitejs/vite`, `vitejs/vite-plugin-react` | MIT | Compilation du portail |
 | TypeScript | Microsoft · `microsoft/TypeScript` | Apache-2.0 | Vérification des types |
-| @types/node, pg, react et react-dom | DefinitelyTyped · `DefinitelyTyped/DefinitelyTyped` | MIT | Déclarations de types |
+| @types/node, pg, react, react-dom et three | DefinitelyTyped · `DefinitelyTyped/DefinitelyTyped` | MIT | Déclarations de types |
 | bun-types | Bun · `oven-sh/bun` | MIT | Déclaration SQLite |
 | tsx | Hiroki Osame · `privatenumber/tsx` | MIT | Tests TypeScript |
 | Playwright et @playwright/test | Microsoft · `microsoft/playwright` | Apache-2.0 | Tests navigateur |

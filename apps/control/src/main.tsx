@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
+import "./policy.js";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ChevronDown, KeyRound, LayoutGrid, LogOut, Plug, Ticket, Users } from "lucide-react";
-import { loadOptions, OrganizationScope, OrganizationSwitcher, useLoginProvider, useOrganization } from "./organizations.js";
+import {
+  loadOptions, OrganizationScope, OrganizationSwitcher, useLoginProvider, useOptions, useOrganization,
+} from "./organizations.js";
 import { PasswordDialog } from "./account.js";
 import { Recovery } from "./recovery.js";
 import { Auth } from "./auth.js";
-import { resumeGoogle } from "./google.js";
+import { googleFailed, resumeGoogle } from "./google.js";
 import { appRoute } from "./routes.js";
 import { leave, sessionEvents, request, useAction, useResource } from "./api.js";
 import { currentPath, navigate, usePath } from "./navigation.js";
@@ -15,6 +18,12 @@ import { Members, Tokens } from "./workspace.js";
 import { Connections, Player, Studio } from "./features.js";
 import type { Actor, Me } from "./model.js";
 import "./style.css";
+
+const Home = lazy(async () => {
+  const home = await import("./home/index.js");
+  await home.lettering();
+  return home;
+});
 
 let resumedInvitation = resumeGoogle();
 const entry = currentPath();
@@ -133,6 +142,15 @@ function Header({ user, isAdmin, path }: { user: Actor; isAdmin: boolean; path: 
   );
 }
 
+// Anyone may join an open installation, so its front page introduces Milk.
+// A private one keeps asking for a sign-in.
+function Welcome({ children }: { children: ReactNode }) {
+  const options = useOptions();
+  const wait = <Loading page error="" retry={() => {}} />;
+  if (options === undefined) return wait;
+  return options?.signup ? <Suspense fallback={wait}><Home /></Suspense> : children;
+}
+
 function Portal({ invitation }: { invitation?: string }) {
   const { data, setData, error, retry } = useResource<Me>("/me");
   const [expired, setExpired] = useState(false);
@@ -168,7 +186,8 @@ function Portal({ invitation }: { invitation?: string }) {
         }}
       />
     );
-    return user ? <OrganizationScope>{auth}</OrganizationScope> : auth;
+    if (user) return <OrganizationScope>{auth}</OrganizationScope>;
+    return entry === "/" && !expired && !googleFailed ? <Welcome>{auth}</Welcome> : auth;
   }
   if (authPage) return null;
   const workspace = <Workspace user={user} isAdmin={isAdmin} />;
@@ -239,7 +258,7 @@ function Workspace({ user, isAdmin: legacyAdmin }: { user: Actor; isAdmin: boole
   );
 }
 
-if (authPage || entry === "/join") void loadOptions();
+if (authPage || entry === "/join" || entry === "/") void loadOptions();
 const root = createRoot(document.getElementById("root")!);
 let visit = 0;
 function renderVisit() {

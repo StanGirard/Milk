@@ -12,13 +12,9 @@ function Drop() {
   );
 }
 
-export function Brand() {
-  return (
-    <span className="brand">
-      <Drop />
-      milk
-    </span>
-  );
+export function Brand({ href }: { href?: string }) {
+  const mark = <><Drop />milk</>;
+  return href ? <a className="brand" href={href} aria-label="Accueil Milk">{mark}</a> : <span className="brand">{mark}</span>;
 }
 
 // Appears only when loading takes long enough to notice.
