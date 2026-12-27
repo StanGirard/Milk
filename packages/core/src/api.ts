@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { connectorId, FilesSchema, identifier, ManifestSchema, SlugSchema, validateFiles, toolName } from "./project.js";
+import { jsonObject, record } from "./records.js";
+import { connectionAlias, connectorId, FilesSchema, identifier, ManifestSchema, SlugSchema, validateFiles, toolName } from "./project.js";
 import { PortRequestSchema, PortResponseSchema } from "./port.js";
 
 const id = z.string().min(1);
@@ -23,7 +24,7 @@ export type CliToken = z.infer<typeof CliTokenSchema>;
 export const ServiceStatusSchema = z.enum(["ready", "disabled", "disconnected", "error"]);
 export type ServiceStatus = z.infer<typeof ServiceStatusSchema>;
 export const ConnectionStatusSchema = z.strictObject({
-  alias: identifier, connector: connectorId, allow: z.array(toolName), status: ServiceStatusSchema,
+  alias: connectionAlias, connector: connectorId, allow: z.array(toolName), status: ServiceStatusSchema,
 });
 export type ConnectionStatus = z.infer<typeof ConnectionStatusSchema>;
 export const ConnectorSchema = z.strictObject({ id: connectorId, name, tools: z.array(toolName) });
@@ -31,7 +32,6 @@ export type Connector = z.infer<typeof ConnectorSchema>;
 export const UserConnectionSchema = z.strictObject({ connector: connectorId, updatedAt: time });
 export type UserConnection = z.infer<typeof UserConnectionSchema>;
 
-const jsonObject = z.record(z.string(), z.json());
 export const ToolSchema = z.strictObject({
   name: toolName, description: z.string().optional(), inputSchema: jsonObject,
 });
@@ -132,7 +132,7 @@ export const routes = {
     connections: z.array(UserConnectionSchema),
   })),
   connect: route("PUT", "/api/connections/:connector", z.strictObject({
-    credentials: z.record(z.string().min(1), z.string().min(1)).refine((v) => Object.keys(v).length > 0),
+    credentials: record(z.string().min(1), z.string().min(1)).refine((v) => Object.keys(v).length > 0),
   }), OkSchema),
   disconnect: route("DELETE", "/api/connections/:connector", empty, OkSchema),
   discover: route("POST", "/api/connectors/discover", discovery, z.strictObject({ tools: z.array(ToolSchema) })),

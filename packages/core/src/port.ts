@@ -1,24 +1,26 @@
 import { z } from "zod";
-import { identifier, toolName } from "./project.js";
+import { isJson, jsonObject, jsonValue } from "./records.js";
+import { connectionAlias, identifier, toolName } from "./project.js";
 
 export const ReadySchema = z.strictObject({ type: z.literal("milk:ready"), v: z.literal(1) });
 export type Ready = z.infer<typeof ReadySchema>;
 export const ConnectSchema = z.strictObject({ type: z.literal("milk:connect"), v: z.literal(1) });
 export type Connect = z.infer<typeof ConnectSchema>;
 
-const row = z.record(z.string(), z.json());
 export const DbQuerySchema = z.strictObject({
   table: identifier,
   action: z.enum(["select", "insert", "update", "delete"]),
   columns: z.string().min(1).optional(),
-  values: z.union([row, z.array(row)]).optional(),
-  filters: z.array(z.strictObject({ column: identifier, value: z.unknown() })).optional(),
+  values: z.union([jsonObject, z.array(jsonObject)]).optional(),
+  filters: z.array(z.strictObject({
+    column: identifier, value: z.unknown().refine(isJson, "Expected lossless JSON"),
+  })).optional(),
 });
 export type DbQuery = z.infer<typeof DbQuerySchema>;
 export const ConnectionCallSchema = z.strictObject({
-  alias: identifier,
+  alias: connectionAlias,
   tool: toolName,
-  input: row,
+  input: jsonObject,
 });
 export type ConnectionCall = z.infer<typeof ConnectionCallSchema>;
 
@@ -34,7 +36,7 @@ export const ApiErrorSchema = z.strictObject({
 });
 export type ApiError = z.infer<typeof ApiErrorSchema>;
 export const PortResponseSchema = z.discriminatedUnion("ok", [
-  z.strictObject({ id, ok: z.literal(true), data: z.json() }),
+  z.strictObject({ id, ok: z.literal(true), data: jsonValue }),
   ApiErrorSchema.extend({ id, ok: z.literal(false) }),
 ]);
 export type PortResponse = z.infer<typeof PortResponseSchema>;

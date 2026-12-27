@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { jsonValue, record } from "./records.js";
 
 export const SlugSchema = z.string().max(63).regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/);
 export type Slug = z.infer<typeof SlugSchema>;
@@ -9,13 +10,12 @@ const path = z.string().min(1).refine((value) =>
 );
 const directory = z.string().refine((value) => path.safeParse(value.replace(/\/$/, "")).success);
 export const identifier = z.string().max(63).regex(/^[a-z][a-z0-9_]*$/);
-export const toolName = z.string().max(128).regex(/^[a-zA-Z0-9_.-]+$/);
+// The SDK exposes these properties through proxies that must not be thenables.
+const sdkName = (value: string) => value !== "then";
+export const connectionAlias = identifier.refine(sdkName, "Reserved connection alias");
+export const toolName = z.string().max(128).regex(/^[a-zA-Z0-9_.-]+$/).refine(sdkName, "Reserved tool name");
 export const connectorId = z.string().regex(/^[a-z][a-z0-9_-]*@[1-9]\d*$/);
-// Zod records silently discard __proto__. Reject it before parsing so a
-// checkout can never silently lose a submitted file.
-export const FilesSchema = z.custom<Record<string, string>>((value) =>
-  typeof value === "object" && value !== null && !Object.hasOwn(value, "__proto__")
-).pipe(z.record(path, z.base64()));
+export const FilesSchema = record(path, z.base64());
 export type Files = z.infer<typeof FilesSchema>;
 
 export const ManifestSchema = z.strictObject({
@@ -27,7 +27,7 @@ export const ManifestSchema = z.strictObject({
   services: z.strictObject({
     database: z.strictObject({ schema: path, seed: path.optional() }).optional(),
   }).optional(),
-  connections: z.record(identifier, z.strictObject({
+  connections: record(connectionAlias, z.strictObject({
     connector: connectorId,
     identity: z.literal("viewer"),
     allow: z.array(toolName).min(1),
@@ -37,13 +37,13 @@ export type Manifest = z.infer<typeof ManifestSchema>;
 
 const column = identifier.refine((key) => !["id", "user_id", "created_at"].includes(key));
 export const DatabaseSchemaSchema = z.strictObject({
-  tables: z.record(identifier, z.strictObject({
+  tables: record(identifier, z.strictObject({
     visibility: z.enum(["personal", "team"]),
-    columns: z.record(column, z.enum(["text", "number", "boolean", "json"])),
+    columns: record(column, z.enum(["text", "number", "boolean", "json"])),
   })),
 });
 export type DatabaseSchema = z.infer<typeof DatabaseSchemaSchema>;
-export const SeedSchema = z.record(identifier, z.array(z.record(column, z.json())));
+export const SeedSchema = record(identifier, z.array(record(column, jsonValue)));
 export type Seed = z.infer<typeof SeedSchema>;
 
 export const DemoConfigSchema = z.strictObject({

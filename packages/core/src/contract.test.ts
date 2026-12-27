@@ -101,3 +101,67 @@ test("every exported route matches the public method and path table", async () =
     assert.ok(documented.some((line) => line.startsWith(`|${operation}|${method} ${path.slice(4)}|`)), operation);
   }
 });
+
+test("record and JSON boundaries return structured errors instead of discarding keys", () => {
+  const proto = { ["__proto__"]: "lost" };
+  const nested = { payload: [{ child: proto }] };
+  const column = { visibility: "personal", columns: { texte: "text" } };
+  const call = { alias: "demo", tool: "lookup", input: nested };
+  const db = { table: "notes", action: "insert" };
+  const invalid = [
+    FilesSchema.safeParse({ ["__proto__"]: "YQ==" }),
+    ManifestSchema.safeParse({ ...project.manifest, connections: proto }),
+    DatabaseSchemaSchema.safeParse({ tables: { ["__proto__"]: column } }),
+    DatabaseSchemaSchema.safeParse({ tables: { notes: { ...column, columns: proto } } }),
+    SeedSchema.safeParse({ ["__proto__"]: [] }),
+    SeedSchema.safeParse({ notes: [proto] }),
+    SeedSchema.safeParse({ notes: [nested] }),
+    routes.connect.input.safeParse({ credentials: { key: "value", ...proto } }),
+    routes.discover.output.safeParse({ tools: [{ name: "find", inputSchema: nested }] }),
+    routes.data.output.safeParse({ rows: [nested] }),
+    PortRequestSchema.safeParse({ id: "1", op: "connections.call", args: call }),
+    PortRequestSchema.safeParse({ id: "1", op: "connections.call", args: { ...call, input: proto } }),
+    PortRequestSchema.safeParse({ id: "1", op: "db.query", args: { ...db, values: [nested] } }),
+    PortRequestSchema.safeParse({ id: "1", op: "db.query", args: {
+      ...db, filters: [{ column: "texte", value: nested }],
+    } }),
+    PortResponseSchema.safeParse({ id: "1", ok: true, data: [nested] }),
+  ];
+  for (const result of invalid) {
+    assert.equal(result.success, false);
+    assert.ok(result.error.issues.length > 0);
+  }
+});
+
+test("non-JSON port data fails validation without throwing or dropping shared children", () => {
+  const parse = (data: unknown) => PortResponseSchema.safeParse({ id: "1", ok: true, data });
+  const shared = { ok: true };
+  assert.ok(parse([shared, shared]).success);
+  const cycle: unknown[] = [];
+  cycle.push(cycle);
+  let deep: unknown = { ["__proto__"]: false };
+  for (let i = 0; i < 10000; i++) deep = [deep];
+  for (const value of [cycle, deep, new Date(), undefined, Infinity, new Array(2), { x: undefined }]) {
+    assert.equal(parse(value).success, false);
+  }
+});
+
+test("only connection aliases and tool names reserve then", () => {
+  const recipe = { connector: "demo@1", identity: "viewer", allow: ["lookup"] };
+  const manifest = (connections: object) => ManifestSchema.safeParse({ ...project.manifest, connections });
+  assert.equal(manifest({ then: recipe }).success, false);
+  assert.equal(manifest({ demo: { ...recipe, allow: ["then"] } }).success, false);
+  for (const args of [{ alias: "then", tool: "lookup" }, { alias: "demo", tool: "then" }]) {
+    assert.equal(PortRequestSchema.safeParse({
+      id: "1", op: "connections.call", args: { ...args, input: {} },
+    }).success, false);
+  }
+  assert.equal(routes.registerConnector.input.safeParse({
+    id: "demo@1", name: "Demo", url: "https://example.org", tools: ["then"],
+  }).success, false);
+  assert.equal(routes.discover.output.safeParse({ tools: [{ name: "then", inputSchema: {} }] }).success, false);
+  DatabaseSchemaSchema.parse({ tables: { then: { visibility: "team", columns: { then: "json" } } } });
+  routes.connect.input.parse({ credentials: { then: "value" } });
+  const seed = { then: [{ then: { then: [1, null, true, "ok"] } }] };
+  assert.deepEqual(SeedSchema.parse(seed), seed);
+});
