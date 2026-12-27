@@ -3,11 +3,11 @@ import type { Input, Role, WorkspaceMember } from "../../../../packages/core/src
 import { MetadataStore } from "../base/index.js";
 import { fail } from "./http.js";
 
-type Membership = WorkspaceMember & { organizationId: string };
+export type Membership = WorkspaceMember & { organizationId: string };
 
 // A null selection is a legacy or newly issued session. An explicit selection
 // must never silently fall through to another organization.
-export const selected = `coalesce(s.organization_id, (
+export const selectedOrganization = `coalesce(s.organization_id, (
   SELECT organization_id FROM milk.workspace_members
    WHERE user_id = s."userId" AND NOT disabled ORDER BY created_at, organization_id LIMIT 1
 ))`;
@@ -16,7 +16,7 @@ export async function activeMember(pool: Pool, credential: { sessionId: string }
   const browser = "sessionId" in credential;
   const source = browser
     ? `public."session" s JOIN milk.workspace_members m
-         ON m.user_id = s."userId" AND m.organization_id = ${selected}
+         ON m.user_id = s."userId" AND m.organization_id = ${selectedOrganization}
        WHERE s.id = $1 AND s."expiresAt" > now()`
     : `milk.cli_tokens t JOIN milk.workspace_members m USING (organization_id, user_id)
        WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND t.expires_at > now()`;
@@ -28,7 +28,8 @@ export async function activeMember(pool: Pool, credential: { sessionId: string }
   return rows[0] ?? null;
 }
 
-export async function lookupRole(pool: Pool, slug: string, userId: string, organization: string): Promise<Role | null> {
+// Only legacy callers with an unambiguous v1 membership may omit scope.
+export async function lookupRole(pool: Pool, slug: string, userId: string, organization?: string): Promise<Role | null> {
   const { rows } = await pool.query<{ role: Role | null }>(`
     SELECT CASE WHEN a.owner_id = m.user_id THEN 'owner'
                 WHEN g.role IS NOT NULL THEN g.role
@@ -36,7 +37,10 @@ export async function lookupRole(pool: Pool, slug: string, userId: string, organ
       FROM milk.apps a
       JOIN milk.workspace_members m ON m.organization_id = a.organization_id AND m.user_id = $2 AND NOT m.disabled
       LEFT JOIN milk.app_members g ON g.app_id = a.id AND g.user_id = m.user_id
-     WHERE a.slug = $1 AND a.organization_id = $3`, [slug, userId, organization]);
+     WHERE a.slug = $1 AND a.organization_id = coalesce($3, 'default')
+       AND ($3 IS NOT NULL OR NOT EXISTS (
+         SELECT 1 FROM milk.workspace_members WHERE user_id = $2 AND organization_id <> 'default'
+       ))`, [slug, userId, organization]);
   return rows[0]?.role ?? null;
 }
 
@@ -69,7 +73,7 @@ export async function setMember(pool: Pool, organization: string, admin: string,
     if (!member.rowCount) fail(404);
     if (input.disabled) {
       // Resolve null sessions while the target membership is still active.
-      await client.query(`DELETE FROM public."session" s WHERE s."userId" = $1 AND ${selected} = $2`,
+      await client.query(`DELETE FROM public."session" s WHERE s."userId" = $1 AND ${selectedOrganization} = $2`,
         [target, organization]);
       await client.query(`
         UPDATE milk.cli_tokens SET revoked_at = now()
@@ -87,8 +91,10 @@ export async function share(pool: Pool, organization: string, actor: string, slu
   if (actor === target) fail(403);
   await new MetadataStore(pool).transaction(async client => {
     const app = await client.query<{ id: string, owner_id: string }>(
-      "SELECT id, owner_id FROM milk.apps WHERE slug = $1 AND organization_id = $2 FOR UPDATE",
-      [slug, organization]);
+      `SELECT a.id, a.owner_id FROM milk.apps a
+         JOIN milk.workspace_members m ON m.organization_id = a.organization_id AND m.user_id = $3
+        WHERE a.slug = $1 AND a.organization_id = $2 AND NOT m.disabled
+        FOR UPDATE OF a FOR SHARE OF m`, [slug, organization, actor]);
     if (!app.rowCount) fail(404);
     const { id, owner_id } = app.rows[0];
     if (owner_id !== actor) fail(403);

@@ -99,7 +99,7 @@ async function setup(t: TestContext) {
   }
   const owner = { name: "Alice", email: "alice@example.org", password: random() };
   const bootstrap = () => call("/api/join", {}, { ...owner, token: bootstrapToken });
-  return { pool, call, bootstrap, owner };
+  return { pool, call, bootstrap, owner, auth };
 }
 
 test("signup requires opt-in and bootstrap, validates, limits and rolls back failed session issuance", async t => {
@@ -114,7 +114,7 @@ test("signup requires opt-in and bootstrap, validates, limits and rolls back fai
   process.env.MILK_SIGNUP_ENABLED = "TRUE";
   await register(403);
   process.env.MILK_SIGNUP_ENABLED = "true";
-  for (const invalid of [{ name: " " }, { name: "123" }, { email: "bad" }, { organization: "  " },
+  for (const invalid of [{ name: " " }, { name: "123" }, { name: "https://example.org" }, { email: "bad" }, { organization: "  " },
     { organizationId: "default" }, { password: "short" }]) await register(400, invalid);
   await pool.query('ALTER TABLE public."session" ADD CONSTRAINT reject_new CHECK (false) NOT VALID');
   await register(503);
@@ -132,7 +132,7 @@ test("signup requires opt-in and bootstrap, validates, limits and rolls back fai
 });
 
 test("session switches isolate roles, invitations, administration and deployment credentials", async t => {
-  const { pool, call, bootstrap, owner } = await setup(t);
+  const { pool, call, bootstrap, owner, auth } = await setup(t);
   const { session: alice, data } = await bootstrap();
   const id = data.user.id;
   const orgs = "/api/organizations";
@@ -147,6 +147,7 @@ test("session switches isolate roles, invitations, administration and deployment
   const design = created.current;
   assert.notEqual(design, "default");
   assert.equal(created.organizations.length, 2);
+  await pool.query(`UPDATE public."session" SET organization_id=NULL WHERE organization_id='default'`);
   assert.equal(await current(other), "default");
   assert.equal((await call("/admin", bearer(cli.token))).data, "default");
   assert.equal((await call("/admin", alice)).data, design);
@@ -168,12 +169,14 @@ test("session switches isolate roles, invitations, administration and deployment
     assets: { "index.html": "YQ==" },
   });
   assert.equal((await call("/role", alice)).data, null);
+  assert.equal(await auth.roleFor("notes", id), null);
   assert.equal((await call("/role", bearer(cli.token))).data, "owner");
   assert.equal((await call("/role", bearer(second.token))).data, null);
 
   const email = "bob@example.org";
   const token = await invite(alice, email);
-  const bob = await call("/api/join", {}, { token, name: "Bob", email, password: random() });
+  const password = random();
+  const bob = await call("/api/join", {}, { token, name: "Bob", email, password });
   const bobId = bob.data.user.id;
   assert.equal(await current(bob.session), design);
   await call(orgs + "/default/switch", bob.session, {}, 404);
@@ -196,18 +199,23 @@ test("session switches isolate roles, invitations, administration and deployment
   assert.equal((await call("/role", bob.session)).data, "editor");
   await call("/api/members/" + bobId, alice, { isAdmin: true }, 200, "PATCH");
   assert.equal((await call("/api/me", bob.session)).data.isAdmin, false);
+  const parallel = (await call("/api/login", {}, { email, password })).session;
+  assert.equal(await current(parallel), design);
+  await call(orgs + "/default/switch", parallel, {});
   const bobCli = await mint(bob.session);
   await call(orgs + "/" + design + "/switch", bob.session, {});
   assert.equal((await call("/api/me", bob.session)).data.isAdmin, true);
   const designCli = await mint(bob.session);
   await call("/api/members/" + bobId, other, { disabled: true }, 200, "PATCH");
   await call("/api/me", bearer(bobCli.token), undefined, 401);
+  await call(orgs, parallel, undefined, 401);
   assert.equal((await call("/admin", bearer(designCli.token))).data, design);
   assert.equal(await current(bob.session), design);
   await call(accept, bob.session, { token: await invite(other, email) }, 403);
   assert.equal((await call(orgs, bob.session)).data.organizations.length, 1);
   await call("/api/members/" + bobId, other, { disabled: false }, 200, "PATCH");
   await call("/api/me", bearer(bobCli.token), undefined, 401);
+  await call(orgs, parallel, undefined, 401);
   const rotated = await call("/api/password", alice, { currentPassword: owner.password, newPassword: random() });
   assert.equal(await current(rotated.session), design);
   await call("/api/me", bearer(cli.token), undefined, 401);

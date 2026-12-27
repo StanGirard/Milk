@@ -8,7 +8,7 @@ import { MetadataStore } from "../base/index.js";
 import {
   routes, type Actor, type Input, type WorkspaceMember,
 } from "../../../../packages/core/src/index.js";
-import { activeMember, listMembers, lookupRole, selected, setMember, share } from "./access.js";
+import { activeMember, listMembers, lookupRole, selectedOrganization, setMember, share, type Membership } from "./access.js";
 import { bearerHash, digest, enroll, issue, registration, type Enrollment } from "./credentials.js";
 import { attemptLimit, body, fail, param } from "./http.js";
 import { registerOrganizations } from "./organizations.js";
@@ -136,7 +136,7 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
     const { headers, member } = await store.transaction(async client => {
       if ("name" in input) await enroll(client, bootstrapToken, input);
       // Serialize login with password rotation and membership revocation.
-      const membership = await client.query<WorkspaceMember & { organizationId: string }>(`
+      const membership = await client.query<Membership>(`
         SELECT u.id, u.name, u.email, m.is_admin AS "isAdmin", m.disabled, m.organization_id AS "organizationId"
           FROM milk.workspace_members m JOIN public."user" u ON u.id = m.user_id
          WHERE u.email = $1 AND NOT m.disabled ORDER BY m.created_at, m.organization_id
@@ -196,7 +196,7 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
         const member = await client.query(`SELECT m.user_id FROM milk.workspace_members m
           JOIN public."user" u ON u.id = m.user_id JOIN public."session" s ON s."userId" = u.id
           WHERE m.user_id = $1 AND NOT m.disabled AND m.organization_id = $2
-            AND s.id = $3 AND ${selected} = $2 FOR UPDATE OF u, m, s`,
+            AND s.id = $3 AND ${selectedOrganization} = $2 FOR UPDATE OF u, m, s`,
           [user.id, c.get("milkOrganizationId"), c.get("milkSessionId")]);
         if (!member.rows.length) return null;
         const result = await transactionalApi(client).changePassword({
@@ -234,8 +234,12 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
       const token = issue();
       const { rows } = await pool.query(`
         INSERT INTO milk.invites(token_hash, email, created_by, organization_id, expires_at)
-        VALUES ($1, $2, $3, $4, now() + interval '24 hours') RETURNING expires_at AS "expiresAt"`,
+        SELECT $1, $2, user_id, organization_id, now() + interval '24 hours'
+          FROM milk.workspace_members WHERE user_id = $3 AND organization_id = $4
+           AND is_admin AND NOT disabled FOR SHARE
+        RETURNING expires_at AS "expiresAt"`,
         [digest(token), email?.toLowerCase(), admin.id, c.get("milkOrganizationId")]);
+      if (!rows.length) fail(403);
       return c.json({ token, expiresAt: rows[0].expiresAt });
     });
     app.get(routes.members.path, async c => {
@@ -243,7 +247,8 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
     });
     app.patch(routes.setMember.path, async c => {
       const admin = await requireAdmin(c);
-      await setMember(pool, c.get("milkOrganizationId"), admin.id, param(c, "userId"), await body(c, routes.setMember.input));
+      const input = await body(c, routes.setMember.input);
+      await setMember(pool, c.get("milkOrganizationId"), admin.id, param(c, "userId"), input);
       return c.json({ ok: true });
     });
 
@@ -267,8 +272,9 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
         SELECT m.user_id, $2, $3, m.organization_id, now() + interval '30 days' FROM milk.workspace_members m
           JOIN public."session" s ON s."userId" = m.user_id
          WHERE m.user_id = $1 AND NOT m.disabled AND s.id = $4 AND s."expiresAt" > now()
-           AND m.organization_id = $5 AND ${selected} = $5 FOR SHARE OF m, s
-        RETURNING id, expires_at AS "expiresAt"`, [user.id, name, digest(token), c.get("milkSessionId"), c.get("milkOrganizationId")]);
+           AND m.organization_id = $5 AND ${selectedOrganization} = $5 FOR SHARE OF m, s
+        RETURNING id, expires_at AS "expiresAt"`,
+        [user.id, name, digest(token), c.get("milkSessionId"), c.get("milkOrganizationId")]);
       if (!rows.length) fail(401);
       return c.json({ token, ...rows[0] });
     });
@@ -298,7 +304,8 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
     });
   }
 
-  const roleFor = (slug: string, userId: string, organization = "default") => lookupRole(pool, slug, userId, organization);
+  const roleFor = (slug: string, userId: string, organization?: string) =>
+    lookupRole(pool, slug, userId, organization);
   return { register, requireActor, requireAdmin, roleFor };
 }
 

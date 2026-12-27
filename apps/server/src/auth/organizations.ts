@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import type { Actor } from "../../../../packages/core/src/index.js";
 import { MetadataStore } from "../base/index.js";
-import { selected } from "./access.js";
+import { selectedOrganization } from "./access.js";
 import { claimInvite, createOrganization, organizationName } from "./credentials.js";
 import { attemptLimit, body, fail, param } from "./http.js";
 
@@ -33,7 +33,7 @@ export function registerOrganizations(app: Hono, store: MetadataStore, sessionAc
       // other's switch or consume an invitation for a stale session.
       const changed = await db.query(`
         UPDATE public."session" s SET organization_id = $1
-         WHERE s.id = $2 AND s."userId" = $3 AND s."expiresAt" > now() AND ${selected} = $4`,
+         WHERE s.id = $2 AND s."userId" = $3 AND s."expiresAt" > now() AND ${selectedOrganization} = $4`,
         [id, c.get("milkSessionId"), user.id, c.get("milkOrganizationId")]);
       if (!changed.rowCount) fail(403);
       return list(db, user.id, id);

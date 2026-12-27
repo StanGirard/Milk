@@ -20,7 +20,7 @@ export function bearerHash(header: string) {
 
 export const organizationName = z.string().trim().min(1).max(120).regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u);
 export const registration = routes.login.input.extend({
-  name: organizationName.regex(/\p{L}/u),
+  name: organizationName.regex(/\p{L}/u).regex(/^[\p{L}\p{M}\p{Zs}.'’·\p{Pd}]+$/u),
   email: z.email().max(254),
   password: z.string().min(8).max(128),
   organization: organizationName,
