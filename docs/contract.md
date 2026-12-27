@@ -27,7 +27,7 @@ versions positive integers. Path parameters are separate from bodies.
   `(client: PoolClient, request: {appId:string, environment:'production'|'preview', revisionId:string, actorId:string, schema:DatabaseSchema, seed?:Seed}) => Promise<void>`.
   Publisher holds the app lock and owns BEGIN/COMMIT. Data uses that client,
   writes milk.environments, applies compatible changes and initial seed only,
-  and throws on unsafe changes. Preview is isolated from production. Match
+  and throws on unsafe changes. Each preview has a distinct role and schema isolated from production and other previews. Match
   preview revision to environments.revision_id before data access.
 - Server-only DemoConfig {enabled:boolean, fixturesDir?:string} defaults to
   disabled. Only an explicit isolated demo process can opt into local synthetic
@@ -65,11 +65,17 @@ Never return stored token hashes or encrypted credentials.
 |connections|GET /connections|{}|{connections:UserConnection[]}|
 |connect|PUT /connections/:connector|{credentials:Record<string,string>}|Ok|
 |disconnect|DELETE /connections/:connector|{}|Ok|
+|discover|POST /connectors/discover|{url,token?}|{tools:Tool[]}|
+|registerConnector|POST /connectors|{id,name,url,tools:string[],token?}|Connector|
+|frame|POST /apps/:slug/frame|{revisionId}|{url}|
+|audit|GET /apps/:slug/audit|{}|{events:AuditEvent[]}|
+|data|GET /apps/:slug/data/:table|{}|{rows:object[]}|
 |runtime|POST /apps/:slug/runtime|{revisionId,request:PortRequest}|PortResponse|
 
 Actor {id,name,email}. WorkspaceMember extends Actor with isAdmin,disabled
-(booleans). Admin manages workspace members and single-use invites, sees
-inventory without implicit app access. Never disable the last admin.
+(booleans). Only admins manage workspace membership, issue single-use invites and see
+inventory without implicit app access. Authenticated app owners can list
+active workspace members for sharing. Admins can also list disabled members. Never disable the last admin.
 Consume bootstrap only once under lock. Reject disabled users even with
 existing sessions/tokens. CliToken {id,name,createdAt,expiresAt}, mint
 and revoke only one's own tokens via session. Return plaintext only once.
@@ -77,19 +83,35 @@ and revoke only one's own tokens via session. Return plaintext only once.
 AppSummary {slug,name,description,role,revisionId,version,updatedAt,ownerName,
 favorite:boolean}. InventoryItem omits role and favorite. AppDetail adds
 members:AppMember[] (Actor + role), revisions:RevisionSummary[],
-connections:ConnectionStatus[], database:ServiceStatus. RevisionSummary
+connections:ConnectionStatus[], database:ServiceStatus, tables:string[]. RevisionSummary
 {id,createdAt,authorName,baseVersion:number,preview:boolean,changes:string[]}.
 ServiceStatus = 'ready' | 'disabled' | 'disconnected' | 'error'.
 ConnectionStatus {alias,connector,allow:string[],status:ServiceStatus}.
 Connector {id,name,tools:string[]}. UserConnection {connector,updatedAt}.
+Connector ids include the version (crispy@1). Tool {name,description?,
+inputSchema:object}. Admins discover HTTPS tools and register immutable
+recipes with approved schemas after server-side rediscovery and validation.
+Discovery tokens are transient, never persisted or included in responses.
 Resolve credentials for the current viewer only. Enforce alias, version,
 identity and tool allow list from the selected revision.
+
+Frame issues a short-lived sandbox asset URL after verifying production
+or preview access. Audit is owner-only. AuditEvent {id,actorId:string or
+null,action,details:object,createdAt}. Studio data inspection (owner/editor)
+enforces the same personal/team row permissions as runtime for the actor.
 
 Role = owner | editor | viewer. Members can run production, see app summary
 and favorite. Only editors and owners see source, change previews and
 revision details. Only owner changes access, promotes or rolls back. Owner
 is fixed. Filter detail for viewers. Stable /apps/:slug and
 /apps/:slug/preview/:revisionId require membership and appropriate role.
+
+Shared limits in bytes (1 MiB = 1048576). Reject oversized requests before
+parsing JSON (MAX_DEPLOY_BYTES = 44 MiB). Scan each tree up to MAX_FILES
+= 1000, MAX_FILE_BYTES = 5 MiB per file, MAX_SOURCE_BYTES = 10 MiB total
+source, MAX_ASSET_BYTES = 20 MiB total assets, measured decoded. Reject
+unsafe paths, links, credentials and unscannable source before publishing.
+Use validateFiles(files, "source" or "assets") for size/count checks.
 
 DeployInput {manifest:Manifest,source:Files,assets:Files,preview?:boolean,
 version?:number}. Files = record of relative POSIX path to standard base64
@@ -130,7 +152,9 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
 - activations(app_id,version,revision_id,actor_id,created_at) PK (app_id,version).
   Insert app, revision and activation together with deferred live FK.
 - environments(app_id,environment,revision_id,schema_name unique,role_name unique,
-  definition) PK (app_id,environment). JSON definition.
+  definition) PK (app_id,environment,revision_id), unique app_id where
+  environment = 'production'. JSON definition.
+- connectors(id,name,url,tools,created_by,created_at) JSON array of Tool.
 - user_connections(user_id,connector,ciphertext,updated_at) PK (user_id,connector).
   Ciphertext is a text envelope including encryption parameters.
 - audit(id,actor_id,app_id,action,details,created_at) JSON details, no secrets.

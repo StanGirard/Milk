@@ -1,0 +1,151 @@
+import { z } from "zod";
+import { connectorId, FilesSchema, identifier, ManifestSchema, SlugSchema, validateFiles, toolName } from "./project.js";
+import { PortRequestSchema, PortResponseSchema } from "./port.js";
+
+const id = z.string().min(1);
+const name = z.string().min(1);
+const email = z.email();
+const time = z.iso.datetime();
+const version = z.int().positive();
+const changes = z.array(z.string());
+const empty = z.strictObject({});
+export const OkSchema = z.strictObject({ ok: z.literal(true) });
+export type Ok = z.infer<typeof OkSchema>;
+export const ActorSchema = z.strictObject({ id, name, email });
+export type Actor = z.infer<typeof ActorSchema>;
+export const MeSchema = z.strictObject({ user: ActorSchema.nullable(), isAdmin: z.boolean() });
+export type Me = z.infer<typeof MeSchema>;
+export const WorkspaceMemberSchema = ActorSchema.extend({ isAdmin: z.boolean(), disabled: z.boolean() });
+export type WorkspaceMember = z.infer<typeof WorkspaceMemberSchema>;
+export const CliTokenSchema = z.strictObject({ id, name, createdAt: time, expiresAt: time });
+export type CliToken = z.infer<typeof CliTokenSchema>;
+
+export const ServiceStatusSchema = z.enum(["ready", "disabled", "disconnected", "error"]);
+export type ServiceStatus = z.infer<typeof ServiceStatusSchema>;
+export const ConnectionStatusSchema = z.strictObject({
+  alias: identifier, connector: connectorId, allow: z.array(toolName), status: ServiceStatusSchema,
+});
+export type ConnectionStatus = z.infer<typeof ConnectionStatusSchema>;
+export const ConnectorSchema = z.strictObject({ id: connectorId, name, tools: z.array(toolName) });
+export type Connector = z.infer<typeof ConnectorSchema>;
+export const UserConnectionSchema = z.strictObject({ connector: connectorId, updatedAt: time });
+export type UserConnection = z.infer<typeof UserConnectionSchema>;
+
+const jsonObject = z.record(z.string(), z.json());
+export const ToolSchema = z.strictObject({
+  name: toolName, description: z.string().optional(), inputSchema: jsonObject,
+});
+export type Tool = z.infer<typeof ToolSchema>;
+export const AuditEventSchema = z.strictObject({
+  id, actorId: id.nullable(), action: name, details: jsonObject, createdAt: time,
+});
+export type AuditEvent = z.infer<typeof AuditEventSchema>;
+
+export const RoleSchema = z.enum(["owner", "editor", "viewer"]);
+export type Role = z.infer<typeof RoleSchema>;
+export const AppMemberSchema = ActorSchema.extend({ role: RoleSchema });
+export type AppMember = z.infer<typeof AppMemberSchema>;
+export const RevisionSummarySchema = z.strictObject({
+  id, createdAt: time, authorName: name, baseVersion: z.int().nonnegative(),
+  preview: z.boolean(), changes,
+});
+export type RevisionSummary = z.infer<typeof RevisionSummarySchema>;
+export const InventoryItemSchema = z.strictObject({
+  slug: SlugSchema, name, description: z.string(), revisionId: id,
+  version, updatedAt: time, ownerName: name,
+});
+export type InventoryItem = z.infer<typeof InventoryItemSchema>;
+export const AppSummarySchema = InventoryItemSchema.extend({ role: RoleSchema, favorite: z.boolean() });
+export type AppSummary = z.infer<typeof AppSummarySchema>;
+export const AppDetailSchema = AppSummarySchema.extend({
+  members: z.array(AppMemberSchema),
+  revisions: z.array(RevisionSummarySchema),
+  connections: z.array(ConnectionStatusSchema),
+  database: ServiceStatusSchema,
+  tables: z.array(identifier),
+});
+export type AppDetail = z.infer<typeof AppDetailSchema>;
+
+export const CheckoutSchema = z.strictObject({
+  manifest: ManifestSchema, source: FilesSchema, revisionId: id, version,
+});
+export type Checkout = z.infer<typeof CheckoutSchema>;
+export const DeployInputSchema = z.strictObject({
+  manifest: ManifestSchema, source: FilesSchema, assets: FilesSchema,
+  preview: z.boolean().optional(), version: version.optional(),
+}).refine((d) => !!d.preview === (d.version !== undefined), "Preview requires a base version")
+  .refine((d) => Object.hasOwn(d.source, "milk.yaml") && Object.hasOwn(d.assets, "index.html"),
+    "Missing milk.yaml or index.html")
+  .refine((d) => validateFiles(d.source, "source") && validateFiles(d.assets, "assets"),
+    "File count or byte limit exceeded");
+export type DeployInput = z.infer<typeof DeployInputSchema>;
+export const DeployResultSchema = z.strictObject({
+  slug: SlugSchema, revisionId: id, version, url: z.httpUrl(), preview: z.boolean(), changes,
+});
+export type DeployResult = z.infer<typeof DeployResultSchema>;
+
+function route<
+  const M extends "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  const P extends `/api/${string}`,
+  I extends z.ZodType, O extends z.ZodType,
+>(method: M, path: P, input: I, output: O) {
+  return { method, path, input, output } as const;
+}
+
+const login = z.strictObject({ email, password: z.string().min(1) });
+const issued = z.strictObject({ token: id, expiresAt: time });
+const change = z.strictObject({ version });
+const discovery = z.strictObject({
+  url: z.url({ protocol: /^https$/ }).refine((url) => {
+    const parsed = URL.parse(url);
+    return parsed && !parsed.username && !parsed.password && !parsed.search && !parsed.hash;
+  }),
+  token: id.optional(),
+});
+export const routes = {
+  me: route("GET", "/api/me", empty, MeSchema),
+  login: route("POST", "/api/login", login, MeSchema),
+  join: route("POST", "/api/join", login.extend({ token: id, name }), MeSchema),
+  logout: route("POST", "/api/logout", empty, OkSchema),
+  invite: route("POST", "/api/invites", z.strictObject({ email: email.optional() }), issued),
+  members: route("GET", "/api/members", empty, z.strictObject({ members: z.array(WorkspaceMemberSchema) })),
+  setMember: route("PATCH", "/api/members/:userId", z.strictObject({
+    isAdmin: z.boolean().optional(), disabled: z.boolean().optional(),
+  }).refine((m) => m.isAdmin !== undefined || m.disabled !== undefined), OkSchema),
+  tokens: route("GET", "/api/tokens", empty, z.strictObject({ tokens: z.array(CliTokenSchema) })),
+  mintToken: route("POST", "/api/tokens", z.strictObject({ name }), issued.extend({ id })),
+  revokeToken: route("DELETE", "/api/tokens/:tokenId", empty, OkSchema),
+  apps: route("GET", "/api/apps", empty, z.strictObject({ apps: z.array(AppSummarySchema) })),
+  inventory: route("GET", "/api/admin/apps", empty, z.strictObject({ apps: z.array(InventoryItemSchema) })),
+  detail: route("GET", "/api/apps/:slug", empty, AppDetailSchema),
+  favorite: route("PUT", "/api/apps/:slug/favorite", z.strictObject({ favorite: z.boolean() }), OkSchema),
+  grant: route("PUT", "/api/apps/:slug/members/:userId", z.strictObject({
+    role: RoleSchema.exclude(["owner"]),
+  }), OkSchema),
+  remove: route("DELETE", "/api/apps/:slug/members/:userId", empty, OkSchema),
+  deploy: route("POST", "/api/deploy", DeployInputSchema, DeployResultSchema),
+  checkout: route("GET", "/api/apps/:slug/checkout", empty, CheckoutSchema),
+  promote: route("POST", "/api/revisions/:revisionId/promote", change, DeployResultSchema),
+  rollback: route("POST", "/api/revisions/:revisionId/rollback", change, DeployResultSchema),
+  catalog: route("GET", "/api/connectors", empty, z.strictObject({ connectors: z.array(ConnectorSchema) })),
+  connections: route("GET", "/api/connections", empty, z.strictObject({
+    connections: z.array(UserConnectionSchema),
+  })),
+  connect: route("PUT", "/api/connections/:connector", z.strictObject({
+    credentials: z.record(z.string().min(1), z.string().min(1)).refine((v) => Object.keys(v).length > 0),
+  }), OkSchema),
+  disconnect: route("DELETE", "/api/connections/:connector", empty, OkSchema),
+  discover: route("POST", "/api/connectors/discover", discovery, z.strictObject({ tools: z.array(ToolSchema) })),
+  registerConnector: route("POST", "/api/connectors", discovery.extend({
+    id: connectorId, name, tools: z.array(toolName).min(1),
+  }), ConnectorSchema),
+  frame: route("POST", "/api/apps/:slug/frame", z.strictObject({ revisionId: id }), z.strictObject({ url: z.httpUrl() })),
+  audit: route("GET", "/api/apps/:slug/audit", empty, z.strictObject({ events: z.array(AuditEventSchema) })),
+  data: route("GET", "/api/apps/:slug/data/:table", empty, z.strictObject({ rows: z.array(jsonObject) })),
+  runtime: route("POST", "/api/apps/:slug/runtime", z.strictObject({
+    revisionId: id, request: PortRequestSchema,
+  }), PortResponseSchema),
+};
+export type Operation = keyof typeof routes;
+export type Input<K extends Operation> = z.infer<(typeof routes)[K]["input"]>;
+export type Output<K extends Operation> = z.infer<(typeof routes)[K]["output"]>;

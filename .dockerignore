@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/
+.milk/
+.DS_Store
+
+.git
+**/node_modules
+**/.env*
+**/.milk

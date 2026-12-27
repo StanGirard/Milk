@@ -1,0 +1,46 @@
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { build } from "esbuild";
+
+for (const [entry, name] of [
+  ["apps/server/src/main.ts", "server"],
+  ["packages/cli/src/index.ts", "cli"],
+]) {
+  if (!existsSync(entry)) continue;
+  await build({
+    entryPoints: [entry],
+    outfile: `dist/${name}.mjs`,
+    bundle: true,
+    packages: "external",
+    platform: "node",
+    target: "node22",
+    format: "esm",
+  });
+}
+
+// The SDK entry installs window.milk itself, or exports it as default or milk.
+const sdk = "packages/sdk/src/index.ts";
+if (existsSync(sdk)) {
+  await build({
+    stdin: {
+      contents: `import * as sdk from "./${sdk}";
+        window.milk = sdk.default ?? sdk.milk ?? window.milk;
+        if (!window.milk) throw new Error("Missing Milk SDK");`,
+      resolveDir: process.cwd(),
+    },
+    outfile: "dist/sdk.js",
+    bundle: true,
+    platform: "browser",
+    format: "iife",
+  });
+}
+
+if (existsSync("apps/control/index.html")) {
+  const { build: viteBuild } = await import("vite");
+  await viteBuild({ root: "apps/control", build: { outDir: resolve("dist/web"), emptyOutDir: true } });
+}
+
+for (const script of ["packages/cli/build.mjs", "examples/registry/build.mjs"]) {
+  if (existsSync(script)) execFileSync(process.execPath, [script], { stdio: "inherit" });
+}
