@@ -35,4 +35,7 @@ runs:
     - name: Install Chromium
       if: inputs.browser == 'true'
       shell: bash
-      run: npx --no-install playwright install --with-deps --only-shell chromium
+      run: |
+        npx --no-install playwright install --with-deps chromium >/dev/null
+        # Ubuntu 24.04 blocks the user namespaces of Chromium's own sandbox.
+        sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0

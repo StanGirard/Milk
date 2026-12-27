@@ -45,6 +45,10 @@ jobs:
         with:
           browser: "true"
       - run: npm run build
+      # The registry round trip runs this version offline.
+      - run: npx -y shadcn@4.24.1 --version
+        env:
+          SHADCN_TELEMETRY_DISABLED: "1"
       - run: node scripts/check-built.mjs
 
   image:
