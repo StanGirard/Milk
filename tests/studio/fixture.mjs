@@ -90,6 +90,15 @@ export async function fixture(t, mobile = false, history = false) {
     switch (method + " " + url) {
       case "GET /api/me":
         return { user: state.user, isAdmin: state.isAdmin };
+      case "GET /api/organizations":
+        return {
+          current: "default",
+          organizations: [{ id: "default", name: "Atelier", isAdmin: state.isAdmin }],
+        };
+      case "GET /api/options":
+        return { signup: true, google: false, email: false, domains: false };
+      case "GET " + path + "/audience":
+        return { organization: false };
       case "GET /api/apps":
         return { apps: [app] };
       case "GET " + path:

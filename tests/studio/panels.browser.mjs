@@ -86,7 +86,9 @@ test("mobile editor, obsolete preview, admin reader and expired access", async (
   await page.reload();
   await expect(page.getByText("Accès en lecture")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Studio" })).toHaveCount(0);
-  expect(state.requests).toEqual(["/api/me", "/api/apps/signal"]);
+  // Session and organization must resolve before the parallel Studio reads.
+  expect(state.requests.slice(0, 2)).toEqual(["/api/me", "/api/organizations"]);
+  expect(state.requests.slice(2).sort()).toEqual(["/api/apps/signal", "/api/options"]);
   state.fail["/api/apps/signal"] = 401;
   await page.reload();
   await expect(page.getByRole("heading", { name: "Se connecter" })).toBeVisible();

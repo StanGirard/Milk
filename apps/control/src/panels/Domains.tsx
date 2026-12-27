@@ -1,0 +1,128 @@
+import { useState, type FormEvent } from "react";
+import { z } from "zod";
+import { request, useAction } from "../api.js";
+import { CopyLine, Failure, Loading } from "../ui.js";
+import { useLoad } from "./api.js";
+import { Confirm } from "./shared.js";
+import "./domains.css";
+
+const hostname = z.string().max(247).regex(
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}(?:[a-z]{2,63}|xn--[a-z0-9-]+)$/i,
+);
+const domain = z.object({
+  host: hostname, target: z.string().min(1), challenge: z.string().min(1), verified: z.boolean(),
+});
+const list = z.object({ domains: z.array(domain) });
+type Domain = z.infer<typeof domain>;
+
+function Records({ host, target, challenge }: Domain) {
+  return (
+    <div className="dns">
+      <p>Ajoutez ces deux enregistrements chez votre fournisseur DNS. La propagation peut prendre plusieurs heures.</p>
+      <div>
+        <strong>TXT</strong>
+        <small>Nom</small><CopyLine label="le nom TXT" value={"_milk." + host} />
+        <small>Valeur</small><CopyLine label="la valeur TXT" value={challenge} />
+      </div>
+      <div>
+        <strong>CNAME</strong>
+        <small>Nom</small><CopyLine label="le nom CNAME" value={host} />
+        <small>Cible</small><CopyLine label="la cible CNAME" value={target} />
+      </div>
+    </div>
+  );
+}
+
+function Alias({ item, path, refresh }: { item: Domain; path: string; refresh: (message: string) => void }) {
+  const { host, verified } = item;
+  const { run, error, pending } = useAction();
+  const [waiting, setWaiting] = useState(false);
+  return (
+    <article className="sheet">
+      <div className="row flow">
+        <strong>{host}</strong>
+        <span className={verified ? "tag live" : "tag pending"}>{verified ? "Vérifié" : "En attente"}</span>
+      </div>
+      {verified ? (
+        <>
+          <CopyLine value={"https://" + host} label="l’adresse vérifiée" />
+          <details><summary>Configuration DNS</summary><Records {...item} /></details>
+        </>
+      ) : <Records {...item} />}
+      <Failure error={error} />
+      {waiting && !error && <p role="status">Enregistrements introuvables. Vérifiez les valeurs DNS puis réessayez plus tard.</p>}
+      <div className="actions">
+        {!pending && <Confirm
+          label="Supprimer"
+          danger
+          title="Supprimer le domaine ?"
+          action={async () => {
+            const result = await request(path, "DELETE", { host });
+            if (result.ok !== true) throw new Error();
+            refresh(`Domaine ${host} supprimé. Pensez à retirer les enregistrements DNS.`);
+          }}
+        >
+          <p>La redirection depuis {host} sera désactivée. L’adresse Milk restera accessible.</p>
+        </Confirm>}
+        {!verified && (
+          <button className="button primary" disabled={pending} onClick={() => run(async () => {
+            const result = domain.parse(await request(path + "/verify", "POST", { host }));
+            if (result.host !== host) throw new Error();
+            if (result.verified) refresh(`Domaine ${host} vérifié.`);
+            else setWaiting(true);
+          }, "Vérification impossible. Contrôlez les enregistrements DNS et réessayez.")}>
+            {pending ? "Vérification…" : "Vérifier le DNS"}
+          </button>
+        )}
+      </div>
+    </article>
+  );
+}
+
+export function Domains({ slug }: { slug: string }) {
+  const path = "/apps/" + encodeURIComponent(slug) + "/domains";
+  const { data, error, retry } = useLoad(async (signal) =>
+    list.parse(await request(path, "GET", {}, signal)));
+  const add = useAction();
+  const [notice, setNotice] = useState("");
+  function refresh(message: string) {
+    setNotice(message);
+    retry();
+  }
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const host = String(new FormData(event.currentTarget).get("host")).trim().toLowerCase();
+    if (!hostname.safeParse(host).success) return;
+    void add.run(async () => {
+      domain.parse(await request(path, "POST", { host }));
+      refresh(`Domaine ${host} ajouté. Configurez le DNS ci-dessous.`);
+    }, "Ajout impossible. Vérifiez l’adresse et assurez-vous qu’elle est disponible.");
+  }
+  return (
+    <>
+      <h2>Domaines personnalisés</h2>
+      <p>Une adresse vérifiée redirige vers <code>/apps/{slug}</code>. La connexion à Milk et les droits
+        d’accès restent obligatoires. L’application ne devient pas publique.</p>
+      {!data ? <Loading error={error} retry={retry} /> : (
+        <div className="stack">
+          <form className="row flow domain-form" onSubmit={submit}>
+            <label>Sous-domaine
+              <input name="host" placeholder="outil.exemple.fr" required maxLength={247}
+                autoCapitalize="none" spellCheck={false} autoComplete="off"
+                onChange={(event) => {
+                  const field = event.currentTarget;
+                  field.setCustomValidity(hostname.safeParse(field.value.trim()).success
+                    ? "" : "Saisissez un nom de domaine sans https:// ni chemin.");
+                }} />
+            </label>
+            <button className="button primary" disabled={add.pending}>Ajouter</button>
+          </form>
+          <Failure error={add.error} />
+          {notice && <small role="status">{notice}</small>}
+          {!data.domains.length && <div className="sheet">Aucun domaine personnalisé pour cette application.</div>}
+          {data.domains.map((item) => <Alias key={item.host} item={item} path={path} refresh={refresh} />)}
+        </div>
+      )}
+    </>
+  );
+}

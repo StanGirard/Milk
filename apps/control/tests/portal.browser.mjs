@@ -46,6 +46,10 @@ function fixtures(origin) {
   const ok = { ok: true };
   function respond(operation, body, headers) {
     switch (operation) {
+      case "GET /api/organizations":
+      case "GET /api/options":
+      case "GET /api/apps/point-du-matin/audience":
+        return 404; // v1 installation
       case "GET /api/me":
         return me();
       case "POST /api/login":
