@@ -27,6 +27,7 @@ test("an agent reads the errors its app raised in a person's browser", async t =
     return JSON.parse(result.content[0].text);
   }
 
+  // The SDK only sees failures that happen after it loads, so it comes before the image.
   for (const engine of engines) {
     await t.test(engine, async t => {
       const slug = "prets-" + engine;
@@ -34,7 +35,7 @@ test("an agent reads the errors its app raised in a person's browser", async t =
         "milk/schema.yaml": "tables:\n  loans:\n    visibility: team\n    columns: { item: text }\n",
         "web/index.html": `<!doctype html><html lang="fr"><title>Prêts</title><h1>Prêts</h1>
           <form><input name="item" aria-label="Objet"></form><button type="button">Noter</button><output></output>
-          <img src="./missing.png" alt=""><script src="/sdk.js"></script>
+          <script src="/sdk.js"></script><img src="./missing.png" alt="">
           <script src="https://cdn.example/chart.js"></script><script type="module" src="./app.js"></script></html>`,
         "web/app.js": `const fields = document.querySelector("form").elements;
 document.querySelector("button").onclick = () => fields.item.focus();
