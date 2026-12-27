@@ -65,9 +65,13 @@ export class MetadataStore {
 
 export async function migrate(pool: Pool): Promise<void> {
   const sql = await readFile("apps/server/migrations/001_metadata.sql", "utf8");
+  const organizations = await readFile("apps/server/migrations/002_organizations.sql", "utf8");
   await new MetadataStore(pool).transaction(async (client) => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('milk.metadata'), 1)");
     await client.query("SET LOCAL search_path = pg_catalog");
     await client.query(sql);
+    await client.query("SELECT set_config('milk.organization_name', $1, true)",
+      [process.env.MILK_ORGANIZATION_NAME?.trim() || "Mon organisation"]);
+    await client.query(organizations);
   });
 }
