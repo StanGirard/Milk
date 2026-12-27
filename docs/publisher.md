@@ -49,12 +49,17 @@ integer version from the summary or checkout.
   Only proposals based on the current version can advance.
 
 The server checks canonical bytes, path safety, count and size limits, common
-credential signatures and agreement with milk.yaml. The wire format cannot
-represent links. Clients must reject symlinks before reading files. Exclude
-hidden files, credentials, local state, dependencies and real data at the
-source. Signature checks cannot identify every sensitive value. Use synthetic
-seed data only. Each publisher audit entry includes a SHA-256 digest over the
-two ordered trees. Release operations always reuse stored bytes.
+credential signatures and agreement with milk.yaml. Both trees are scanned
+for credential literals and token signatures, including Milk tokens in binary
+files. JavaScript and TypeScript schema calls can use credential field names.
+Built JavaScript may contain YAML parser markers as quoted single-character
+constants. Editable text still requires UTF-8 without binary control bytes.
+The wire format cannot represent links. Clients must reject symlinks before
+reading files. Exclude hidden files, credentials, local state, dependencies
+and real data at the source. Signature checks cannot identify every sensitive
+value. Use synthetic seed data only. Each publisher audit entry includes a
+SHA-256 digest over the two ordered trees. Release operations always reuse
+stored bytes.
 
 ## Database integration
 

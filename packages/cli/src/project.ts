@@ -8,6 +8,7 @@ import {
   MAX_FILES, MAX_FILE_BYTES, MAX_ASSET_BYTES, MAX_SOURCE_BYTES, validateFiles,
   type Files, type Manifest,
 } from "../../core/src/index.js";
+import { hasArchiveCredential } from "../../core/src/credential.js";
 import { generateClient } from "../../sdk/src/generate.js";
 import { fail } from "./errors.js";
 import { directory, inspect, optional, read, save } from "./files.js";
@@ -23,22 +24,6 @@ function checkPath(file: string) {
     fail("UNSAFE_PATH", "Refusing unsafe, hidden or credential paths.");
   }
 }
-
-// Match literal assignments, not variable references, equality tests or
-// password field metadata in a minified JSX bundle.
-const credential = String.raw`(?<![\w-])(?:\w+_)?(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|authorization|database_url|access[_-]?key|clientSecret|accessToken|authToken)\b`;
-const sensitive = [
-  /(?:_authToken|_password)\s*=\s*\S+/i,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-  /\b(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|xox[baprs]-|AKIA|ASIA)[a-zA-Z0-9_-]{12,}/,
-  /\bBearer\s+[a-z0-9._~+/-]{8,}/i,
-  /\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s/]+:[^\s/]+@/i,
-  new RegExp(credential + /\s*=\s*["'`][^"'`\r\n]+/.source, "i"),
-  new RegExp(/(?:^|[,{])\s*["']?/.source + credential + /["']?\s*:\s*["'`][^"'`\r\n]+/.source, "im"),
-  new RegExp(/^\s*(?:export\s+)?/.source + credential + /\s*[:=]\s*[\w./+~-]+\s*;?\s*$/.source, "im"),
-  /\bmilk_(?:cli_)?[a-z0-9_-]{24,}/i,
-  /\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/,
-];
 
 // Match the publisher's archive signatures without bundling server code.
 // A signature only exempts matching files from text validation.
@@ -71,7 +56,7 @@ function optionalMedia(path: string) {
 
 function scan(file: string, bytes: Buffer, source: boolean) {
   const text = bytes.toString("latin1");
-  if (sensitive.some(pattern => pattern.test(text)) ||
+  if (hasArchiveCredential(file, text) ||
       (process.env.MILK_TOKEN && text.includes(process.env.MILK_TOKEN))) {
     fail("SECRET", "Possible credential in " + file + ". Remove it before publishing.");
   }

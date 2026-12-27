@@ -1,22 +1,19 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { parse } from "yaml";
+import { CST, parse } from "yaml";
 import {
   DatabaseSchemaSchema, DeployInputSchema, ManifestSchema, SeedSchema,
   type DeployInput, type Files, type Manifest,
 } from "../../../../packages/core/src/index.js";
+import { hasArchiveCredential } from "../../../../packages/core/src/credential.js";
 import { fail } from "./errors.js";
 
 const privateName = /^(?:node_modules|__macosx|__pycache__|id_(?:rsa|ed25519|dsa|ecdsa)|credentials?|secrets?|private|real[-_]data|production[-_]data|service[-_]account|kubeconfig|netrc|passwd|shadow|thumbs\.db)(?:[._-]|$)/i;
 const privateExtension = /\.(?:env|local)(?:\.|$)|\.(?:pem|key|pfx|p12|keystore|sqlite3?|db|sql|dump|bak|zip|tar|gz|tgz|7z|rar|lnk|symlink)$/i;
-const secretPatterns = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-  /(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|xox[baprs]-)[\w-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}/,
-  /eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|Bearer\s+[\w.+/=-]{12,}|:\/\/[^/\s:@]+:[^/\s@]+@/i,
-  // Require a whole key, including matching quotes. JSX autocomplete values can
-  // otherwise look like assignments when a ternary is minified.
-  /(?:^|[\s{,;&?([.])(["']?)(?:[a-z0-9]+_)*(?:password|passwd|(?:client[-_]?)?secret|(?:access[-_]?|refresh[-_]?|auth[-_]?)?token|api[_-]?key|database_url|authorization|access[_-]?key|private[_-]?key)\1\s*(?::|=(?![=>]))\s*["']?[^\s"',;{}]{4,}/i,
-];
+
+// Minifiers emit YAML's parser markers verbatim as one-character string
+// constants. Recognize only those assignments in built JS during the C0 check.
+const yamlMarker = new RegExp(`=(["'])[${CST.DOCUMENT}${CST.FLOW_END}${CST.SCALAR}]\\1(?=[,;])`, "g");
 
 const magic: Record<string, RegExp> = {
   png: /^89504e470d0a1a0a/, jpg: /^ffd8ff/, jpeg: /^ffd8ff/, gif: /^47494638/,
@@ -45,15 +42,15 @@ function checkTree(files: Files, source: boolean) {
   for (const [path, encoded] of Object.entries(files)) {
     checkPath(path, paths, files);
     const bytes = Buffer.from(encoded, "base64");
-    const raw = bytes.toString("latin1");
-    if (bytes.toString("base64") !== encoded || secretPatterns.some(pattern => pattern.test(raw))) throw Error();
+    if (bytes.toString("base64") !== encoded || hasArchiveCredential(path, bytes.toString("latin1"))) throw Error();
     // Only identified binary formats may bypass UTF-8 validation in editable trees.
     const signature = bytes.subarray(0, 12).toString("hex");
     const binary = /\.(png|jpe?g|gif|webp|woff2?|wasm|ico)$/i.exec(path)?.[1].toLowerCase();
     if (binary && magic[binary].test(signature)) continue;
     if (source || /\.(html?|svg|[cm]?js|css|json|map|txt|xml|ya?ml)$/i.test(path)) {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      if (/[\x00-\x08\x0b\x0e-\x1f]/.test(text)) throw Error();
+      const builtScript = !source && /\.[cm]?js$/i.test(path);
+      if (/[\x00-\x08\x0b\x0e-\x1f]/.test(builtScript ? text.replace(yamlMarker, "") : text)) throw Error();
     }
   }
 }

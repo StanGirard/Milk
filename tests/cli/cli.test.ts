@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import { serve } from "@hono/node-server";
 import { createAuth } from "../../apps/server/src/auth/index.js";
 import { migrate } from "../../apps/server/src/base/index.js";
+import { validateArchive } from "../../apps/server/src/publisher/archive.js";
 import { cluster } from "../auth/cluster.js";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -289,6 +290,45 @@ test("installed milk CLI against the HTTP contract", async t => {
     await run(root, login, { input: token, vars, error: "UNSAFE_PATH" });
     assert.deepEqual(readdirSync(outside), ["unchanged"]);
     assert.equal(read(join(outside, "unchanged")), "untouched");
+  });
+
+  await t.test("typed fields and runtime references survive dry run and publisher validation", async () => {
+    await run(root, ["init", "type-check"]);
+    const app = join(root, "type-check");
+    mkdirSync(join(app, "src"));
+    const files = {
+      "src/types.ts": "interface Login {\n  password: string;\n  token: string;\n}\n",
+      "src/runtime.ts": "token = currentToken;\npassword = fields.password;\n" +
+        "token=currentSessionAccessToken\n" +
+        'const auth = {token:`${session.token}`, authorization:`Bearer ${getToken()}`};',
+      "web/form.js": 'const fields={password:ke().min(1),token:wt.optional()};\n' +
+        'const link=isCli?issued.token:`${location.origin}/join#token=${encodeURIComponent(issued.token)}`;',
+    };
+    for (const [path, text] of Object.entries(files)) writeFileSync(join(app, path), text);
+    const dry = await run(app, ["deploy", "--dry-run", "--artifact"]);
+    const { input } = validateArchive(JSON.parse(read(join(app, dry.artifact))));
+    for (const [path, text] of Object.entries(files)) {
+      assert.equal(input.source[path], Buffer.from(text).toString("base64"));
+    }
+    assert.equal(input.assets["form.js"], input.source["web/form.js"]);
+
+    for (const [path, text] of [
+      ["src/leak.ts", 'token = "example";'],
+      ["src/leak.ts", "password = 123456;"],
+      ["src/leak.ts", 'token = `${"a\\"b"}`;'],
+      ["src/leak.ts", 'token = `example`;'],
+      ["src/leak.ts", 'token = `\\${escaped}`;'],
+      ["src/leak.ts", "token=" + "x".repeat(24)],
+      ["src/leak.ts", "export API_KEY=example"],
+      ["src/settings.yaml", "password: example"],
+      ["src/settings.yaml", "config: {password: example}"],
+      ["src/settings.yaml", "- token: example"],
+      ["web/leak.js", 'const link="/join#token=' + "x".repeat(24) + '";'],
+    ]) {
+      writeFileSync(join(app, path), text);
+      await run(app, ["deploy", "--dry-run"], { error: "SECRET" });
+      unlinkSync(join(app, path));
+    }
   });
 
   await t.test("Vite relative assets and compiled password form expressions", async () => {
