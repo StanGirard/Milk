@@ -17,6 +17,9 @@ knows the hostname can see the slug. Choose a non-sensitive slug.
    using the portal session and matching Origin. The response includes
    the TXT challenge and CNAME target. The canonical, previous and target
    hosts are reserved. Each alias belongs to one app across the installation.
+   After 24 hours another app may replace an unverified reservation. It gets
+   a new challenge and must prove ownership. Verified aliases do not expire
+   by age.
 3. Publish these records in your DNS zone. Replace the TXT placeholder with
    the complete challenge returned for this reservation.
 

@@ -97,6 +97,17 @@ test("owner session, org isolation, global collision, proof rotation and host ga
   assert.equal(redirect.status, 302);
   assert.equal(redirect.headers.get("location"), publicOrigin + "/apps/brief#");
   assert.equal(redirect.headers.get("set-cookie"), null);
+  for (const port of ["443", "8443"]) {
+    const response = await app.request("https://" + alias, { headers: { host: alias + ":" + port } });
+    assert.equal(response.headers.get("location"), publicOrigin + "/apps/brief#");
+  }
+  for (const port of ["", "0", "65536", "443:80", "abc"]) {
+    assert.equal((await app.request("https://" + alias, { headers: { host: alias + ":" + port } })).status, 421);
+  }
+  const ageReservation = () => pool.query(`
+    UPDATE milk.app_domains SET created_at = now() - interval '25 hours' WHERE host=$1`, [alias]);
+  await ageReservation();
+  await api(other, member, body, 409); // A verified alias never expires by age.
   for (const path of ["/api/me", "/apps/other", "/login", "/?code=synthetic"]) {
     assert.equal((await visit(path)).status, 421);
   }
@@ -122,6 +133,12 @@ test("owner session, org isolation, global collision, proof rotation and host ga
   await api(verify, owner, body, 404);
   assert.equal((await api(verify, owner, body)).json.verified, false);
   assert.equal((await visit()).status, 421);
-  await api(domains, owner, body, 200, "DELETE");
+  await ageReservation();
+  const reclaimed = (await api(other, member, body)).json;
+  assert.notEqual(reclaimed.challenge, pending.challenge);
+  assert.equal(reclaimed.verified, false);
   assert.deepEqual((await api(domains, owner)).json, { domains: [] });
+  assert.equal((await api(other + "/verify", member, body)).json.verified, false);
+  await api(other, member, body, 200, "DELETE");
+  assert.deepEqual((await api(other, member)).json, { domains: [] });
 });

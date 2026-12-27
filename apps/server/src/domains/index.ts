@@ -63,7 +63,10 @@ export function registerDomains(app: Hono, {
     const { appId, host, target } = await change(c);
     const challenge = randomBytes(32).toString("hex");
     const result = await pool.query(
-      "INSERT INTO milk.app_domains(host, app_id, challenge) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+      `INSERT INTO milk.app_domains AS d (host, app_id, challenge) VALUES ($1, $2, $3)
+       ON CONFLICT (host) DO UPDATE SET app_id = EXCLUDED.app_id,
+         challenge = EXCLUDED.challenge, created_at = now()
+       WHERE d.verified_at IS NULL AND d.created_at < now() - interval '24 hours'`,
       [host, appId, challenge],
     );
     if (!result.rowCount) {
@@ -98,8 +101,12 @@ export function registerDomains(app: Hono, {
     return c.json({ host, challenge, verified, target });
   });
 
-  return async function destination(host: string) {
-    if (!target || !candidate(host)) return;
+  return async function destination(authority: string) {
+    // Ports belong to the incoming HTTP authority, never the DNS proof.
+    const parts = /^([^:]+)(?::([1-9][0-9]{0,4}))?$/.exec(authority);
+    if (!target || !parts || (parts[2] && Number(parts[2]) > 65535)) return;
+    const host = candidate(parts[1]);
+    if (!host) return;
     const { rows } = await pool.query<{ challenge: string; app_id: string }>(
       "SELECT challenge, app_id FROM milk.app_domains WHERE host = $1 AND verified_at IS NOT NULL", [host],
     );
