@@ -1,0 +1,67 @@
+# Connecter un agent à Milk par MCP
+
+Milk expose un serveur MCP à l’adresse `/mcp` de votre instance. Un agent compatible peut y créer une application, préparer une nouvelle version, la publier et la partager. Rien n’est à installer sur l’ordinateur.
+
+## Se connecter
+
+Créez un jeton dans **Jetons CLI**, puis gardez-le dans une variable d’environnement ou un gestionnaire de secrets. Ne le collez pas dans la conversation. Remplacez `https://milk.example.org` par l’origine de votre instance.
+
+```sh
+read -rs MILK_TOKEN && export MILK_TOKEN
+```
+
+**Claude Code** lit `.mcp.json` à la racine du projet et remplace la variable au démarrage. Le fichier ne contient pas le jeton.
+
+```json
+{
+  "mcpServers": {
+    "milk": {
+      "type": "http",
+      "url": "https://milk.example.org/mcp",
+      "headers": { "Authorization": "Bearer ${MILK_TOKEN}" }
+    }
+  }
+}
+```
+
+**Codex** lit la variable indiquée par son nom.
+
+```sh
+codex mcp add milk --url https://milk.example.org/mcp --bearer-token-env-var MILK_TOKEN
+```
+
+Tout autre client doit accepter un serveur HTTP avec un en-tête `Authorization`. Les connecteurs qui exigent une connexion OAuth, comme ceux de claude.ai et de ChatGPT, ne sont pas encore pris en charge.
+
+## Demander une application
+
+> Avec Milk, crée une petite application pour suivre le matériel prêté par l’équipe : qui a emprunté quoi, depuis quand, rendu ou non. Publie-la et donne-moi le lien.
+
+L’agent lit d’abord le guide de construction fourni par le serveur. La première version est en ligne tout de suite, et **vous seul y avez accès**. Une modification crée ensuite un aperçu avec sa propre base de données. L’application en ligne ne change qu’après `publish_update`.
+
+Milk contrôle les fichiers, le schéma et les droits. Il n’exécute pas l’application : essayez les actions principales avant de la partager.
+
+## Outils
+
+| Outil | Effet | Rôle nécessaire |
+| --- | --- | --- |
+| `read_guide` | Lire le guide de construction et les connecteurs disponibles | membre |
+| `list_apps` | Lister les applications accessibles | membre |
+| `get_app` | Voir la version en ligne, les aperçus, les tables et les fichiers | lecteur |
+| `read_files` | Lire les sources d’une version | éditeur |
+| `read_data` | Lire les lignes d’une table de l’application en ligne | éditeur |
+| `create_app` | Publier une application privée, depuis des fichiers ou un modèle | membre |
+| `update_app` | Préparer un aperçu | éditeur |
+| `publish_update` | Mettre un aperçu en ligne | propriétaire |
+| `rollback_app` | Revenir à une version déjà publiée, sans toucher aux données | propriétaire |
+| `share_app` | Ouvrir à l’organisation, ou régler l’accès d’un membre | propriétaire |
+
+Si l’application est compilée, avec Vite par exemple, l’agent doit envoyer les sources et le dossier produit. Milk ne lance aucune compilation. Pour un projet de ce type, la [CLI](cli.md) est plus pratique.
+
+## Droits et limites
+
+- L’agent agit avec votre compte, dans l’organisation où le jeton a été créé. Il passe par les mêmes contrôles que le portail et n’obtient aucun droit supplémentaire.
+- Un jeton dure 30 jours. Révoquez-le dans **Jetons CLI** pour couper l’accès immédiatement.
+- Les sources et les données d’une application ont été écrites par d’autres personnes. Milk les signale à l’agent comme des données, mais gardez l’approbation manuelle des outils qui publient ou partagent.
+- Une requête est limitée à 12 Mio. Au-delà, utilisez la CLI.
+
+Le serveur accepte les révisions `2026-07-28`, `2025-11-25` et `2025-06-18` du protocole. Il ne garde aucune session entre deux requêtes.

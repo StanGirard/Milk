@@ -58,6 +58,7 @@ Les [trois exemples](docs/pilots.md) sont fournis en source. Pour composer votre
 
 Milk héberge des fichiers statiques et fournit l’identité, les tables PostgreSQL et les connexions personnelles facultatives via le [SDK navigateur](docs/sdk.md). Vous gardez votre éditeur, votre agent et la compilation sur votre machine. Le serveur n’exécute ni agent de programmation ni code serveur fourni par les applications.
 
+- **Créer avec un agent** · [Serveur MCP](docs/mcp.md) · [Agent local](docs/agent.md)
 - **Créer et réviser** · [Guide et tests locaux](docs/quickstart.md) · [CLI](docs/cli.md) · [Studio](docs/studio.md)
 - **Administrer** · [Organisations](docs/organizations.md) · [Connexion et invitations](docs/identity.md) · [Domaines](docs/domains.md)
 - **Intégrer** · [Contrat](docs/contract.md) · [Données](docs/data.md) · [Connecteurs](docs/connections.md)

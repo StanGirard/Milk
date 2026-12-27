@@ -1,5 +1,7 @@
 # Confier une modification à un agent local
 
+Pour créer ou modifier une application sans dossier local, [connectez votre agent par MCP](mcp.md). Cette page concerne un projet présent sur votre ordinateur.
+
 Ouvrez le dossier contenant `milk.yaml` avec votre outil habituel. Pour reprendre une application publiée, utilisez les commandes de **Studio → Code** dans un dossier neuf. Inspectez les sources avant de les exécuter. La [connexion CLI](quickstart.md#créer-un-projet) se fait dans votre terminal. Gardez jetons et données privées hors de la conversation.
 
 Avec la CLI 1.1, vérifiez l’organisation cible avec `milk whoami --json` et retrouvez ses applications accessibles avec `milk apps --json`. Le jeton garde la même organisation quand vous changez d’équipe dans le navigateur. Pour partir d’un exemple, `milk create signal mon-journal --json` publie immédiatement une copie privée et renvoie la commande de récupération des sources. Pour travailler uniquement en local, utilisez `milk init`.

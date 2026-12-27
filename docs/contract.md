@@ -183,6 +183,15 @@ DatabaseSchema {tables:{[name]:{visibility:'personal'|'team',columns:
 {[name]:'text'|'number'|'boolean'|'json'}}}}. Generated id, user_id,
 created_at are reserved. Seed maps table names to arrays of JSON rows.
 
+## MCP
+
+`POST /mcp` sits outside /api. It is stateless and accepts only a bearer CLI
+token, never a cookie. It supports protocol revisions 2026-07-28, 2025-11-25
+and 2025-06-18. Tools call the routes above with the caller's token, so roles,
+organization scope, limits and errors stay the same. MCP requests are limited
+to 12 MiB. A failed operation returns a tool result with `isError` and text
+starting with the ApiError code. See [MCP](mcp.md) for the tools.
+
 ## Organizations and portal services
 
 Organization is `{id,name,isAdmin}`. Memberships is
