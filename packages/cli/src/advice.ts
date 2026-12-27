@@ -144,8 +144,7 @@ function behaviour(source: Files) {
 export function advise({ manifest, source, assets }: DeployInput, hidden: string[]) {
   const frontend = manifest.frontend.replace(/\/$/, "");
   const warnings = loading(assets, hidden, frontend);
-  const pages = Object.keys(assets).filter(path => /\.html?$/i.test(path));
-  const sdk = pages.some(path => /<script\b[^>]*\bsrc\s*=\s*["']?\/sdk\.js/i.test(text(assets[path])));
+  const sdk = /<script\b[^>]*\bsrc\s*=\s*["']?\/sdk\.js/i.test(withoutNotes(text(assets["index.html"] ?? "")));
   const services = [manifest.services?.database && "the database", manifest.connections && "connections"].filter(Boolean);
   if (!sdk && services.length) {
     warnings.push("milk.yaml declares " + services.join(" and ") + ", but " + frontend +

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import { stringify } from "yaml";
 import { definition, reservedNames } from "../../apps/server/src/data/validation.js";
 import { validateArchive } from "../../apps/server/src/publisher/archive.js";
+import { syncProblem } from "../../packages/cli/src/dev.js";
 import { CliError } from "../../packages/cli/src/errors.js";
 import { incompatible } from "../../packages/cli/src/explain.js";
 import { guide, starter } from "../../packages/cli/src/guide.js";
@@ -111,6 +112,20 @@ test("names and bytes that pass locally also pass the publisher", t => {
   assert.ok(Object.hasOwn(snapshot(["./src"]).payload.source, "src/main.js"));
 });
 
+test("two spellings of one accented name are refused instead of dropping a file", t => {
+  const write = project(t, { "web/index.html": "<!doctype html>", "web/é.svg": "<svg/>" });
+  write("web/" + "é".normalize("NFD") + ".svg", "<svg><g/></svg>");
+  // Some file systems only hold one of them.
+  if (readdirSync("web").length < 3) return t.skip("normalizing file system");
+  assert.match(problem(snapshot), /UNSAFE_PATH .*accents.*Rename one/);
+});
+
+test("the local server's report survives other output", () => {
+  const line = JSON.stringify({ code: "INVALID_DATA", message: "Row 2" });
+  assert.deepEqual(syncProblem("warning\n" + line + "\n{broken\n{}\n"), { code: "INVALID_DATA", message: "Row 2" });
+  assert.equal(syncProblem("{broken"), undefined);
+});
+
 test("explained limits, encodings and credential lines", t => {
   const write = project(t, { "web/index.html": Buffer.from("<title>\xe9t\xe9</title>", "latin1") });
   assert.match(problem(snapshot), /NOT_UTF8 web\/index\.html.*iconv/);
@@ -151,6 +166,13 @@ link.download = "a.csv"; navigator.clipboard.writeText("a"); location.reload();`
   has(/blocked in the player: .*esm\.sh.*fonts\.googleapis/);
   has(/App\.js \(the file is named app\.js\)/);
   has(/does not load the SDK/);
+  // Neither a comment nor another page loads it for index.html.
+  const page = readFileSync("web/index.html", "utf8");
+  write("web/index.html", page + '\n<!-- <script src="/sdk.js"></script> -->');
+  write("web/aide.html", '<script src="/sdk.js"></script>');
+  assert.ok(snapshot().warnings.some(warning => /does not load the SDK/.test(warning)));
+  write("web/index.html", page);
+  rmSync("web/aide.html");
   has(/404 .*stock\.csv/);
   has(/storage .*web\/app\.js:2\./);
   has(/confirm .*web\/app\.js:3\./);

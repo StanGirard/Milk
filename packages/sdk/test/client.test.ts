@@ -90,17 +90,18 @@ test("unfiltered writes never dispatch and database failures resolve as results"
 test("order, limit and single rows apply to the loaded result", async (t) => {
   const { client, parent } = setup(t);
   const sent: unknown[] = [];
-  const rows = [
+  const rows: Record<string, unknown>[] = [
     { id: "a", titre: "Zoo", at: "2026-01-01T10:00:00+00:00", rang: null },
     { id: "b", titre: "Été", at: "2026-01-01T10:00:00.5+00:00", rang: 10 },
     { id: "c", titre: "abri", at: "2026-01-01T10:00:00.45+00:00", rang: 9 },
   ];
+  const initial = [...rows];
   parent.onmessage = ({ data: { id, args } }) => {
     sent.push(args.columns);
     const keys = args.columns?.split(",").map((key: string) => key.trim());
     const found = rows.filter(row => !args.filters || row.id === args.filters[0].value);
     parent.postMessage({ id, ok: true, data: keys
-      ? found.map(row => Object.fromEntries(keys.map((key: string) => [key, row[key as "id"]]))) : found });
+      ? found.map(row => Object.fromEntries(keys.map((key: string) => [key, row[key]]))) : found });
   };
   const items = client.from("items");
   const ids = async (query: PromiseLike<{ data: { id?: unknown }[] | null }>) =>
@@ -110,6 +111,15 @@ test("order, limit and single rows apply to the loaded result", async (t) => {
   assert.equal(await ids(items.select().order("at", { ascending: false })), "bca");
   assert.equal(await ids(items.select().order("rang")), "cba");
   assert.equal(await ids(items.select().order("rang", { ascending: false }).limit(2)), "bc");
+  // A json column sorts by type, then by value, whatever the first order.
+  const mixed = [[10], "10", { a: 1 }, 9, "9", [9, 1], true, null, 10];
+  rows.splice(0, rows.length, ...mixed.map(json => ({ json })));
+  for (let i = 0; i < 2; i++) {
+    const { data } = await items.select().order("json");
+    assert.deepEqual(data?.map(row => (row as Record<string, unknown>).json), [true, 9, 10, "10", "9", [10], [9, 1], { a: 1 }, null]);
+    rows.reverse();
+  }
+  rows.splice(0, rows.length, ...initial);
   // A field used only for ordering is fetched and stays out of the result.
   assert.deepEqual((await items.select("id").order("at").limit(1)).data, [{ id: "a" }]);
   assert.equal(sent.at(-1), "id,at");

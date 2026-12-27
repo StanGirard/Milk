@@ -228,6 +228,7 @@ function collect(paths: string[], { frontend, optionalRoots = [] }: Collection =
   const label = frontend ? "Published directory " + frontend + "/" : "Editable source";
   let remaining = limit;
   let count = 0;
+  const visited = new Map<string, number>();
   // Finder and some archives store decomposed accents. Read the original
   // name and publish the composed one, which browsers request.
   function visit(raw: string, fromDefaults: boolean) {
@@ -243,7 +244,15 @@ function collect(paths: string[], { frontend, optionalRoots = [] }: Collection =
         if (!omitted(name)) visit(raw + "/" + name, fromDefaults);
         else if (!routine.test(name)) excluded.push(file + "/" + name);
       }
-    } else if (!Object.hasOwn(files, path)) {
+      return;
+    }
+    // Two spellings of one name are either the same file or a collision.
+    const known = visited.get(path);
+    if (stat && known !== undefined && known !== stat.ino) {
+      fail("UNSAFE_PATH", "Two files only differ by how their accents are encoded: " + JSON.stringify(file) + ". Rename one.");
+    }
+    if (stat) visited.set(path, stat.ino);
+    if (!Object.hasOwn(files, path)) {
       const mayOmit = fromDefaults && optionalMedia(path);
       // Oversized optional files can never enter the archive. Omit by
       // metadata only after checking ancestors, the leaf and link count.

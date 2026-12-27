@@ -31,17 +31,24 @@ type Plan = {
 const collator = new Intl.Collator(undefined, { sensitivity: "variant" });
 const timestamp = /^\d{4}-\d\d-\d\dT/;
 
+// A json column can mix types. Group them: numbers, then text, then the rest.
+const kind = (value: unknown) => typeof value === "string" ? 1 : typeof value === "object" ? 2 : 0;
+
 // Empty values stay last in both directions. ISO timestamps carry a variable
 // number of decimals, so only their code units sort chronologically.
 function compare(left: unknown, right: unknown, ascending: boolean) {
   const missing = Number(left == null) - Number(right == null);
   if (missing || left == null) return missing;
-  let order: number;
-  if (typeof left === "string" && typeof right === "string") {
+  let order = kind(left) - kind(right);
+  if (order) {
+    // Different types never compare by value.
+  } else if (typeof left === "string" && typeof right === "string") {
     order = timestamp.test(left) && timestamp.test(right)
       ? Number(left > right) - Number(left < right) : collator.compare(left, right);
+  } else if (typeof left === "object") {
+    order = collator.compare(JSON.stringify(left), JSON.stringify(right));
   } else {
-    order = Number(left as number) - Number(right as number) || 0;
+    order = Number(left) - Number(right);
   }
   return ascending ? order : -order;
 }

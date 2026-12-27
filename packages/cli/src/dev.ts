@@ -148,7 +148,7 @@ async function setup(stop: boolean) {
     fail("WSL_REQUIRED", "On Windows, run milk dev inside WSL 2 with Docker Desktop's WSL integration. The other commands also work in PowerShell.");
   }
   const { name, state } = project();
-  if (!directory(state, !stop)) fail("NO_PROJECT", "milk dev was never started from this directory. Run milk stop from the project root.");
+  if (!directory(state, !stop)) fail("NO_PROJECT", "Nothing to stop: milk dev was never started from this directory. If it runs for another project, run milk stop in that project's root.");
   privatePath(dirname(state));
   privatePath(state);
   const env = join(state, "compose.env");
@@ -167,6 +167,20 @@ async function setup(stop: boolean) {
   }
   const compose = docker(await context(state), name, env);
   return { name, state, compose, previous, passwordFile, portFile };
+}
+
+const report = z.object({ code: z.string().regex(/^[A-Z_]{1,64}$/), message: z.string().max(4000) });
+
+// The server reports one JSON line among whatever else reaches stderr.
+export function syncProblem(stderr: string) {
+  for (const line of stderr.split("\n").reverse()) {
+    if (!line.startsWith("{")) continue;
+    try {
+      return report.parse(JSON.parse(line));
+    } catch {
+      // Not the report.
+    }
+  }
 }
 
 type DevOptions = { port?: number; reset?: boolean; notify?: (message: string) => void };
@@ -199,9 +213,8 @@ export async function dev({ port: requested, reset, notify }: DevOptions) {
   save(portFile, String(port), true);
   const sync = compose(port, ["exec", "-T", "milk", "node", "dist/sync.mjs"], JSON.stringify(payload));
   if (sync.status !== 0) {
-    const report = sync.stderr?.split("\n").findLast(line => line.startsWith("{"));
-    const problem = report && z.object({ code: z.string().regex(/^[A-Z_]{1,64}$/), message: z.string().max(4000) }).safeParse(JSON.parse(report));
-    if (problem && problem.success) fail(problem.data.code, problem.data.message);
+    const problem = syncProblem(sync.stderr ?? "");
+    if (problem) fail(problem.code, problem.message);
     fail("SYNC_FAILED", "The local server did not accept the app. Rerun milk dev. If it fails again, milk dev --reset starts with an empty local database.");
   }
   const origin = "http://localhost:" + port;
