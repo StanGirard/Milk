@@ -1,0 +1,586 @@
+import assert from "node:assert/strict";
+import { execFile, execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import {
+  cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
+  rmSync, statSync, symlinkSync, truncateSync, unlinkSync, writeFileSync,
+} from "node:fs";
+import { Hono } from "hono";
+import { serve } from "@hono/node-server";
+import { createAuth } from "../../apps/server/src/auth/index.js";
+import { migrate } from "../../apps/server/src/base/index.js";
+import { cluster } from "../auth/cluster.js";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { promisify } from "node:util";
+import { build } from "esbuild";
+import { list } from "tar";
+import { build as buildVite } from "vite";
+import { MAX_FILE_BYTES, routes, type Checkout, type DeployInput } from "../../packages/core/src/index.js";
+
+const execute = promisify(execFile);
+const read = (file: string) => readFileSync(file, "utf8");
+
+test("installed milk CLI against the HTTP contract", async t => {
+  const root = mkdtempSync(join(tmpdir(), "milk-cli-"));
+  // Resolve npm packages from the repository for the externalized build step only.
+  const stage = mkdtempSync(resolve("node_modules/.milk-test-"));
+  t.after(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(stage, { recursive: true, force: true });
+  });
+  const dist = join(stage, "dist");
+  await build({
+    entryPoints: ["packages/cli/src/index.ts"], outfile: join(dist, "cli.mjs"),
+    bundle: true, packages: "external", platform: "node", target: "node22", format: "esm",
+  });
+  await build({
+    entryPoints: ["packages/sdk/src/index.ts"], outfile: join(dist, "sdk.js"),
+    bundle: true, platform: "browser", format: "iife",
+  });
+  writeFileSync(join(dist, "unrelated.txt"), "not in archive");
+  execFileSync(process.execPath, [resolve("packages/cli/build.mjs")], { cwd: stage });
+  const archive = join(dist, "milk-cli.tgz");
+  const files: string[] = [];
+  await list({ file: archive, onReadEntry(entry) {
+    assert.equal(entry.type, "File");
+    files.push(entry.path);
+    if (entry.path === "package/cli.mjs") assert.ok(entry.mode! & 0o111);
+  } });
+  assert.deepEqual(files, ["package/package.json", "package/cli.mjs", "package/sdk.js"]);
+
+  const pool = cluster(t);
+  await migrate(pool);
+  const app = new Hono();
+  const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
+  await once(server, "listening");
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const origin = "http://localhost:" + address.port;
+  const bootstrapToken = randomUUID();
+  const auth = createAuth({ pool, publicOrigin: origin, bootstrapToken, secret: randomUUID() });
+  auth.register(app);
+  app.get("/downloads/milk-cli.tgz", () =>
+    new Response(readFileSync(archive), { headers: { "content-type": "application/gzip" } }));
+
+  // Publisher contract fixture behind the real workspace authentication guard.
+  const requests: DeployInput[] = [];
+  const apps = new Map<string, Checkout>();
+  let denied = false;
+  let checkoutOverride: unknown;
+  app.all("/api/*", async c => {
+    await auth.requireActor(c);
+    const send = (data: unknown, status = 200) => Response.json(data, { status });
+    const req = { url: c.req.path, method: c.req.method };
+    if (req.url === "/api/apps/sample" && req.method === "GET") {
+      const { revisionId, version } = apps.get("sample")!;
+      const now = new Date().toISOString();
+      return send({
+        slug: "sample", name: "Sample", description: "", role: denied ? "editor" : "owner",
+        ownerName: "Author", version, revisionId, updatedAt: now, favorite: false,
+        database: "disabled", tables: [], connections: [], members: [],
+        revisions: ["candidate", "original"].map(id => ({
+          id, createdAt: now, authorName: "Author", changes: [],
+          preview: id === "candidate", baseVersion: id === "candidate" ? 1 : 0,
+        })),
+      });
+    }
+    const lookup = req.url?.match(/^\/api\/apps\/([^/]+)\/checkout$/);
+    if (req.method === "GET" && lookup) {
+      const app = apps.get(lookup[1]);
+      return app ? send(checkoutOverride ?? app) : send({ error: { code: "NOT_FOUND" } }, 404);
+    }
+    const body = await c.req.text();
+    if (req.method === "POST" && req.url === "/api/deploy") {
+      const payload = routes.deploy.input.parse(JSON.parse(body));
+      requests.push(payload);
+      const { manifest, source, preview = false } = payload;
+      const slug = manifest.app;
+      const current = apps.get(slug);
+      if (!!current !== preview || current?.version !== payload.version) {
+        return send({ error: { code: "CONFLICT", message: "Wrong base" } }, 409);
+      }
+      const version = current?.version ?? 1;
+      const revisionId = preview ? "candidate" : "original";
+      if (!preview) apps.set(slug, { manifest, source, revisionId, version });
+      const url = origin + "/apps/" + slug + (preview ? "/preview/" + revisionId : "");
+      return send({ slug, preview, version, revisionId, url, changes: [] });
+    }
+    const action = req.url?.match(/^\/api\/revisions\/(candidate|original)\/(promote|rollback)$/);
+    if (req.method === "POST" && action) {
+      if (denied) return send({ error: { code: "FORBIDDEN", message: "Owner required" } }, 403);
+      const { version } = routes.promote.input.parse(JSON.parse(body));
+      const slug = "sample";
+      const current = apps.get(slug)!;
+      const revisionId = action[1];
+      assert.equal(version, current.version);
+      assert.equal(revisionId, action[2] === "promote" ? "candidate" : "original");
+      current.version++;
+      current.revisionId = revisionId;
+      return send({ slug, version: current.version, revisionId, url: origin + "/apps/sample", preview: false, changes: [] });
+    }
+    return send({}, 404);
+  });
+
+  const headers = { origin, "content-type": "application/json" };
+  const joinResponse = await fetch(origin + "/api/join", {
+    method: "POST", headers, body: JSON.stringify({
+      token: bootstrapToken, email: "author@example.org", name: "Author", password: randomUUID(),
+    }),
+  });
+  assert.equal(joinResponse.status, 200);
+  const cookie = joinResponse.headers.getSetCookie()[0].split(";")[0];
+  const issued = await fetch(origin + "/api/tokens", {
+    method: "POST", headers: { ...headers, cookie }, body: JSON.stringify({ name: "CLI test" }),
+  });
+  assert.equal(issued.status, 200);
+  const { token, id } = routes.mintToken.output.parse(await issued.json());
+  const config = join(root, "config");
+  const env = { PATH: process.env.PATH, HOME: root, XDG_CONFIG_HOME: config };
+  const prefix = join(root, "prefix");
+  await execute("npm", ["install", "-g", "--prefix", prefix, "--no-audit", "--no-fund",
+    origin + "/downloads/milk-cli.tgz"], { cwd: root, env });
+  const milk = join(prefix, "bin/milk");
+
+  async function run(cwd: string, args: string[], options: {
+    error?: string; input?: string; vars?: Record<string, string>;
+  } = {}) {
+    const command = execute(milk, [...args, "--json"], { cwd, env: { ...env, ...options.vars } });
+    command.child.stdin!.end(options.input);
+    const result = await command.catch((error: Error & { stdout: string; stderr: string; code: number }) => error);
+    assert.ok(!result.stderr.includes(token) && !result.stdout.includes(token));
+    assert.equal(result.stderr, "");
+    const output = JSON.parse(result.stdout);
+    assert.equal("code" in result ? result.code : 0, options.error ? 1 : 0, result.stdout);
+    assert.equal(output.error?.code, options.error, result.stdout);
+    return output;
+  }
+
+  await t.test("login rejects invalid tokens, stores private config and checks origin binding", async () => {
+    const login = ["login", origin, "--token-stdin"];
+    await run(root, login, { input: "wrong", error: "unauthorized" });
+    assert.ok(!existsSync(config));
+    await run(root, ["login", origin], { error: "TOKEN_REQUIRED" });
+    await run(root, login, { input: token + "\n" });
+    const directory = join(config, "milk");
+    assert.equal(readdirSync(directory).length, 2);
+    for (const name of readdirSync(directory)) assert.equal(statSync(join(directory, name)).mode & 0o777, 0o600);
+    await run(root, ["checkout", origin + "/apps/unknown"], { error: "NOT_FOUND" });
+    await run(root, ["checkout", origin + "/apps/unknown"], {
+      vars: { MILK_TOKEN: token, MILK_ORIGIN: "https://elsewhere.example.org" }, error: "ORIGIN_MISMATCH",
+    });
+  });
+
+  await t.test("hidden terminal input accepts the same token without echo", async () => {
+    const interactive = execute("script", ["-qec", 'milk login "$ORIGIN" --json', "/dev/null"], {
+      cwd: root, timeout: 10000,
+      env: { ...env, ORIGIN: origin, PATH: join(prefix, "bin") + ":" + env.PATH },
+    });
+    let prompt = "";
+    let sent = false;
+    interactive.child.stdout!.on("data", chunk => {
+      prompt += chunk;
+      if (!sent && prompt.includes("(hidden): ")) {
+        sent = true;
+        interactive.child.stdin!.write(token + "\n");
+      }
+    });
+    const { stdout, stderr } = await interactive;
+    assert.ok(!stdout.includes(token) && !stderr.includes(token));
+    assert.ok(stdout.includes('"authenticated":true'));
+  });
+
+  await t.test("named init isolates a new app and configures a public shadcn consumer", async () => {
+    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.0.0");
+    const parent = join(root, "parent");
+    mkdirSync(parent);
+    writeFileSync(join(parent, "milk.yaml"), "unrelated");
+    writeFileSync(join(parent, "AGENTS.md"), "parent instructions");
+    const result = await run(parent, ["init", "mon-app"]);
+    assert.equal(result.directory, "mon-app");
+    assert.deepEqual(readdirSync(parent).sort(), ["AGENTS.md", "milk.yaml", "mon-app"]);
+    assert.equal(read(join(parent, "milk.yaml")), "unrelated");
+    assert.equal(read(join(parent, "AGENTS.md")), "parent instructions");
+    const app = join(parent, "mon-app");
+    assert.match(read(join(app, ".gitignore")), /\.milk\//);
+    assert.match(read(join(app, "web/index.html")), /Bienvenue/);
+    await run(parent, ["init", "mon-app"], { error: "EXISTS" });
+    await run(parent, ["init", "bad", "--frontend", "../outside"], { error: "INVALID_MANIFEST" });
+    assert.ok(!existsSync(join(parent, "bad")));
+    await run(parent, ["init", "consumer", "--registry", origin]);
+    const consumer = join(parent, "consumer");
+    assert.equal(JSON.parse(read(join(consumer, "components.json"))).registries["@milk"], origin + "/r/{name}.json");
+    assert.deepEqual(JSON.parse(read(join(consumer, "jsconfig.json"))).compilerOptions.paths["@/*"], ["./src/*"]);
+    assert.ok(existsSync(join(consumer, "src/index.css")));
+    assert.ok(JSON.parse(read(join(consumer, "package.json"))).private);
+  });
+
+  await t.test("default selection roundtrips all three unmodified pilots", async () => {
+    for (const slug of ["pistes", "signal", "point-du-matin"]) {
+      const original = resolve("examples", slug);
+      const work = join(root, "work-" + slug);
+      cpSync(original, work, { recursive: true });
+      const result = await run(work, ["deploy"]);
+      assert.equal(result.version, 1);
+      assert.equal(result.preview, false);
+      const checkout = await run(root, ["checkout", result.url]);
+      assert.equal(checkout.directory, slug);
+      const copy = join(root, slug);
+      assert.match(read(join(copy, ".gitignore")), /\.milk\//);
+      const payload = requests.at(-1)!;
+      const expected = readdirSync(original, { recursive: true, encoding: "utf8" })
+        .filter(path => statSync(join(original, path)).isFile()).sort();
+      assert.deepEqual(Object.keys(payload.source).sort(), expected);
+      for (const path of expected) {
+        assert.deepEqual(readFileSync(join(copy, path)), readFileSync(join(original, path)));
+        if (path.startsWith("web/")) assert.equal(payload.assets[path.slice(4)], payload.source[path]);
+      }
+      const preview = await run(copy, ["deploy", "--preview"]);
+      assert.equal(preview.url, result.url + "/preview/candidate");
+      assert.deepEqual(requests.at(-1)!.source, payload.source);
+      await run(copy, ["types"]);
+      if (slug === "point-du-matin") {
+        assert.match(read(join(copy, "milk/client.ts")), /crispy_find_tenders/);
+        assert.match(read(join(copy, "milk/client.ts")), /"notes"/);
+      }
+    }
+  });
+
+  await t.test("allow symlink ancestors above configuration and checkout roots only", async () => {
+    const physical = join(root, "physical");
+    const alias = join(root, "alias");
+    mkdirSync(physical);
+    symlinkSync(physical, alias);
+    const vars = { XDG_CONFIG_HOME: join(alias, "config") };
+    const login = ["login", origin, "--token-stdin"];
+    await run(root, login, { input: token, vars });
+    const store = join(physical, "config/milk");
+    assert.equal(statSync(join(store, "current.json")).mode & 0o777, 0o600);
+    const target = join(alias, "nested/project");
+    const checkout = ["checkout", origin + "/apps/signal", "--into", target];
+    assert.equal((await run(root, checkout, { vars })).directory, target);
+    assert.ok(existsSync(join(physical, "nested/project/milk.yaml")));
+    await run(target, ["deploy", "--dry-run"], { vars });
+
+    const outside = join(root, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "unchanged"), "untouched");
+    const linkedTarget = join(alias, "destination");
+    symlinkSync(outside, linkedTarget);
+    await run(root, ["checkout", origin + "/apps/signal", "--into", linkedTarget], { vars, error: "UNSAFE_PATH" });
+    symlinkSync(outside, join(target, "src"));
+    await run(target, ["deploy", "--dry-run", "--source", "src/unchanged"], { vars, error: "UNSAFE_PATH" });
+    await run(target, ["checkout", origin + "/apps/signal", "--into", "src/subdir"], { vars, error: "UNSAFE_PATH" });
+    symlinkSync(join(outside, "unchanged"), join(target, ".milk/artifact.json"));
+    await run(target, ["deploy", "--dry-run", "--artifact", "--source", "web"], { vars, error: "UNSAFE_PATH" });
+
+    const alternate = join(alias, "alternate");
+    mkdirSync(alternate);
+    symlinkSync(outside, join(alternate, "milk"));
+    const unsafe = { XDG_CONFIG_HOME: alternate };
+    await run(root, login, { input: token, vars: unsafe, error: "UNSAFE_PATH" });
+    await run(root, ["checkout", origin + "/apps/signal", "--into", "blocked"], { vars: unsafe, error: "UNSAFE_PATH" });
+    const pointer = join(store, "current.json");
+    unlinkSync(pointer);
+    symlinkSync(join(outside, "unchanged"), pointer);
+    await run(root, login, { input: token, vars, error: "UNSAFE_PATH" });
+    assert.deepEqual(readdirSync(outside), ["unchanged"]);
+    assert.equal(read(join(outside, "unchanged")), "untouched");
+  });
+
+  await t.test("Vite relative assets and compiled password form expressions", async () => {
+    const app = join(root, "vite");
+    mkdirSync(join(app, "src"), { recursive: true });
+
+    writeFileSync(join(app, "index.html"), '<script type="module" src="./src/main.js"></script>');
+    writeFileSync(join(app, "src/main.js"),
+      'window.field={autoComplete:window.create?"new-password":"current-password"};');
+    const original = read(join(app, "index.html"));
+    writeFileSync(join(app, ".gitignore"), "dist/\n");
+    const initialized = await run(app, ["init", "--frontend", "dist/"]);
+    assert.equal(initialized.slug, "vite");
+    assert.equal(initialized.directory, ".");
+    assert.equal(initialized.frontend, "dist/");
+    assert.equal(read(join(app, "index.html")), original);
+    assert.equal(read(join(app, ".gitignore")), "dist/\n");
+    assert.equal(read(join(app, ".milk/.gitignore")), "*\n");
+    assert.ok(!existsSync(join(app, "web")));
+    await buildVite({ root: app, base: "./", configFile: false, logLevel: "silent" });
+    assert.match(read(join(app, "dist/index.html")), /src="\.\/assets\//);
+    writeFileSync(join(app, "dist/form.js"), 'const field={autoComplete:e?"new-password":"current-password"};');
+    const dry = await run(app, ["deploy", "--dry-run", "--artifact"]);
+    assert.ok(dry.assets.includes("form.js"));
+    assert.ok(dry.source.includes("src/main.js"));
+    assert.ok(!dry.source.some((path: string) => path.startsWith("dist/")));
+    routes.deploy.input.parse(JSON.parse(read(join(app, dry.artifact))));
+    await run(app, ["deploy", "--dry-run", "--artifact"], { error: "EXISTS" });
+    writeFileSync(join(app, "dist/form.js"), 'const field={password:"synthetic-value"};');
+    await run(app, ["deploy", "--dry-run"], { error: "SECRET" });
+  });
+
+  await t.test("supported binaries survive Vite build, checkout and preview byte for byte", async () => {
+    const app = join(root, "media");
+    await run(root, ["init", "media", "--frontend", "dist"]);
+    mkdirSync(join(app, "src"));
+    mkdirSync(join(app, "public"));
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXkAAAAASUVORK5CYII=", "base64");
+    const font = Buffer.from("wOF2\0fixture");
+    writeFileSync(join(app, "index.html"), '<script type="module" src="./src/main.js"></script>');
+    writeFileSync(join(app, "src/main.js"), 'import image from "./dot.png"; window.image = image;');
+    writeFileSync(join(app, "src/dot.png"), png);
+    writeFileSync(join(app, "public/body.woff2"), font);
+    writeFileSync(join(app, "public/mark.svg"), "<svg/>");
+    await buildVite({ root: app, base: "./", configFile: false, logLevel: "silent", build: { assetsInlineLimit: 0 } });
+
+    const dry = await run(app, ["deploy", "--dry-run", "--artifact"]);
+    assert.equal(dry.skippedBinaryAssets, undefined);
+    const payload = routes.deploy.input.parse(JSON.parse(read(join(app, dry.artifact))));
+    assert.ok(Object.hasOwn(payload.source, "public/mark.svg"));
+    assert.equal(payload.assets["body.woff2"], font.toString("base64"));
+    assert.ok(Object.values(payload.assets).includes(png.toString("base64")));
+    const result = await run(app, ["deploy"]);
+    assert.equal(result.skippedBinaryAssets, undefined);
+    assert.deepEqual(requests.at(-1), payload);
+    const copy = join(root, "media-copy");
+    await run(root, ["checkout", result.url, "--into", copy]);
+    assert.deepEqual(readFileSync(join(copy, "src/dot.png")), png);
+    assert.deepEqual(readFileSync(join(copy, "public/body.woff2")), font);
+    await buildVite({ root: copy, base: "./", configFile: false, logLevel: "silent", build: { assetsInlineLimit: 0 } });
+    await run(copy, ["deploy", "--preview"]);
+    assert.deepEqual(requests.at(-1)!.source, payload.source);
+    assert.deepEqual(requests.at(-1)!.assets, payload.assets);
+    const explicit = await run(app, ["deploy", "--dry-run", "--source", "src", "public"]);
+    assert.ok(explicit.source.includes("src/dot.png"));
+    assert.ok(explicit.source.includes("public/body.woff2"));
+    const original = read(join(app, "milk.yaml"));
+    writeFileSync(join(app, "milk.yaml"), original + "design: src/dot.png\n");
+    const required = await run(app, ["deploy", "--dry-run", "--source", "index.html"]);
+    assert.ok(required.source.includes("src/dot.png"));
+    writeFileSync(join(app, "src/dot.png"), font);
+    await run(app, ["deploy", "--dry-run"], { error: "BINARY_SOURCE" });
+  });
+
+  await t.test("publisher signatures require matching extensions and never bypass credential checks", async () => {
+    await run(root, ["init", "static-media"]);
+    const web = join(root, "static-media");
+    const signatures = {
+      PNG: "89504e470d0a1a0a", jpg: "ffd8ff", jpeg: "ffd8ff", gif: "47494638",
+      webp: "524946460400000057454250", woff: "774f4646", woff2: "774f4632",
+      wasm: "0061736d01000000", ico: "00000100",
+    };
+    for (const [ext, magic] of Object.entries(signatures)) {
+      writeFileSync(join(web, "web/item." + ext), Buffer.from(magic + "00ff", "hex"));
+    }
+    const result = await run(web, ["deploy"]);
+    const payload = requests.at(-1)!;
+    await run(root, ["checkout", result.url, "--into", "static-copy"]);
+    for (const ext of Object.keys(signatures)) {
+      const name = "item." + ext;
+      const bytes = readFileSync(join(web, "web", name));
+      assert.equal(payload.assets[name], bytes.toString("base64"));
+      assert.equal(payload.source["web/" + name], payload.assets[name]);
+      assert.deepEqual(readFileSync(join(root, "static-copy/web", name)), bytes);
+    }
+    const file = join(web, "web/item.PNG");
+    const png = readFileSync(file);
+    writeFileSync(file, Buffer.from("89504e470d0a00", "hex"));
+    await run(web, ["deploy", "--dry-run"], { error: "BINARY_SOURCE" });
+    writeFileSync(file, png);
+    mkdirSync(join(web, "src"));
+    const local = join(web, "src/item.png");
+    const leak = Buffer.concat([png, Buffer.from('{"password":"synthetic"}')]);
+    writeFileSync(local, leak);
+    await run(web, ["deploy", "--dry-run"], { error: "SECRET" });
+    unlinkSync(local);
+    writeFileSync(file, leak);
+    await run(web, ["deploy", "--dry-run"], { error: "SECRET" });
+    checkoutOverride = { ...apps.get("static-media"), source: { ...payload.source, "src/item.png": leak.toString("base64") } };
+    await run(root, ["checkout", result.url, "--into", "unsafe-media"], { error: "SECRET" });
+    assert.ok(!existsSync(join(root, "unsafe-media")));
+    checkoutOverride = undefined;
+  });
+
+  await t.test("unsupported optional binary media still produce actionable warnings", async () => {
+    await run(root, ["init", "extra-media"]);
+    const app = join(root, "extra-media");
+    writeFileSync(join(app, "web/movie.mp4"), Buffer.from([0, 255]));
+    const dry = await run(app, ["deploy", "--dry-run"]);
+    assert.deepEqual(dry.skippedBinaryAssets, ["web/movie.mp4"]);
+    assert.match(dry.warnings[0], /checkout.*UTF-8.*dist/);
+    assert.ok(dry.assets.includes("movie.mp4"));
+    assert.ok(!dry.source.includes("web/movie.mp4"));
+    await run(app, ["deploy", "--dry-run", "--source", "web"], { error: "BINARY_SOURCE" });
+    const result = await run(app, ["deploy"]);
+    assert.deepEqual(result.skippedBinaryAssets, dry.skippedBinaryAssets);
+  });
+
+  await t.test("common optional media are reported, while text and frontend bytes survive", async () => {
+    await run(root, ["init", "mixed-media"]);
+    const app = join(root, "mixed-media");
+    mkdirSync(join(app, "src/photos"), { recursive: true });
+    mkdirSync(join(app, "public"));
+    const media = ["public/guide.PDF", "public/music.m4a", "src/photos/one.heic",
+      "src/photos/two.tif", "src/photos/three.TIFF", "web/clip.MOV"];
+    const bytes = Buffer.from([0, 255, 1]);
+    for (const path of media) writeFileSync(join(app, path), bytes);
+    writeFileSync(join(app, "src/text.pdf"), "editable text");
+    const dry = await run(app, ["deploy", "--dry-run"]);
+    assert.deepEqual(dry.skippedBinaryAssets.slice().sort(), media.slice().sort());
+    const result = await run(app, ["deploy"]);
+    assert.deepEqual(result.skippedBinaryAssets, dry.skippedBinaryAssets);
+    const { source, assets } = requests.at(-1)!;
+    for (const path of media) assert.ok(!Object.hasOwn(source, path));
+    assert.equal(source["src/text.pdf"], Buffer.from("editable text").toString("base64"));
+    assert.equal(assets["clip.MOV"], bytes.toString("base64"));
+    // At exactly the limit even skipped bytes still undergo credential checks.
+    const secret = Buffer.from('{"password":"synthetic"}');
+    writeFileSync(join(app, "public/guide.PDF"), Buffer.concat([Buffer.alloc(MAX_FILE_BYTES - secret.length), secret]));
+    await run(app, ["deploy", "--dry-run"], { error: "SECRET" });
+  });
+
+  await t.test("only optional source media can bypass the per-file limit by omission", async () => {
+    await run(root, ["init", "large-media"]);
+    const app = join(root, "large-media");
+    mkdirSync(join(app, "src"));
+    const movie = join(app, "src/movie.mp4");
+    writeFileSync(movie, Buffer.from([0, 255]));
+    truncateSync(movie, 64 * 1024 * 1024); // Sparse source-only media.
+    const dry = await run(app, ["deploy", "--dry-run", "--artifact"]);
+    assert.deepEqual(dry.skippedBinaryAssets, ["src/movie.mp4"]);
+    assert.ok(!Object.hasOwn(JSON.parse(read(join(app, dry.artifact))).source, "src/movie.mp4"));
+    const result = await run(app, ["deploy"]);
+    assert.deepEqual(result.skippedBinaryAssets, dry.skippedBinaryAssets);
+    assert.ok(!Object.hasOwn(requests.at(-1)!.source, "src/movie.mp4"));
+    await run(app, ["deploy", "--dry-run", "--source", "src"], { error: "LIMIT" });
+    const manifest = read(join(app, "milk.yaml"));
+    writeFileSync(join(app, "milk.yaml"), manifest + "design: src/movie.mp4\n");
+    await run(app, ["deploy", "--dry-run"], { error: "LIMIT" });
+    writeFileSync(join(app, "milk.yaml"), manifest);
+    const linked = join(app, "src/alias.mov");
+    symlinkSync(movie, linked);
+    await run(app, ["deploy", "--dry-run"], { error: "UNSAFE_PATH" });
+    unlinkSync(linked);
+    linkSync(movie, linked);
+    await run(app, ["deploy", "--dry-run"], { error: "UNSAFE_PATH" });
+    unlinkSync(linked);
+    for (const file of ["web/clip.mov", "src/image.png", "src/other.bin"]) {
+      const path = join(app, file);
+      writeFileSync(path, Buffer.from("89504e470d0a1a0a", "hex"));
+      truncateSync(path, MAX_FILE_BYTES + 1);
+      await run(app, ["deploy", "--dry-run"], { error: "LIMIT" });
+      unlinkSync(path);
+    }
+  });
+
+  await t.test("editable UTF-8 follows publisher control-byte boundaries", async () => {
+    await run(root, ["init", "controls"]);
+    const app = join(root, "controls");
+    mkdirSync(join(app, "src"));
+    const path = join(app, "src/text.txt");
+    writeFileSync(path, "Été\t\n\f\r");
+    const dry = await run(app, ["deploy", "--dry-run"]);
+    assert.ok(dry.source.includes("src/text.txt"));
+    for (const control of [0x00, 0x08, 0x0b, 0x0e, 0x1f]) {
+      writeFileSync(path, "Été" + String.fromCharCode(control));
+      await run(app, ["deploy", "--dry-run"], { error: "BINARY_SOURCE" });
+    }
+  });
+
+  const work = join(root, "author");
+  mkdirSync(work);
+  const path = (name: string) => join(work, name);
+  await t.test("safe init, registry merge, Git-free dry run, lockfile and copied UI", async () => {
+    writeFileSync(path("components.json"), JSON.stringify({ style: "custom", registries: { "@team": "existing" } }));
+    writeFileSync(path("AGENTS.md"), "local instructions");
+    await run(work, ["init", "sample", "--here", "--design", "--registry", origin]);
+    const config = JSON.parse(read(path("components.json")));
+    assert.deepEqual(config, { style: "custom", registries: { "@team": "existing", "@milk": origin + "/r/{name}.json" } });
+    assert.equal(read(path("AGENTS.md")), "local instructions");
+    assert.match(read(path("web/index.html")), /Bienvenue/);
+    writeFileSync(path("web/index.html"), "custom");
+    await run(work, ["init", "sample", "--here", "--registry", "https://other.example.org"], { error: "REGISTRY_EXISTS" });
+    await run(work, ["init"]);
+    assert.equal(read(path("web/index.html")), "custom");
+    mkdirSync(path("src/milk-ui"), { recursive: true });
+    cpSync("examples/registry/src/brief.js", path("src/milk-ui/brief.js"));
+    writeFileSync(path("package-lock.json"), "{}");
+    writeFileSync(path("package.json"), JSON.stringify({ scripts: { build: "exit 1" } }));
+    for (const name of [".env", "src/.env.local", "web/.env", "web/client.key", "unrelated.txt"]) {
+      writeFileSync(path(name), "excluded");
+    }
+    const dry = await run(work, ["deploy", "--dry-run"]);
+    assert.deepEqual(dry.assets, ["index.html"]);
+    assert.ok(dry.source.includes("src/milk-ui/brief.js"));
+    assert.ok(dry.source.includes("package-lock.json"));
+    assert.ok(!dry.source.some((file: string) => /env|unrelated|client.key/.test(file)));
+    const limited = await run(work, ["deploy", "--dry-run", "--source", "unrelated.txt"]);
+    assert.ok(limited.source.includes("unrelated.txt") && !limited.source.includes("src/milk-ui/brief.js"));
+    await run(work, ["link", origin]);
+    await run(work, ["deploy", "--preview"], { error: "CHECKOUT_REQUIRED" });
+    await run(work, ["deploy"], { vars: { MILK_TOKEN: token, MILK_ORIGIN: origin, XDG_CONFIG_HOME: join(root, "empty") } });
+    await run(work, ["deploy"], { error: "PREVIEW_REQUIRED" });
+  });
+
+  await t.test("checkout, edit, preview, permission failure, owner actions and stale base", async () => {
+    const url = origin + "/apps/sample";
+    const edit = join(root, "edit");
+    await run(root, ["checkout", url, "--into", "edit"]);
+    assert.equal(read(join(edit, "src/milk-ui/brief.js")), read(path("src/milk-ui/brief.js")));
+    assert.ok(!read(join(edit, ".milk/link.json")).includes(token));
+    writeFileSync(join(edit, "web/index.html"), "new version");
+    await run(root, ["checkout", url, "--into", "edit"], { error: "EXISTS" });
+    const preview = await run(edit, ["deploy", "--preview"]);
+    assert.equal(preview.version, 1);
+    assert.equal(requests.at(-1)!.assets["index.html"], Buffer.from("new version").toString("base64"));
+    await run(edit, ["promote", "other-project"], { error: "UNKNOWN_REVISION" });
+    denied = true;
+    await run(edit, ["promote", preview.revisionId], { error: "FORBIDDEN" });
+    denied = false;
+    assert.equal((await run(edit, ["promote", preview.revisionId])).version, 2);
+    await run(work, ["deploy", "--preview"], { error: "CONFLICT" });
+    assert.equal((await run(edit, ["rollback", "original"])).version, 3);
+    await run(edit, ["deploy", "--preview"], { error: "CHECKOUT_REQUIRED" });
+  });
+
+  await t.test("refuse unsafe inputs before writing or uploading", async () => {
+    const count = requests.length;
+    for (const source of ["../", ".env", ".", "/etc", "src/../web"]) {
+      await run(work, ["deploy", "--preview", "--source", source], { error: "UNSAFE_PATH" });
+    }
+    symlinkSync("index.html", path("web/link"));
+    await run(work, ["deploy", "--preview"], { error: "UNSAFE_PATH" });
+    unlinkSync(path("web/link"));
+    writeFileSync(path("web/leak.js"), 'const apiKey = "synthetic-value"');
+    await run(work, ["deploy", "--preview"], { error: "SECRET" });
+    writeFileSync(path("web/leak.js"), 'const config={"access_token":"synthetic-value"}');
+    await run(work, ["deploy", "--preview"], { error: "SECRET" });
+    writeFileSync(path("web/leak.js"), token);
+    await run(work, ["deploy", "--preview"], { error: "SECRET" });
+    unlinkSync(path("web/leak.js"));
+    writeFileSync(path("src/binary"), Buffer.from([0, 255]));
+    await run(work, ["deploy", "--preview"], { error: "BINARY_SOURCE" });
+    assert.equal(requests.length, count);
+    const app = apps.get("sample")!;
+    checkoutOverride = { ...app, source: { ...app.source, "unexpected.txt": Buffer.from(token).toString("base64") } };
+    await run(root, ["checkout", origin + "/apps/sample"], { error: "SECRET" });
+    checkoutOverride = { ...app, source: { ...app.source, "src/image.png": Buffer.from([0, 255]).toString("base64") } };
+    await run(root, ["checkout", origin + "/apps/sample"], { error: "BINARY_SOURCE" });
+    assert.ok(!existsSync(join(root, "sample")));
+    for (const name of ["../escape", ".milk/link.json", ".git/config", "web/.env"]) {
+      checkoutOverride = { ...app, source: { ...app.source, [name]: "" } };
+      await run(root, ["checkout", origin + "/apps/sample"], { error: name.startsWith("..") ? "BAD_RESPONSE" : "UNSAFE_PATH" });
+      assert.ok(!existsSync(join(root, "sample")));
+    }
+  });
+
+  await t.test("token revocation invalidates saved credentials", async () => {
+    const response = await fetch(origin + "/api/tokens/" + id, {
+      method: "DELETE", headers: { ...headers, cookie },
+    });
+    assert.equal(response.status, 200);
+    await run(root, ["checkout", origin + "/apps/sample"], { error: "unauthorized" });
+  });
+});
