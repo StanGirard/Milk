@@ -12,9 +12,12 @@ Keep credentials out of the page.
 ## Form controls
 
 The Milk player blocks form submission before `onSubmit` or `preventDefault()` can run.
-Use a labelled input and a native `<button type="button">Save</button>` outside a form.
-In React, set `onClick={save}` on the button. In plain JavaScript, use
-`button.addEventListener("click", save)`. Test Tab then Enter on the button in the player.
+Use labelled fields and a native `<button type="button">Save</button>`.
+Bind `onClick={save}` in React or `button.addEventListener("click", save)` in JavaScript.
+For native validation, start `save` with `if (!form.reportValidity()) return`
+(or use `input.reportValidity()` for a standalone field).
+Tab to the button and press Enter or Space. For an Enter shortcut in a single-line
+field, prevent the default action on keydown and call the same handler in the app.
 Keep Enter in a textarea for new lines.
 
 ## Read and write rows
