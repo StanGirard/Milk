@@ -95,6 +95,121 @@
         "access": [],
         "input": "{ label: string, onConnect: () => Promise<unknown[] | null> }"
       }
+    },
+    {
+      "name": "data-table",
+      "type": "registry:block",
+      "title": "Table de données",
+      "description": "Recherche, tri et pagination avec chargement facultatif depuis le SDK.",
+      "files": [
+        {
+          "type": "registry:file",
+          "path": "src/data-table.js",
+          "target": "src/milk-ui/data-table.js"
+        },
+        {
+          "type": "registry:file",
+          "path": "src/data-table.css",
+          "target": "src/milk-ui/data-table.css"
+        }
+      ],
+      "meta": {
+        "framework": "vanilla",
+        "access": [],
+        "input": "{ label: string, columns: Record<string,string>, rows?: Row[], pageSize?: number, load?: () => PromiseLike<Row[] | {data: Row[] | null, error: unknown}> }"
+      }
+    },
+    {
+      "name": "kanban",
+      "type": "registry:block",
+      "title": "Tableau de tâches",
+      "description": "Déplace les cartes au clavier ou au pointeur après confirmation de l’application.",
+      "files": [
+        {
+          "type": "registry:file",
+          "path": "src/kanban.js",
+          "target": "src/milk-ui/kanban.js"
+        },
+        {
+          "type": "registry:file",
+          "path": "src/kanban.css",
+          "target": "src/milk-ui/kanban.css"
+        }
+      ],
+      "meta": {
+        "framework": "vanilla",
+        "access": [],
+        "input": "{ label: string, columns: Record<string,string>, tasks: Task[], onMove?: (id: string, next: string, previous: string) => Promise<void> }"
+      }
+    },
+    {
+      "name": "dashboard",
+      "type": "registry:block",
+      "title": "Tableau de bord",
+      "description": "Compare les totaux et les tendances quotidiennes sur 7, 14 ou 30 jours.",
+      "files": [
+        {
+          "type": "registry:file",
+          "path": "src/dashboard.js",
+          "target": "src/milk-ui/dashboard.js"
+        },
+        {
+          "type": "registry:file",
+          "path": "src/dashboard.css",
+          "target": "src/milk-ui/dashboard.css"
+        }
+      ],
+      "meta": {
+        "framework": "vanilla",
+        "access": [],
+        "input": "{ label: string, metrics: Record<string,string>, points: Array<{date: string, values: Record<string,number>}> }"
+      }
+    },
+    {
+      "name": "agent-chat",
+      "type": "registry:block",
+      "title": "Conversation",
+      "description": "Échange avec la fonction de réponse fournie par l’application et conserve le brouillon en cas d’erreur.",
+      "files": [
+        {
+          "type": "registry:file",
+          "path": "src/agent-chat.js",
+          "target": "src/milk-ui/agent-chat.js"
+        },
+        {
+          "type": "registry:file",
+          "path": "src/agent-chat.css",
+          "target": "src/milk-ui/agent-chat.css"
+        }
+      ],
+      "meta": {
+        "framework": "vanilla",
+        "access": [],
+        "input": "{ label: string, messages?: Message[], onSend: (text: string, history: Message[]) => Promise<string> }"
+      }
+    },
+    {
+      "name": "file-explorer",
+      "type": "registry:block",
+      "title": "Explorateur",
+      "description": "Parcourt les dossiers, filtre les noms et délègue l’ouverture à l’application.",
+      "files": [
+        {
+          "type": "registry:file",
+          "path": "src/file-explorer.js",
+          "target": "src/milk-ui/file-explorer.js"
+        },
+        {
+          "type": "registry:file",
+          "path": "src/file-explorer.css",
+          "target": "src/milk-ui/file-explorer.css"
+        }
+      ],
+      "meta": {
+        "framework": "vanilla",
+        "access": [],
+        "input": "{ label: string, entries: Entry[], onOpen: (file: Entry) => Promise<void> }"
+      }
     }
   ]
 }

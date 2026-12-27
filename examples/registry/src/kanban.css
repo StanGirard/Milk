@@ -1,0 +1,12 @@
+.milk-kanban { color:#1d3332; background:white; font:14px/1.5 system-ui; overflow-wrap:anywhere; }
+.milk-kanban > div { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr)); gap:12px; }
+.milk-kanban section { background:#f1f4f5; padding:12px; border-radius:14px; }
+.milk-kanban section:nth-child(2) { background:#fff3dd; }
+.milk-kanban section:nth-child(3) { background:#def4ec; }
+.milk-kanban h3 { margin:2px 4px 14px; font-size:14px; display:flex; justify-content:space-between; }
+.milk-kanban span { background:white; padding:0 7px; border-radius:7px; }
+.milk-kanban article { background:white; padding:14px; margin-top:10px; border-radius:10px; box-shadow:0 1px 4px #15382a16; }
+.milk-kanban small { display:block; margin-top:6px; color:#526962; }
+.milk-kanban select { display:block; width:100%; color:inherit; background:white; border:1px solid #b6c7c1; border-radius:7px; margin-top:16px; font:inherit; padding:8px; }
+.milk-kanban [aria-busy=true] select { cursor:progress; }
+.milk-kanban p { margin:12px 0 0; color:#48645c; }

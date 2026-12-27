@@ -1,0 +1,13 @@
+.milk-files { font:14px/1.5 system-ui; background:white; color:#18332f; overflow-wrap:anywhere; }
+.milk-files nav { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:14px; }
+.milk-files button { font:inherit; color:inherit; text-align:left; cursor:pointer; background:none; border:0; padding:10px; border-radius:8px; }
+.milk-files button:hover { background:#eff5f3; }
+.milk-files nav button:not(:first-child)::before { content:"/ "; }
+.milk-files [aria-current] { color:#145849; font-weight:bold; }
+.milk-files input { width:100%; font:inherit; color:inherit; background:white; border:1px solid #9cb5ae; padding:10px; border-radius:10px; }
+.milk-files :is(p,span) { color:#526962; font-size:13px; }
+.milk-files ul { list-style:none; padding:0; margin:0; }
+.milk-files li { border-top:1px solid #dae2df; }
+.milk-files li button { width:100%; display:flex; gap:12px; flex-wrap:wrap; align-items:center; padding:14px 8px; }
+.milk-files small { background:#e0f5ec; color:#145849; padding:4px 8px; border-radius:6px; }
+.milk-files span { margin-left:auto; }
