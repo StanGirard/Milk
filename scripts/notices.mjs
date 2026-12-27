@@ -13,7 +13,7 @@ const lock = json("package-lock.json");
 // ISC metadata alone doesn't cover the Feather MIT notice in its LICENSE.
 const react = "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93";
 const reviewed = new Map([
-  ["@fontsource/bagel-fat-one", "3c0c7ba68ec39dba0f2e811cbca3d420c167ef9001c5931ed8e870b53ba5b744"],
+  ["@fontsource-variable/bricolage-grotesque", "4b5a7d8f37f5602621c8a8d7358a6a2e71317e6c231c661e15aef0275d3e07ba"],
   ["Milk", "f962c016d902821dba1ef82df0db0b94168ae65b042b23235de029268a6b6eb9"],
   ["commander", "04512a63dce4d2d506ad612dc0bd7681ccf6e3655f7b6eaef7dfac8323d1ec0b"],
   ["lucide-react", "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57"],

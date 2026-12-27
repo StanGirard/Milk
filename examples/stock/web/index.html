@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Stock de l’atelier</title>
+    <link href="./style.css" rel="stylesheet" />
+    <script src="/sdk.js"></script>
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Stock de l’atelier</h1>
+        <p id="status" role="status">Chargement…</p>
+      </header>
+      <ul id="items"></ul>
+      <footer>
+        <p id="last"></p>
+        <button id="open" aria-expanded="false" aria-controls="add" disabled>Ajouter une pièce</button>
+        <button id="retry" hidden>Actualiser</button>
+      </footer>
+      <div id="add" hidden>
+        <label>Nom<input id="name" maxlength="60" autocomplete="off" /></label>
+        <label>Rangement<input id="place" maxlength="30" autocomplete="off" /></label>
+        <label>Minimum<input id="minimum" type="number" min="0" max="999" value="2" /></label>
+        <button id="save">Enregistrer</button>
+      </div>
+    </main>
+  </body>
+</html>

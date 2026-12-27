@@ -42,7 +42,8 @@ milk access --json
 ```
 
 Replace the origin and use an available slug. `milk create` immediately
-publishes a private first version from `pistes`, `signal` or `point-du-matin`.
+publishes a private first version from `conges`, `dejeuner`, `stock`, `pistes`,
+`signal` or `point-du-matin`.
 It returns the live URL and a checkout command. Each copy includes the
 editable project, its design notes and an independent database schema.
 Use `milk init` for a local project without publishing.

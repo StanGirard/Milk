@@ -129,9 +129,11 @@ export async function access(mode?: string) {
   return { origin, slug, ...audience };
 }
 
+export const templates = routes.starter.input.shape.template.options;
+
 export async function create(template: string, slug: string) {
   const parsed = routes.starter.input.safeParse({ template, slug });
-  if (!parsed.success) fail("INVALID_STARTER", "Expected milk create <template> <slug> with pistes, signal or point-du-matin, then a slug such as mon-app.");
+  if (!parsed.success) fail("INVALID_STARTER", `Expected milk create <template> <slug> with one of ${templates.join(", ")}, then a slug such as mon-app.`);
   const origin = currentOrigin();
   const result = await request(origin, "starter", parsed.data);
   if (result.slug !== slug || result.preview || result.version !== 1 || result.url !== origin + "/apps/" + slug) {

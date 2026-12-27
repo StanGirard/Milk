@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Congés</title>
+    <link href="./style.css" rel="stylesheet" />
+    <script src="/sdk.js"></script>
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Congés</h1>
+        <nav aria-label="Mois">
+          <button id="previous" aria-label="Mois précédent">←</button>
+          <strong id="month" aria-live="polite"></strong>
+          <button id="next" aria-label="Mois suivant">→</button>
+        </nav>
+      </header>
+      <div class="days" aria-hidden="true">
+        <span>lun<i>di</i></span><span>mar<i>di</i></span><span>mer<i>credi</i></span><span>jeu<i>di</i></span
+        ><span>ven<i>dredi</i></span><span>sam</span><span>dim</span>
+      </div>
+      <div id="calendar"></div>
+      <footer>
+        <p id="status" role="status">Chargement…</p>
+        <button id="retry" hidden>Actualiser</button>
+      </footer>
+    </main>
+  </body>
+</html>

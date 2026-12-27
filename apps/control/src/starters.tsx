@@ -9,6 +9,18 @@ import "./starters.css";
 
 type Template = Input<"starter">["template"];
 const templates: Record<Template, { name: string; description: string; storage: string }> = {
+  conges: {
+    name: "Congés", description: "Chacun pose ses jours, l’équipe voit le mois.",
+    storage: "Toutes les personnes invitées voient le calendrier et y posent leurs jours.",
+  },
+  dejeuner: {
+    name: "Déjeuner du jeudi", description: "L’équipe propose des adresses et vote.",
+    storage: "Les personnes invitées partagent les adresses. Les votes repartent de zéro chaque semaine.",
+  },
+  stock: {
+    name: "Stock de l’atelier", description: "Ce qu’il reste, ce qui manque, qui a pris quoi.",
+    storage: "Les personnes invitées partagent le stock. Chaque mouvement garde leur nom.",
+  },
   pistes: {
     name: "Pistes", description: "Vote en équipe pour l’affiche d’un festival.",
     storage: "Les personnes invitées pourront voter et voir les résultats.",

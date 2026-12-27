@@ -58,6 +58,9 @@ test("enforce count and decoded per-file and total byte limits", () => {
 
 test("accept complete static pilots including JS modules, tests, design, and SVG posters", () => {
   const pilots = {
+    conges: ["holidays.js"],
+    dejeuner: [],
+    stock: [],
     pistes: ["bloom.svg", "phase.svg", "resonances.svg"],
     signal: ["chart.js", "measurements.js", "wave.svg"],
     "point-du-matin": ["brief.css", "brief.js", "dawn.svg", "deadlines.js", "triage.css", "triage.js"],
@@ -76,7 +79,7 @@ test("accept complete static pilots including JS modules, tests, design, and SVG
     const project = parse(readFileSync(root + "/milk.yaml", "utf8"));
     const { input } = validateArchive({ manifest: project, source: tree, assets: web });
     assert.deepEqual(input.source, tree);
-    assert.ok(Object.keys(web).some(path => path.endsWith(".svg")));
+    assert.equal(Object.keys(web).some(path => path.endsWith(".svg")), ["pistes", "signal", "point-du-matin"].includes(slug));
   }
 });
 

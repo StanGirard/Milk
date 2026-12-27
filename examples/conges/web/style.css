@@ -1,0 +1,70 @@
+* { box-sizing: border-box; }
+:root { --blue: #1746c7; --ink: #14204a; --line: #dfe4f0; }
+body { margin: 0; background: #fff; color: var(--ink); font: 15px/1.3 system-ui, sans-serif; }
+main { max-width: 1080px; min-height: 100dvh; margin: auto; padding: 18px 20px 12px; display: flex; flex-direction: column; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+h1 { margin: 0; font-size: 26px; letter-spacing: -.03em; }
+nav { display: flex; align-items: center; gap: 4px; }
+nav strong { min-width: 9.5em; text-align: center; font-weight: 600; }
+nav strong::first-letter { text-transform: uppercase; }
+nav button { width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; color: inherit; font: inherit; font-size: 18px; cursor: pointer; }
+nav button:hover { background: #edf1fc; }
+.days, .week { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) repeat(2, minmax(0, .5fr)); }
+.days { font-size: 13px; color: #59648a; padding-bottom: 6px; }
+.days span { padding-left: 8px; overflow: hidden; }
+.days i { font-style: normal; }
+#calendar { flex: 1; display: grid; grid-auto-rows: minmax(min-content, 1fr); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; user-select: none; }
+.week { grid-template-rows: 26px repeat(var(--lines), 18px) minmax(2px, 1fr); row-gap: 2px; }
+.week + .week { border-top: 1px solid var(--line); }
+.day { display: flex; align-items: baseline; align-content: flex-start; gap: 6px; grid-row: 1 / -1; padding: 5px 8px; text-align: left; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; color: inherit; font: inherit; min-width: 0; overflow: hidden; }
+.day:first-child { border-left: 0; }
+button.day { cursor: pointer; touch-action: manipulation; }
+button.day:hover { background: #edf1fc; }
+button.day:disabled { cursor: default; opacity: .6; }
+.day.off { background: #f4f6fb; color: #59648a; }
+.day.outside .number { opacity: .4; }
+.day small { min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.today .number { margin: -2px -4px; padding: 2px 4px; min-width: 26px; text-align: center; border-radius: 12px; background: var(--ink); color: #fff; font-weight: 600; }
+.bar { align-self: stretch; margin: 0 4px; padding: 1px 8px; border-radius: 6px; font-size: 12.5px; font-weight: 600; line-height: 16px; white-space: nowrap; overflow: hidden; pointer-events: none; z-index: 1; }
+.me { background: var(--blue); color: #fff; }
+.p0 { background: #ffd9c7; color: #7a2b0a; }
+.p1 { background: #cdeed6; color: #0f5128; }
+.p2 { background: #ffe9a8; color: #5f4700; }
+.p3 { background: #e6d9ff; color: #46238c; }
+.p4 { background: #c9ecf5; color: #0a4c5e; }
+.p5 { background: #ffd3e1; color: #7b1741; }
+footer { display: flex; align-items: center; gap: 12px; min-height: 40px; padding-top: 8px; }
+footer p { margin: 0; font-weight: 600; }
+footer button { min-height: 40px; padding: 0 16px; border: 1px solid; border-radius: 20px; background: none; color: inherit; font: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: -3px; }
+@media (max-width: 560px) {
+  main { padding: 14px 12px 8px; }
+  h1 { font-size: 22px; }
+  nav strong { min-width: 8em; }
+  .days { font-size: 12px; }
+  .days i { display: none; }
+  .days span { padding-left: 5px; }
+  .day { padding-inline: 5px; }
+  .day { gap: 3px; }
+  .day small { font-size: 11px; }
+  .day:nth-child(n+6) small { display: none; }
+  .bar { margin: 0 2px; padding-inline: 4px; font-size: 11.5px; letter-spacing: -.02em; }
+}
+@media (max-width: 340px) {
+  header { gap: 0; }
+  nav { gap: 0; }
+  nav strong { min-width: 0; font-size: 14px; }
+  .days, .week { grid-template-columns: repeat(5, minmax(0, 1fr)) repeat(2, minmax(0, .65fr)); }
+  .days { font-size: 11px; }
+  .days span { padding-left: 3px; }
+  .day { padding-inline: 3px; font-size: 14px; }
+  .today .number { margin-inline: -2px; }
+}
+/* A short window keeps the whole month in view. */
+@media (max-height: 510px) {
+  main { padding-block: 10px 4px; }
+  header { margin-bottom: 4px; }
+  .week { grid-template-rows: 24px repeat(var(--lines), 16px) minmax(2px, 1fr); }
+  .bar { line-height: 15px; }
+  footer { min-height: 32px; padding-top: 4px; }
+}

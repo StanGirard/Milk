@@ -1,447 +1,351 @@
 import {
-  BackSide, BufferAttribute, BufferGeometry, Color, DirectionalLight, DynamicDrawUsage, Group, HemisphereLight,
-  InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Plane,
-  PlaneGeometry, PMREMGenerator, Raycaster, Scene, SphereGeometry, Vector2, Vector3, WebGLRenderer,
+  AmbientLight, BackSide, Color, DirectionalLight, DoubleSide, Group, Mesh, MeshBasicMaterial, NeutralToneMapping,
+  VSMShadowMap, PMREMGenerator, PerspectiveCamera, PlaneGeometry, Scene, ShadowMaterial, SphereGeometry,
+  CanvasTexture, Vector3, WebGLRenderer, type Object3D, type Texture,
 } from "three";
-import { milk } from "./coat.js";
-import { Crown } from "./crown.js";
-import { drawLabels, type Posters } from "./labels.js";
-import { Mirror } from "./mirror.js";
-import { bottle, butter, cheese, yogurt, type Product } from "./products.js";
-import { Sea } from "./sea.js";
+import { cartonHeight, createCarton } from "./carton.js";
+import type { Demo } from "./demos.js";
+import { createStream } from "./stream.js";
+import { createTank, type Tank } from "./tank.js";
 
-const clamp = (value: number, low = 0, high = 1) => Math.min(high, Math.max(low, value));
-const ease = (value: number) => { const t = clamp(value); return t * t * (3 - 2 * t); };
+// Seconds from the moment the carton leaves its place.
+const start = .95, end = 3.15, full = 3.3, last = 4.5;
+const rest = .62;
+
+const clamp = (x: number) => Math.min(1, Math.max(0, x));
+const ease = (from: number, to: number, x: number) => {
+  const t = clamp((x - from) / (to - from));
+  return t * t * t * (t * (t * 6 - 15) + 10);
+};
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
-type Point = [number, number, number];
-
-// Where things stand on a wide and on a tall screen.
-const layouts = {
-  wide: { products: [[-1.75, 0.3], [0.7, -0.5], [3.3, 0.55]], pour: [0.3, 3.1, -2.1], fov: 44, back: 1 },
-  tall: { products: [[-0.35, 0.6], [-0.8, -2], [1.2, -0.8]], pour: [2, 4.35, -2.6], fov: 56, back: 1.22 },
-} as const;
-const splash = { x: 0.5, z: 2.6 };
-
-// One stop per screen of the page. The camera rests on each and travels in
-// between. A stop that follows a product is written from that product.
-interface Stop {
-  product?: number;
-  eye: Point;
-  look: Point;
-  turns: Point;
-  // Part of the screen by which the view leaves room for the text.
-  aside: number;
-  lift: number;
-}
-const stops: Stop[] = [
-  { eye: [0.2, 3.3, 8.6], look: [0.2, 0.83, 0], turns: [0.5, 0.05, -0.55], aside: 0.07, lift: 0 },
-  { product: 0, eye: [-1.35, 2.95, 4], look: [0, 0, 0], turns: [0.35, 0, 0], aside: 0.2, lift: 0.17 },
-  { product: 1, eye: [0.95, 3.05, 4.5], look: [0.35, 0, 0.4], turns: [0, 0.1, 0], aside: 0.2, lift: 0.17 },
-  { product: 2, eye: [0.9, 1.93, 4.5], look: [0, 0.42, 0], turns: [0, 0, -0.3], aside: 0.2, lift: 0.17 },
-  { eye: [0.5, 0.98, 7.5], look: [0.5, 1.28, 2.6], turns: [0, 0, 0], aside: 0.2, lift: -0.13 },
-];
-
+// A small photo studio: two large lamps and a bright ceiling.
 function surroundings(renderer: WebGLRenderer) {
-  const scene = new Scene();
-  const panel = (color: string, strength: number, w: number, h: number, at: [number, number, number]) => {
-    const mesh = new Mesh(new PlaneGeometry(w, h), new MeshBasicMaterial({ color: new Color(color).multiplyScalar(strength) }));
-    mesh.position.set(...at);
-    mesh.lookAt(0, 0, 0);
-    scene.add(mesh);
+  const room = new Scene();
+  room.add(new Mesh(new SphereGeometry(20, 32, 16), new MeshBasicMaterial({ color: "#aab4c4", side: BackSide })));
+  const lamp = (x: number, y: number, z: number, width: number, height: number, power: number) => {
+    const light = new Mesh(new PlaneGeometry(width, height), new MeshBasicMaterial({ side: DoubleSide }));
+    light.material.color = new Color(power, power, power);
+    light.position.set(x, y, z);
+    light.lookAt(0, 0, 0);
+    room.add(light);
   };
-  const sky = new SphereGeometry(20, 32, 24);
-  const shade = new Float32Array(sky.getAttribute("position").count * 3);
-  const [zenith, horizon, ground] = [new Color("#b9cdff"), new Color("#ffffff"), new Color("#e9ecf5")];
-  for (let i = 0, color = new Color(); i < shade.length / 3; i++) {
-    const y = sky.getAttribute("position").getY(i) / 20;
-    if (y > 0) color.lerpColors(horizon, zenith, Math.min(1, y * 1.6));
-    else color.lerpColors(horizon, ground, Math.min(1, -y * 3));
-    color.toArray(shade, i * 3);
-  }
-  sky.setAttribute("color", new BufferAttribute(shade, 3));
-  scene.add(new Mesh(sky, new MeshBasicMaterial({ vertexColors: true, side: BackSide })));
-  panel("#fff6e6", 9, 7, 5, [-8, 9, -7]);
-  panel("#ffffff", 5, 3, 9, [11, 5, 3]);
-  panel("#ffffff", 3, 10, 2, [0, 8, 10]);
+  lamp(0, 14, 2, 18, 12, 3.4);
+  lamp(-13, 4, 7, 6, 12, 4.6);
+  lamp(13, 3, 4, 3, 12, 3.2);
+  lamp(0, 2, 16, 14, 8, 1.1);
   const generator = new PMREMGenerator(renderer);
-  const { texture } = generator.fromScene(scene, 0.02);
+  const { texture } = generator.fromScene(room, .025);
   generator.dispose();
   return texture;
 }
 
-// A column of milk that thins as it falls and spreads where it lands.
-class Stream {
-  readonly #rings = 40;
-  readonly #sides = 20;
-  readonly #position: BufferAttribute;
-  readonly mesh: Mesh;
-  constructor() {
-    const count = (this.#rings + 1) * (this.#sides + 1);
-    this.#position = new BufferAttribute(new Float32Array(count * 3), 3).setUsage(DynamicDrawUsage);
-    const geometry = new BufferGeometry().setAttribute("position", this.#position);
-    const index: number[] = [];
-    for (let i = 0; i < this.#rings; i++) {
-      for (let j = 0; j < this.#sides; j++) {
-        const a = i * (this.#sides + 1) + j;
-        const b = a + this.#sides + 1;
-        index.push(a, b, a + 1, a + 1, b, b + 1);
-      }
-    }
-    geometry.setIndex(index);
-    this.mesh = new Mesh(geometry, milk({ roughness: 0.12 }));
-    this.mesh.castShadow = true;
-    this.mesh.frustumCulled = false;
+function blot() {
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const pen = canvas.getContext("2d")!;
+  // Safari has no canvas filter, so the blur is computed.
+  const picture = pen.createImageData(size, size);
+  const side = (at: number) => ease(4, 58, Math.min(at, size - 1 - at));
+  for (let i = 0; i < size * size; i++) {
+    picture.data.set([255, 255, 255, 255 * side(i % size) * side(Math.floor(i / size))], i * 4);
   }
-  update(from: Vector3, to: { x: number; z: number }, flow: number, time: number) {
-    this.mesh.visible = flow > 0.01;
-    if (!this.mesh.visible) return;
-    const drop = from.y;
-    for (let i = 0, at = 0; i <= this.#rings; i++) {
-      const t = i / this.#rings;
-      const x = mix(from.x, to.x, 1 - (1 - t) ** 1.7);
-      const z = mix(from.z, to.z, t);
-      const y = drop * (1 - t ** 1.75) - 0.03 * t;
-      const thin = 0.25 / Math.sqrt(1 + t * 5.5) + 0.02;
-      const wobble = 1 + Math.sin(t * 17 - time * 13) * 0.05 * t + Math.sin(t * 31 - time * 21) * 0.035 * t;
-      const foot = Math.exp(-((1 - t) / 0.055)) * 0.24;
-      const radius = (thin * wobble + foot) * flow;
-      const sway = Math.sin(time * 1.7 + t * 5) * 0.018 * t;
-      for (let j = 0; j <= this.#sides; j++, at++) {
-        const angle = (j / this.#sides) * Math.PI * 2;
-        const flat = mix(1.35, 1, clamp(t * 4));
-        this.#position.setXYZ(at, x + sway + Math.cos(angle) * radius * mix(0.7, 1, clamp(t * 4)), y,
-          z + Math.sin(angle) * radius * flat);
-      }
-    }
-    this.#position.needsUpdate = true;
-    this.mesh.geometry.computeVertexNormals();
-  }
+  pen.putImageData(picture, 0, 0);
+  return new CanvasTexture(canvas);
 }
 
-class Drops {
-  readonly #count = 48;
-  readonly #at = new Float32Array(this.#count * 3);
-  readonly #speed = new Float32Array(this.#count * 3);
-  readonly #size = new Float32Array(this.#count);
-  readonly #matrix = new Matrix4();
-  #next = 0;
-  readonly mesh = new InstancedMesh(new SphereGeometry(1, 16, 12), milk({ roughness: 0.12 }), this.#count);
-  constructor() {
-    this.mesh.castShadow = true;
-    this.mesh.frustumCulled = false;
-    this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-    for (let i = 0; i < this.#count; i++) this.mesh.setMatrixAt(i, this.#matrix.makeScale(0, 0, 0));
-  }
-  throw(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number) {
-    const i = this.#next++ % this.#count;
-    this.#at.set([x, y, z], i * 3);
-    this.#speed.set([vx, vy, vz], i * 3);
-    this.#size[i] = size;
-  }
-  update(dt: number, sea: Sea) {
-    for (let i = 0; i < this.#count; i++) {
-      const [x, y, z] = [i * 3, i * 3 + 1, i * 3 + 2];
-      if (this.#size[i] > 0) {
-        this.#speed[y] -= 9 * dt;
-        for (const axis of [x, y, z]) this.#at[axis] += this.#speed[axis] * dt;
-        if (this.#at[y] < -0.05) {
-          sea.push(this.#at[x], this.#at[z], 0.1 + this.#size[i], -this.#size[i] * 16);
-          this.#size[i] = 0;
-        }
-      }
-      const size = this.#size[i];
-      const stretch = 1 + clamp(Math.abs(this.#speed[y]) * 0.05, 0, 0.4);
-      this.#matrix.makeScale(size, size * stretch, size).setPosition(this.#at[x], this.#at[y], this.#at[z]);
-      this.mesh.setMatrixAt(i, this.#matrix);
-    }
-    this.mesh.instanceMatrix.needsUpdate = true;
-  }
-}
+export type Place = { host: HTMLElement; still: HTMLCanvasElement; pane: HTMLElement; slot: HTMLElement; demo: Demo };
 
-export interface Stage {
-  // Position in the story, counted in screens from the top of the page.
-  move(step: number): void;
-  dispose(): void;
-}
-
-export async function createStage(canvas: HTMLCanvasElement, posters: Posters, still: boolean, lost: () => void): Promise<Stage> {
-  const small = Math.min(innerWidth, innerHeight) < 600;
-  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
-  renderer.toneMapping = NeutralToneMapping;
-  renderer.toneMappingExposure = 1;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = PCFShadowMap;
-
+function createSet(place: Place, environment: Texture, soft: Texture, anisotropy: number) {
   const scene = new Scene();
-  const camera = new PerspectiveCamera(44, 1, 0.5, 90);
-  scene.environment = surroundings(renderer);
-  scene.environmentIntensity = 0.62;
-  scene.add(new HemisphereLight("#f3f5ff", "#fffaf0", 0.75));
-  const sun = new DirectionalLight("#fff5e8", 2.5);
-  sun.position.set(-5, 8.5, -2.5);
-  sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(small ? 1024 : 2048);
-  sun.shadow.radius = 6;
-  sun.shadow.normalBias = 0.03;
-  Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 22 });
-  scene.add(sun);
-
-  const labels = await drawLabels(posters);
-  const sea = new Sea(small ? 130 : 210);
-  const mirror = new Mirror();
-  const skin = milk();
-  mirror.apply(skin);
-  const surface = new Mesh(sea.geometry, skin);
-  surface.receiveShadow = true;
-  surface.frustumCulled = false;
-  scene.add(surface);
-
-  const products: Product[] = [butter(labels), cheese(labels), yogurt(labels)];
-  const pour = { x: 0, y: 0, z: 0, flow: 0 };
-  const crown = new Crown(splash.x, splash.z);
-  scene.add(crown.group);
-  for (const { group } of products) scene.add(group);
-  const jug = bottle(labels);
-  const arm = new Group().add(jug.group);
-  jug.group.position.y = -jug.mouth;
-  scene.add(arm);
-  const stream = new Stream();
-  const drops = new Drops();
-  scene.add(stream.mesh, drops.mesh);
-
-  // How far each product has risen, and how much milk is left on it.
-  const rise = products.map(() => 0);
-  const dipped = products.map(() => 0);
-  let target = 0;
-  let step = 0;
-  let time = 0;
-  let layout: (typeof layouts)["wide" | "tall"] = layouts.wide;
-  const pointer = new Vector2(9, 9);
-  const last = new Vector3();
-  let stirring = false;
-  const ray = new Raycaster();
-  const level = new Plane(new Vector3(0, 1, 0), 0);
-  const [eye, look, nextEye, nextLook, mouth] = Array.from({ length: 5 }, () => new Vector3());
-
-  const sharpest = () => Math.min(devicePixelRatio, small ? 2 : 1.75);
-  function resize() {
-    const { clientWidth: width, clientHeight: height } = canvas;
-    if (!width || !height) return;
-    layout = width > height ? layouts.wide : layouts.tall;
-    products.forEach((product, i) => product.move(layout.products[i][0], layout.products[i][1]));
-    [pour.x, pour.y, pour.z] = layout.pour;
-    renderer.setPixelRatio(sharpest());
-    renderer.setSize(width, height, false);
-    mirror.resize(width, height);
-    camera.aspect = width / height;
-    camera.fov = layout.fov;
-  }
-
-  // Place a stop in the scene, further back when the screen is narrow.
-  function aim(stop: Stop, from: Vector3, to: Vector3) {
-    from.fromArray(stop.eye);
-    to.fromArray(stop.look);
-    from.sub(to).multiplyScalar(stop.product === undefined && stop !== stops.at(-1) ? 1 : layout.back).add(to);
-    if (stop.product === undefined) return;
-    const { x, z } = products[stop.product];
-    from.x += x; from.z += z;
-    to.x += x; to.z += z;
-  }
-
-  function frame(dt: number) {
-    time += dt;
-    step = still ? Math.round(target) : mix(step, target, 1 - Math.exp(-dt * 7));
-    const index = clamp(Math.floor(step), 0, stops.length - 1);
-    const [here, there] = [stops[index], stops[Math.min(index + 1, stops.length - 1)]];
-    const travel = ease((step - index - 0.12) / 0.76);
-    aim(here, eye, look);
-    aim(there, nextEye, nextLook);
-    camera.position.copy(eye.lerp(nextEye, travel));
-    look.lerp(nextLook, travel);
-    if (!still) {
-      camera.position.x += pointer.x < 2 ? pointer.x * 0.12 : 0;
-      camera.position.y += Math.sin(time * 0.5) * 0.02;
-    }
-    camera.lookAt(look);
-    const { clientWidth: width, clientHeight: height } = canvas;
-    const wide = layout === layouts.wide;
-    camera.setViewOffset(width, height, wide ? -width * mix(here.aside, there.aside, travel) : 0,
-      wide ? 0 : height * mix(here.lift, there.lift, travel), width, height);
-
-    // The bottle pours at the top of the page and leaves with the first scroll.
-    const away = ease(step * 1.5);
-    pour.flow = clamp(ease((time - 0.2) / 1.1) * (1 - clamp(step * 2.6)));
-    arm.position.set(pour.x + 0.32 + away * 1.4, pour.y + away * 2.6, pour.z);
-    arm.rotation.set(0, 0, mix(2.27, 0.9, away) + (1 - ease(time / 1.2)) * -0.35);
-    arm.visible = away < 0.99;
-    arm.updateMatrixWorld();
-    mouth.set(-0.12, -0.02, 0).applyMatrix4(arm.matrixWorld);
-    stream.update(mouth, pour, pour.flow, time);
-
-    products.forEach((product, i) => {
-      // All three open the page. Then each has its turn while the others sink.
-      const present = step < 0.4 ? still || time > 0.7 + i * 0.35 : Math.abs(step - i - 1) < 0.62;
-      const before = rise[i];
-      rise[i] = still ? Number(present) : clamp(rise[i] + (present ? dt / 1.4 : -dt / 0.8));
-      const dip = dipped[i] > 0 ? Math.sin(clamp((time - dipped[i]) / 1.3) * Math.PI) : 0;
-      const up = 1 - (1 - rise[i]) ** 3;
-      const { group, coat } = product;
-      const sway = still ? 0 : 1;
-      group.visible = rise[i] > 0;
-      group.position.y = mix(product.sunk, product.float, up) - dip * (product.float - product.sunk) * 0.95
-        + sway * Math.sin(time * 0.9 + i * 2.1) * 0.03 + sea.at(product.x, product.z) * 0.3;
-      group.rotation.x = sway * Math.sin(time * 0.7 + i) * 0.022;
-      group.rotation.z = sway * Math.cos(time * 0.8 + i * 1.7) * 0.026;
-      group.rotation.y = mix(here.turns[i], there.turns[i], travel)
-        + sway * Math.sin(time * 0.23 + i) * 0.08 + (step - Math.round(step)) * 0.5 * (step > 0.5 ? 1 : 0);
-      product.cling = up * (1 - dip);
-      if (rise[i] > 0.75) coat.amount.value = still ? 0 : Math.max(0, coat.amount.value - dt * 0.42);
-      if (dip > 0.85 || rise[i] === 0) coat.amount.value = 1;
-      group.updateMatrixWorld();
-      coat.frame.value.copy(group.matrixWorld).invert();
-      if (rise[i] !== before) sea.push(product.x, product.z, product.reach * 0.6, (rise[i] - before) * 9);
-      if (dip > 0) sea.push(product.x, product.z, product.reach * 0.6, Math.cos(clamp((time - dipped[i]) / 1.3) * Math.PI) * -0.16);
-    });
-    crown.update(dt, step > 3.45, still, sea);
-
-    if (!still) {
-      if (pour.flow > 0.3) {
-        sea.push(pour.x + Math.sin(time * 9) * 0.05, pour.z, 0.2, Math.sin(time * 11) * 0.3 - 0.06);
-        if (Math.random() < dt * 16) {
-          const angle = Math.random() * 6.3;
-          const speed = 0.5 + Math.random() * 0.7;
-          drops.throw(pour.x + Math.cos(angle) * 0.2, 0.15, pour.z + Math.sin(angle) * 0.2, Math.cos(angle) * speed,
-            1.6 + Math.random() * 1.6, Math.sin(angle) * speed, 0.02 + Math.random() * 0.035);
-        }
-      }
-      drops.update(dt, sea);
-      if (stirring) stir();
-      // Short steps keep the waves stable, whatever the refresh rate.
-      for (let left = dt; left > 1e-4; left -= 1 / 60) sea.advance(Math.min(left, 1 / 60));
-    }
-    sea.settle(products, pour);
-    camera.updateMatrixWorld();
-    mirror.render(renderer, scene, camera, [surface, drops.mesh]);
-    renderer.render(scene, camera);
-  }
-
-  function stir() {
-    ray.setFromCamera(pointer, camera);
-    const hit = ray.ray.intersectPlane(level, new Vector3());
-    if (!hit || Math.abs(hit.x) > 6 || Math.abs(hit.z) > 6) return;
-    const distance = Math.min(0.5, hit.distanceTo(last));
-    if (distance > 0.01) sea.push(hit.x, hit.z, 0.2, -distance * 2.4);
-    last.copy(hit);
-  }
-
-  const point = (event: PointerEvent) => {
-    const { left, top, width, height } = canvas.getBoundingClientRect();
-    pointer.set(((event.clientX - left) / width) * 2 - 1, 1 - ((event.clientY - top) / height) * 2);
-    stirring = event.pointerType === "mouse" && Math.abs(pointer.y) <= 1;
+  scene.environment = environment;
+  const camera = new PerspectiveCamera();
+  const carton = createCarton(place.demo, anisotropy);
+  carton.group.rotation.order = "ZYX";
+  scene.add(carton.group, new AmbientLight("#ffffff", .35));
+  const key = new DirectionalLight("#fffaf2", 1.5);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.radius = 11;
+  key.shadow.blurSamples = 20;
+  key.shadow.bias = -.0004;
+  scene.add(key, key.target);
+  const floor = new Mesh(new PlaneGeometry(1, 1), new ShadowMaterial({ color: "#0b1a45", opacity: .17 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  const contact = () => {
+    const mesh = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ color: "#0b1a45", map: soft, transparent: true, depthWrite: false }));
+    mesh.rotation.x = -Math.PI / 2;
+    return mesh;
   };
-  // Touching a product dips it again.
-  const dip = (event: MouseEvent) => {
-    const { left, top, width, height } = canvas.getBoundingClientRect();
-    ray.setFromCamera(new Vector2(((event.clientX - left) / width) * 2 - 1, 1 - ((event.clientY - top) / height) * 2), camera);
-    const touched = products.findIndex(({ group }) => ray.intersectObject(group, true).length > 0);
-    if (touched >= 0 && rise[touched] === 1 && time - dipped[touched] > 1.4) dipped[touched] = time;
-    else {
-      const hit = ray.ray.intersectPlane(level, new Vector3());
-      if (hit) sea.push(hit.x, hit.z, 0.2, -1.6);
-    }
-  };
+  const under = contact(), beside = contact();
+  scene.add(floor, under, beside);
 
-  let previous = 0;
-  let running = false;
-  let request = 0;
-  let drawn = 0;
-  let late = 0;
-  let pace = 1 / 60;
-  let tried = 0;
-  let settled = false;
-  // Add up the time lost to late frames, after those that compile shaders.
-  // Then trade sharpness for speed, as long as it helps.
-  function adapt(elapsed: number) {
-    if (++drawn <= 3) return;
-    const lost = Math.min(0.25, elapsed);
-    pace = mix(pace, lost, 0.12);
-    late = elapsed > (settled ? 0.045 : 0.024) ? late + lost : Math.max(0, late - elapsed / 2);
-    if (late < 1) return;
-    late = 0;
-    const ratio = renderer.getPixelRatio();
-    if (pace > 0.1 || (pace > 0.045 && (settled || ratio <= 1))) return freeze();
-    if (settled) return;
-    if (tried && pace > tried * 0.9) {
-      // The screen sets the pace, as on a phone that saves its battery.
-      settled = true;
-      renderer.setPixelRatio(sharpest());
-    } else if (ratio > 1) {
-      tried = pace;
-      renderer.setPixelRatio(Math.max(1, ratio * 0.8));
+  let stage: Group | undefined;
+  let tank!: Tank;
+  let stream!: ReturnType<typeof createStream>;
+  let size = { width: 0, height: 0 };
+  let scale = 1, gravity = 1, landed = 0, turn = 0;
+  const home = new Vector3(), target = new Vector3(), lip = new Vector3(), direction = new Vector3(), offset = new Vector3();
+
+  function layout() {
+    const box = place.host.getBoundingClientRect();
+    const pane = place.pane.getBoundingClientRect(), slot = place.slot.getBoundingClientRect();
+    size = { width: box.width, height: box.height };
+    const { width: w, height: h } = size;
+    // The lens is shifted instead of tilted: the front of the tank stays flat
+    // and matches the page to the pixel, while its top remains in view.
+    const distance = Math.max(1500, h * 2.6), lift = distance * .3;
+    camera.position.set(w / 2, -h / 2 + lift, distance);
+    const near = distance / 10, far = distance * 3, k = near / distance;
+    camera.projectionMatrix.makePerspective(-w / 2 * k, w / 2 * k, -camera.position.y * k, (-h - camera.position.y) * k, near, far);
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+
+    if (stage) {
+      scene.remove(stage);
+      dispose(stage);
     }
-  }
-  function loop(now: number) {
-    const elapsed = (now - previous) / 1000;
-    previous = now;
-    if (elapsed > 0) {
-      frame(Math.min(0.05, elapsed));
-      adapt(elapsed);
-    }
-    if (running) request = requestAnimationFrame(loop);
-  }
-  function start() {
-    if (running || still) return;
-    running = true;
-    previous = performance.now();
-    request = requestAnimationFrame(loop);
-  }
-  function stop() {
-    running = false;
-    cancelAnimationFrame(request);
-  }
-  // Without a graphics card, a still picture beats a stuttering one.
-  function freeze() {
-    stop();
-    still = true;
-    time = 10;
-    drops.mesh.visible = false;
-    sea.calm();
-    renderer.setPixelRatio(sharpest());
-    frame(0);
+    stage = new Group();
+    tank = createTank(pane.width, pane.height, 18);
+    const left = pane.left - box.left, bottom = pane.bottom - box.top;
+    tank.group.position.set(left + pane.width / 2, -bottom, 0);
+    scale = slot.height / cartonHeight;
+    gravity = scale * 17;
+    stream = createStream(scale, gravity);
+    tank.group.add(stream.drops);
+    stage.add(tank.group, stream.mesh);
+    scene.add(stage);
+    carton.group.scale.setScalar(scale);
+    const ground = -bottom - 14;
+    const onTank = slot.bottom < pane.top + 40;
+    home.set(slot.left - box.left + slot.width / 2, onTank ? -(slot.bottom - box.top) : ground, -tank.depth / 2);
+    target.set(
+      Math.min(left + pane.width * .8, w - scale * 2.5), -(pane.top - box.top) + scale * .32, -tank.depth / 2,
+    );
+    // The floor ends before the reach of the lamp, whose edge would show.
+    floor.position.set(w / 2, ground, -h * .2);
+    floor.scale.set(w * 2, h * 1.4, 1);
+    under.position.set(left + pane.width / 2, ground + .5, -tank.depth / 2);
+    under.scale.set(pane.width * 1.75, tank.depth * 2.1, 1);
+    under.material.opacity = .5;
+    beside.position.set(home.x, home.y + 1, home.z);
+    beside.scale.set(scale * 2.2, scale * 2.2, 1);
+    beside.visible = !onTank;
+    key.target.position.set(w / 2, -h / 2, 0);
+    key.position.set(w / 2 - h * .55, -h / 2 + h * 1.5, h * 1.15);
+    const range = Math.max(w, h) * 1.25;
+    Object.assign(key.shadow.camera, { left: -range, right: range, top: range, bottom: -range, near: 1, far: h * 5 });
+    key.shadow.camera.updateProjectionMatrix();
+    landed = 0;
   }
 
-  let visible = true;
-  const wake = () => (visible && !document.hidden ? start() : stop());
-  const watch = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; wake(); });
-  const fit = new ResizeObserver(() => { resize(); if (still) frame(0); });
-  resize();
-  if (still) time = 10;
-  canvas.addEventListener("webglcontextlost", lost);
-  watch.observe(canvas);
-  fit.observe(canvas);
-  document.addEventListener("visibilitychange", wake);
-  if (!still) {
-    addEventListener("pointermove", point, { passive: true });
-    canvas.addEventListener("click", dip);
+  // Everything but the milk depends only on the time, so any moment can be drawn.
+  function pose(time: number) {
+    const up = ease(0, .95, time) * (1 - ease(end + .05, last - .15, time));
+    const tilt = ease(.25, start + .2, time) * (1 - ease(end - .1, end + .75, time));
+    const glug = Math.sin(time * 15) * .012 * clamp((time - start) * 3) * clamp((end - time) * 3);
+    carton.group.rotation.set(0, mix(rest + turn, .3, up), tilt * 1.74 + glug);
+    carton.group.position.set(0, 0, 0);
+    carton.spout(offset);
+    const aim = target.clone().sub(offset);
+    const lifted = Math.sin(clamp(up) * Math.PI) * scale * .35;
+    carton.group.position.lerpVectors(home, aim, up);
+    carton.group.position.y += lifted;
+    // It touches down and gives a little.
+    const landing = time - (last - .15);
+    const squash = landing > 0 ? Math.exp(-landing * 16) * Math.sin(landing * 42) * .02 : 0;
+    carton.group.scale.set(scale * (1 + squash / 2), scale * (1 - squash), scale * (1 + squash / 2));
+    carton.open(ease(.1, .8, time) * (1 - ease(end + .5, last - .3, time)));
+    const height = clamp((carton.group.position.y - home.y) / (scale * 1.2));
+    beside.material.opacity = .5 * (1 - height) ** 2;
   }
 
   return {
-    move(value) {
-      const changed = Math.round(value) !== Math.round(target);
-      target = value;
-      if (still && changed) frame(0);
+    place, scene, camera, layout, pose,
+    get size() { return size; },
+    turn(by: number) { turn += by; },
+    advance(time: number, dt: number) {
+      pose(time);
+      carton.spout(lip, direction);
+      const level = (x: number) => tank.group.position.y + tank.at(x - tank.group.position.x);
+      const x = stream.flow(lip, direction, Math.max(0, time - end), time - start, level, time);
+      if (x !== undefined) landed ||= time;
+      const progress = landed ? clamp((time - landed) / (end + .1 - landed)) : 0;
+      const pouring = x !== undefined && progress < 1;
+      const spot = (x ?? target.x) - tank.group.position.x;
+      const goal = tank.height * (progress * .82 + progress ** 2 * .18);
+      tank.step(dt, goal, spot, pouring ? scale * 60 : 0);
+      if (time > end) tank.settle(clamp(dt * 7), progress >= 1 ? tank.height : undefined);
+      if (pouring && progress < .93 && Math.random() < dt * 40) stream.splash(spot, tank.at(spot), -tank.depth / 2);
+      stream.fly(dt, place.pane.clientWidth / 2, tank.depth, tank.at);
+      tank.update();
     },
+    before() {
+      stream.clear();
+      pose(0);
+      tank.update();
+    },
+    after() {
+      stream.clear();
+      pose(last + 1);
+      tank.settle(1);
+      tank.update();
+    },
+    dispose() { dispose(scene, soft); },
+  };
+}
+
+function dispose(object: Object3D, soft?: Texture) {
+  object.traverse((part) => {
+    if (!(part instanceof Mesh)) return;
+    part.geometry.dispose();
+    for (const material of [part.material].flat()) {
+      if (material.map !== soft) material.map?.dispose();
+      material.dispose();
+    }
+  });
+}
+
+// One renderer serves every stage. It leaves a picture behind when it moves on.
+export async function createStudio(places: Place[], still: boolean, lost: () => void) {
+  await document.fonts.load('700 30px "Bricolage Grotesque Variable"').catch(() => {});
+  const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+  renderer.toneMapping = NeutralToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = VSMShadowMap;
+  const canvas = renderer.domElement;
+  canvas.setAttribute("aria-hidden", "true");
+  const fail = (event: Event) => { event.preventDefault(); lost(); };
+  canvas.addEventListener("webglcontextlost", fail);
+  const environment = surroundings(renderer), soft = blot();
+  const sets = places.map(place => createSet(place, environment, soft, renderer.capabilities.getMaxAnisotropy()));
+  const played = new Set<number>();
+  let sharpness = Math.min(2, devicePixelRatio);
+  let live = -1, frame = 0, done: (() => void) | undefined;
+  let swing = 0, gone = false;
+
+  function draw(i: number) {
+    const { scene, camera, size } = sets[i]!;
+    renderer.setPixelRatio(sharpness);
+    renderer.setSize(size.width, size.height, false);
+    renderer.render(scene, camera);
+  }
+  function leave(i: number) {
+    const { still: picture } = sets[i]!.place;
+    picture.width = canvas.width;
+    picture.height = canvas.height;
+    picture.getContext("2d")!.drawImage(canvas, 0, 0);
+    picture.hidden = false;
+  }
+  function enter(i: number) {
+    if (live === i) return;
+    if (live >= 0) {
+      draw(live);
+      leave(live);
+    }
+    live = i;
+    draw(i);
+    sets[i]!.place.host.append(canvas);
+    sets[i]!.place.still.hidden = true;
+  }
+  function finish() {
+    cancelAnimationFrame(frame);
+    if (live >= 0 && done) {
+      sets[live]!.after();
+      draw(live);
+      done();
+    }
+    done = undefined;
+  }
+  function prepare(i: number) {
+    const set = sets[i]!;
+    set.layout();
+    if (played.has(i)) set.after();
+    else set.before();
+    draw(i);
+    if (i !== live) leave(i);
+  }
+  function arrange() {
+    finish();
+    sets.forEach((_, i) => prepare(i));
+    if (live >= 0) draw(live);
+  }
+  // The first pictures can be slow. Let the page breathe between them.
+  for (const i of sets.keys()) {
+    prepare(i);
+    await new Promise(resolve => setTimeout(resolve));
+  }
+
+  // Without a graphics card the show would crawl. Skip to its last picture.
+  function play(i: number, filled: () => void) {
+    if (gone || played.has(i)) return;
+    finish();
+    played.add(i);
+    enter(i);
+    if (still) {
+      done = filled;
+      return finish();
+    }
+    let previous = performance.now(), time = 0, slow = 0, told = false;
+    done = () => { if (!told) filled(); told = true; };
+    const tick = (now: number) => {
+      const passed = (now - previous) / 1000;
+      previous = now;
+      if (passed > .045 && !document.hidden) slow += passed;
+      if (slow > .5 && sharpness > 1) { sharpness = 1; slow = 0; }
+      if (slow > 1) return finish();
+      const dt = Math.min(.034, passed);
+      time += dt;
+      sets[i]!.advance(time, dt);
+      draw(i);
+      if (time > full) done?.();
+      if (time > last + .5) {
+        sets[i]!.after();
+        draw(i);
+        done = undefined;
+        return;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  }
+
+  // The carton can be turned by hand to read its other sides.
+  function turn(i: number, by: number, throwing = 0) {
+    if (gone || done) return;
+    enter(i);
+    cancelAnimationFrame(frame);
+    const set = sets[i]!;
+    set.turn(by);
+    set.pose(played.has(i) ? last + 1 : 0);
+    draw(i);
+    swing = throwing;
+    let previous = performance.now();
+    const settle = (now: number) => {
+      const dt = Math.min(.05, (now - previous) / 1000);
+      previous = now;
+      swing *= Math.exp(-dt * 4);
+      set.turn(swing * dt);
+      set.pose(played.has(i) ? last + 1 : 0);
+      draw(i);
+      if (Math.abs(swing) > .02) frame = requestAnimationFrame(settle);
+    };
+    if (swing && !still) frame = requestAnimationFrame(settle);
+  }
+
+  return {
+    play, turn, arrange,
     dispose() {
-      stop();
-      watch.disconnect();
-      fit.disconnect();
-      document.removeEventListener("visibilitychange", wake);
-      removeEventListener("pointermove", point);
-      canvas.removeEventListener("click", dip);
-      canvas.removeEventListener("webglcontextlost", lost);
-      mirror.dispose();
+      gone = true;
+      cancelAnimationFrame(frame);
+      canvas.removeEventListener("webglcontextlost", fail);
+      canvas.remove();
+      for (const set of sets) set.dispose();
+      environment.dispose();
+      soft.dispose();
       renderer.dispose();
     },
   };
 }
+export type Studio = Awaited<ReturnType<typeof createStudio>>;

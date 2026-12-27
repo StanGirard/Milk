@@ -1,0 +1,8 @@
+app: stock
+name: Stock de l’atelier
+description: Ce qu’il reste, ce qui manque et qui a pris quoi.
+frontend: web
+design: DESIGN.md
+services:
+  database:
+    schema: milk/schema.yaml

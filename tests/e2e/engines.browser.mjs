@@ -47,9 +47,14 @@ test("signup, sign-in and writes work in " + engines.join(" and "), async t => {
       // The real server applies its content policy to the front page.
       await page.addInitScript(() => addEventListener("securitypolicyviolation", event => { (window.blocked ??= []).push(event.violatedDirective + " " + event.blockedURI); }));
       await page.goto("/");
-      await expect(page.getByRole("heading", { name: "Tout part du lait." })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "La brique de base de vos outils internes." })).toBeVisible();
       await expect(page.locator("[data-scene=ready], [data-scene=flat]")).toBeVisible({ timeout: 30000 });
-      expect(await page.evaluate(() => [window.blocked ?? [], document.fonts.check("1em 'Bagel Fat One'")])).toEqual([[], true]);
+      // Its apps run in the same sandbox and policy as published ones.
+      await page.locator("[data-demo=stock] .pane").evaluate(pane => pane.scrollIntoView({ block: "center" }));
+      await expect(page.locator("[data-demo=stock]")).toHaveAttribute("data-full", "true", { timeout: 30000 });
+      await page.frameLocator("[data-demo=stock] iframe").getByRole("button", { name: "Ranger une pièce : Patins de frein" }).click();
+      await expect(page.frameLocator("[data-demo=stock] iframe").getByText("Vous avez rangé 1 × patins de frein")).toBeVisible();
+      expect(await page.evaluate(() => [window.blocked ?? [], document.fonts.check("1em 'Bricolage Grotesque Variable'")])).toEqual([[], true]);
       await page.getByRole("link", { name: "Se connecter" }).first().click();
       await page.locator("[name=email]").fill(email);
       await page.locator("[name=password]").fill(password);

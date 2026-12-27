@@ -9,7 +9,7 @@ import { guide } from "./guide.js";
 import { init } from "./init.js";
 import { types } from "./project.js";
 import { destroy, transfer } from "./lifecycle.js";
-import { access, activate, checkout, create, deploy, link, listApps, status, whoami } from "./workflow.js";
+import { access, activate, checkout, create, deploy, link, listApps, status, templates, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
 const cli = new Command().name("milk").version("1.1.0").description("Author and publish private Milk apps")
@@ -44,7 +44,7 @@ cli.command("whoami").description("Show the signed-in user and the organization 
   .action(() => run(whoami()));
 cli.command("apps").description("List apps available to this token in the current organization")
   .action(() => run(listApps()));
-cli.command("create <template> <slug>").description("Publish a new private copy of pistes, signal or point-du-matin")
+cli.command("create <template> <slug>").description("Publish a new private copy of " + templates.join(", "))
   .action((template, slug) => run(create(template, slug)));
 cli.command("status").description("Compare this directory with the live app, list revision IDs and errors met in browsers")
   .action(() => run(status()));

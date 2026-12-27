@@ -7,7 +7,7 @@ import { build as vite } from "vite";
 const root = fileURLToPath(new URL("../", import.meta.url));
 
 // Fonts reach the portal through a stylesheet, which renders no script.
-export const contributes = (id, module) => module.renderedLength > 0 || id.includes("/node_modules/@fontsource/");
+export const contributes = (id, module) => module.renderedLength > 0 || /\/node_modules\/@fontsource(?:-variable)?\//.test(id);
 
 // Match the browser and CLI builds without writing to dist. Count only modules
 // that contribute output, not every file visited before tree shaking.

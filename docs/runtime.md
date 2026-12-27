@@ -61,6 +61,8 @@ Run from repository root after `npm run build`. Keep canonical host, CSRF,
 body limits and safe exception handling in main. Preserve the sandbox CSP
 on asset responses under `/_milk/` and credentialless CORS for opaque module loads.
 Exclude `/_milk/` paths from request logs and telemetry at every proxy.
+`/demo/:slug/:file` serves the three starters used by the front page under the
+same sandbox CSP, without a session.
 Never enable CORS on the API. The public control shell supports sign-in
 at deep links. Private metadata, frames and operations require membership.
 

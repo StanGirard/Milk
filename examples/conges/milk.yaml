@@ -1,0 +1,8 @@
+app: conges
+name: Congés
+description: Chacun pose ses jours, l’équipe voit le mois.
+frontend: web
+design: DESIGN.md
+services:
+  database:
+    schema: milk/schema.yaml

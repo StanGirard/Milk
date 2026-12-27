@@ -1,0 +1,13 @@
+tables:
+  items:
+    visibility: team
+    columns:
+      name: text
+      place: text
+      minimum: number
+  movements:
+    visibility: team
+    columns:
+      item: text
+      change: number
+      display_name: text

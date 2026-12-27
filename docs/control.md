@@ -45,14 +45,27 @@ when the session ends.
 When `/options` reports open signup, a visitor without a session sees
 `apps/control/src/home` at `/`. Private installations, failed Google returns
 and expired sessions show sign-in there instead. The page loads in its own
-chunk and three.js in another, after the text. `scene.ts` sets the camera
-stops, one per screen of the story, `sea.ts` runs the waves and `products.ts`
-builds the objects. Their labels are drawn from the `Cover` SVGs.
+chunk and three.js in another, after the text.
 
-The scene stops drawing when it leaves the screen or the tab is hidden. It
-lowers its resolution while that makes late frames faster and turns into still
-pictures on a machine without a graphics card. Reduced motion gets still pictures. Without WebGL, after a lost
-context or if the chunk fails to load, the covers illustrate the same text.
+Each of the three demonstrations is an app from `examples/`, unchanged, with the
+real SDK in an iframe sandboxed with `allow-scripts`. The server reads its files
+from `dist/starters` at `/demo/:slug/:file`. `demos.ts` answers the app's requests
+from rows kept in memory, so a visit writes nothing and a reload starts over.
+
+`stages.tsx` places the sentence, the carton and the window of each
+demonstration. `scene.ts` draws the one in view with a single renderer and moves
+its canvas from one to the next. `carton.ts` builds the brick with labels from
+`labels.ts`, `stream.ts` the pour and `tank.ts` the milk that fills the window.
+Their units are CSS pixels, which lets the milk level match the iframe that then
+fades in.
+
+The scene draws only while a carton is moving or milk is flowing. On a machine
+that cannot keep up it goes straight to the last picture. With reduced motion,
+without WebGL, after a lost context or if the chunk fails to load, the app shows
+beside the sentence at once.
+
+`portal.webp` is a capture of **Mes applications** with fictional people. Replace
+it when that screen changes.
 
 ## Stale tabs
 
@@ -102,7 +115,7 @@ API requests inside Chromium. It covers both keyboard navigation on desktop
 and a touch viewport, including sign-in, invitations, one-time values,
 permissions, session expiry, filtering, persistence, errors and retry.
 The organization spec adds navigation, two tabs, agent setup and repeated clicks.
-The home spec covers the front page with and without its scene.
+The home spec uses the three demonstrations, with and without the scene.
 Omit `CONTROL_SCREENSHOTS` to run without saving images. The fixtures exercise
 the client contract only. Test server authorization with the integrated
 service separately.

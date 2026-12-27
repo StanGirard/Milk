@@ -61,8 +61,8 @@ A user in another organization cannot read the private app. Shared users
 can open the app but cannot download its source.
 
 The engines scenario repeats signup, sign-in, app creation and opening in
-Firefox and WebKit. It also opens the front page and fails if the content
-policy blocks anything. These engines send `Origin: null` for requests that
+Firefox and WebKit. It also opens the front page, takes a part in the stock
+demonstration and fails if the content policy blocks anything. These engines send `Origin: null` for requests that
 Chromium sends with the page origin, and the server only accepts its own. Set
 `MILK_ENGINES=firefox` when WebKit is unavailable on the host.
 

@@ -42,7 +42,7 @@ Les sources sont indiquées par dépôt GitHub. Les versions exactes figurent da
 | React, React DOM, Scheduler | Meta et contributeurs · `facebook/react` | MIT | Portail, Scheduler transitif |
 | lucide-react | Lucide · `lucide-icons/lucide`, Cole Bemis · `feathericons/feather` | ISC, MIT pour les icônes dérivées de Feather | Portail, voir les deux notices de lucide-react |
 | three.js | Ricardo Cabello et contributeurs · `mrdoob/three.js` | MIT | Portail, page d’accueil |
-| Bagel Fat One, via Fontsource | The Bagel Fat Project Authors · `JAMO-TYPEFACE/BagelFat` | OFL-1.1 | Portail, police des titres de la page d’accueil |
+| Bricolage Grotesque, via Fontsource | The Bricolage Grotesque Project Authors · `ateliertriay/bricolage` | OFL-1.1 | Portail, police des titres de la page d’accueil |
 
 ## Infrastructure et outillage
 

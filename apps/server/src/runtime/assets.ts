@@ -14,7 +14,7 @@ const claims = z.object({
   exp: z.int(),
 });
 
-function policy(origin: string, root: string) {
+export function policy(origin: string, root: string) {
   return [
     "sandbox allow-scripts", "default-src 'none'", "base-uri 'none'",
     "form-action 'none'", "worker-src 'none'", "frame-ancestors " + origin,

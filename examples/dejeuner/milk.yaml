@@ -1,0 +1,8 @@
+app: dejeuner
+name: Déjeuner du jeudi
+description: L’équipe propose des adresses et vote avant midi.
+frontend: web
+design: DESIGN.md
+services:
+  database:
+    schema: milk/schema.yaml

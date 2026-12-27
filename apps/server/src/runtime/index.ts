@@ -6,6 +6,7 @@ import {
 } from "../../../../packages/core/src/index.js";
 import { checkPlayer, fail, selectRevision, type Scope } from "./access.js";
 import { registerAssets } from "./assets.js";
+import { registerDemos } from "./demos.js";
 import { organization } from "./organization.js";
 import { recordProblem, registerProblems } from "./problems.js";
 import { registerStatic } from "./static.js";
@@ -73,6 +74,7 @@ function rejection(request: PortRequest, code: string) {
 export function registerRuntime(app: Hono, deps: RuntimeDeps) {
   const origin = new URL(deps.publicOrigin).origin;
   const frameURL = registerAssets(app, deps.pool, origin, deps.secret);
+  registerDemos(app, origin);
   registerStatic(app);
   registerProblems(app, deps.pool, deps.requireActor);
   app.post(routes.frame.path, async c => {

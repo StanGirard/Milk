@@ -280,8 +280,8 @@ test("installed milk CLI against the HTTP contract", async t => {
     assert.match((await run(site, ["deploy", "--dry-run"], { error: "MISSING_FRONTEND" })).error.message, /npm run build/);
   });
 
-  await t.test("default selection roundtrips all three unmodified pilots", async () => {
-    for (const slug of ["pistes", "signal", "point-du-matin"]) {
+  await t.test("default selection roundtrips every unmodified pilot", async () => {
+    for (const slug of ["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin"]) {
       const original = resolve("examples", slug);
       const work = join(root, "work-" + slug);
       cpSync(original, work, { recursive: true });

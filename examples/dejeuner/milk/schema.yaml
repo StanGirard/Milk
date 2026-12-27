@@ -1,0 +1,12 @@
+tables:
+  places:
+    visibility: team
+    columns:
+      name: text
+      note: text
+  votes:
+    visibility: team
+    columns:
+      week: text
+      place: text
+      display_name: text
