@@ -48,6 +48,7 @@ Never return stored token hashes or encrypted credentials.
 |me|GET /me|{}|Me {user:Actor or null,isAdmin:boolean}|
 |login|POST /login|{email,password}|Me|
 |join|POST /join|{token,name,email,password}|Me|
+|changePassword|POST /password|{currentPassword,newPassword}|Ok|
 |logout|POST /logout|{}|Ok|
 |invite|POST /invites|{email?}|{token,expiresAt}|
 |members|GET /members|{}|{members:WorkspaceMember[]}|
@@ -83,6 +84,12 @@ active workspace members for sharing. Admins can also list disabled members. Nev
 Consume bootstrap only once under lock. Reject disabled users even with
 existing sessions/tokens. CliToken {id,name,createdAt,expiresAt}, mint
 and revoke only one's own tokens via session. Return plaintext only once.
+
+Password changes require an active browser session and matching Origin.
+Supply the current password and a different new password (8–128 characters).
+An incorrect current password returns 400 with code `invalid_current_password`.
+Success rotates the browser cookie and revokes all previous sessions and CLI
+tokens belonging to this user.
 
 AppSummary {slug,name,description,role,revisionId,version,updatedAt,ownerName,
 favorite:boolean}. InventoryItem omits role and favorite. AppDetail adds
