@@ -35,6 +35,11 @@ Pour un essai local, servir uniquement le dossier généré à la racine d’un 
 python3 -m http.server 8086 --bind 127.0.0.1 --directory dist/registry
 ```
 
+Pour tester `@milk/agent-chat` dans le lecteur sur ordinateur et mobile, lancer
+`npm run build` puis `node --import tsx --test tests/registry-roundtrip/chat.browser.mjs`
+depuis la racine avec PostgreSQL, PostgREST v18 et Chromium de Playwright installés.
+Le test utilise une instance locale temporaire et des réponses fictives.
+
 ## Découvrir et copier les blocs
 
 Dans la galerie Milk, ouvrir **Configurer le registre @milk**. La commande utilise l’origine de la page et le chemin `/r/{name}.json`. L’exécuter une fois dans le projet shadcn, puis copier la commande du bloc actif. Les boutons **Revue** et **Tableau** alternent entre `@milk/brief` et `@milk/triage`. Si le navigateur bloque le presse-papiers, copier manuellement le texte sélectionné.

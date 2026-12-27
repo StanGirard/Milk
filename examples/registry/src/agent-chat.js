@@ -31,16 +31,16 @@ export function agentChat({ label, messages = [], onSend }) {
 
   const status = element("p")
   status.setAttribute("role", "status")
-  const form = element("form")
+  const composer = element("div")
+  composer.className = "milk-chat-composer"
   const input = element("textarea")
   input.placeholder = "Écrire un message…"
   input.setAttribute("aria-label", "Message")
   const send = element("button", "Envoyer")
-  send.type = "submit"
-  form.append(input, send)
-  view.append(log, status, form)
-  form.onsubmit = async event => {
-    event.preventDefault()
+  send.type = "button"
+  composer.append(input, send)
+  view.append(log, status, composer)
+  send.onclick = async () => {
     if (input.readOnly) return
     const text = input.value.trim()
     if (!text) {

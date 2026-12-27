@@ -8,6 +8,8 @@ Ouvrez le dossier contenant `milk.yaml` avec votre outil habituel. Pour reprendr
 
 L’agent travaille sur les fichiers locaux. Milk conserve les sources sélectionnées à chaque publication. Un autre éditeur peut donc reprendre le travail avec son propre outil. Pour proposer une version, suivez le [parcours de révision](quickstart.md#reprendre-et-réviser).
 
+Le lecteur Milk bloque la soumission avant `onSubmit`. Utilisez des champs étiquetés et un bouton `type="button"` avec `onClick={save}` en React ou `button.addEventListener("click", save)` en JavaScript. Dans `save`, vérifiez `form.reportValidity()` avant d’enregistrer. Gérez les raccourcis dans l’application et testez le bouton avec Tab puis Entrée ou Espace.
+
 ## Option pour les agents compatibles
 
 Le [guide portable milk](../skills/milk/SKILL.md) tient dans un fichier. Si votre agent lit `.agents/skills/` dans le projet, vous pouvez le copier depuis la racine du dépôt Milk. Remplacez le chemin par celui d’un projet existant. La copie s’arrête si le dossier `milk` existe déjà.

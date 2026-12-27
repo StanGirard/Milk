@@ -9,6 +9,17 @@ Keep credentials out of the page.
 <script type="module" src="./app.js"></script>
 ```
 
+## Form controls
+
+The Milk player blocks form submission before `onSubmit` or `preventDefault()` can run.
+Use labelled fields and a native `<button type="button">Save</button>`.
+Bind `onClick={save}` in React or `button.addEventListener("click", save)` in JavaScript.
+For native validation, start `save` with `if (!form.reportValidity()) return`
+(or use `input.reportValidity()` for a standalone field).
+Tab to the button and press Enter or Space. For an Enter shortcut in a single-line
+field, prevent the default action on keydown and call the same handler in the app.
+Keep Enter in a textarea for new lines.
+
 ## Read and write rows
 
 ```js
