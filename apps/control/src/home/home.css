@@ -1,0 +1,191 @@
+.home {
+  --blue: #183fc3;
+  --navy: #101d56;
+  --cream: #fdfcf9;
+  --butter: #ffdf80;
+  --side: clamp(20px, 5.5vw, 88px);
+  color-scheme: light;
+  color: var(--navy);
+  background: var(--cream);
+  overflow-x: clip;
+}
+html:has(.home) { background: #183fc3; }
+.home p { color: inherit; }
+.home strong { color: inherit; }
+.home a:focus-visible { outline-color: currentColor; }
+.home h1, .home h2, .shout {
+  font-family: "Bagel Fat One", "Arial Black", Arial, sans-serif;
+  font-weight: 400;
+  letter-spacing: -.03em;
+  line-height: .92;
+}
+.pour {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 0 28px;
+  border-radius: 28px;
+  background: var(--blue);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 600;
+  transition: background-color .16s, transform .16s;
+}
+.pour .lucide { transition: transform .2s; }
+
+/* The page opens in front of the milk. The headline stands behind it. */
+.story { position: relative; isolation: isolate; background: var(--blue); }
+.story h1 {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: 41svh;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: .24em;
+  white-space: nowrap;
+  color: #fff;
+  font-size: min(12vw, 30svh);
+  animation: surface 1.1s cubic-bezier(.2, .9, .25, 1) both;
+}
+/* The words follow the curve of the horizon. */
+.story h1 span { display: flex; gap: .24em; }
+.story h1 b { font-weight: 400; }
+.story h1 b:nth-child(1) { transform: translateY(.11em) rotate(-4.6deg); }
+.story h1 b:nth-child(2) { transform: rotate(-.8deg); }
+.story h1 span + span b:nth-child(1) { transform: translateY(.02em) rotate(2.6deg); }
+.story h1 span + span b:nth-child(2) { transform: translateY(.12em) rotate(4.8deg); }
+@keyframes surface { from { transform: translateY(1.1em); } }
+.stage { position: absolute; inset: 0; }
+.pin { position: sticky; top: 0; height: 100svh; overflow: hidden; }
+.pin canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .5s; }
+[data-scene=ready] .pin canvas { opacity: 1; }
+/* Holds the place of the scene while it loads, or for good without WebGL. */
+.pin::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  width: 640vw;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  translate: -50%;
+  background: #f4f4f6;
+}
+[data-scene=ready] .pin::before { visibility: hidden; transition: visibility 0s .5s; }
+.story header {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  padding: 22px var(--side);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #fff;
+}
+.login { font-weight: 600; padding: 11px 20px; border-radius: 24px; background: var(--blue); margin-right: -20px; }
+.beat {
+  position: relative;
+  z-index: 1;
+  height: 100svh;
+  padding: 0 var(--side);
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+.beat > div { width: min(520px, 40vw); }
+.beat p { max-width: 420px; }
+.beat a { pointer-events: auto; }
+.beat .cover { display: none; }
+.beat h2 { font-size: clamp(44px, 6vw, 92px); color: var(--blue); }
+.beat p { font-size: 19px; line-height: 1.5; margin: 22px 0; }
+.beat .from { font-size: 14px; padding-top: 14px; border-top: 2px solid; }
+.intro { align-items: flex-end; padding-bottom: clamp(28px, 6svh, 64px); }
+.intro > div { width: min(400px, 34vw); }
+.intro p { font-size: 19px; margin-block: 0 24px; }
+.sky { align-items: flex-start; padding-top: 13svh; color: #fff; }
+.sky > div { width: min(560px, 44vw); }
+.sky h2 { color: inherit; }
+.sky .pour { background: #fff; color: var(--blue); }
+.story::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 24svh;
+  background: linear-gradient(#fdfcf900, var(--cream));
+  pointer-events: none;
+}
+/* Without WebGL, the covers themselves illustrate each screen. */
+[data-scene=flat] .pin { position: absolute; inset: 0 0 auto; }
+[data-scene=flat]::after { display: none; }
+[data-scene=flat] .beat:not(.intro, .sky) { background: var(--cream); }
+[data-scene=flat] .beat .cover { display: block; position: absolute; top: 50%; right: var(--side); width: 42vw; translate: 0 -50%; border-radius: 20px; }
+
+.ingredients {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+  gap: clamp(40px, 7vw, 110px);
+  align-items: start;
+  padding: 12svh var(--side) 16svh;
+}
+.ingredients p { font-size: clamp(25px, 2.9vw, 42px); line-height: 1.22; letter-spacing: -.025em; margin: 0; max-width: none; }
+.ingredients small { margin-top: 24px; color: inherit; }
+.ingredients table { width: 100%; border-collapse: collapse; border-block: 10px solid var(--blue); font-size: 17px; }
+.ingredients caption { font-weight: 700; text-align: left; padding-bottom: 12px; }
+.ingredients :is(th, td) { padding: 13px 0; border-top: 1px solid var(--navy); text-align: left; font-weight: 400; }
+.ingredients tr:first-child > * { border-top: 0; }
+.ingredients td { text-align: right; font-weight: 700; }
+
+.drip { position: absolute; inset: -1px 0 auto; width: 100%; height: clamp(90px, 10.4vw, 220px); fill: var(--cream); }
+.recipe, .homemade, .home footer { position: relative; padding: clamp(150px, 19vw, 330px) var(--side) 13svh; }
+.recipe { background: var(--butter); outline: none; }
+.recipe h2, .homemade h2 { font-size: clamp(56px, 9vw, 148px); color: var(--blue); }
+.recipe ol { list-style: none; margin: 7svh 0 0; padding: 0; counter-reset: step; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px clamp(40px, 7vw, 120px); }
+.recipe li { counter-increment: step; display: grid; grid-template-columns: 1.5em minmax(0, 1fr); align-content: start; }
+.recipe li::before { content: counter(step); grid-row: 1 / span 3; font: 400 64px/.8 "Bagel Fat One", "Arial Black", Arial, sans-serif; color: var(--blue); }
+.recipe li { grid-template-columns: 72px minmax(0, 1fr); }
+.recipe li > * { grid-column: 2; }
+.recipe h3 { font-size: 25px; letter-spacing: -.03em; font-weight: 700; }
+.recipe p { font-size: 18px; margin: 12px 0 0; max-width: 46ch; }
+.recipe :is(code, blockquote) { margin: 20px 0 0; padding: 16px 18px; border-radius: 14px; background: var(--navy); color: #fff; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.recipe blockquote { background: var(--cream); color: var(--navy); font-size: 19px; line-height: 1.4; border-radius: 18px 18px 18px 4px; }
+.homemade { background: var(--cream); }
+.homemade .drip { fill: var(--butter); }
+.homemade p { font-size: clamp(20px, 2vw, 28px); line-height: 1.4; max-width: 34ch; margin: 28px 0; letter-spacing: -.015em; }
+.links { display: flex; flex-wrap: wrap; gap: 12px 32px; }
+.links a { display: inline-flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 600; min-height: 44px; border-bottom: 2px solid; }
+.home footer { background: var(--blue); color: #fff; }
+.shout { font-size: 24.4vw; margin-left: -.03em; white-space: nowrap; margin-block: 0 5svh; max-width: none; }
+.home footer .pour { background: #fff; color: var(--blue); }
+.home footer nav { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-top: 12svh; font-size: 15px; }
+.home footer nav a { min-height: 44px; display: inline-flex; align-items: center; }
+
+@media (hover: hover) {
+  .pour:hover { background: var(--navy); }
+  .pour:hover .lucide { transform: translateX(4px); }
+  .home :is(footer, .sky) .pour:hover { background: var(--butter); color: var(--navy); }
+  .home :is(.login, footer nav a):hover { text-decoration: underline; text-underline-offset: 4px; }
+}
+@media (max-aspect-ratio: 1/1) {
+  .story h1 { flex-direction: column; align-items: center; gap: 0; justify-content: flex-end; font-size: min(22vw, 15svh); }
+  .beat, .intro { align-items: flex-end; padding-bottom: clamp(24px, 5svh, 56px); }
+  .beat > div, .intro > div { width: min(560px, 100%); }
+  .beat h2 { font-size: clamp(42px, 12.5vw, 88px); }
+  .beat p { font-size: 17px; margin-block: 14px; }
+  .intro p { margin-block: 0 18px; }
+  .sky { align-items: flex-start; }
+  [data-scene=flat] .beat .cover { inset: 12svh var(--side) auto; width: calc(100% - 2 * var(--side)); translate: none; }
+}
+@media (max-width: 800px) {
+  .ingredients, .recipe ol { grid-template-columns: minmax(0, 1fr); }
+  .recipe li { grid-template-columns: 52px minmax(0, 1fr); }
+  .recipe li::before { font-size: 48px; }
+}
+@media (max-width: 380px) {
+  .pour { padding: 0 20px; font-size: 17px; white-space: nowrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .story h1 { animation: none; }
+}

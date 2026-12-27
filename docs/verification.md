@@ -47,8 +47,9 @@ A user in another organization cannot read the private app. Shared users
 can open the app but cannot download its source.
 
 The engines scenario repeats signup, sign-in, app creation and opening in
-Firefox and WebKit. They send `Origin: null` for requests that Chromium sends
-with the page origin, and the server only accepts its own origin. Set
+Firefox and WebKit. It also opens the front page and fails if the content
+policy blocks anything. These engines send `Origin: null` for requests that
+Chromium sends with the page origin, and the server only accepts its own. Set
 `MILK_ENGINES=firefox` when WebKit is unavailable on the host.
 
 ## Additional checks
@@ -60,7 +61,7 @@ process. Google and HTTPS delivery use synthetic provider responses in
 the system utilities listed in [Operations](operations.md).
 
 ```sh
-node --import tsx --test apps/control/tests/account.browser.ts apps/control/tests/portal.browser.mjs tests/studio/*.browser.mjs tests/shelf/cover.browser.mjs tests/composition/status.browser.mjs tests/organization-ui/*.mjs
+node --import tsx --test apps/control/tests/account.browser.ts apps/control/tests/*.browser.mjs tests/studio/*.browser.mjs tests/shelf/cover.browser.mjs tests/composition/status.browser.mjs tests/organization-ui/*.mjs
 node --import tsx --test tests/dev/installed.mjs tests/distribution/notices.mjs tests/identity/smtp.mjs
 node scripts/check-registry-roundtrip.mjs
 node --import tsx --test tests/registry-roundtrip/chat.browser.mjs

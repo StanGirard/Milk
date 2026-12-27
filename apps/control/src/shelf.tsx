@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Command, Pin, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { request, useAction, useResource } from "./api.js";
 import { Cover } from "./art.js";
+import { navigate, useScrollRestoration } from "./navigation.js";
+import { useOrganization } from "./organizations.js";
 import { Starters } from "./starters.js";
 import type { AppSummary } from "../../../packages/core/src/index.js";
 import { CopyLine, Dialog, Failure, Loading } from "./ui.js";
@@ -9,48 +11,57 @@ import { CopyLine, Dialog, Failure, Loading } from "./ui.js";
 function Guide() {
   return (
     <div className="guide">
-      <p>
-        Dans un terminal avec Node.js 22 (dès 22.22) ou 24, installez Milk puis connectez-vous avec un{" "}
-        <a className="text-link" href="/tokens">
-          jeton CLI
-        </a>
-        .
-      </p>
-      <CopyLine
-        label="la commande d’installation"
-        value={`npm install -g ${location.origin}/downloads/milk-cli.tgz`}
-      />
-      <CopyLine label="la commande de connexion" value={`milk login ${location.origin}`} />
-      <p>
-        Depuis le dossier parent, créez votre projet avec un identifiant unique en minuscules.
-        Cette commande crée <code>DESIGN.md</code> et configure <code>@milk</code> pour le{" "}
-        <a className="text-link" href="/registry/">registre public</a>.
-      </p>
-      <CopyLine
-        label="la commande de création"
-        value={`milk init mon-app --design --registry ${location.origin}\ncd mon-app`}
-      />
-      <p>Dans ce dossier, vous pouvez confier la suite à votre agent local.</p>
-      <CopyLine
-        label="la consigne pour l’agent"
-        value="Lis DESIGN.md. Crée dans web/ un carnet de notes en français avec des données fictives hors ligne. Ajoute web/milk-cover.png (960 × 600). Vérifie avec milk deploy --dry-run --json sans publier."
-      />
-      <details>
-        <summary>Tester en local avec Docker Compose (facultatif)</summary>
-        <p>
-          Lancez <code>milk dev</code> et ouvrez l’URL affichée. Après chaque modification, relancez{" "}
-          <code>milk dev</code> pour synchroniser les fichiers, puis actualisez la page.{" "}
-          <code>milk stop</code> arrête les services et conserve vos données locales.
-        </p>
-      </details>
-      <p>
-        Vérifiez les fichiers, puis publiez depuis le dossier qui contient <code>milk.yaml</code>.
-        Vous seul y aurez accès au départ.
-      </p>
-      <CopyLine label="la commande de publication" value="milk deploy --json" />
-      <a href="/" className="text-link">
-        Actualiser mes applications
-      </a>
+      <ol className="steps">
+        <li>
+          <h3>Installer la CLI et se connecter</h3>
+          <p>
+            Dans un terminal avec Node.js 22 (dès 22.22) ou 24. La connexion demande un{" "}
+            <a className="text-link" href="/tokens">jeton CLI</a>.
+          </p>
+          <CopyLine
+            label="la commande d’installation"
+            value={`npm install -g ${location.origin}/downloads/milk-cli.tgz`}
+          />
+          <CopyLine label="la commande de connexion" value={`milk login ${location.origin}`} />
+        </li>
+        <li>
+          <h3>Créer le projet</h3>
+          <p>
+            Choisissez un identifiant unique en minuscules. Le projet reçoit un guide de style et le{" "}
+            <a className="text-link" href="/registry/">registre public</a> de composants.
+          </p>
+          <CopyLine
+            label="la commande de création"
+            value={`milk init mon-app --design --registry ${location.origin}\ncd mon-app`}
+          />
+        </li>
+        <li>
+          <h3>Confier la suite à l’agent</h3>
+          <p>Ouvrez votre agent dans ce dossier et adaptez cette consigne à votre idée.</p>
+          <CopyLine
+            label="la consigne pour l’agent"
+            value="Lis DESIGN.md. Crée dans web/ un carnet de notes en français avec des données fictives hors ligne. Ajoute web/milk-cover.png (960 × 600). Vérifie avec milk deploy --dry-run --json sans publier."
+          />
+          <details>
+            <summary>Tester en local avec Docker Compose (facultatif)</summary>
+            <p>
+              Lancez <code>milk dev</code> et ouvrez l’URL affichée. Après chaque modification, relancez{" "}
+              <code>milk dev</code> pour synchroniser les fichiers, puis actualisez la page.{" "}
+              <code>milk stop</code> arrête les services et conserve vos données locales.
+            </p>
+          </details>
+        </li>
+        <li>
+          <h3>Publier</h3>
+          <p>
+            Depuis le dossier qui contient <code>milk.yaml</code>. Vous seul y aurez accès au départ.
+          </p>
+          <CopyLine label="la commande de publication" value="milk deploy --json" />
+          <a href="/" className="text-link">
+            Actualiser mes applications
+          </a>
+        </li>
+      </ol>
     </div>
   );
 }
@@ -60,7 +71,7 @@ const publicationTime = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", ti
 
 function Poster({ app }: { app: AppSummary }) {
   const [broken, setBroken] = useState(false);
-  if (!app.hasCover || broken) return <Cover slug={app.slug.replace(/-[0-9a-f]{8}$/, "")} />;
+  if (!app.hasCover || broken) return <Cover slug={app.slug} />;
   return (
     <img
       className="cover"
@@ -123,12 +134,37 @@ function Card({ app, toggle }: { app: AppSummary; toggle: () => void }) {
   );
 }
 
+// Back from an app, this history entry still knows the search it was left with.
+interface Filters {
+  query: string;
+  pinned: boolean;
+}
+
+function savedFilters(): Filters {
+  const { query, pinned } = Object(history.state?.filters);
+  return { query: typeof query === "string" ? query : "", pinned: pinned === true };
+}
+
+function Placeholder() {
+  return (
+    <div className="panel loading">
+      <h1 className="heading">Mes applications</h1>
+      <p className="sr" role="status">Chargement…</p>
+      <div className="shelf" aria-hidden="true">
+        {[1, 2, 3, 4, 5, 6].map((key) => <div key={key} className="print blank" />)}
+      </div>
+    </div>
+  );
+}
+
 const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 export function Shelf() {
-  const { data, setData, error, retry } = useResource<{ apps: AppSummary[] }>("/apps");
-  const [query, setQuery] = useState("");
-  const [pinned, setPinned] = useState(false);
+  const { data, setData, error, retry } = useResource<{ apps: AppSummary[] }>("/apps", { keep: true });
+  const organization = useOrganization();
+  const [{ query, pinned }, setFilters] = useState(savedFilters);
+  const setQuery = (query: string) => setFilters((filters) => ({ ...filters, query }));
+  const setPinned = (pinned: boolean) => setFilters((filters) => ({ ...filters, pinned }));
   const [guide, setGuide] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const search = useRef<HTMLInputElement>(null);
@@ -145,23 +181,33 @@ export function Shelf() {
     return () => window.removeEventListener("keydown", shortcut);
   }, [guide]);
 
-  if (!data) return <Loading error={error} retry={retry} />;
+  useEffect(() => {
+    history.replaceState({ ...history.state, filters: { query, pinned } }, "");
+  }, [query, pinned]);
+  useScrollRestoration(!!data);
+
+  if (error) return <Loading error={error} retry={retry} />;
+  if (!data) return <Placeholder />;
   const { apps } = data;
   if (!apps.length)
     return (
       <div className="panel first-app">
         <h1>Votre première application</h1>
+        <p className="lead">
+          {organization?.isAdmin === false
+            ? "Les applications que vos collègues partagent avec vous apparaîtront ici. En attendant, vous pouvez créer la vôtre."
+            : "Votre agent la construit, Milk l’héberge et vous la partagez avec votre équipe. Partez d’un modèle pour voir le résultat tout de suite."}
+        </p>
         <Starters onBusy={setPublishing}><Guide /></Starters>
       </div>
     );
 
-  const results = apps.filter(
-    (app) =>
-      (!pinned || app.favorite) &&
-      normalize([app.name, app.slug, app.description, app.ownerName].join(" ")).includes(
-        normalize(query.trim()),
-      ),
-  );
+  const words = normalize(query).split(/\s+/).filter(Boolean);
+  const results = apps.filter((app) => {
+    if (pinned && !app.favorite) return false;
+    const text = normalize([app.name, app.slug, app.description, app.ownerName].join(" "));
+    return words.every((word) => text.includes(word));
+  });
   function updateFavorite(slug: string, favorite: boolean) {
     setData(
       (previous) =>
@@ -203,7 +249,7 @@ export function Shelf() {
             onKeyDown={(event) => {
               if (event.key === "Escape") setQuery("");
               if (event.key === "Enter" && !event.nativeEvent.isComposing && results.length === 1) {
-                location.assign("/apps/" + results[0].slug);
+                navigate("/apps/" + results[0].slug);
               }
             }}
           />
@@ -225,8 +271,8 @@ export function Shelf() {
           )}
         </div>
       </div>
-      <div className="sr" role="status">
-        {results.length} résultat{results.length === 1 ? "" : "s"}
+      <div className={query.trim() && results.length ? "matches" : "sr"} role="status">
+        {results.length} résultat{results.length > 1 ? "s" : ""}
       </div>
       <div className="shelf">
         {results.map((app) => (
@@ -244,8 +290,8 @@ export function Shelf() {
           <button
             className="button"
             onClick={() => {
-              setPinned(false);
-              setQuery("");
+              setFilters({ query: "", pinned: false });
+              search.current?.focus();
             }}
           >
             Tout afficher

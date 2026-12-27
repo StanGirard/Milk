@@ -1,25 +1,35 @@
-import { useEffect, useState } from "react";
+import "./policy.js";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ChevronDown, KeyRound, LayoutGrid, LogOut, Plug, Ticket, Users } from "lucide-react";
-import { OrganizationScope, OrganizationSwitcher, useLoginProvider, useOrganization } from "./organizations.js";
+import {
+  loadOptions, OrganizationScope, OrganizationSwitcher, useLoginProvider, useOptions, useOrganization,
+} from "./organizations.js";
 import { PasswordDialog } from "./account.js";
 import { Recovery } from "./recovery.js";
 import { Auth } from "./auth.js";
-import { resumeGoogle } from "./google.js";
+import { googleFailed, resumeGoogle } from "./google.js";
 import { appRoute } from "./routes.js";
-import { sessionEvents, request, useAction, useResource } from "./api.js";
-import { Brand, Dialog, Failure, Loading } from "./ui.js";
+import { leave, sessionEvents, request, useAction, useResource } from "./api.js";
+import { currentPath, navigate, usePath } from "./navigation.js";
+import { Boundary, Brand, Dialog, Failure, Loading } from "./ui.js";
 import { Shelf } from "./shelf.js";
 import { Members, Tokens } from "./workspace.js";
 import { Connections, Player, Studio } from "./features.js";
 import type { Actor, Me } from "./model.js";
 import "./style.css";
 
+const Home = lazy(async () => {
+  const home = await import("./home/index.js");
+  await home.lettering();
+  return home;
+});
+
 let resumedInvitation = resumeGoogle();
-const path = location.pathname.replace(/\/+$/, "") || "/";
-const authPage = path === "/login" || path === "/register";
+const entry = currentPath();
+const authPage = entry === "/login" || entry === "/register";
 function captureInvitation() {
-  if (path !== "/join") return undefined;
+  if (entry !== "/join") return undefined;
   const token = new URLSearchParams(location.hash.slice(1)).get("token");
   history.replaceState(null, "", "/join");
   const invitation = token ?? resumedInvitation ?? "";
@@ -31,11 +41,6 @@ function captureInvitation() {
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) location.reload();
 });
-
-function navigate(target: string) {
-  const url = new URL(target, location.origin);
-  if (url.origin === location.origin) location.assign(url);
-}
 
 function Account({ user, isAdmin }: { user: Actor; isAdmin: boolean }) {
   const google = useLoginProvider() === "google";
@@ -64,7 +69,7 @@ function Account({ user, isAdmin }: { user: Actor; isAdmin: boolean }) {
           email={user.email}
           close={(changed) => {
             setOpen(null);
-            if (changed && path === "/tokens") location.reload();
+            if (changed && currentPath() === "/tokens") location.reload();
           }}
         />
       )}
@@ -92,7 +97,7 @@ function Account({ user, isAdmin }: { user: Actor; isAdmin: boolean }) {
               onClick={() =>
                 run(async () => {
                   await request("/logout", "POST");
-                  location.replace("/login");
+                  return leave(() => location.replace("/login"));
                 }, "La déconnexion a échoué.")
               }
             >
@@ -107,7 +112,7 @@ function Account({ user, isAdmin }: { user: Actor; isAdmin: boolean }) {
   );
 }
 
-function Header({ user, isAdmin }: { user: Actor; isAdmin: boolean }) {
+function Header({ user, isAdmin, path }: { user: Actor; isAdmin: boolean; path: string }) {
   return (
     <header className="top">
       <div className="wrap">
@@ -131,16 +136,29 @@ function Header({ user, isAdmin }: { user: Actor; isAdmin: boolean }) {
           )}
         </nav>
         <OrganizationSwitcher />
-        <Account user={user} isAdmin={isAdmin} />
+        <Account key={path} user={user} isAdmin={isAdmin} />
       </div>
     </header>
   );
 }
 
+// Anyone may join an open installation, so its front page introduces Milk.
+// A private one keeps asking for a sign-in.
+function Welcome({ children }: { children: ReactNode }) {
+  const options = useOptions();
+  const wait = <Loading page error="" retry={() => {}} />;
+  if (options === undefined) return wait;
+  return options?.signup ? <Suspense fallback={wait}><Home /></Suspense> : children;
+}
+
 function Portal({ invitation }: { invitation?: string }) {
   const { data, setData, error, retry } = useResource<Me>("/me");
+  const [expired, setExpired] = useState(false);
   useEffect(() => {
-    const expire = () => setData({ user: null, isAdmin: false });
+    const expire = () => {
+      setExpired(true);
+      setData({ user: null, isAdmin: false });
+    };
     sessionEvents.addEventListener("expired", expire);
     return () => sessionEvents.removeEventListener("expired", expire);
   }, [setData]);
@@ -151,45 +169,59 @@ function Portal({ invitation }: { invitation?: string }) {
     return (
       <>
         <title>Milk</title>
-        <Loading error={error} retry={retry} />
+        <Loading page error={error} retry={retry} />
       </>
     );
   const { user, isAdmin } = data;
   if (!user || invitation !== undefined) {
     const auth = (
-      <>
-        <title>{invitation === undefined ? "Connexion · Milk" : "Invitation · Milk"}</title>
-        <Auth
-          invitation={invitation}
-          signedIn={user?.email}
-          onSuccess={(me) => {
-            if (me.user && authPage) location.replace("/");
-            else setData(me);
-          }}
-        />
-      </>
+      <Auth
+        invitation={invitation}
+        signedIn={user?.email}
+        expired={expired}
+        onSuccess={(me) => {
+          if (me.user && authPage) return leave(() => location.replace("/"));
+          setExpired(false);
+          setData(me);
+        }}
+      />
     );
-    return user ? <OrganizationScope>{auth}</OrganizationScope> : auth;
+    if (user) return <OrganizationScope>{auth}</OrganizationScope>;
+    return entry === "/" && !expired && !googleFailed ? <Welcome>{auth}</Welcome> : auth;
   }
   if (authPage) return null;
   const workspace = <Workspace user={user} isAdmin={isAdmin} />;
   return <OrganizationScope>{workspace}</OrganizationScope>;
 }
 
+// A tab left open can outlive its session or change account elsewhere.
+// Find out when it comes back, before the next action fails.
+function useSessionCheck(user: Actor) {
+  useEffect(() => {
+    let last = Date.now();
+    async function check() {
+      if (document.hidden || Date.now() - last < 5000 || appRoute(currentPath())?.panel === "player") return;
+      last = Date.now();
+      const me = await request<Me>("/me").catch(() => undefined);
+      if (me && !me.user) sessionEvents.dispatchEvent(new Event("expired"));
+      else if (me && me.user?.id !== user.id) location.reload();
+    }
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [user.id]);
+}
+
 function Workspace({ user, isAdmin: legacyAdmin }: { user: Actor; isAdmin: boolean }) {
+  const path = usePath();
   const isAdmin = useOrganization()?.isAdmin ?? legacyAdmin;
+  useSessionCheck(user);
   const props = { user, isAdmin, navigate, refresh: () => location.reload() };
   const route = appRoute(path);
   if (route?.panel === "player") {
-    return (
-      <>
-        <title>{route.slug + " · Milk"}</title>
-        <Player {...props} slug={route.slug} previewRevisionId={route.previewRevisionId} />
-      </>
-    );
+    return <Player {...props} slug={route.slug} previewRevisionId={route.previewRevisionId} />;
   }
   const page = () => {
-    if (route?.panel === "studio") return ["Studio", <Studio {...props} slug={route.slug} />] as const;
+    if (route?.panel === "studio") return ["Studio", <Studio key={route.slug} {...props} slug={route.slug} />] as const;
     switch (path) {
       case "/":
         return ["Mes applications", <Shelf />] as const;
@@ -218,23 +250,26 @@ function Workspace({ user, isAdmin: legacyAdmin }: { user: Actor; isAdmin: boole
       <a className="skip" href="#content">
         Aller au contenu
       </a>
-      <Header user={user} isAdmin={isAdmin} />
-      <main id="content">{view}</main>
+      <Header user={user} isAdmin={isAdmin} path={path} />
+      <main id="content" tabIndex={-1}>
+        <Boundary key={path}>{view}</Boundary>
+      </main>
     </>
   );
 }
 
+if (authPage || entry === "/join" || entry === "/") void loadOptions();
 const root = createRoot(document.getElementById("root")!);
 let visit = 0;
 function renderVisit() {
-  if (path === "/reset") {
+  if (entry === "/reset") {
     const token = new URLSearchParams(location.hash.slice(1)).get("token") ?? "";
     history.replaceState(null, "", "/reset");
     root.render(<Recovery key={visit++} token={token} />);
     return;
   }
-  root.render(<Portal key={visit++} invitation={captureInvitation()} />);
+  root.render(<Boundary key={visit++}><Portal invitation={captureInvitation()} /></Boundary>);
 }
 
-if (path === "/join" || path === "/reset") window.addEventListener("hashchange", renderVisit);
+if (entry === "/join" || entry === "/reset") window.addEventListener("hashchange", renderVisit);
 renderVisit();

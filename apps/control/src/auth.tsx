@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from "react";
-import { ArrowRight, Eye, EyeOff } from "lucide-react";
-import { request, useAction } from "./api.js";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowRight } from "lucide-react";
+import { leave, request, useAction } from "./api.js";
 import { Recovery } from "./recovery.js";
 import { Cover } from "./art.js";
-import { Brand, Failure } from "./ui.js";
+import { Brand, Failure, Loading, PasswordInput } from "./ui.js";
 import { MeSchema, type Me } from "../../../packages/core/src/index.js";
 import { googleFailed, googleSignIn } from "./google.js";
 import { selectOrganization, useOptions, useOrganization } from "./organizations.js";
@@ -11,19 +11,46 @@ import { selectOrganization, useOptions, useOrganization } from "./organizations
 interface AuthProps {
   invitation?: string;
   signedIn?: string;
-  onSuccess: (me: Me) => void;
+  expired?: boolean;
+  onSuccess: (me: Me) => void | Promise<void>;
 }
 
-export function Auth({ invitation, signedIn, onSuccess }: AuthProps) {
+const registering = () => /^\/register\/?$/.test(location.pathname);
+
+function GoogleMark() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 48 48" width="18" height="18">
+      <path fill="#ea4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.6l6.9-6.9C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.2l8 6.2C12.4 13.7 17.7 9.5 24 9.5z" />
+      <path fill="#4285f4" d="M47 24.5c0-1.6-.2-3.1-.4-4.5H24v9h12.9c-.6 3-2.3 5.5-4.8 7.2l7.7 6C44.4 38 47 31.8 47 24.5z" />
+      <path fill="#fbbc05" d="M10.5 28.6A14.5 14.5 0 0 1 9.8 24c0-1.6.3-3.1.8-4.6l-8-6.2A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.9-6.2z" />
+      <path fill="#34a853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.2 1.5-4.9 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-9.9l-8 6.2C6.5 42.6 14.6 48 24 48z" />
+    </svg>
+  );
+}
+
+export function Auth({ invitation, signedIn, expired, onSuccess }: AuthProps) {
   const joining = invitation !== undefined;
   const options = useOptions();
   const organization = useOrganization();
-  const [alternate, setAlternate] = useState(() => /^\/register\/?$/.test(location.pathname));
-  const register = !joining && alternate && options?.signup;
+  const [alternate, setAlternate] = useState(registering);
+  const register = !joining && alternate && !!options?.signup;
   const create = joining ? !alternate : register;
-  const [forgot, setForgot] = useState(false);
-  const [visible, setVisible] = useState(false);
+  const [forgot, setForgot] = useState<string>();
   const { pending, error, run, clearError } = useAction();
+  const form = useRef<HTMLFormElement>(null);
+  const ownPage = !joining && /^\/(login|register)\/?$/.test(location.pathname);
+  // Signup has its own address, so Back returns to sign-in.
+  useEffect(() => {
+    if (!ownPage) return;
+    const sync = () => setAlternate(registering());
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, [ownPage]);
+  function toggle() {
+    clearError();
+    setAlternate(!alternate);
+    if (ownPage) history.pushState(null, "", alternate ? "/login" : "/register");
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = Object.fromEntries(new FormData(event.currentTarget));
@@ -33,8 +60,8 @@ export function Auth({ invitation, signedIn, onSuccess }: AuthProps) {
         const body = joining && create ? { ...fields, token: invitation } : fields;
         const me = MeSchema.parse(await request(path, "POST", body));
         if (!me.user) throw new Error();
-        if (joining && create) location.replace("/");
-        else onSuccess(me);
+        if (joining && create) return leave(() => location.replace("/"));
+        await onSuccess(me);
       },
       register ? "Inscription impossible. Vérifiez vos informations ou connectez-vous à votre compte."
       : joining && create
@@ -43,16 +70,23 @@ export function Auth({ invitation, signedIn, onSuccess }: AuthProps) {
     );
   }
 
-  if (forgot) return <Recovery back={() => setForgot(false)} />;
+  const heading = joining ? "Rejoindre Milk" : register ? "Créer mon organisation" : "Se connecter";
+  // Wait for the available methods rather than move the form under the pointer.
+  if (options === undefined) return <Loading page error="" retry={() => {}} />;
+  if (forgot !== undefined) return <Recovery email={forgot} back={() => setForgot(undefined)} />;
   return (
     <main className="auth">
-      <Brand />
+      <title>{(joining ? "Invitation" : register ? heading : "Connexion") + " · Milk"}</title>
+      <Brand href={ownPage && options?.signup ? "/" : undefined} />
       <div className="fan" aria-hidden="true">
         <Cover slug="pistes" />
         <Cover slug="point-du-matin" />
         <Cover slug="signal" miniature />
       </div>
-      <h1>{joining ? "Rejoindre Milk" : register ? "Créer mon organisation" : "Se connecter"}</h1>
+      <h1>{heading}</h1>
+      {expired && !signedIn && !joining && !register && !error && (
+        <p role="alert" className="callout">Votre session a expiré. Reconnectez-vous pour reprendre où vous en étiez.</p>
+      )}
       {googleFailed && !signedIn && <Failure error="La connexion Google a échoué. Réessayez ou utilisez votre mot de passe." />}
       {invitation === "" ? (
         <p>
@@ -77,7 +111,7 @@ export function Auth({ invitation, signedIn, onSuccess }: AuthProps) {
             onClick={() =>
               run(async () => {
                 await request("/logout", "POST");
-                onSuccess({ user: null, isAdmin: false });
+                await onSuccess({ user: null, isAdmin: false });
               }, "La déconnexion a échoué.")
             }
           >
@@ -85,12 +119,12 @@ export function Auth({ invitation, signedIn, onSuccess }: AuthProps) {
           </button>
         </>
       ) : (
-        <form onSubmit={submit}>
+        <form ref={form} onSubmit={submit}>
           {options?.google && (
             <>
               <button type="button" className="button" disabled={pending}
                 onClick={() => run(() => googleSignIn(invitation), "Connexion Google indisponible. Réessayez.")}>
-                Continuer avec Google
+                <GoogleMark />Continuer avec Google
               </button>
               <small className="divider">ou par e-mail</small>
             </>
@@ -112,43 +146,33 @@ export function Auth({ invitation, signedIn, onSuccess }: AuthProps) {
           </label>
           <div className="password-field">
             <label htmlFor="password">Mot de passe</label>
-            <span className="password">
-              <input
-                id="password"
-                name="password"
-                type={visible ? "text" : "password"}
-                required
-                minLength={create ? 8 : undefined}
-                maxLength={create ? 128 : undefined}
-                autoComplete={create ? "new-password" : "current-password"}
-              />
-              <button
-                type="button"
-                className="icon-button"
-                onClick={() => setVisible(!visible)}
-                aria-label={visible ? "Masquer le mot de passe" : "Afficher le mot de passe"}
-              >
-                {visible ? <EyeOff /> : <Eye />}
-              </button>
-            </span>
+            <PasswordInput
+              key={create ? "new" : "current"}
+              id="password"
+              name="password"
+              required
+              minLength={create ? 8 : undefined}
+              maxLength={create ? 128 : undefined}
+              aria-describedby={create ? "password-help" : undefined}
+              autoComplete={create ? "new-password" : "current-password"}
+            />
           </div>
-          {create && <small>Choisissez un mot de passe de 8 à 128 caractères.</small>}
+          {create && <small id="password-help">Choisissez un mot de passe de 8 à 128 caractères.</small>}
           <button disabled={pending} className="button primary">
             {pending ? "Un instant…" : register ? "Créer mon organisation" : joining && create ? "Créer mon compte" : "Se connecter"} <ArrowRight />
           </button>
           {!create && options?.email && (
             <button type="button" className="text-link forgot" disabled={pending}
-              onClick={() => { clearError(); setForgot(true); }}>Mot de passe oublié ?</button>
+              onClick={() => {
+                clearError();
+                setForgot(String(new FormData(form.current!).get("email")));
+              }}>Mot de passe oublié ?</button>
           )}
         </form>
       )}
       <Failure error={error} />
       {!signedIn && invitation !== "" && (joining || options?.signup) && (
-        <button className="text-link auth-link" disabled={pending} onClick={() => {
-          clearError();
-          setVisible(false);
-          setAlternate(!alternate);
-        }}>
+        <button className="text-link auth-link" disabled={pending} onClick={toggle}>
           {create ? "J’ai déjà un compte Milk" : joining ? "Créer un compte avec cette invitation" : "Créer mon organisation"}
         </button>
       )}

@@ -113,6 +113,9 @@ function fixtures(origin) {
         return ok;
       case "GET /api/admin/apps":
         return { apps: [{ ...apps[2], name: "Archives", slug: "archives" }] };
+      case "GET /api/invites":
+        return { invites: state.invitation
+          ? [{ id: "i", email: guest.email, createdAt: now, expiresAt, sent: false }] : [] };
       case "POST /api/invites":
         if (body.email !== guest.email) return 400;
         state.invitation = randomUUID() + "+/=";
@@ -310,6 +313,16 @@ test("Control Center browser contract", async (t) => {
   await expect(button("Désactiver")).toBeVisible();
   await screenshot("members-mobile");
   await button("Inviter").tap();
+  await expect(field("Adresse e-mail")).toBeFocused();
+  await field("Adresse e-mail").fill(guest.email.toUpperCase());
+  await button("Créer le lien").click();
+  await expect(page.getByRole("alert")).toHaveText(guest.name + " fait déjà partie de l’équipe.");
+  expect(requests).not.toContain("POST /api/invites");
+  await page.keyboard.press("Escape");
+  state.members = state.members.slice(0, 1);
+  await page.reload();
+  await expect(page.getByText(actor.email)).toBeVisible();
+  await button("Inviter").tap();
   await field("Adresse e-mail").fill(guest.email);
   await button("Créer le lien").click();
   await button("Copier le lien d’invitation").click();
@@ -356,7 +369,7 @@ test("Control Center browser contract", async (t) => {
   await field("Adresse e-mail").fill(actor.email);
   await field("Mot de passe").fill(state.password);
   await button("Se connecter").click();
-  await expect(page).toHaveTitle("signal · Milk");
+  await expect(page).toHaveTitle("Signal · Milk");
   await expect(page).toHaveURL(/\/apps\/signal\/preview\/r-1$/);
   await expect(page.getByRole("banner")).toHaveCount(0);
   await expect(page.frameLocator("iframe").locator("body")).toHaveText("Aperçu Signal");

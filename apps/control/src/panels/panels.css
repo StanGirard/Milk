@@ -53,6 +53,7 @@
   vertical-align: middle;
   letter-spacing: normal;
 }
+.workbench .records .tag { min-width: 0; }
 .workbench .tag.live { background: #d9efdc; color: #245531; }
 .workbench .tag.pending { background: #faebbb; color: #6d4700; }
 .workbench .changes {
@@ -71,7 +72,7 @@
   background: var(--surface);
   padding: 10px;
   border-radius: 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--field);
 }
 .workbench select:first-child { flex: 1 1 240px; }
 .workbench > .stack { grid-template-columns: minmax(0, 1fr); }

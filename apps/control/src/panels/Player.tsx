@@ -16,6 +16,7 @@ function mount(
   slug: string,
   preview: string | undefined,
   userId: string,
+  named: (name: string) => void,
   status: (text: string) => void,
   fail: (error: PlayerError) => void,
 ) {
@@ -111,6 +112,7 @@ function mount(
 
     const label = preview === undefined ? "En ligne · v" + detail.version : "Connexions de test uniquement";
     frame.title = detail.name;
+    named(detail.name);
     frame.addEventListener(
       "load",
       () => {
@@ -206,6 +208,7 @@ function Recovery({ error, slug, previewRevisionId, refresh }: RecoveryProps) {
 
 export function Player({ slug, previewRevisionId, user, refresh }: PlayerProps) {
   const host = useRef<HTMLDivElement>(null);
+  const [name, setName] = useState(slug);
   const [status, setStatus] = useState("");
   const [error, setError] = useState<PlayerError>();
   const [open, setOpen] = useState(true);
@@ -213,11 +216,12 @@ export function Player({ slug, previewRevisionId, user, refresh }: PlayerProps) 
   useLayoutEffect(() => {
     setError(undefined);
     setStatus("Chargement…");
-    return mount(host.current!, slug, previewRevisionId, user.id, setStatus, setError);
+    return mount(host.current!, slug, previewRevisionId, user.id, setName, setStatus, setError);
   }, [slug, previewRevisionId, user.id, attempt]);
 
   return (
     <main className="milk-player">
+      <title>{name + " · Milk"}</title>
       <nav aria-label="Application">
         <a href="/">
           <ArrowLeft /> Milk
