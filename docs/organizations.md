@@ -69,8 +69,11 @@ of the app's organization qualify.
 Password login and legacy sessions with no selection use the oldest active
 membership. Switching affects only the current session. CLI tokens stay
 pinned to the issuing organization. Disabling a member revokes sessions
-and tokens for that organization. Password rotation is account-wide and
-keeps the current selection on the replacement cookie.
+and tokens for that organization. Their apps keep running for other members.
+Until the owner is reactivated, an administrator can
+[transfer or delete](publisher.md#ownership-and-deletion) each one.
+Password rotation is account-wide and keeps the current selection on the
+replacement cookie.
 
 Run `node --import tsx --test tests/auth/*.test.ts apps/server/src/base/postgres.test.ts`
 with native PostgreSQL available for upgrade and access tests.

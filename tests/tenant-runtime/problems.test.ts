@@ -62,4 +62,7 @@ test("app problems are grouped per revision and visible to editors only", { time
   const flooded = await problems();
   assert.equal(flooded.length, 20);
   assert.equal(flooded.find((item: { message: string }) => item.message === "Only in preview").count, 2);
+
+  await owner.request("apps/journal", "DELETE", { confirm: "journal" });
+  assert.equal((await pool.query("SELECT FROM milk.app_problems")).rowCount, 0);
 });

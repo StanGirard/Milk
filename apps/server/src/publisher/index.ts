@@ -9,6 +9,7 @@ import { fail } from "./errors.js";
 import {
   access, audit, catalog, checkout, detail, favorite, inventory, liveCover, type ConnectionStatusReader,
 } from "./catalog.js";
+import { control, remove, transfer } from "./lifecycle.js";
 import { activate, deploy } from "./releases.js";
 import { starter } from "./starters.js";
 
@@ -121,6 +122,29 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
     const slug = parameter(c, "slug");
     return c.json(await run(c, id, async (client, org) =>
       favorite(client, await access(client, id, org, slug), id, parsed.data.favorite)));
+  });
+  app.post(routes.transfer.path, async c => {
+    const { id } = await deps.requireActor(c);
+    const parsed = routes.transfer.input.safeParse(await body(c));
+    if (!parsed.success) fail(400, "INVALID_INPUT", "Expected a member ID");
+    const slug = parameter(c, "slug");
+    return c.json(await run(c, id, async (client, org) =>
+      transfer(client, await control(client, id, org, slug), id, parsed.data.userId)));
+  });
+  app.delete(routes.deleteApp.path, async c => {
+    const { id } = await deps.requireActor(c);
+    const parsed = routes.deleteApp.input.safeParse(await body(c));
+    const slug = parameter(c, "slug");
+    if (!parsed.success || parsed.data.confirm !== slug) {
+      fail(400, "CONFIRMATION_REQUIRED", "Repeat the app slug to delete it");
+    }
+    // Usually a single transaction. See dropStalePreviews for the exception.
+    let pending: string | undefined;
+    do {
+      pending = await run(c, id, async (client, org) =>
+        remove(client, await control(client, id, org, slug, pending), id));
+    } while (pending);
+    return c.json({ ok: true });
   });
   for (const action of ["starter", "deploy"] as const) {
     app.post(routes[action].path, async c => {

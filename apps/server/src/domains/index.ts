@@ -83,7 +83,11 @@ export function registerDomains(app: Hono, {
          challenge = EXCLUDED.challenge, created_at = now()
        WHERE d.verified_at IS NULL AND d.created_at < now() - interval '24 hours'`,
       [host, appId, challenge],
-    );
+    ).catch(error => {
+      // The app was deleted after its owner was checked.
+      if (error.code === "23503") fail(404);
+      throw error;
+    });
     if (!result.rowCount) {
       return c.json({ error: { code: "domain_conflict", message: "Adresse déjà réservée." } }, 409);
     }
