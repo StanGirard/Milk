@@ -4,7 +4,7 @@ import { z } from "zod";
 import { SlugSchema, type DeployResult } from "../../core/src/index.js";
 import { appUrl, defaultOrigin, originOf, request } from "./api.js";
 import { fail } from "./errors.js";
-import { directory, inspect, jsonFile, optional, protectState, save } from "./files.js";
+import { directory, inspect, jsonFile, localRoot, optional, protectState, save } from "./files.js";
 import { manifestFrom, snapshot, validateSource } from "./project.js";
 
 const stateFile = ".milk/link.json";
@@ -45,7 +45,7 @@ export function link(value: string) {
 export async function checkout(value: string, into?: string) {
   const { origin, slug } = appUrl(value);
   SlugSchema.parse(slug);
-  const target = into ?? slug;
+  const target = localRoot(into ?? slug);
   if (!target || (directory(dirname(target)) && inspect(target))) {
     fail("EXISTS", "Choose a new checkout directory.");
   }
@@ -64,7 +64,7 @@ export async function checkout(value: string, into?: string) {
     rmSync(target, { recursive: true, force: true });
     throw error;
   }
-  return { slug, version, revisionId, url: origin + "/apps/" + slug, directory: target };
+  return { slug, version, revisionId, url: origin + "/apps/" + slug, directory: into ?? slug };
 }
 
 function record(link: Link, result: DeployResult, preview: boolean, needsCheckout = false) {

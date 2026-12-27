@@ -249,6 +249,48 @@ test("installed milk CLI against the HTTP contract", async t => {
     }
   });
 
+  await t.test("allow symlink ancestors above configuration and checkout roots only", async () => {
+    const physical = join(root, "physical");
+    const alias = join(root, "alias");
+    mkdirSync(physical);
+    symlinkSync(physical, alias);
+    const vars = { XDG_CONFIG_HOME: join(alias, "config") };
+    const login = ["login", origin, "--token-stdin"];
+    await run(root, login, { input: token, vars });
+    const store = join(physical, "config/milk");
+    assert.equal(statSync(join(store, "current.json")).mode & 0o777, 0o600);
+    const target = join(alias, "nested/project");
+    const checkout = ["checkout", origin + "/apps/signal", "--into", target];
+    assert.equal((await run(root, checkout, { vars })).directory, target);
+    assert.ok(existsSync(join(physical, "nested/project/milk.yaml")));
+    await run(target, ["deploy", "--dry-run"], { vars });
+
+    const outside = join(root, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "unchanged"), "untouched");
+    const linkedTarget = join(alias, "destination");
+    symlinkSync(outside, linkedTarget);
+    await run(root, ["checkout", origin + "/apps/signal", "--into", linkedTarget], { vars, error: "UNSAFE_PATH" });
+    symlinkSync(outside, join(target, "src"));
+    await run(target, ["deploy", "--dry-run", "--source", "src/unchanged"], { vars, error: "UNSAFE_PATH" });
+    await run(target, ["checkout", origin + "/apps/signal", "--into", "src/subdir"], { vars, error: "UNSAFE_PATH" });
+    symlinkSync(join(outside, "unchanged"), join(target, ".milk/artifact.json"));
+    await run(target, ["deploy", "--dry-run", "--artifact", "--source", "web"], { vars, error: "UNSAFE_PATH" });
+
+    const alternate = join(alias, "alternate");
+    mkdirSync(alternate);
+    symlinkSync(outside, join(alternate, "milk"));
+    const unsafe = { XDG_CONFIG_HOME: alternate };
+    await run(root, login, { input: token, vars: unsafe, error: "UNSAFE_PATH" });
+    await run(root, ["checkout", origin + "/apps/signal", "--into", "blocked"], { vars: unsafe, error: "UNSAFE_PATH" });
+    const pointer = join(store, "current.json");
+    unlinkSync(pointer);
+    symlinkSync(join(outside, "unchanged"), pointer);
+    await run(root, login, { input: token, vars, error: "UNSAFE_PATH" });
+    assert.deepEqual(readdirSync(outside), ["unchanged"]);
+    assert.equal(read(join(outside, "unchanged")), "untouched");
+  });
+
   await t.test("Vite relative assets and compiled password form expressions", async () => {
     const app = join(root, "vite");
     mkdirSync(join(app, "src"), { recursive: true });

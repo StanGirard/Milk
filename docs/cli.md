@@ -127,6 +127,11 @@ cd review
 milk deploy --preview --json
 ```
 
+An absolute checkout path or XDG config home may have symlink ancestors.
+The checkout destination itself, the Milk configuration directory and paths
+inside either must be free of symlinks. Relative checkout paths retain
+project path checks.
+
 Without `--into`, checkout uses a new `./mon-app`. It refuses existing
 destinations. Checkout restores the live editable files and pins the origin,
 slug, version and revision in `.milk/link.json`. The original first deploy

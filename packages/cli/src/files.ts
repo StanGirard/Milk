@@ -1,9 +1,9 @@
 import {
   closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync,
-  readFileSync, renameSync, unlinkSync, writeFileSync,
+  readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { dirname, join, parse, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { MAX_FILE_BYTES } from "../../core/src/index.js";
 import { fail } from "./errors.js";
 
@@ -11,6 +11,22 @@ export function inspect(file: string) {
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (stat?.isSymbolicLink()) fail("UNSAFE_PATH", "Symbolic links are not supported.");
   return stat;
+}
+
+// Only for user-selected roots (the Milk config directory or a fresh
+// checkout). Resolve the existing part of their absolute parent once.
+// Keep the root itself, missing components and all descendants subject to
+// the regular no-link checks. Relative paths stay anchored at the project.
+export function localRoot(path: string) {
+  if (!isAbsolute(path)) return resolve(path);
+  const absolute = resolve(path);
+  let parent = dirname(absolute);
+  const suffix = [basename(absolute)];
+  while (parent !== dirname(parent) && !lstatSync(parent, { throwIfNoEntry: false })) {
+    suffix.unshift(basename(parent));
+    parent = dirname(parent);
+  }
+  return join(realpathSync(parent), ...suffix);
 }
 
 // Check every ancestor, including for paths supplied directly by a manifest.

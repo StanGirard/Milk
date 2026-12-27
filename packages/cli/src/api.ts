@@ -6,7 +6,7 @@ import { Writable } from "node:stream";
 import { z } from "zod";
 import { routes, type Input, type Output, type Files, MAX_DEPLOY_BYTES } from "../../core/src/index.js";
 import { fail, CliError } from "./errors.js";
-import { inspect, jsonFile, optional, save } from "./files.js";
+import { inspect, jsonFile, localRoot, optional, save } from "./files.js";
 
 export function originOf(value: string): string {
   const url = URL.parse(value);
@@ -25,13 +25,15 @@ export function appUrl(value: string) {
 
 const home = process.env.XDG_CONFIG_HOME;
 const config = join(home && isAbsolute(home) ? home : join(homedir(), ".config"), "milk");
-const current = join(config, "current.json");
-const credentials = (origin: string) => join(config, createHash("sha256").update(origin).digest("hex") + ".json");
+let resolvedConfig: string | undefined;
+const configFile = (name: string) => join(resolvedConfig ??= localRoot(config), name);
+const credentials = (origin: string) => configFile(createHash("sha256").update(origin).digest("hex") + ".json");
 
 export function defaultOrigin() {
   if (process.env.MILK_ORIGIN) return originOf(process.env.MILK_ORIGIN);
-  if (!optional(current)) fail("NO_ORIGIN", "Run milk login or set MILK_ORIGIN.");
-  return originOf(z.string().parse(jsonFile(current)));
+  const file = configFile("current.json");
+  if (!optional(file)) fail("NO_ORIGIN", "Run milk login or set MILK_ORIGIN.");
+  return originOf(z.string().parse(jsonFile(file)));
 }
 
 function tokenFor(origin: string) {
@@ -81,7 +83,7 @@ export async function login(value: string, piped: boolean) {
   const { user } = await request(origin, "me", {}, "", token);
   if (!user) fail("UNAUTHORIZED", "Token was not accepted.");
   save(credentials(origin), JSON.stringify({ origin, token }), true);
-  save(current, JSON.stringify(origin), true);
+  save(configFile("current.json"), JSON.stringify(origin), true);
   return { origin, authenticated: true };
 }
 
