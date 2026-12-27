@@ -20,8 +20,11 @@ services:
         condition: service_healthy
     environment:
       DEV_PORT: ${DEV_PORT:?}
-      DEV_DATABASE: ${DEV_DATABASE:?}
-      DEV_SECRET: ${DEV_SECRET:?}
+      DATABASE_URL: postgresql://milk:${DEV_DATABASE:?}@postgres:5432/milk
+      MILK_SECRET: ${DEV_SECRET:?}
+      MILK_BOOTSTRAP_TOKEN: ${DEV_BOOTSTRAP:?}
+      PUBLIC_ORIGIN: http://localhost:${DEV_PORT:?}
+      PORT: ${DEV_PORT:?}
       DEV_PASSWORD: ${DEV_PASSWORD:?}
     ports:
       - "127.0.0.1:${DEV_PORT}:${DEV_PORT}"

@@ -11,11 +11,28 @@ export async function bundleDev(cwd) {
     await mkdir(join(cwd, file, ".."), { recursive: true });
     await copyFile(file, join(cwd, file));
   }
+  const adapters = new Map([
+    ["./composition/app.js", "local"],
+    ["../data/index.js", "services"],
+    ["../connections/index.js", "services"],
+  ]);
   await build({
-    entryPoints: ["packages/dev/src/local.ts", "packages/dev/src/sync.ts"],
+    entryPoints: { local: "apps/server/src/main.ts", sync: "packages/dev/src/sync.ts" },
+    // Keep production middleware and startup intact. Substitute dependencies
+    // only at the composition boundary and fail closed if it changes.
+    plugins: [{ name: "local-services", setup(builder) {
+      builder.onResolve({ filter: /\.js$/ }, ({ path, importer }) => {
+        const target = adapters.get(path);
+        if (!target || importer !== resolve("apps/server/src",
+          target === "local" ? "main.ts" : "composition/app.ts")) return;
+        adapters.delete(path);
+        return { path: resolve("packages/dev/src/" + target + ".ts") };
+      });
+    } }],
     outdir: join(cwd, "dist"), outExtension: { ".js": ".mjs" },
     bundle: true, packages: "external", platform: "node", target: "node22", format: "esm",
   });
+  if (adapters.size) throw Error("Missing local service adapters");
   await cp("dist/web/assets", join(cwd, "dist/web/assets"), { recursive: true });
   const html = await readFile("dist/web/index.html", "utf8");
   await writeFile(join(cwd, "dist/web/index.html"), html.replace("<body>", `<body>
