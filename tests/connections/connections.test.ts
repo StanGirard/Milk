@@ -176,8 +176,16 @@ test("personal MCP connections with real workspace sessions", async t => {
 
   await t.test("current editor previews use only validated fixtures from their own revision", async () => {
     const before = state.requests;
-    const synthetic = { count: 0, tenders: [] };
-    const fixtures = { crispy: { [crispyName]: synthetic }, directory: { lookup: { total: 42 } } };
+    const tender = {
+      opportunityId: "demo-01", externalId: null, title: "Exemple fictif · Mobilier",
+      buyer: null, deadline: "2030-04-10T12:00:00Z", daysLeft: 3,
+    };
+    const synthetic = { count: 1, tenders: [tender] };
+    const fixtures = {
+      crispy: { [crispyName]: synthetic, write: synthetic },
+      directory: { lookup: { total: 42 } },
+      undeclared: { [crispyName]: synthetic },
+    };
     async function revision(id: string, data: object, version = 1) {
       const source = { "milk/fixtures.json": Buffer.from(JSON.stringify(data)).toString("base64") };
       await pool.query(`INSERT INTO milk.revisions(id,app_id,author_id,base_version,manifest,source,assets)
@@ -186,10 +194,21 @@ test("personal MCP connections with real workspace sessions", async t => {
     await revision("preview", fixtures);
     await revision("stale", fixtures, 0);
     await revision("missing", {});
-    await revision("invalid", { crispy: { [crispyName]: { count: "zero" } } });
+    await revision("invalid", { crispy: { [crispyName]: {
+      count: 1, tenders: [{ ...tender, daysLeft: "3" }],
+    } } });
+    await revision("nullable", { crispy: { [crispyName]: tenders } });
     await revision("large", { ...fixtures, other: "x".repeat(262144) });
     const ctx = { ...scope, environment: "preview" as const, revisionId: "preview" };
     assert.deepEqual(await runtime.call(ctx), synthetic);
+    assert.deepEqual(await runtime.call({ ...ctx, revisionId: "nullable" }), tenders);
+    for (const call of [
+      { ...scope.call, alias: "undeclared" },
+      { ...scope.call, tool: "write" },
+      { ...scope.call, input: { deadline_within_days: 8 } },
+    ]) {
+      await assert.rejects(runtime.call({ ...ctx, call }), { code: "PREVIEW_DENIED" });
+    }
     const viewer = { ...ctx, actorId: member.id };
     await assert.rejects(runtime.call(viewer), { code: "PREVIEW_DENIED" });
     await pool.query("UPDATE milk.app_members SET role='editor' WHERE user_id=$1", [member.id]);

@@ -76,8 +76,11 @@ Never display raw upstream errors.
 
 For `crispy@1`, call
 `milk.connections.crispy.crispy_find_tenders({deadline_within_days: 7})`.
-The accepted numeric range is 1 through 7. The SDK should use this result
-type and handle an empty array. Extra provider fields are omitted.
+The accepted numeric range is 1 through 7. The [SDK generator](sdk.md)
+currently infers `unknown` from a name-only allow list. For the SDK owner,
+`connections.tools("crispy@1")` provides the output schema for this result.
+All six tender fields are required, even when their values are null.
+Handle an empty array. Extra provider fields are omitted.
 
 ```ts
 type CrispyResult = {
@@ -99,12 +102,29 @@ Commit optional synthetic `milk/fixtures.json` in the editable source.
 Use UTF-8 JSON up to 256 KiB, keyed by alias then tool. For example,
 
 ```json
-{"crispy":{"crispy_find_tenders":{"count":0,"tenders":[]}}}
+{
+  "crispy": {
+    "crispy_find_tenders": {
+      "count": 1,
+      "tenders": [{
+        "opportunityId": "demo-01",
+        "externalId": null,
+        "title": "Exemple fictif · Mobilier",
+        "buyer": null,
+        "deadline": "2030-04-10T12:00:00Z",
+        "daysLeft": 3
+      }]
+    }
+  }
+}
 ```
 
-Label preview and local results as synthetic. Local development can read
-the same file without any upstream access. In hosted previews, only an
-active owner or editor can use the exact immutable, never-activated
+Keep this file in CLI source uploads and checkouts, outside the frontend
+assets. Local development should use the same alias and tool lookup without
+loading credentials. Label preview and local results **Données fictives**
+in the panel. Keep that label outside the tool result to preserve its shape.
+
+In hosted previews, only an active owner or editor can use the exact immutable, never-activated
 revision based on the current version. The server checks the manifest,
 approval, arguments and result contract. Missing or invalid fixtures fail
 with PREVIEW_DENIED. No binding lookup or MCP session occurs. Production
