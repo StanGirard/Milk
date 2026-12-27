@@ -1,0 +1,152 @@
+# Milk contract v1
+
+One workspace. Use relative ESM imports ending in `.js`. The browser-safe
+`packages/core/src/index.ts` exports the named DTOs below and a Zod
+`NameSchema` for each. `routes` maps operation to method, path, input
+(JSON body, or {}), output. `Input<'deploy'>` and `Output<'deploy'>` infer
+the wire types. Failures are ApiError {error:{code,message}}. Return 400
+for invalid input, 401 for missing identity, 403 for insufficient permission,
+404 for absent or hidden resources, 409 for version conflicts, 503 for
+unavailable services. Times are ISO UTC strings, IDs opaque strings,
+versions positive integers. Path parameters are separate from bodies.
+
+## Integration
+
+- `apps/server/src/base/index.ts` exports migrate(pool: Pool): Promise<void>,
+  MetadataStore (new MetadataStore(pool), .pool, .transaction(async client => ...),
+  .getRevision(slug, revisionId)), and type ProvisionDatabase.
+  Call migrate before serving. Run from repository root with
+  `apps/server/migrations/001_metadata.sql` present.
+- Integration entry `apps/server/src/main.ts` composes Hono. Suggested module
+  entrypoints under `apps/server/src/` are `auth/index.ts` (registerAuth),
+  `publisher/index.ts` (registerPublisher), `data/index.ts` (provisionDatabase),
+  `connections/index.ts` (registerConnections), `runtime/index.ts` (registerRuntime).
+  Only base and core are supplied here. Route handlers enforce authentication,
+  origin, membership, path safety, quotas and policy on every request.
+- Data exports provisionDatabase: ProvisionDatabase with signature
+  `(client: PoolClient, request: {appId:string, environment:'production'|'preview', revisionId:string, actorId:string, schema:DatabaseSchema, seed?:Seed}) => Promise<void>`.
+  Publisher holds the app lock and owns BEGIN/COMMIT. Data uses that client,
+  writes milk.environments, applies compatible changes and initial seed only,
+  and throws on unsafe changes. Preview is isolated from production. Match
+  preview revision to environments.revision_id before data access.
+- Server-only DemoConfig {enabled:boolean, fixturesDir?:string} defaults to
+  disabled. Only an explicit isolated demo process can opt into local synthetic
+  fixtures. Never select fixtures by request or fall back to them on failure.
+
+## HTTP
+
+All paths below start with /api. Empty bodies use {}. Ok is {ok:true}.
+Session cookies for portal, bearer CLI tokens scoped to their issuing user.
+Never return stored token hashes or encrypted credentials.
+
+|Operation|Method and path|Input|Success|
+|---|---|---|---|
+|me|GET /me|{}|Me {user:Actor or null,isAdmin:boolean}|
+|login|POST /login|{email,password}|Me|
+|join|POST /join|{token,name,email,password}|Me|
+|logout|POST /logout|{}|Ok|
+|invite|POST /invites|{email?}|{token,expiresAt}|
+|members|GET /members|{}|{members:WorkspaceMember[]}|
+|setMember|PATCH /members/:userId|{isAdmin?,disabled?}|Ok|
+|tokens|GET /tokens|{}|{tokens:CliToken[]}|
+|mintToken|POST /tokens|{name}|{token,id,expiresAt}|
+|revokeToken|DELETE /tokens/:tokenId|{}|Ok|
+|apps|GET /apps|{}|{apps:AppSummary[]}|
+|inventory|GET /admin/apps|{}|{apps:InventoryItem[]}|
+|detail|GET /apps/:slug|{}|AppDetail|
+|favorite|PUT /apps/:slug/favorite|{favorite:boolean}|Ok|
+|grant|PUT /apps/:slug/members/:userId|{role:'viewer' or 'editor'}|Ok|
+|remove|DELETE /apps/:slug/members/:userId|{}|Ok|
+|deploy|POST /deploy|DeployInput|DeployResult|
+|checkout|GET /apps/:slug/checkout|{}|Checkout|
+|promote|POST /revisions/:revisionId/promote|{version:number}|DeployResult|
+|rollback|POST /revisions/:revisionId/rollback|{version:number}|DeployResult|
+|catalog|GET /connectors|{}|{connectors:Connector[]}|
+|connections|GET /connections|{}|{connections:UserConnection[]}|
+|connect|PUT /connections/:connector|{credentials:Record<string,string>}|Ok|
+|disconnect|DELETE /connections/:connector|{}|Ok|
+|runtime|POST /apps/:slug/runtime|{revisionId,request:PortRequest}|PortResponse|
+
+Actor {id,name,email}. WorkspaceMember extends Actor with isAdmin,disabled
+(booleans). Admin manages workspace members and single-use invites, sees
+inventory without implicit app access. Never disable the last admin.
+Consume bootstrap only once under lock. Reject disabled users even with
+existing sessions/tokens. CliToken {id,name,createdAt,expiresAt}, mint
+and revoke only one's own tokens via session. Return plaintext only once.
+
+AppSummary {slug,name,description,role,revisionId,version,updatedAt,ownerName,
+favorite:boolean}. InventoryItem omits role and favorite. AppDetail adds
+members:AppMember[] (Actor + role), revisions:RevisionSummary[],
+connections:ConnectionStatus[], database:ServiceStatus. RevisionSummary
+{id,createdAt,authorName,baseVersion:number,preview:boolean,changes:string[]}.
+ServiceStatus = 'ready' | 'disabled' | 'disconnected' | 'error'.
+ConnectionStatus {alias,connector,allow:string[],status:ServiceStatus}.
+Connector {id,name,tools:string[]}. UserConnection {connector,updatedAt}.
+Resolve credentials for the current viewer only. Enforce alias, version,
+identity and tool allow list from the selected revision.
+
+Role = owner | editor | viewer. Members can run production, see app summary
+and favorite. Only editors and owners see source, change previews and
+revision details. Only owner changes access, promotes or rolls back. Owner
+is fixed. Filter detail for viewers. Stable /apps/:slug and
+/apps/:slug/preview/:revisionId require membership and appropriate role.
+
+DeployInput {manifest:Manifest,source:Files,assets:Files,preview?:boolean,
+version?:number}. Files = record of relative POSIX path to standard base64
+bytes, source rooted at project including milk.yaml, assets rooted at
+frontend including index.html. Verify manifest against source. Checkout
+{manifest,source,revisionId,version} returns exact live editable tree.
+DeployResult {slug,revisionId,version,url,preview:boolean,changes:string[]}.
+First deploy is private live version 1 (baseVersion 0). Subsequent deploys
+require preview:true and current version. Lock app and check version inside
+transaction. Preview leaves version unchanged. Promote only current-base
+preview. Rollback only to previous live history. Both append activation,
+advance version and move pointer atomically, never mutate revision files,
+restore stale grants or drop data. Check policy and schema compatibility.
+
+Manifest mirrors milk.yaml with app (lowercase hyphenated slug), frontend,
+optional name, description, design, services.database {schema,seed?}, and
+connections record of alias to {connector:'name@1',identity:'viewer',allow:string[]}.
+DatabaseSchema {tables:{[name]:{visibility:'personal'|'team',columns:
+{[name]:'text'|'number'|'boolean'|'json'}}}}. Generated id, user_id,
+created_at are reserved. Seed maps table names to arrays of JSON rows.
+
+## Storage
+
+Private schema milk. IDs text, timestamps timestamptz, JSON fields jsonb.
+PK first field unless noted. User IDs reference public."user". Better Auth
+uses default public."user", "session", "account", "verification" tables.
+Expose only explicitly provisioned app schemas to PostgREST, never public
+or milk. Use separate unprivileged data roles, never the metadata owner.
+
+- workspace_members(user_id,is_admin,disabled,created_at)
+- invites(id,token_hash unique,email,created_by,expires_at,used_at,created_at)
+- cli_tokens(id,user_id,name,token_hash unique,expires_at,revoked_at,created_at)
+- apps(id,slug unique,name,description,owner_id,revision_id,version,updated_at)
+- app_members(app_id,user_id,role) and favorites(app_id,user_id) composite PK.
+  Owner lives only in apps.owner_id. Other roles editor or viewer.
+- revisions(id,app_id,author_id,base_version,manifest,source,assets,changes,created_at)
+  unique (app_id,id). JSON manifest, source, assets, changes.
+- activations(app_id,version,revision_id,actor_id,created_at) PK (app_id,version).
+  Insert app, revision and activation together with deferred live FK.
+- environments(app_id,environment,revision_id,schema_name unique,role_name unique,
+  definition) PK (app_id,environment). JSON definition.
+- user_connections(user_id,connector,ciphertext,updated_at) PK (user_id,connector).
+  Ciphertext is a text envelope including encryption parameters.
+- audit(id,actor_id,app_id,action,details,created_at) JSON details, no secrets.
+
+## Runtime port
+
+SDK calls `window.parent.postMessage({type:'milk:ready',v:1},'*')`.
+Parent checks source against its iframe and sends {type:'milk:connect',v:1}
+with exactly one MessagePort. SDK checks parent and accepts once.
+PortRequest {id:string,op,args} is discriminated by op.
+
+- auth.user takes {} and returns Actor.
+- db.query takes DbQuery {table,action:'select'|'insert'|'update'|'delete',
+  columns?:string,values?:object or object[],filters?:Array<{column:string,value:unknown}>}
+  and returns rows.
+- connections.call takes ConnectionCall {alias,tool,input:object} and returns JSON.
+
+PortResponse is {id,ok:true,data} or {id,ok:false,error:{code,message}}.
+Parent supplies app and revision from its own context. No secrets on port.
