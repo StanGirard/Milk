@@ -1,10 +1,11 @@
 import { existsSync } from "node:fs";
 import { bundleDev } from "../dev/build.mjs";
-import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "esbuild";
 import { create } from "tar";
+import { esbuildNotices, notices } from "../../scripts/notices.mjs";
 
 // Rebundle the root build with its npm dependencies for offline installation.
 // Only generated files from this explicit list enter the package.
@@ -12,7 +13,8 @@ const cwd = await mkdtemp(join(tmpdir(), "milk-package-"));
 try {
   const dir = join(cwd, "package");
   await mkdir(dir);
-  await build({
+  const { metafile } = await build({
+    metafile: true,
     entryPoints: ["dist/cli.mjs"],
     outfile: join(dir, "cli.mjs"),
     bundle: true,
@@ -21,8 +23,12 @@ try {
     format: "esm",
     banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
   });
+  await appendFile(join(dir, "cli.mjs"), esbuildNotices(metafile, "cli"));
   await chmod(join(dir, "cli.mjs"), 0o755);
-  await copyFile("dist/sdk.js", join(dir, "sdk.js"));
+  // A standalone build can supply a bare SDK instead of the root build.
+  const sdk = await readFile("dist/sdk.js", "utf8");
+  const footer = notices();
+  await writeFile(join(dir, "sdk.js"), sdk.endsWith(footer) ? sdk : sdk + "\n" + footer);
   await writeFile(join(dir, "package.json"), JSON.stringify({
     name: "milk-cli",
     version: "1.0.0",
