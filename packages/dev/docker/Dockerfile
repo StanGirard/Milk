@@ -4,8 +4,8 @@ WORKDIR /milk
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 COPY --from=postgrest /bin/postgrest /usr/local/bin/postgrest
-COPY apps/server/migrations ./apps/server/migrations
-COPY dist ./dist
+COPY --chown=1000:1000 apps/server/migrations ./apps/server/migrations
+COPY --chown=1000:1000 dist ./dist
 ENV NODE_ENV=production
 USER 1000:1000
 CMD ["node", "dist/local.mjs"]
