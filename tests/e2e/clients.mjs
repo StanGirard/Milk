@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { expect } from "@playwright/test";
+import { random } from "../composition/installation.mjs";
+
+export const button = (scope, name) => scope.getByRole("button", { name, exact: true });
+export const link = (scope, name) => scope.getByRole("link", { name, exact: true });
+const field = (page, name) => page.getByLabel(name, { exact: true });
+
+export async function confirm(scope, page, name) {
+  await button(scope, name).click();
+  await button(page.getByRole("dialog"), name).click();
+}
+
+// Read the same one-time value a user sees, without touching the system clipboard.
+async function issued(page) {
+  const dialog = page.getByRole("dialog");
+  const value = await dialog.locator("code").innerText();
+  assert.ok(value.length > 20);
+  await button(dialog, "Terminé").click();
+  await expect(dialog).toHaveCount(0);
+  return value;
+}
+
+export async function joinWorkspace(site, browser, viewport, name, admin) {
+  const { origin, root, bootstrap, secrets } = site;
+  const email = name.toLowerCase() + "@example.org";
+  let invite = origin + "/join#token=" + bootstrap;
+  if (admin) {
+    await admin.goto("/members");
+    await button(admin, "Inviter").click();
+    await field(admin, "Adresse e-mail").fill(email);
+    await button(admin, "Créer le lien").click();
+    invite = await issued(admin);
+    assert.ok(invite.startsWith(origin + "/join#token="));
+  }
+  const password = random();
+  secrets.push(password, decodeURIComponent(new URL(invite).hash.slice(7)));
+  const page = await browser.newPage({
+    baseURL: origin, viewport, hasTouch: viewport.width === 390, isMobile: viewport.width === 390,
+  });
+  page.setDefaultTimeout(8000);
+  await page.goto(invite);
+  await field(page, "Nom complet").fill(name);
+  assert.ok(!new URL(page.url()).hash);
+  await field(page, "Adresse e-mail").fill(email);
+  await field(page, "Mot de passe").fill(password);
+  await button(page, "Créer mon compte").click();
+  await expect(page.getByRole("heading", { name: "Votre première application" })).toBeVisible();
+  if (admin) await expect(link(page, "Équipe")).toHaveCount(0);
+
+  await button(page, "Compte de " + name).click();
+  await link(page, "Jetons CLI").click();
+  await button(page, "Nouveau jeton").click();
+  await field(page, "Nom du jeton").fill("Portable");
+  await button(page, "Créer le jeton").click();
+  const token = await issued(page);
+  secrets.push(token);
+  await page.reload();
+  await expect(page.getByText("Portable")).toBeVisible();
+  assert.ok(!(await page.content()).includes(token));
+
+  const home = join(root, name);
+  mkdirSync(home);
+  function cli(cwd, args, failure) {
+    const result = spawnSync(process.execPath, [resolve("dist/cli.mjs"), ...args, "--json"], {
+      cwd, env: { PATH: process.env.PATH, HOME: home }, encoding: "utf8", timeout: 30000,
+      input: args[0] === "login" ? token + "\n" : undefined,
+    });
+    site.check(result.stdout + result.stderr);
+    assert.equal(result.status, failure ? 1 : 0, "milk " + args[0]);
+    const value = JSON.parse(result.stdout);
+    assert.equal(value.error?.code, failure);
+    return value;
+  }
+  cli(home, ["login", origin, "--token-stdin"]);
+  return { page, home, name, email, cli };
+}
+
+export async function grant(page, slug, member, role) {
+  await page.goto("/studio/" + slug);
+  await button(page, "Accès").click();
+  await field(page, "Membre").selectOption({ label: member.name + " · " + member.email });
+  await field(page, "Rôle").selectOption(role);
+  await confirm(page, page, "Appliquer");
+  await expect(page.getByText("Accès mis à jour.")).toBeVisible();
+  const row = page.getByRole("listitem").filter({ hasText: member.email });
+  await expect(row).toContainText(role === "editor" ? "Éditeur" : "Lecteur");
+}
