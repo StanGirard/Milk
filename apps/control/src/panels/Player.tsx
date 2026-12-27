@@ -1,0 +1,205 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
+import { PortRequestSchema, ReadySchema, type PortResponse } from "../../../../packages/core/src/index.js";
+import type { PlayerProps } from "../features.js";
+import { call, FailureResponse, message } from "./api.js";
+import "./player.css";
+
+function invalidatesPlayer(reason: unknown) {
+  return reason instanceof FailureResponse && [401, 403, 404, 409].includes(reason.status);
+}
+
+function mount(
+  host: HTMLElement,
+  slug: string,
+  preview: string | undefined,
+  userId: string,
+  status: (text: string) => void,
+  fail: (text: string) => void,
+) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const frame = document.createElement("iframe");
+  frame.sandbox.add("allow-scripts");
+  frame.referrerPolicy = "no-referrer";
+  let port: MessagePort | undefined;
+  let loaded = false;
+
+  function stop() {
+    if (signal.aborted) return;
+    controller.abort();
+    port?.postMessage({ type: "milk:disconnect", v: 1 });
+    port?.close();
+    frame.remove();
+  }
+  function end(reason: unknown) {
+    if (signal.aborted) return;
+    stop();
+    fail(message(reason));
+  }
+  async function checkSession() {
+    const { user } = await call("me", {}, {}, signal);
+    if (signal.aborted) return;
+    if (!user) throw new FailureResponse(401);
+    if (user.id !== userId) {
+      // Re-enter the shell with fresh permissions before loading another actor’s frame.
+      stop();
+      location.reload();
+    }
+  }
+
+  async function start() {
+    await checkSession();
+    if (signal.aborted) return;
+    const detail = await call("detail", { slug }, {}, signal);
+    if (signal.aborted) return;
+    const revisionId = preview ?? detail.revisionId;
+    if (
+      detail.slug !== slug ||
+      (preview !== undefined &&
+        (detail.role === "viewer" ||
+          !detail.revisions.some((r) => r.preview && r.baseVersion === detail.version && r.id === preview)))
+    )
+      throw new FailureResponse(403);
+    const headers = {
+      "X-Milk-Actor": userId,
+      "X-Milk-Version": String(detail.version),
+      "X-Milk-Environment": preview === undefined ? "production" : "preview",
+    };
+    const { url } = await call("frame", { slug }, { revisionId }, signal, headers);
+    if (signal.aborted) return;
+    const asset = new URL(url);
+    if (!asset.pathname.startsWith("/_milk/")) throw new Error();
+
+    async function forward(event: MessageEvent<unknown>) {
+      if (signal.aborted) return;
+      const result = PortRequestSchema.safeParse(event.data);
+      if (!result.success) return;
+      const request = result.data;
+      const { id } = request;
+      let response: PortResponse;
+      try {
+        await checkSession();
+        if (signal.aborted) return;
+        response = await call("runtime", { slug }, { revisionId, request }, signal, headers);
+        if (response.id !== id) throw new Error();
+      } catch (reason) {
+        if (signal.aborted) return;
+        const failure = reason instanceof FailureResponse ? reason : undefined;
+        response = {
+          id,
+          ok: false,
+          error: failure?.error ?? { code: "UNAVAILABLE", message: message(reason) },
+        };
+        if (invalidatesPlayer(reason)) {
+          port?.postMessage(response);
+          end(reason);
+          return;
+        }
+      }
+      if (!signal.aborted) port?.postMessage(response);
+    }
+
+    const label = preview === undefined ? "En ligne · v" + detail.version : "Connexions de test uniquement";
+    frame.title = detail.name;
+    frame.addEventListener(
+      "load",
+      () => {
+        if (loaded) return end(new FailureResponse(403));
+        loaded = true;
+        if (!port) status(label);
+      },
+      { signal },
+    );
+    window.addEventListener(
+      "message",
+      (event) => {
+        if (
+          port ||
+          !frame.isConnected ||
+          event.source !== frame.contentWindow ||
+          event.origin !== "null" ||
+          event.ports.length ||
+          !ReadySchema.safeParse(event.data).success
+        )
+          return;
+        const channel = new MessageChannel();
+        port = channel.port1;
+        port.onmessage = (event) => void forward(event).catch(end);
+        port.onmessageerror = end;
+        port.addEventListener("close", end, { signal });
+        frame.contentWindow!.postMessage({ type: "milk:connect", v: 1 }, "*", [channel.port2]);
+        status(preview === undefined ? label + " · Connecté" : label);
+      },
+      { signal },
+    );
+    frame.src = asset.href;
+    host.append(frame);
+  }
+
+  window.addEventListener("pagehide", stop, { signal });
+  function revalidate() {
+    if (document.hidden) return;
+    // A failed background check is inconclusive. Each SDK call still checks access.
+    void checkSession().catch((reason) => {
+      if (invalidatesPlayer(reason)) end(reason);
+    });
+  }
+  window.addEventListener("focus", revalidate, { signal });
+  document.addEventListener("visibilitychange", revalidate, { signal });
+  void start().catch(end);
+  return stop;
+}
+
+export function Player({ slug, previewRevisionId, user, refresh }: PlayerProps) {
+  const host = useRef<HTMLDivElement>(null);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  useLayoutEffect(() => {
+    setError("");
+    setStatus("Chargement…");
+    return mount(host.current!, slug, previewRevisionId, user.id, setStatus, setError);
+  }, [slug, previewRevisionId, user.id, attempt]);
+
+  return (
+    <main className="milk-player">
+      <nav aria-label="Application">
+        <a href="/">
+          <ArrowLeft /> Milk
+        </a>
+        {previewRevisionId !== undefined && (
+          <strong className="preview-label">Aperçu{!open && " · Connexions de test"}</strong>
+        )}
+        {(open || previewRevisionId !== undefined) && (
+          <span className="player-info">
+            {previewRevisionId !== undefined && <span>Données fictives</span>}
+            {open && <span role="status">{error ? "Hors ligne" : status}</span>}
+          </span>
+        )}
+        {open && (
+          <button aria-label="Recharger" onClick={() => setAttempt((n) => n + 1)}>
+            <RefreshCw />
+          </button>
+        )}
+        <button
+          aria-expanded={open}
+          aria-label={open ? "Réduire" : "Développer"}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? <ChevronUp /> : <ChevronDown />}
+        </button>
+      </nav>
+      {error && (
+        <div className="notice" role="alert">
+          <p>{error}</p>
+          <button className="button" onClick={refresh}>
+            Recharger la page
+          </button>
+        </div>
+      )}
+      <div ref={host} />
+    </main>
+  );
+}

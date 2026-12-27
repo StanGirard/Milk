@@ -33,11 +33,16 @@ Service diagnostics stay private. Studio returns `{rows}` or HTTP ApiError.
 
 1. Fetch detail in trusted control. Choose the live revision or the explicit
    preview ID. POST JSON `{revisionId}` to `/api/apps/:slug/frame`.
-   On this and every runtime POST send `X-Milk-Version` (detail.version)
-   and `X-Milk-Environment` (production or preview) as preconditions.
-   The v1 body alone selects by current revision ID. These optional
-   headers can only narrow access. They prevent a mounted preview switching
-   to production on promotion or a stale player resuming after rollback.
+   On this and every runtime POST send `X-Milk-Actor` (the signed-in user ID
+   captured at mount), `X-Milk-Version` (detail.version) and
+   `X-Milk-Environment` (production or preview) as preconditions.
+   The gateway authenticates each request and checks membership independently.
+   It compares the actor header with that authorized identity before issuing
+   a frame or dispatching an operation. A session switch between the parent’s
+   session check and POST therefore fails with HTTP 409 if the new member
+   otherwise has access. Other v1 consumers may omit these headers.
+   They can only narrow access and also prevent a preview switching to
+   production on promotion or a stale player resuming after rollback.
 2. Create a fresh iframe with sandbox **allow-scripts only**, no referrer,
    and the returned same-origin `url`. Install the listener before setting
    src. Accept one ReadySchema message from exactly iframe.contentWindow
