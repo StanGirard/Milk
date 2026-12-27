@@ -94,7 +94,8 @@ export function registerDomains(app: Hono, {
     if ((await owner(c)).appId !== appId) fail(404);
     // Never apply an in-flight DNS result to a replacement reservation.
     const result = await pool.query(
-      `UPDATE milk.app_domains SET verified_at = CASE WHEN $4 THEN now() ELSE NULL END
+      `UPDATE milk.app_domains SET verified_at = CASE WHEN $4 THEN now() ELSE NULL END,
+         created_at = CASE WHEN NOT $4 AND verified_at IS NOT NULL THEN now() ELSE created_at END
        WHERE host = $1 AND app_id = $2 AND challenge = $3`, [host, appId, challenge, verified],
     );
     if (!result.rowCount) fail(404);

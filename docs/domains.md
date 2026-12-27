@@ -43,7 +43,8 @@ knows the hostname can see the slug. Choose a non-sensitive slug.
 
 Keep both records in place. Milk checks both again on each alias visit,
 subject to DNS caching. A failed lookup denies that visit. A failed explicit
-verification clears the verified state. Only GET of the root without query
+verification clears the verified state and starts a 24-hour repair period.
+Further failed attempts do not extend that period. Only GET of the root without query
 parameters redirects. Other paths and unknown hosts return 421 except for
 the infrastructure health probe. Preserve the incoming Host, keep cookies
 host-only and disable caching of redirects at the proxy.
