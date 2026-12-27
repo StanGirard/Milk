@@ -45,17 +45,19 @@ function cluster(t: TestContext) {
 }
 
 const encode = (value: string) => Buffer.from(value).toString("base64");
+const seed = { notes: [{ title: "Preview fixture" }] };
 const publicOrigin = "https://milk.example.org";
 
 function project(name: string, schema?: string, connected = true) {
   const manifest: Manifest = { app: "notes", frontend: "web", name };
-  if (schema) manifest.services = { database: { schema: "schema.yaml" } };
+  if (schema) manifest.services = { database: { schema: "schema.yaml", seed: "seed.json" } };
   if (connected) manifest.connections = {
     search: { connector: "crispy@1", identity: "viewer", allow: ["crispy_find_tenders"] },
   };
   const assets = { "index.html": encode(name), "bundle.bin": "AP8=", "poster.svg": encode("<svg/>") };
   const source = {
     "milk.yaml": encode(JSON.stringify(manifest)), "schema.yaml": encode(schema ?? ""),
+    "seed.json": encode(JSON.stringify(seed)),
     "web/index.html": assets["index.html"], "web/poster.svg": assets["poster.svg"],
     "src/ui.tsx": encode("export default () => <p>Été</p>"), "ui.test.ts": encode("export {}"),
     "package-lock.json": encode('{ "lockfileVersion": 3 }\n'), "pnpm-lock.yaml": encode("lockfileVersion: '9.0'"),
@@ -104,8 +106,12 @@ test("publisher with Better Auth sessions and durable PostgreSQL state", async t
 
   // Exercise the injected client's writes and rollback, without implementing the data engine.
   let rejectProduction = false;
+  const provisions: Parameters<ProvisionDatabase>[1][] = [];
   const provisionDatabase: ProvisionDatabase = async (client, request) => {
     const { appId, environment, revisionId, schema } = request;
+    const revision = await client.query("select from milk.revisions where app_id=$1 and id=$2", [appId, revisionId]);
+    assert.equal(revision.rowCount, 1);
+    provisions.push(request);
     const key = environment === "preview" ? revisionId : appId;
     await client.query(`insert into milk.environments values ($1,$2,$3,$4,$4,$5)
       on conflict (app_id) where environment='production' do update set revision_id=excluded.revision_id,
@@ -187,7 +193,9 @@ test("publisher with Better Auth sessions and durable PostgreSQL state", async t
   await denied(editor, "audit", 403);
   await denied(editor, "promote", 403, { version: 1 }, a.revisionId);
   await denied(editor, "rollback", 403, { version: 1 }, first.revisionId);
+  const beforeInvalidRollback = provisions.length;
   await denied(owner, "rollback", 409, { version: 1 }, b.revisionId);
+  assert.equal(provisions.length, beforeInvalidRollback);
 
   rejectProduction = true;
   await denied(owner, "promote", 409, { version: 1 }, a.revisionId);
@@ -208,8 +216,14 @@ test("publisher with Better Auth sessions and durable PostgreSQL state", async t
   assert.ok((await ok(owner, "detail")).revisions.find(r => r.id === stale.revisionId)?.preview);
   await denied(owner, "deploy", 409, { ...original, preview: true, version: 2 });
 
+  const beforeDisable = provisions.length;
+  const production = () => pool.query("select * from milk.environments where environment='production'");
+  const installed = (await production()).rows;
+  assert.equal(installed[0].revision_id, winner.revisionId);
   const off = await ok(editor, "deploy", { ...disabled, preview: true, version: 2 });
   await ok(owner, "promote", { version: 2 }, off.revisionId);
+  assert.equal(provisions.length, beforeDisable);
+  assert.deepEqual((await production()).rows, installed);
   const offline = await ok(owner, "detail");
   assert.equal(offline.database, "disabled");
   assert.deepEqual(offline.tables, []);
@@ -220,6 +234,17 @@ test("publisher with Better Auth sessions and durable PostgreSQL state", async t
   await denied(owner, "rollback", 409, { version: 2 }, first.revisionId);
   const back = await ok(owner, "rollback", { version: 3 }, first.revisionId);
   assert.equal(back.version, 4);
+  const rollback = provisions.at(-1)!;
+  assert.equal(rollback.revisionId, first.revisionId);
+  assert.equal(rollback.environment, "production");
+  assert.deepEqual(rollback.schema, { tables: { notes: { visibility: "personal", columns: { title: "text" } } } });
+  const previews = provisions.filter(p => p.environment === "preview");
+  assert.deepEqual(previews.map(p => p.revisionId), [a.revisionId, b.revisionId]);
+  for (const preview of previews) assert.deepEqual(preview.seed, seed);
+  const live = provisions.filter(p => p.environment === "production");
+  assert.ok(live.some(p => p.revisionId === winner.revisionId));
+  assert.ok(live.some(p => p.revisionId === first.revisionId && p !== rollback));
+  for (const request of live) assert.equal(Object.hasOwn(request, "seed"), false);
   assert.equal((await ok(owner, "detail")).name, "First");
   assert.deepEqual((await ok(owner, "checkout")).source, original.source);
   const viewer = await ok(editor, "detail");

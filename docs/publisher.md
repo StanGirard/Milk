@@ -58,12 +58,14 @@ two ordered trees. Release operations always reuse stored bytes.
 
 ## Database integration
 
-Publisher owns the MetadataStore transaction and passes the locked client,
-app ID, revision ID, acting user ID, environment, parsed schema and optional
-seed to `provisionDatabase`. Preview uses an isolated environment. Initial
-deploy, promotion and rollback use production. The provisioner must preserve
-physical additions when selecting an older live definition, apply seeds only
-at initialization and throw on incompatibility. A failure aborts the transaction.
+Publisher inserts the immutable revision before calling `provisionDatabase`
+on the same locked transaction client. It passes the app ID, revision ID,
+acting user ID, environment and exact schema from that revision. Only isolated
+previews receive optional seed data. Initial production deploy, promotion and
+rollback omit the seed field entirely. Before rollback the publisher verifies
+the target appears in this app’s activation history. The provisioner must
+preserve physical additions when selecting an older live definition and
+throw on incompatibility. A failure aborts the transaction.
 Disabling the database leaves existing storage untouched. Runtime must enforce
 the selected manifest even when older environments remain. No transition
 writes grants, favorites or personal connections.

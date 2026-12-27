@@ -67,7 +67,9 @@ async function publish(ctx: Context, action: Action, appId: string, release: Dep
   if (db) {
     try {
       await ctx.provisionDatabase(client, {
-        appId, environment: preview ? "preview" : "production", actorId: actor, revisionId, ...db,
+        appId, environment: preview ? "preview" : "production", actorId: actor, revisionId,
+        schema: db.schema,
+        ...(preview && db.seed !== undefined ? { seed: db.seed } : {}),
       });
     } catch (error) {
       const status = error instanceof Error && "status" in error ? error.status : undefined;
