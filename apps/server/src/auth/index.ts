@@ -1,15 +1,24 @@
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError } from "better-auth/api";
 import type { Context, Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { PostgresDialect } from "kysely";
 import type { Pool, PoolClient } from "pg";
 import { MetadataStore } from "../base/index.js";
 import {
   routes, type Actor, type Input, type WorkspaceMember,
 } from "../../../../packages/core/src/index.js";
-import { activeMember, listMembers, lookupRole, setMember, share } from "./access.js";
-import { bearerSubject, digest, enroll, issue } from "./credentials.js";
+import { activeMember, listMembers, lookupRole, selectedOrganization, setMember, share, type Membership } from "./access.js";
+import { bearerHash, digest, enroll, issue, registration, type Enrollment } from "./credentials.js";
 import { attemptLimit, body, fail, param } from "./http.js";
+import { registerOrganizations } from "./organizations.js";
+
+declare module "hono" {
+  interface ContextVariableMap {
+    milkOrganizationId: string;
+    milkSessionId: string;
+  }
+}
 
 export interface AuthOptions {
   pool: Pool;
@@ -65,6 +74,7 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
 
   const limitPassword = attemptLimit();
   const limitLogin = attemptLimit();
+  const limitRegister = attemptLimit();
   const limitJoin = attemptLimit();
 
   function browser(c: Context) {
@@ -81,15 +91,24 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
   async function current(c: Context) {
     c.header("Cache-Control", "no-store");
     const auth = c.req.header("Authorization");
+    let member;
     if (auth !== undefined) {
       const origin = c.req.header("Origin");
       if (c.req.header("Cookie") !== undefined || (origin !== undefined && origin !== publicOrigin)) fail(403);
-      const id = await bearerSubject(pool, auth);
-      return await activeMember(pool, id) ?? fail(401);
+      member = await activeMember(pool, { tokenHash: bearerHash(auth) }) ?? fail(401);
+    } else {
+      browser(c);
+      const session = await readSession(c);
+      if (!session) return null;
+      const sessionId = session.session.id;
+      member = await activeMember(pool, { sessionId });
+      if (!member || member.id !== session.user.id) return null;
+      c.set("milkSessionId", sessionId);
     }
-    browser(c);
-    const session = await readSession(c);
-    return session ? activeMember(pool, session.user.id) : null;
+    const expected = c.req.header("X-Milk-Organization");
+    if (expected !== undefined && expected !== member.organizationId) fail(403);
+    c.set("milkOrganizationId", member.organizationId);
+    return member;
   }
 
   async function required(c: Context) {
@@ -106,28 +125,52 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
     return actor(member);
   }
 
-  async function signIn(c: Context, { email, password }: Input<"login">) {
-    const { headers, response } = await store.transaction(async client => {
-      // A login with the old password must finish before session rotation.
-      await client.query(`SELECT m.user_id FROM milk.workspace_members m JOIN public."user" u ON u.id = m.user_id
-        WHERE u.email = $1 FOR SHARE OF m`, [email.toLowerCase()]);
-      return transactionalApi(client).signInEmail({
-        body: { email: email.toLowerCase(), password },
+  async function pinSession(client: PoolClient, token: string | null, organization: string) {
+    const pinned = await client.query('UPDATE public."session" SET organization_id = $1 WHERE token = $2',
+      [organization, token]);
+    if (!pinned.rowCount) fail(503);
+  }
+
+  async function signIn(c: Context, input: Input<"login"> | Enrollment) {
+    const email = input.email.toLowerCase();
+    const { headers, member } = await store.transaction(async client => {
+      if ("name" in input) await enroll(client, bootstrapToken, input);
+      // Serialize login with password rotation and membership revocation.
+      const membership = await client.query<Membership>(`
+        SELECT u.id, u.name, u.email, m.is_admin AS "isAdmin", m.disabled, m.organization_id AS "organizationId"
+          FROM milk.workspace_members m JOIN public."user" u ON u.id = m.user_id
+         WHERE u.email = $1 AND NOT m.disabled ORDER BY m.created_at, m.organization_id
+         LIMIT 1 FOR SHARE OF m, u`, [email]);
+      const { headers, response } = await transactionalApi(client).signInEmail({
+        body: { email, password: input.password },
         headers: new Headers({ origin: publicOrigin }),
         returnHeaders: true,
       });
-    }).catch(error => fail(error instanceof APIError && error.statusCode < 500 ? 401 : 503));
-    const member = await activeMember(pool, response.user.id);
-    if (!member) {
-      await pool.query('DELETE FROM public."session" WHERE token = $1', [response.token]);
-      fail(401);
-    }
+      const member = membership.rows[0];
+      if (!member || response.user.id !== member.id) fail(401);
+      await pinSession(client, response.token, member.organizationId);
+      return { headers, member };
+    }).catch(error => {
+      if (error instanceof HTTPException) throw error;
+      fail(error instanceof APIError && error.statusCode < 500 ? 401 : 503);
+    });
     cookies(c, headers);
     c.header("Cache-Control", "no-store");
     return c.json({ user: actor(member), isAdmin: member.isAdmin });
   }
 
   function register(app: Hono) {
+    registerOrganizations(app, store, async c => {
+      browser(c);
+      return requireActor(c);
+    });
+    app.post("/api/register", async c => {
+      browser(c);
+      if (process.env.MILK_SIGNUP_ENABLED !== "true") fail(403);
+      const input = await body(c, registration);
+      limitRegister(input.email);
+      return signIn(c, input);
+    });
     app.get(routes.me.path, async c => {
       const member = await current(c);
       return c.json({ user: member ? actor(member) : null, isAdmin: member?.isAdmin ?? false });
@@ -142,7 +185,6 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
       browser(c);
       const input = await body(c, routes.join.input);
       limitJoin(input.email);
-      await enroll(pool, bootstrapToken, input);
       return signIn(c, input);
     });
     app.post(routes.changePassword.path, async c => {
@@ -151,14 +193,18 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
       const input = await body(c, routes.changePassword.input);
       limitPassword(user.id);
       const headers = await store.transaction(async client => {
-        const member = await client.query(`SELECT user_id FROM milk.workspace_members
-          WHERE user_id = $1 AND NOT disabled FOR UPDATE`, [user.id]);
+        const member = await client.query(`SELECT m.user_id FROM milk.workspace_members m
+          JOIN public."user" u ON u.id = m.user_id JOIN public."session" s ON s."userId" = u.id
+          WHERE m.user_id = $1 AND NOT m.disabled AND m.organization_id = $2
+            AND s.id = $3 AND ${selectedOrganization} = $2 FOR UPDATE OF u, m, s`,
+          [user.id, c.get("milkOrganizationId"), c.get("milkSessionId")]);
         if (!member.rows.length) return null;
         const result = await transactionalApi(client).changePassword({
           headers: c.req.raw.headers,
           body: { ...input, revokeOtherSessions: true },
           returnHeaders: true,
         });
+        await pinSession(client, result.response.token, c.get("milkOrganizationId"));
         await client.query(`UPDATE milk.cli_tokens SET revoked_at = now()
           WHERE user_id = $1 AND revoked_at IS NULL`, [user.id]);
         return result.headers;
@@ -187,9 +233,13 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
       const { email } = await body(c, routes.invite.input);
       const token = issue();
       const { rows } = await pool.query(`
-        INSERT INTO milk.invites(token_hash, email, created_by, expires_at)
-        VALUES ($1, $2, $3, now() + interval '24 hours') RETURNING expires_at AS "expiresAt"`,
-        [digest(token), email?.toLowerCase(), admin.id]);
+        INSERT INTO milk.invites(token_hash, email, created_by, organization_id, expires_at)
+        SELECT $1, $2, user_id, organization_id, now() + interval '24 hours'
+          FROM milk.workspace_members WHERE user_id = $3 AND organization_id = $4
+           AND is_admin AND NOT disabled FOR SHARE
+        RETURNING expires_at AS "expiresAt"`,
+        [digest(token), email?.toLowerCase(), admin.id, c.get("milkOrganizationId")]);
+      if (!rows.length) fail(403);
       return c.json({ token, expiresAt: rows[0].expiresAt });
     });
     app.get(routes.members.path, async c => {
@@ -197,7 +247,8 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
     });
     app.patch(routes.setMember.path, async c => {
       const admin = await requireAdmin(c);
-      await setMember(pool, admin.id, param(c, "userId"), await body(c, routes.setMember.input));
+      const input = await body(c, routes.setMember.input);
+      await setMember(pool, c.get("milkOrganizationId"), admin.id, param(c, "userId"), input);
       return c.json({ ok: true });
     });
 
@@ -206,22 +257,24 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
       const user = await requireActor(c);
       const { rows } = await pool.query(`
         SELECT id, name, created_at AS "createdAt", expires_at AS "expiresAt"
-          FROM milk.cli_tokens WHERE user_id = $1 AND revoked_at IS NULL
-           AND expires_at > now() ORDER BY created_at DESC`, [user.id]);
+          FROM milk.cli_tokens WHERE user_id = $1 AND organization_id = $2 AND revoked_at IS NULL
+           AND expires_at > now() ORDER BY created_at DESC`, [user.id, c.get("milkOrganizationId")]);
       return c.json({ tokens: rows });
     });
     app.post(routes.mintToken.path, async c => {
       browser(c);
       c.header("Cache-Control", "no-store");
-      const session = await readSession(c) ?? fail(401);
+      const user = await requireActor(c);
       const { name } = await body(c, routes.mintToken.input);
       const token = issue();
       const { rows } = await pool.query(`
-        INSERT INTO milk.cli_tokens(user_id, name, token_hash, expires_at)
-        SELECT m.user_id, $2, $3, now() + interval '30 days' FROM milk.workspace_members m
+        INSERT INTO milk.cli_tokens(user_id, name, token_hash, organization_id, expires_at)
+        SELECT m.user_id, $2, $3, m.organization_id, now() + interval '30 days' FROM milk.workspace_members m
           JOIN public."session" s ON s."userId" = m.user_id
-         WHERE m.user_id = $1 AND NOT m.disabled AND s.id = $4 AND s."expiresAt" > now() FOR SHARE
-        RETURNING id, expires_at AS "expiresAt"`, [session.user.id, name, digest(token), session.session.id]);
+         WHERE m.user_id = $1 AND NOT m.disabled AND s.id = $4 AND s."expiresAt" > now()
+           AND m.organization_id = $5 AND ${selectedOrganization} = $5 FOR SHARE OF m, s
+        RETURNING id, expires_at AS "expiresAt"`,
+        [user.id, name, digest(token), c.get("milkSessionId"), c.get("milkOrganizationId")]);
       if (!rows.length) fail(401);
       return c.json({ token, ...rows[0] });
     });
@@ -231,7 +284,8 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
       await body(c, routes.revokeToken.input);
       const result = await pool.query(`
         UPDATE milk.cli_tokens SET revoked_at = now()
-         WHERE user_id = $1 AND id = $2 AND revoked_at IS NULL`, [user.id, param(c, "tokenId")]);
+         WHERE user_id = $1 AND id = $2 AND organization_id = $3 AND revoked_at IS NULL`,
+        [user.id, param(c, "tokenId"), c.get("milkOrganizationId")]);
       if (!result.rowCount) fail(404);
       return c.json({ ok: true });
     });
@@ -239,18 +293,19 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
     app.put(routes.grant.path, async c => {
       const user = await requireActor(c);
       const { role } = await body(c, routes.grant.input);
-      await share(pool, user.id, param(c, "slug"), param(c, "userId"), role);
+      await share(pool, c.get("milkOrganizationId"), user.id, param(c, "slug"), param(c, "userId"), role);
       return c.json({ ok: true });
     });
     app.delete(routes.remove.path, async c => {
       const user = await requireActor(c);
       await body(c, routes.remove.input);
-      await share(pool, user.id, param(c, "slug"), param(c, "userId"), null);
+      await share(pool, c.get("milkOrganizationId"), user.id, param(c, "slug"), param(c, "userId"), null);
       return c.json({ ok: true });
     });
   }
 
-  const roleFor = (slug: string, userId: string) => lookupRole(pool, slug, userId);
+  const roleFor = (slug: string, userId: string, organization?: string) =>
+    lookupRole(pool, slug, userId, organization);
   return { register, requireActor, requireAdmin, roleFor };
 }
 

@@ -18,19 +18,19 @@ export function granted(manifest: unknown, slug: string, call: ConnectionCall) {
 // This path has no transport or vault. Read only the selected source entry,
 // never a live revision, an old preview or a credential-bearing relation.
 export async function preview(
-  pool: Pool, { appId, revisionId, actorId, call }: CallContext,
+  pool: Pool, { appId, revisionId, actorId, organizationId = "default", call }: CallContext,
   tools: (id: string) => Promise<ApprovedTool[]>,
 ) {
   const { rows } = await pool.query<{ manifest: unknown; slug: string; fixture: string | null }>(`
     SELECT a.slug,r.manifest,r.source->>'milk/fixtures.json' AS fixture
     FROM milk.apps a
     JOIN milk.revisions r ON r.app_id=a.id AND r.base_version=a.version
-    JOIN milk.workspace_members w ON w.user_id=$3 AND NOT w.disabled
+    JOIN milk.workspace_members w ON w.organization_id=a.organization_id AND w.user_id=$3 AND NOT w.disabled
     LEFT JOIN milk.app_members m ON m.app_id=a.id AND m.user_id=w.user_id
-    WHERE a.id=$1 AND r.id=$2 AND a.revision_id<>r.id
+    WHERE a.organization_id=$4 AND a.id=$1 AND r.id=$2 AND a.revision_id<>r.id
       AND (a.owner_id=w.user_id OR m.role='editor')
       AND NOT EXISTS (SELECT FROM milk.activations h WHERE h.app_id=a.id AND h.revision_id=r.id)
-    `, [appId, revisionId, actorId]);
+    `, [appId, revisionId, actorId, organizationId]);
   try {
     const { fixture, manifest, slug } = rows[0] ?? fail("PREVIEW_DENIED");
     if (!fixture || fixture.length > 349528) fail("PREVIEW_DENIED");

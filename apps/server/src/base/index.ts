@@ -1,3 +1,4 @@
+import { organizations } from "../../migrations/002_organizations.js";
 import { readFile } from "node:fs/promises";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
@@ -69,5 +70,8 @@ export async function migrate(pool: Pool): Promise<void> {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('milk.metadata'), 1)");
     await client.query("SET LOCAL search_path = pg_catalog");
     await client.query(sql);
+    await client.query("SELECT set_config('milk.organization_name', $1, true)",
+      [process.env.MILK_ORGANIZATION_NAME?.trim() || "Mon organisation"]);
+    await client.query(organizations);
   });
 }

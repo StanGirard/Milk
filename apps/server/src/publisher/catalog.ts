@@ -10,16 +10,16 @@ import { fail } from "./errors.js";
 const fields = `a.slug, a.name, a.description, a.version, a.revision_id as "revisionId",
   a.updated_at as "updatedAt", u.name as "ownerName"`;
 const summary = `select ${fields}, ${coverFields},
-  case when a.owner_id=$1 then 'owner' else g.role end as role,
+  case when a.owner_id=$1 then 'owner' else coalesce(g.role, 'viewer') end as role,
   exists(select from milk.favorites f where f.app_id=a.id and f.user_id=$1) as favorite
   from milk.apps a join public."user" u on u.id=a.owner_id
   join milk.revisions r on r.app_id=a.id and r.id=a.revision_id
   left join milk.app_members g on g.app_id=a.id and g.user_id=$1
-  where (a.owner_id=$1 or g.role is not null)`;
+  where a.organization_id=$2 and (a.owner_id=$1 or g.role is not null or a.organization_access)`;
 
-export async function inventory(client: PoolClient) {
+export async function inventory(client: PoolClient, organizationId: string) {
   const { rows } = await client.query<InventoryItem>(`select ${fields} from milk.apps a
-    join public."user" u on u.id=a.owner_id order by a.slug`);
+    join public."user" u on u.id=a.owner_id where a.organization_id=$1 order by a.slug`, [organizationId]);
   return { apps: rows };
 }
 
@@ -29,8 +29,8 @@ function summarize({ png, webp, ...app }: SummaryRow): AppSummary {
   return cover({ png, webp }) ? { ...app, hasCover: true } : app;
 }
 
-export async function catalog(client: PoolClient, actor: string) {
-  const { rows } = await client.query<SummaryRow>(summary + " order by favorite desc, a.slug", [actor]);
+export async function catalog(client: PoolClient, actor: string, organizationId: string) {
+  const { rows } = await client.query<SummaryRow>(summary + " order by favorite desc, a.slug", [actor, organizationId]);
   return { apps: rows.map(summarize) };
 }
 
@@ -42,19 +42,25 @@ export function authorize(role: Role, required: "owner" | "editor") {
   if (role !== "owner" && role !== required) fail(403, "FORBIDDEN", "Insufficient app permissions");
 }
 
-type App = { id: string; slug: string; owner_id: string; version: number; revision_id: string };
+type App = {
+  organization_id: string;
+  organization_access: boolean;
+  id: string; slug: string; owner_id: string; version: number; revision_id: string;
+};
 export type Access = App & { role: Role };
 
 // Lock both sources of authority through the last read/write, including concurrent downgrades.
-export async function access(client: PoolClient, actor: string, slug: string, write = false): Promise<Access> {
-  const { rows: [app] } = await client.query<App>(`select id, slug, owner_id, version, revision_id
-    from milk.apps where slug=$1 for ${write ? "update" : "share"}`, [slug]);
+export async function access(client: PoolClient, actor: string, organizationId: string,
+  slug: string, write = false): Promise<Access> {
+  const { rows: [app] } = await client.query<App>(`select id, slug, owner_id, version, revision_id,
+    organization_id, organization_access from milk.apps where slug=$1 and organization_id=$2
+    for ${write ? "update" : "share"}`, [slug, organizationId]);
   if (!app) hidden();
   if (app.owner_id === actor) return { ...app, role: "owner" };
   const { rows: [grant] } = await client.query<{ role: Role }>(
     "select role from milk.app_members where app_id=$1 and user_id=$2 for share", [app.id, actor]);
-  if (!grant) hidden();
-  return { ...app, role: grant.role };
+  if (!grant && !app.organization_access) hidden();
+  return { ...app, role: grant?.role ?? "viewer" };
 }
 
 export async function liveCover(client: PoolClient, app: Access, revision: string) {
@@ -90,23 +96,24 @@ export async function checkout(client: PoolClient, app: Access): Promise<Checkou
 }
 
 export type ConnectionStatusReader = (
-  actor: string, manifest: Manifest, client: PoolClient,
+  actor: string, manifest: Manifest, client: PoolClient, organizationId: string,
 ) => Promise<AppDetail["connections"]>;
 
 // Standalone publishers without a connection service only know about stored rows.
-async function storedConnections(actor: string, manifest: Manifest, client: PoolClient): Promise<AppDetail["connections"]> {
+const storedConnections: ConnectionStatusReader = async (actor, manifest, client, organizationId) => {
   const { rows } = await client.query<{ connector: string }>(
-    "select connector from milk.user_connections where user_id=$1", [actor]);
+    "select connector from milk.user_connections where user_id=$1 and organization_id=$2", [actor, organizationId]);
   const connected = new Set(rows.map(row => row.connector));
   return Object.entries(manifest.connections ?? {}).map(([alias, { connector, allow }]) => ({
     alias, connector, allow, status: connected.has(connector) ? "ready" : "disconnected",
   }));
-}
+};
 
 export async function detail(
   client: PoolClient, app: Access, actor: string, status: ConnectionStatusReader = storedConnections,
 ): Promise<AppDetail> {
-  const { rows: [info] } = await client.query<SummaryRow>(summary + " and a.id=$2", [actor, app.id]);
+  const { rows: [info] } = await client.query<SummaryRow>(summary + " and a.id=$3",
+    [actor, app.organization_id, app.id]);
   const { rows: [current] } = await client.query<{ manifest: Manifest; ready: boolean }>(
     `select r.manifest, exists(select from milk.environments e where e.app_id=r.app_id
       and e.environment='production' and e.revision_id=r.id) as ready
@@ -114,7 +121,7 @@ export async function detail(
   const result: AppDetail = {
     ...summarize(info), members: [], revisions: [], tables: [],
     database: current.manifest.services?.database ? (current.ready ? "ready" : "error") : "disabled",
-    connections: await status(actor, current.manifest, client),
+    connections: await status(actor, current.manifest, client, app.organization_id),
   };
   if (app.role === "viewer") return result;
   if (current.manifest.services?.database) {
@@ -123,9 +130,9 @@ export async function detail(
   if (app.role === "owner") {
     result.members = (await client.query<AppMember>(`select u.id, u.name, u.email,
       case when u.id=$2 then 'owner' else g.role end as role from public."user" u
-      join milk.workspace_members w on w.user_id=u.id and not w.disabled
+      join milk.workspace_members w on w.user_id=u.id and w.organization_id=$3 and not w.disabled
       left join milk.app_members g on g.user_id=u.id and g.app_id=$1
-      where u.id=$2 or g.role is not null order by u.name, u.id`, [app.id, app.owner_id])).rows;
+      where u.id=$2 or g.role is not null order by u.name, u.id`, [app.id, app.owner_id, app.organization_id])).rows;
   }
   result.revisions = (await client.query<RevisionSummary>(`select r.id, r.created_at as "createdAt",
     u.name as "authorName", r.base_version as "baseVersion", r.changes,

@@ -6,6 +6,7 @@ import {
 } from "../../../../packages/core/src/index.js";
 import { checkPlayer, fail, selectRevision, type Scope } from "./access.js";
 import { registerAssets } from "./assets.js";
+import { organization } from "./organization.js";
 import { registerStatic } from "./static.js";
 
 export type RuntimeDeps = {
@@ -68,7 +69,7 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
     const parsed = routes.frame.input.safeParse(await body(c, origin));
     if (!parsed.success) fail(400);
     const slug = c.req.param("slug");
-    const selected = await selectRevision(deps.pool, slug, actor.id, parsed.data.revisionId);
+    const selected = await selectRevision(deps.pool, slug, actor.id, organization(c), parsed.data.revisionId);
     checkPlayer(c, selected);
     return c.json({ url: await frameURL(slug, selected.scope, selected.version) });
   });
@@ -79,7 +80,7 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
     const parsed = routes.runtime.input.safeParse(await body(c, origin));
     if (!parsed.success) fail(400);
     const { request, revisionId } = parsed.data;
-    const selected = await selectRevision(deps.pool, c.req.param("slug"), actor.id, revisionId);
+    const selected = await selectRevision(deps.pool, c.req.param("slug"), actor.id, organization(c), revisionId);
     checkPlayer(c, selected);
     const { id } = request;
     try {
@@ -97,7 +98,7 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
     const actor = await deps.requireActor(c);
     const table = identifier.safeParse(c.req.param("table"));
     if (!table.success) fail(400);
-    const { role, scope, manifest } = await selectRevision(deps.pool, c.req.param("slug"), actor.id, null);
+    const { role, scope, manifest } = await selectRevision(deps.pool, c.req.param("slug"), actor.id, organization(c), null);
     if (role === "viewer" || !manifest.services?.database) fail(403);
     try {
       const rows = await deps.query({ ...scope, query: { action: "select", table: table.data } });

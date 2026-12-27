@@ -7,6 +7,7 @@ export { provisionDatabase } from "./provision.js";
 export { DataError } from "./validation.js";
 
 export interface DataRequest {
+  organizationId?: string;
   appId: string;
   environment: "production" | "preview";
   revisionId: string;
@@ -28,16 +29,19 @@ async function resolveScope(pool: Pool, request: DataRequest) {
     SELECT e.schema_name, e.role_name, e.definition,
       r.source ->> (r.manifest #>> '{services,database,schema}') AS file
     FROM milk.apps a
-    JOIN milk.workspace_members w ON w.user_id = $4 AND NOT w.disabled
+    JOIN milk.workspace_members w ON w.organization_id = a.organization_id AND w.user_id = $4 AND NOT w.disabled
     LEFT JOIN milk.app_members m ON m.app_id = a.id AND m.user_id = w.user_id
     JOIN milk.revisions r ON r.app_id = a.id AND r.id = $3
     JOIN milk.environments e ON e.app_id = a.id AND e.environment = $2
       AND e.schema_name ~ '^milk_data_[0-9a-f]{32}$'
       AND e.role_name = replace(e.schema_name, 'milk_data_', 'milk_role_')
-    WHERE a.id = $1 AND (
-      ($2 = 'production' AND a.revision_id = r.id AND (a.owner_id = w.user_id OR m.role IS NOT NULL))
-      OR ($2 = 'preview' AND e.revision_id = r.id AND (a.owner_id = w.user_id OR m.role = 'editor'))
-    )`, [appId, environment, revisionId, actorId]);
+    WHERE a.id = $1 AND a.organization_id = $5 AND e.revision_id = r.id AND (
+      ($2 = 'production' AND a.revision_id = r.id
+        AND (a.owner_id = w.user_id OR m.role IS NOT NULL OR a.organization_access))
+      OR ($2 = 'preview' AND r.base_version = a.version AND r.id <> a.revision_id
+        AND NOT EXISTS (SELECT FROM milk.activations h WHERE h.app_id = a.id AND h.revision_id = r.id)
+        AND (a.owner_id = w.user_id OR m.role = 'editor'))
+    )`, [appId, environment, revisionId, actorId, request.organizationId ?? "default"]);
   const scope = rows[0];
   if (!scope?.file) throw new DataError(404, "NO_DATABASE", "Database not available");
   const schema = revisionSchema(scope.file);

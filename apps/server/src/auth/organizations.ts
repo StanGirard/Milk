@@ -1,0 +1,92 @@
+import type { Context, Hono } from "hono";
+import type { Pool, PoolClient } from "pg";
+import { z } from "zod";
+import type { Actor } from "../../../../packages/core/src/index.js";
+import { MetadataStore } from "../base/index.js";
+import { selectedOrganization } from "./access.js";
+import { claimInvite, createOrganization, organizationName } from "./credentials.js";
+import { attemptLimit, body, fail, param } from "./http.js";
+
+const named = z.strictObject({ name: organizationName });
+const invitation = z.strictObject({ token: z.string().min(1).max(256) });
+
+async function list(db: Pool | PoolClient, user: string, current: string) {
+  const { rows } = await db.query(`
+    SELECT o.id, o.name, m.is_admin AS "isAdmin"
+      FROM milk.workspace_members m JOIN milk.organizations o ON o.id = m.organization_id
+     WHERE m.user_id = $1 AND NOT m.disabled ORDER BY m.created_at, o.id`, [user]);
+  if (!rows.some(row => row.id === current)) fail(401);
+  return { current, organizations: rows };
+}
+
+export function registerOrganizations(app: Hono, store: MetadataStore, sessionActor: (c: Context) => Promise<Actor>) {
+  const limitAccept = attemptLimit();
+
+  async function select(c: Context, user: Actor, destination: (db: PoolClient) => Promise<string>) {
+    return store.transaction(async db => {
+      const id = await destination(db);
+      const member = await db.query(`
+        SELECT 1 FROM milk.workspace_members WHERE organization_id = $1 AND user_id = $2
+          AND NOT disabled FOR SHARE`, [id, user.id]);
+      if (!member.rowCount) fail(404);
+      // Compare the original selection so two tabs cannot overwrite each
+      // other's switch or consume an invitation for a stale session.
+      const changed = await db.query(`
+        UPDATE public."session" s SET organization_id = $1
+         WHERE s.id = $2 AND s."userId" = $3 AND s."expiresAt" > now() AND ${selectedOrganization} = $4`,
+        [id, c.get("milkSessionId"), user.id, c.get("milkOrganizationId")]);
+      if (!changed.rowCount) fail(403);
+      return list(db, user.id, id);
+    });
+  }
+
+  app.get("/api/organizations", async c => {
+    const user = await sessionActor(c);
+    return c.json(await list(store.pool, user.id, c.get("milkOrganizationId")));
+  });
+
+  app.post("/api/organizations", async c => {
+    const user = await sessionActor(c);
+    const { name } = await body(c, named);
+    return c.json(await select(c, user, async db => {
+      const id = await createOrganization(db, name);
+      await db.query(`INSERT INTO milk.workspace_members(organization_id, user_id, is_admin)
+        VALUES ($1, $2, true)`, [id, user.id]);
+      return id;
+    }));
+  });
+
+  app.patch("/api/organizations/:id", async c => {
+    const user = await sessionActor(c);
+    const id = param(c, "id");
+    if (id !== c.get("milkOrganizationId")) fail(404);
+    const { name } = await body(c, named);
+    const updated = await store.pool.query(`
+      UPDATE milk.organizations o SET name = $1 FROM milk.workspace_members m
+       WHERE o.id = $2 AND m.organization_id = o.id AND m.user_id = $3 AND m.is_admin AND NOT m.disabled`,
+      [name, id, user.id]);
+    if (!updated.rowCount) fail(403);
+    return c.json(await list(store.pool, user.id, id));
+  });
+
+  app.post("/api/organizations/:id/switch", async c => {
+    const user = await sessionActor(c);
+    await body(c, z.strictObject({}));
+    return c.json(await select(c, user, async () => param(c, "id")));
+  });
+
+  app.post("/api/invites/accept", async c => {
+    const user = await sessionActor(c);
+    limitAccept(user.id);
+    const { token } = await body(c, invitation);
+    return c.json(await select(c, user, async db => {
+      // The session is valid even when the invitation is not.
+      const id = await claimInvite(db, token, user.email) ?? fail(403);
+      const added = await db.query(`
+        INSERT INTO milk.workspace_members(organization_id, user_id) VALUES ($1, $2)
+        ON CONFLICT DO NOTHING`, [id, user.id]);
+      if (!added.rowCount) fail(403);
+      return id;
+    }));
+  });
+}
