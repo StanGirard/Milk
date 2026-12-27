@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { parse } from "yaml";
+import { CST, parse } from "yaml";
 import {
   DatabaseSchemaSchema, DeployInputSchema, ManifestSchema, SeedSchema,
   type DeployInput, type Files, type Manifest,
@@ -9,10 +9,12 @@ import { fail } from "./errors.js";
 
 const privateName = /^(?:node_modules|__macosx|__pycache__|id_(?:rsa|ed25519|dsa|ecdsa)|credentials?|secrets?|private|real[-_]data|production[-_]data|service[-_]account|kubeconfig|netrc|passwd|shadow|thumbs\.db)(?:[._-]|$)/i;
 const privateExtension = /\.(?:env|local)(?:\.|$)|\.(?:pem|key|pfx|p12|keystore|sqlite3?|db|sql|dump|bak|zip|tar|gz|tgz|7z|rar|lnk|symlink)$/i;
+
 // A whole, optionally quoted key keeps JSX values like "new-password" out
 // of the match. A bare identifier after a JS property name can be code.
 const credential = /(["']?)(?:\w+_)?(?:password|passwd|(?:client[-_]?)?secret|(?:access[-_]?|refresh[-_]?|auth[-_]?)?token|api[_-]?key|database_url|authorization|access[_-]?key|private[_-]?key)\1/.source;
 const assignment = credential + /\s*(?::|=(?![=>]))\s*/.source;
+const literal = /\s*(?:"[^"]|'[^']|`[^`]|\d+\b)/.source;
 const secretPatterns = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|xox[baprs]-|AKIA|ASIA)[\w-]{12,}/,
@@ -20,13 +22,18 @@ const secretPatterns = [
   /eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/i,
   /Bearer\s+[\w.~+/=-]{8,}|:\/\/[^/\s:@]+:[^/\s@]+@/i,
   /(?:_authToken|_password)\s*=\s*\S+/i,
-  // Nonempty string and numeric literals, including minified object fields.
-  new RegExp(/(?<![\w-])/.source + assignment + /(?:"[^"]|'[^']|`[^`]|\d+\b)/.source, "i"),
+  // A colon after a member access can be a ternary (e.g. ok ? user.token : "missing").
+  new RegExp(/(?<![\w-])/.source + credential + /(?:\s*\])?\s*=/.source + literal, "i"),
+  new RegExp(/(?:^[ \t]*|[,{]\s*)/.source + credential + /\s*:/.source + literal, "im"),
   // Bare config lines and URL parameters can also occur inside scripts.
-  new RegExp(/^[ \t]*(?:export[ \t]+)?/.source + assignment + /[\w./+~-]+=*[ \t]*;?[ \t]*$/.source, "im"),
-  new RegExp(/[?&#]/.source + credential + /=(?![=>])[^\s"',;{}&]+/.source, "i"),
+  new RegExp(/^[ \t]*(?:export[ \t]+)?/.source + assignment + /[^\s"'`,;{}()]+[ \t]*;?[ \t]*$/.source, "im"),
+  new RegExp(/[?&#]/.source + credential + /=(?![=>]|\$\{)[^\s"',;{}&]+/.source, "i"),
 ];
-const bareAssignment = new RegExp(/(?<![\w-])/.source + assignment + /[^\s"'`,;{}]{4,}/.source, "i");
+const dataAssignment = new RegExp(/(?<![\w-])/.source + assignment + /["'`]?[^\s"'`,;{}]{4,}/.source, "i");
+
+// Minifiers emit YAML's parser markers verbatim as one-character string
+// constants. Recognize only those assignments in built JS during the C0 check.
+const yamlMarker = new RegExp(`=(["'])[${CST.DOCUMENT}${CST.FLOW_END}${CST.SCALAR}]\\1(?=[,;])`, "g");
 
 const magic: Record<string, RegExp> = {
   png: /^89504e470d0a1a0a/, jpg: /^ffd8ff/, jpeg: /^ffd8ff/, gif: /^47494638/,
@@ -58,14 +65,15 @@ function checkTree(files: Files, source: boolean) {
     const raw = bytes.toString("latin1");
     if (bytes.toString("base64") !== encoded || secretPatterns.some(pattern => pattern.test(raw))) throw Error();
     // Retain the broader unquoted check for data files and other non-script content.
-    if (!/\.[cm]?[jt]sx?$/i.test(path) && bareAssignment.test(raw)) throw Error();
+    if (!/\.[cm]?[jt]sx?$/i.test(path) && dataAssignment.test(raw)) throw Error();
     // Only identified binary formats may bypass UTF-8 validation in editable trees.
     const signature = bytes.subarray(0, 12).toString("hex");
     const binary = /\.(png|jpe?g|gif|webp|woff2?|wasm|ico)$/i.exec(path)?.[1].toLowerCase();
     if (binary && magic[binary].test(signature)) continue;
     if (source || /\.(html?|svg|[cm]?js|css|json|map|txt|xml|ya?ml)$/i.test(path)) {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      if (/[\x00-\x08\x0b\x0e-\x1f]/.test(text)) throw Error();
+      const builtScript = !source && /\.[cm]?js$/i.test(path);
+      if (/[\x00-\x08\x0b\x0e-\x1f]/.test(builtScript ? text.replace(yamlMarker, "") : text)) throw Error();
     }
   }
 }

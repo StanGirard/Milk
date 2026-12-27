@@ -27,6 +27,7 @@ for (const tree of ["source", "assets"] as const) {
       'const fields={"password":form.password,accessToken:session?.token,token:currentToken};',
       'const token = readToken(), password = input.value;',
       'const field={autoComplete:e?"new-password":"current-password",type:"password"};',
+      'const link=isCli?issued.token:`${location.origin}/join#token=${encodeURIComponent(issued.token)}`;',
       'if (password==="") reset(); const get=token=>token.trim();',
     ].join("");
     for (const path of ["app.tsx", "assets/main.js", "chunk.mjs"]) {
@@ -43,9 +44,11 @@ for (const tree of ["source", "assets"] as const) {
     ]) rejects("bundle.js", "const fields={token:wt.optional()," + literal + "};");
     rejects("app.ts", "const MILK_SECRET = '" + value + "';");
     rejects("app.js", 'config.password = "abc";');
+    rejects("app.js", 'config["token"] = "example";');
     rejects("bundle.js", 'const url="/join#token=' + value + '";');
     rejects("bundle.js", "export API_KEY=" + value);
     rejects("settings.yaml", "config: {password: " + value + "}");
+    rejects("settings.yaml", '- password: "example"');
     rejects("config.txt", "//example.org/:_authToken=" + value);
     rejects("data.json", JSON.stringify({ database_url: value }));
   });
@@ -61,3 +64,18 @@ for (const tree of ["source", "assets"] as const) {
     if (tree === "source") rejects("logo.jpg", png);
   });
 }
+
+test("only built JS accepts YAML parser marker constants, with all bytes still scanned", () => {
+  const markers = 'const a="\x02",b="\x18",c="\x1f";';
+  const chunk = (value: string | Buffer) => ({ "parser.js": encode(value) });
+  const build = (value: string | Buffer) => ({
+    ...archive, assets: { ...archive.assets, ...chunk(value) },
+  });
+  assert.deepEqual(validateArchive(build(markers)).input.assets, build(markers).assets);
+  assert.throws(() => validateArchive({ ...archive, source: { ...archive.source, ...chunk(markers) } }));
+  assert.throws(() => validateArchive({ ...archive, assets: { "index.html": encode(markers) } }));
+  for (const suffix of [
+    "\x02", 'const x="\x00";', 'const x="\x03";', 'const x="a\x18";', 'const token="example";',
+  ]) assert.throws(() => validateArchive(build(markers + suffix)));
+  assert.throws(() => validateArchive(build(Buffer.concat([Buffer.from(markers), Buffer.from([255])]))));
+});
