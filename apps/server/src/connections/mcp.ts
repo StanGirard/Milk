@@ -1,9 +1,10 @@
+import { setImmediate } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import type { Client, Dispatcher } from "undici";
 import { z } from "zod";
 import { toolName, type ConnectionCall } from "../../../../packages/core/src/index.js";
 import { jsonObject, jsonValue } from "../../../../packages/core/src/records.js";
-import { candidate, checkPayload, supportsCrispy, validator, type ApprovedTool } from "./contracts.js";
+import { candidate, checkPayload, compiles, supportsCrispy, validator, type ApprovedTool } from "./contracts.js";
 import { fail } from "./errors.js";
 import { endpoint } from "./network.js";
 
@@ -21,8 +22,9 @@ const result = z.object({
 function terminal(data: string, id: number) {
   const message = JSON.parse(data);
   if (message?.jsonrpc !== "2.0") fail("INVALID_RESPONSE");
-  if (message.id === undefined && typeof message.method === "string") return;
-  if (message.id !== id || "error" in message || "method" in message || message.result == null) fail("INVALID_RESPONSE");
+  // The provider's own requests and notifications may precede the reply.
+  if (typeof message.method === "string") return;
+  if (message.id !== id || "error" in message || message.result == null) fail("INVALID_RESPONSE");
   return message.result as unknown;
 }
 
@@ -34,8 +36,9 @@ async function read(body: Dispatcher.ResponseData["body"], sse: boolean, id: num
   for await (const chunk of body) {
     size += chunk.length;
     if (size > 2 * 1024 * 1024) fail("INVALID_RESPONSE");
-    buffer += decoder.decode(chunk, { stream: true });
-    if (!sse) continue;
+    const text = decoder.decode(chunk, { stream: true });
+    buffer += text;
+    if (!sse || !text.includes("\n")) continue;
     const lines = buffer.split(/\r?\n/);
     buffer = lines.pop()!;
     for (const line of lines) {
@@ -67,16 +70,18 @@ export async function mcp(
   let session: string | undefined;
   let version: string | undefined;
   let sequence = 0;
+  const context = () => ({
+    ...(token && { authorization: "Bearer " + token }),
+    ...(session && { "mcp-session-id": session }),
+    ...(version && { "mcp-protocol-version": version }),
+  });
 
   async function send(method: string, params?: object, notify = false) {
     const id = notify ? undefined : ++sequence;
     const response = await client.request({
       method: "POST", path: target.pathname, signal,
       headers: {
-        accept: "application/json, text/event-stream", "content-type": "application/json",
-        ...(token && { authorization: "Bearer " + token }),
-        ...(session && { "mcp-session-id": session }),
-        ...(version && { "mcp-protocol-version": version }),
+        accept: "application/json, text/event-stream", "content-type": "application/json", ...context(),
       },
       body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
     });
@@ -95,6 +100,17 @@ export async function mcp(
       // Aborting a still-open SSE response emits a local stream error.
       if (!body.readableEnded) body.on("error", () => {}).destroy();
     }
+  }
+
+  // Stateful providers keep a session until told that it is over. The caller
+  // does not wait for that.
+  async function close() {
+    try {
+      if (session) await (await client.request({
+        method: "DELETE", path: target.pathname, headers: context(), signal: AbortSignal.timeout(3000),
+      })).body.dump();
+    } catch { /* The provider expires the session on its own. */ }
+    await client.destroy();
   }
 
   try {
@@ -117,11 +133,12 @@ export async function mcp(
         names.add(name);
         if (action && name !== action.call.tool) continue;
         const tool = candidate(raw, token);
-        if (tool) {
-          metadataBytes += Buffer.byteLength(JSON.stringify(tool));
-          if (metadataBytes > 256 * 1024) fail("INVALID_RESPONSE");
-          tools.push(tool);
-        }
+        if (!tool) continue;
+        // Compiling is slow and synchronous: count it before, yield after.
+        metadataBytes += Buffer.byteLength(JSON.stringify(tool));
+        if (metadataBytes > 256 * 1024) fail("INVALID_RESPONSE");
+        if (compiles(tool)) tools.push(tool);
+        await setImmediate();
       }
       cursor = listed.nextCursor;
       if (cursor) {
@@ -147,6 +164,6 @@ export async function mcp(
     if (current.outputSchema && !validator(current.outputSchema)(output)) fail("INVALID_RESPONSE");
     return { output };
   } finally {
-    await client.destroy();
+    void close();
   }
 }

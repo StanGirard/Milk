@@ -1,4 +1,4 @@
-import { lookup } from "node:dns";
+import { Resolver } from "node:dns/promises";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { Client } from "undici";
 import { fail } from "./errors.js";
@@ -33,22 +33,31 @@ export function endpoint(value: string) {
 }
 
 // Check on every socket lookup and give TLS exactly the checked addresses.
-// Literal addresses bypass lookup and are checked in endpoint().
-const publicLookup: LookupFunction = (host, options, callback) => {
-  lookup(host, { all: true, family: options.family }, (error, addresses) => {
-    if (error || !addresses.length || addresses.some(a => !publicAddress(a.address))) {
+// Literal addresses bypass lookup and are checked in endpoint(). dns.lookup
+// would share a few process-wide threads: names whose DNS server never answers
+// would delay every other lookup, including the database's.
+export function publicLookup(resolver: Pick<Resolver, "resolve4" | "resolve6">): LookupFunction {
+  return async (host, options, callback) => {
+    const [v4, v6] = await Promise.all([
+      resolver.resolve4(host).catch(() => []), resolver.resolve6(host).catch(() => []),
+    ]);
+    const addresses = [
+      ...v4.map(address => ({ address, family: 4 })), ...v6.map(address => ({ address, family: 6 })),
+    ];
+    if (!addresses.length || addresses.some(a => !publicAddress(a.address))) {
       callback(new Error("Endpoint unavailable"), "", 0);
     } else if (options.all) {
       callback(null, addresses);
     } else {
       callback(null, addresses[0].address, addresses[0].family);
     }
-  });
-};
+  };
+}
 
 export function openClient(url: URL) {
+  const lookup = publicLookup(new Resolver({ timeout: 1500, tries: 2 }));
   return new Client(url.origin, {
-    connect: { lookup: publicLookup, rejectUnauthorized: true, timeout: 5000 },
+    connect: { lookup, rejectUnauthorized: true, timeout: 5000 },
     maxHeaderSize: 16384,
   });
 }
