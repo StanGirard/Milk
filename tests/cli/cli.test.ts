@@ -193,6 +193,31 @@ test("installed milk CLI against the HTTP contract", async t => {
     assert.ok(stdout.includes('"authenticated":true'));
   });
 
+  await t.test("named init isolates a new app and configures a public shadcn consumer", async () => {
+    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.0.0");
+    const parent = join(root, "parent");
+    mkdirSync(parent);
+    writeFileSync(join(parent, "milk.yaml"), "unrelated");
+    writeFileSync(join(parent, "AGENTS.md"), "parent instructions");
+    const result = await run(parent, ["init", "mon-app"]);
+    assert.equal(result.directory, "mon-app");
+    assert.deepEqual(readdirSync(parent).sort(), ["AGENTS.md", "milk.yaml", "mon-app"]);
+    assert.equal(read(join(parent, "milk.yaml")), "unrelated");
+    assert.equal(read(join(parent, "AGENTS.md")), "parent instructions");
+    const app = join(parent, "mon-app");
+    assert.match(read(join(app, ".gitignore")), /\.milk\//);
+    assert.match(read(join(app, "web/index.html")), /Bienvenue/);
+    await run(parent, ["init", "mon-app"], { error: "EXISTS" });
+    await run(parent, ["init", "bad", "--frontend", "../outside"], { error: "INVALID_MANIFEST" });
+    assert.ok(!existsSync(join(parent, "bad")));
+    await run(parent, ["init", "consumer", "--registry", origin]);
+    const consumer = join(parent, "consumer");
+    assert.equal(JSON.parse(read(join(consumer, "components.json"))).registries["@milk"], origin + "/r/{name}.json");
+    assert.deepEqual(JSON.parse(read(join(consumer, "jsconfig.json"))).compilerOptions.paths["@/*"], ["./src/*"]);
+    assert.ok(existsSync(join(consumer, "src/index.css")));
+    assert.ok(JSON.parse(read(join(consumer, "package.json"))).private);
+  });
+
   await t.test("default selection roundtrips all three unmodified pilots", async () => {
     for (const slug of ["pistes", "signal", "point-du-matin"]) {
       const original = resolve("examples", slug);
@@ -204,6 +229,7 @@ test("installed milk CLI against the HTTP contract", async t => {
       const checkout = await run(root, ["checkout", result.url]);
       assert.equal(checkout.directory, slug);
       const copy = join(root, slug);
+      assert.match(read(join(copy, ".gitignore")), /\.milk\//);
       const payload = requests.at(-1)!;
       const expected = readdirSync(original, { recursive: true, encoding: "utf8" })
         .filter(path => statSync(join(original, path)).isFile()).sort();
@@ -226,10 +252,20 @@ test("installed milk CLI against the HTTP contract", async t => {
   await t.test("Vite relative assets and compiled password form expressions", async () => {
     const app = join(root, "vite");
     mkdirSync(join(app, "src"), { recursive: true });
-    writeFileSync(join(app, "milk.yaml"), "app: vite-app\nfrontend: dist/\n");
+
     writeFileSync(join(app, "index.html"), '<script type="module" src="./src/main.js"></script>');
     writeFileSync(join(app, "src/main.js"),
       'window.field={autoComplete:window.create?"new-password":"current-password"};');
+    const original = read(join(app, "index.html"));
+    writeFileSync(join(app, ".gitignore"), "dist/\n");
+    const initialized = await run(app, ["init", "--frontend", "dist/"]);
+    assert.equal(initialized.slug, "vite");
+    assert.equal(initialized.directory, ".");
+    assert.equal(initialized.frontend, "dist/");
+    assert.equal(read(join(app, "index.html")), original);
+    assert.equal(read(join(app, ".gitignore")), "dist/\n");
+    assert.equal(read(join(app, ".milk/.gitignore")), "*\n");
+    assert.ok(!existsSync(join(app, "web")));
     await buildVite({ root: app, base: "./", configFile: false, logLevel: "silent" });
     assert.match(read(join(app, "dist/index.html")), /src="\.\/assets\//);
     writeFileSync(join(app, "dist/form.js"), 'const field={autoComplete:e?"new-password":"current-password"};');
@@ -249,13 +285,13 @@ test("installed milk CLI against the HTTP contract", async t => {
   await t.test("safe init, registry merge, Git-free dry run, lockfile and copied UI", async () => {
     writeFileSync(path("components.json"), JSON.stringify({ style: "custom", registries: { "@team": "existing" } }));
     writeFileSync(path("AGENTS.md"), "local instructions");
-    await run(work, ["init", "sample", "--design", "--registry", origin]);
+    await run(work, ["init", "sample", "--here", "--design", "--registry", origin]);
     const config = JSON.parse(read(path("components.json")));
     assert.deepEqual(config, { style: "custom", registries: { "@team": "existing", "@milk": origin + "/r/{name}.json" } });
     assert.equal(read(path("AGENTS.md")), "local instructions");
     assert.match(read(path("web/index.html")), /Bienvenue/);
     writeFileSync(path("web/index.html"), "custom");
-    await run(work, ["init", "sample", "--registry", "https://other.example.org"], { error: "REGISTRY_EXISTS" });
+    await run(work, ["init", "sample", "--here", "--registry", "https://other.example.org"], { error: "REGISTRY_EXISTS" });
     await run(work, ["init"]);
     assert.equal(read(path("web/index.html")), "custom");
     mkdirSync(path("src/milk-ui"), { recursive: true });

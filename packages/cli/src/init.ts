@@ -1,10 +1,11 @@
-import { basename } from "node:path";
+import { mkdirSync, rmSync } from "node:fs";
+import { basename, join } from "node:path";
 import { z } from "zod";
 import { stringify } from "yaml";
 import { SlugSchema } from "../../core/src/index.js";
 import { defaultOrigin, originOf } from "./api.js";
 import { fail } from "./errors.js";
-import { jsonFile, optional, save } from "./files.js";
+import { jsonFile, optional, save, protectState } from "./files.js";
 import { manifestFrom } from "./project.js";
 
 const starter = (slug: string) => `<!doctype html>
@@ -38,10 +39,11 @@ const starter = (slug: string) => `<!doctype html>
 </html>
 `;
 
-function registry(value: string | true) {
+function registry(value: string | true, slug: string) {
   const url = (value === true ? defaultOrigin() : originOf(value)) + "/r/{name}.json";
   const file = "components.json";
-  const raw = optional(file) ? jsonFile(file) : {
+  const fresh = !optional(file);
+  const raw = !fresh ? jsonFile(file) : {
     "$schema": "https://ui.shadcn.com/schema.json",
     style: "new-york", rsc: false, tsx: false,
     tailwind: { config: "", css: "src/index.css", baseColor: "neutral", cssVariables: true },
@@ -53,21 +55,56 @@ function registry(value: string | true) {
     if (entries["@milk"] !== url) fail("REGISTRY_EXISTS", "Resolve the existing @milk registry in components.json.");
     return;
   }
+  if (fresh) {
+    if (!optional("jsconfig.json") && !optional("tsconfig.json")) {
+      save("jsconfig.json", JSON.stringify({
+        compilerOptions: { baseUrl: ".", paths: { "@/*": ["./src/*"] } },
+      }, null, 2) + "\n");
+    }
+    if (!optional("package.json")) {
+      save("package.json", JSON.stringify({ name: slug, private: true }, null, 2) + "\n");
+    }
+    if (!optional("src/index.css")) save("src/index.css", "/* Local styles */\n");
+  }
   config.registries = { ...entries, "@milk": url };
   save(file, JSON.stringify(config, null, 2) + "\n", true);
 }
 
-export function init(name?: string, options: { design?: boolean; registry?: string | true } = {}) {
+type InitOptions = { here?: boolean; frontend?: string; design?: boolean; registry?: string | true };
+
+export function init(name?: string, options: InitOptions = {}) {
+  if (!name || options.here) return { ...initialize(name, options), directory: "." };
+  if (!SlugSchema.safeParse(name).success) fail("INVALID_SLUG", "Expected a lowercase app slug.");
+  const parent = process.cwd();
+  if (optional(name)) fail("EXISTS", "Destination exists. Enter the project and use milk init --here.");
+  mkdirSync(name, { mode: 0o700 });
+  try {
+    process.chdir(name);
+    return { ...initialize(name, options), directory: name };
+  } catch (error) {
+    process.chdir(parent);
+    rmSync(join(parent, name), { recursive: true, force: true });
+    throw error;
+  } finally {
+    process.chdir(parent);
+  }
+}
+
+function initialize(name: string | undefined, options: InitOptions) {
   const existing = optional("milk.yaml") ? manifestFrom() : undefined;
   const fallback = basename(process.cwd()).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const slug = SlugSchema.safeParse(name ?? existing?.app ?? fallback);
   if (!slug.success) fail("INVALID_SLUG", "Specify a lowercase app slug, e.g. milk init mon-app.");
   if (existing && existing.app !== slug.data) fail("EXISTS", "milk.yaml already defines another app.");
-  if (options.registry) registry(options.registry);
+  const frontend = options.frontend ?? existing?.frontend ?? "web";
+  if (existing && existing.frontend !== frontend) fail("EXISTS", "Edit the existing frontend in milk.yaml.");
+  const manifest = { app: slug.data, frontend };
+  manifestFrom(Buffer.from(stringify(manifest)));
+  if (options.registry) registry(options.registry, slug.data);
   const design = options.design || optional("DESIGN.md") ? "DESIGN.md" : undefined;
   if (!existing) {
-    if (!optional("web/index.html")) save("web/index.html", starter(slug.data));
-    save("milk.yaml", stringify({ app: slug.data, frontend: "web", design }));
+    if (frontend.replace(/\/$/, "") === "web" && !optional("web/index.html")) save("web/index.html", starter(slug.data));
+    save("milk.yaml", stringify({ ...manifest, design }));
   }
   if (options.design && !optional("DESIGN.md")) {
     save("DESIGN.md", "# Direction visuelle\n\nFond ivoire, encre vert sapin, titres en sérif. Garder une lecture confortable sur mobile et un focus clavier visible.\n");
@@ -83,5 +120,6 @@ Review dependencies and scripts before running them. For updates use milk deploy
 and share the private preview for owner review. Keep .milk/ local and out of Git.
 `);
   }
-  return { slug: slug.data, frontend: existing?.frontend ?? "web" };
+  protectState(".");
+  return { slug: slug.data, frontend };
 }

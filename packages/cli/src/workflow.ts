@@ -4,7 +4,7 @@ import { z } from "zod";
 import { SlugSchema, type DeployResult } from "../../core/src/index.js";
 import { appUrl, defaultOrigin, originOf, request } from "./api.js";
 import { fail } from "./errors.js";
-import { directory, inspect, jsonFile, optional, save } from "./files.js";
+import { directory, inspect, jsonFile, optional, protectState, save } from "./files.js";
 import { manifestFrom, snapshot, validateSource } from "./project.js";
 
 const stateFile = ".milk/link.json";
@@ -58,6 +58,7 @@ export async function checkout(value: string, into?: string) {
     for (const [path, data] of Object.entries(source)) {
       save(join(target, path), Buffer.from(data, "base64"));
     }
+    protectState(target);
     writeLink({ origin, slug, base: { revisionId, version } }, target);
   } catch (error) {
     rmSync(target, { recursive: true, force: true });

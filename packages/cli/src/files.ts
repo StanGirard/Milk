@@ -69,3 +69,12 @@ export function jsonFile(file: string): unknown {
 export function optional(file: string) {
   return directory(dirname(file)) && !!inspect(file);
 }
+
+// Respect an existing root ignore file. A nested rule also protects local
+// state in projects that already customize their ignore patterns.
+export function protectState(root: string) {
+  const ignore = join(root, ".gitignore");
+  const local = join(root, ".milk", ".gitignore");
+  if (!optional(ignore)) save(ignore, ".milk/\n.env\n.env.*\nnode_modules/\n");
+  else if (!optional(local)) save(local, "*\n");
+}

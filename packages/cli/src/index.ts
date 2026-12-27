@@ -9,7 +9,7 @@ import { types } from "./project.js";
 import { activate, checkout, deploy, link } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
-const cli = new Command().name("milk").description("Author and publish private Milk apps")
+const cli = new Command().name("milk").version("1.0.0").description("Author and publish private Milk apps")
   .option("--json", "print a single JSON result").exitOverride()
   .configureOutput({ writeErr: () => {} });
 
@@ -17,7 +17,9 @@ async function run(result: unknown) {
   console.log(JSON.stringify(await result, null, json ? undefined : 2));
 }
 
-cli.command("init [slug]").description("Initialize the current directory")
+cli.command("init [slug]").description("Create ./<slug> or initialize the current project without a slug")
+  .option("--here", "use the current directory even with an explicit slug")
+  .option("--frontend <directory>", "static output directory, e.g. dist")
   .option("--design", "create DESIGN.md")
   .option("--registry [origin]", "add @milk to components.json")
   .action((slug, options) => run(init(slug, options)));

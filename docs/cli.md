@@ -5,10 +5,10 @@ your trusted Milk server. Substitute its origin for the example below.
 
 ```sh
 npm install -g https://milk.example.org/downloads/milk-cli.tgz
+milk --version
 milk login https://milk.example.org
-mkdir mon-app
+milk init mon-app
 cd mon-app
-milk init mon-app --design
 milk deploy --dry-run --json
 milk deploy --json
 ```
@@ -20,13 +20,23 @@ private app. Open the returned `url` as a signed-in member.
 
 ## Author locally
 
-`milk init [slug]` works in the **current directory**, including outside Git.
-It derives the default slug from the directory name. It preserves an existing
-manifest, page and agent instructions. The static starter uses
+For local runtime builds, start a new project from its parent directory.
+
+```sh
+milk init mon-app
+cd mon-app && milk dev
+```
+
+`milk init mon-app` creates a new `./mon-app/` and refuses an existing
+destination. It ignores unrelated parent files. To wrap the current project
+in place, use `milk init` to derive the slug from the directory name, or
+`milk init mon-app --here` for an explicit slug. Both preserve an existing
+manifest, page and agent instructions. Git is optional. The static starter uses
 `frontend: web`. Edit `web/index.html` and open it locally. With `--design`,
 init creates a missing `DESIGN.md` and references it in a new manifest.
 
-For an existing project, set `frontend` in `milk.yaml` to the directory
+For an existing Vite project, run `milk init --frontend dist` in its root.
+If a manifest already exists, edit `frontend` there to name the directory
 containing the built `index.html`. Run your own reviewed build locally.
 For Vite, set `base: "./"` and `frontend: dist`. Keep asset references
 relative apart from Milk's `/sdk.js`. The CLI never installs project
@@ -49,19 +59,31 @@ the public shadcn catalog. It sends no credentials, fetches no code, installs
 no dependencies and leaves the deployment target unchanged. It does not
 configure an npm registry, a private catalog or a runtime dependency.
 
-For a vanilla shadcn project, configure the local `@/*` alias to
-`./src/*`. Review and copy blocks following [the registry guide](registry.md).
-Keep your edited copies in `src/milk-ui/`. To serve a framework-free brief,
-run the following from the project root after adding `@milk/brief` and its
-`@milk/deadlines` dependency. Use a fresh destination.
+With a new vanilla app, `--registry` also provides private package metadata,
+a JS config mapping `@/*` to `./src/*` and a CSS entry. For an existing
+shadcn project run `milk init --registry https://milk.example.org` in place
+and verify its alias. Review the blocks and CLI before running shadcn.
+See [the registry guide](registry.md). Try the following in a fresh directory.
 
 ```sh
+milk init revue --registry https://milk.example.org
+cd revue
+npx -y shadcn@4.24.1 add @milk/brief --yes
 mkdir web/milk-ui
 cp src/milk-ui/brief.js src/milk-ui/brief.css src/milk-ui/deadlines.js web/milk-ui/
 ```
 
-Link `./milk-ui/brief.css` and import `./milk-ui/brief.js` from
-`web/index.html`. Keep `frontend: web`. Copy again after edits, review
+Add the stylesheet and module to `web/index.html`.
+
+```html
+<link rel="stylesheet" href="./milk-ui/brief.css">
+<script type="module">
+  import { brief } from "./milk-ui/brief.js"
+  document.querySelector("main").replaceChildren(brief([]))
+</script>
+```
+
+Keep `frontend: web`. Copy again after edits to `src/milk-ui/`, review
 `milk deploy --dry-run --json`, then run `milk deploy --json`. The default
 snapshot includes both your custom source and the static web tree.
 
@@ -70,7 +92,9 @@ snapshot includes both your custom source and the static web tree.
 The dry run works offline without login and lists source and asset paths.
 Add `--artifact` to save the validated create payload to a new
 `.milk/artifact.json` with mode 0600. Treat it as private source code.
-Keep `.milk/` out of Git. The CLI never uploads this directory.
+Init and checkout create a Git ignore rule for `.milk/`. Existing root
+ignore files are preserved with a nested rule for local state. The CLI
+never uploads this directory.
 
 - Assets are rooted at `frontend`. Milk requires `index.html`.
 - Editable source always includes `milk.yaml`, referenced design, schema
