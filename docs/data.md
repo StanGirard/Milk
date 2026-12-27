@@ -99,6 +99,13 @@ The private configuration function exposes only generated data schema names
 and an empty startup schema. A cache miss can trigger a shared refresh and
 bounded retry. The service never retries ambiguous write failures.
 
+Deleting an app calls `dropDatabase(client, appId)` from
+`apps/server/src/data/drop.ts` on the publisher's locked transaction. It drops
+every schema and role recorded for that app, removes the rows and sends the
+same notifications. Role memberships go with the role. The next service start
+rejects roles missing from `milk.environments`, so never remove these rows or
+objects separately by hand.
+
 ## Access model
 
 Both PostgREST listeners bind to IPv4 loopback. Never proxy either listener.

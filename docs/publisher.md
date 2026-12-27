@@ -19,6 +19,7 @@ guards of type `(c: Context) => Promise<Actor>`, and the base `ProvisionDatabase
 function. Auth owns sharing. Each operation checks active membership in PostgreSQL.
 Scoped operations lock the app and any applicable grant for the transaction.
 Only `apps.owner_id` conveys ownership. Admin inventory confers no access to an app.
+See [ownership and deletion](#ownership-and-deletion) for the single exception.
 
 ## Requests and review
 
@@ -75,6 +76,60 @@ Disabling the database leaves existing storage untouched. Runtime must enforce
 the selected manifest even when older environments remain. No transition
 writes grants, favorites or personal connections.
 
+## Ownership and deletion
+
+| | Active owner | Administrator, owner inactive | Everyone else |
+| --- | --- | --- | --- |
+| `transfer` | Yes | Yes | 403 with a role in the app, otherwise 404 |
+| `deleteApp` | Yes | Yes | 403 with a role in the app, otherwise 404 |
+
+An owner is inactive when they have no active membership in the app's
+organization, usually because an administrator disabled them. The app keeps
+running for its members, but nobody could publish, share or remove it. This
+is the only case where an administrator stands in. While the owner is active,
+an administrator has no more rights than any other member. Standing in gives
+no access to sources, data or the audit trail. An administrator who needs them
+transfers the app to themselves first, which the audit records.
+
+`inventory` marks these apps with `ownerDisabled: true` for administrators, as
+does `detail` when the administrator has a role in the app. `apps` omits the
+flag so that released CLIs can still read it.
+
+`transfer` takes `{userId}`, another active member of the same organization.
+The new owner loses any individual grant, since ownership replaces it. The
+former owner becomes an editor if they are still active and keeps no role
+otherwise. Reactivating a member never restores ownership. Grants, data,
+domains, organization access and the live version stay unchanged. The audit
+records `owner.transfer` with both member IDs.
+
+`deleteApp` takes `{confirm}`, which must repeat the slug in the path. It is
+permanent. There is no trash and no restore short of a [database
+backup](operations.md). It removes the revisions, activations, grants,
+favorites and domains, and drops the schema and role of production and of
+every preview. The slug is then free for any organization, and a new app with
+that slug starts with a new ID and an empty database. Frames, runtime calls
+and proposals of the deleted app return 404. A database query that was already
+authorized either completes before the removal or fails.
+
+Deletion locks the app like every release operation. A concurrent deployment,
+promotion, grant or transfer either completes first and is deleted too, or
+finds no app. If PostgreSQL refuses any step, the transaction rolls back, the
+response is 503 `DELETE_FAILED` and the app keeps working.
+
+PostgreSQL holds locks on every dropped object until commit, and its shared
+lock table is finite. When ten or more previews are based on an earlier
+version, their storage is released first in separate transactions of ten.
+Nobody can open those previews anymore, so a later failure loses nothing.
+Production and the current previews always go in the final transaction. An app
+with hundreds of current previews can still exceed `max_locks_per_transaction`.
+It then stays intact until an operator raises that setting.
+
+The audit trail outlives the app. Its events keep the opaque app ID, including
+a final `app.delete` with the slug, version and owner ID. No API returns them
+once the app is gone. The other append-only tables stay protected by triggers.
+A transaction can delete revisions and activations only for the app it names
+in `milk.deleting_app`, which the publisher sets after authorization.
+
 ## Verification
 
 From the repository root with Node and native PostgreSQL as in AGENTS.md, run
@@ -93,6 +148,11 @@ provisioning callback writes environment rows on the supplied transaction and
 forces a failure to check atomicity. This suite covers the publisher boundary.
 The data service owns physical schema, row-policy and PostgREST tests.
 The final command validates the built portal as a real static archive.
+
+`lifecycle.test.ts` assembles the service with its CREATEROLE database owner and
+PostgREST. It compares the physical schemas, roles and memberships with their
+registry after each operation, forces a failed removal and fixes the order of
+concurrent requests with held locks.
 
 The localhost integration test mounts the identity and publisher facades together.
 It exercises real invitations, CLI bearer authentication, grant changes and removal.

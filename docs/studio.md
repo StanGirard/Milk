@@ -25,6 +25,18 @@ Readers open the live player.
    into a fresh checkout. Restoring an earlier publication uses the current
    version as a precondition and preserves current memberships and data.
 
+## Hand over or delete
+
+**Accès → Propriété et suppression** is available to the owner. Transfer picks
+another active member and leaves you as an editor. Deletion asks you to type
+the app's slug, then removes the app, its history and all its data for good.
+
+When an administrator disables a member, that member's apps keep running but
+nobody can publish or share them. An administrator can open
+`/studio/<slug>`, with the slug from **Équipe → Inventaire**, to transfer
+the app or delete it. Transfer it to yourself to review its sources and data.
+See [ownership and deletion](publisher.md#ownership-and-deletion).
+
 ## Synthetic connector data
 
 The **Données fictives** label identifies local and preview connector

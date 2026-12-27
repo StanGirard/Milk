@@ -100,7 +100,7 @@ export async function fixture(t, mobile = false, history = false) {
       case "GET " + path + "/audience":
         return { organization: false };
       case "GET /api/apps":
-        return { apps: [app] };
+        return { apps: state.deleted ? [] : [app] };
       case "GET " + path:
         return app;
       case "GET /api/members":
@@ -137,6 +137,26 @@ export async function fixture(t, mobile = false, history = false) {
       case "DELETE " + path + "/members/b":
         app.members = app.members.filter((m) => m.id !== "b");
         return ok;
+      case "POST " + path + "/transfer": {
+        const owner = respond("GET", "/api/members").members.find((m) => m.id === body.userId && !m.disabled);
+        if (!owner) return 404;
+        state.owner = owner.id;
+        app.ownerName = owner.name;
+        delete app.ownerDisabled;
+        if (owner.id === state.user.id) delete state.fail[path];
+        if (state.fail[path] || app.role === "viewer") return ok;
+        app.role = owner.id === state.user.id ? "owner" : "editor";
+        return ok;
+      }
+      case "DELETE " + path:
+        if (body.confirm !== slug) return 400;
+        state.deleted = true;
+        return ok;
+      case "GET /api/admin/apps": {
+        const { name, description, version, revisionId, updatedAt, ownerName, ownerDisabled } = app;
+        const item = { slug, name, description, version, revisionId, updatedAt, ownerName };
+        return { apps: [{ ...item, ...(ownerDisabled && { ownerDisabled }) }] };
+      }
       case "GET " + path + "/audit":
         return {
           events: [{ id: "event", action: "promote", actorId: "a", createdAt: now, details: { version: 2 } }],
