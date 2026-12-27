@@ -33,8 +33,21 @@ Authorization Bearer, without cookies. Token management requires a browser
 session. CLI tokens expire after 30 days. Save newly issued secrets immediately,
 as the API never lists them again.
 
-Login and join have separate in-memory limits per server process. Each
-accepts up to 10 attempts per normalized email and 100 total per minute.
+In **Mon compte**, select **Changer mon mot de passe**. Enter the current
+password and confirm a different new password (8–128 characters) twice.
+Only the current and new passwords go to `POST /api/password`. A matching
+Origin and an active browser session are required. An incorrect current
+password returns `400 invalid_current_password` and leaves the session open.
+
+Better Auth verifies the current password and replaces all sessions with
+one new cookie for this browser. The password update, session rotation
+and CLI token revocations share a PostgreSQL transaction. On other devices,
+sign in again. For each terminal, create a new token in **Jetons CLI** and
+run `milk login <origin>` again.
+
+Login, join and password changes have separate in-memory limits per server
+process. Each accepts up to 100 attempts per minute, with a maximum of 10
+per normalized email (login and join) or member (password changes).
 Disabling a member invalidates their browser sessions and CLI tokens.
 Re-enabling requires a fresh login. Existing app grants remain in storage.
 
@@ -42,3 +55,7 @@ Run `node --import tsx --test tests/auth/auth.test.ts` from the root after
 `npm ci`. It starts HTTP listeners on loopback and a disposable PostgreSQL
 cluster on a private socket, then shuts them down. It needs native initdb
 and pg_ctl (on PATH or via pg_config) and an unprivileged OS account.
+
+After `npm run build`, run `node --import tsx --test tests/auth/account.browser.ts`
+with Playwright Chromium installed to exercise the built portal with real
+auth routes and a disposable database on desktop and mobile.

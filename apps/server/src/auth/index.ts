@@ -1,7 +1,9 @@
-import { betterAuth } from "better-auth";
+import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError } from "better-auth/api";
 import type { Context, Hono } from "hono";
-import type { Pool } from "pg";
+import { PostgresDialect } from "kysely";
+import type { Pool, PoolClient } from "pg";
+import { MetadataStore } from "../base/index.js";
 import {
   routes, type Actor, type Input, type WorkspaceMember,
 } from "../../../../packages/core/src/index.js";
@@ -32,8 +34,8 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
     throw new Error("Expected canonical HTTPS or localhost origin");
   }
   if (secret.length < 32) throw new Error("MILK_SECRET must be at least 32 characters");
-  const { api } = betterAuth({
-    database: pool,
+  const store = new MetadataStore(pool);
+  const settings = {
     baseURL: publicOrigin,
     trustedOrigins: [publicOrigin],
     secret,
@@ -43,13 +45,37 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
       useSecureCookies: secure,
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax", secure },
     },
-  });
+  } satisfies BetterAuthOptions;
+  const { api } = betterAuth({ ...settings, database: pool });
+
+  // Bind Better Auth to the outer transaction so credentials, sessions and
+  // CLI revocation commit together. The caller owns BEGIN and COMMIT.
+  function transactionalApi(client: PoolClient) {
+    const dialect = new PostgresDialect({
+      pool: {
+        options: {},
+        async connect() {
+          return { query: client.query.bind(client), release() {} };
+        },
+        async end() {},
+      },
+    });
+    return betterAuth({ ...settings, database: { dialect, type: "postgres", transaction: false } }).api;
+  }
+
+  const limitPassword = attemptLimit();
   const limitLogin = attemptLimit();
   const limitJoin = attemptLimit();
 
   function browser(c: Context) {
     if (c.req.header("Authorization") !== undefined) fail(403);
     if (!["GET", "HEAD"].includes(c.req.method) && c.req.header("Origin") !== publicOrigin) fail(403);
+  }
+
+  function readSession(c: Context) {
+    return api.getSession({
+      headers: c.req.raw.headers, query: { disableCookieCache: true, disableRefresh: true },
+    });
   }
 
   async function current(c: Context) {
@@ -62,9 +88,7 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
       return await activeMember(pool, id) ?? fail(401);
     }
     browser(c);
-    const session = await api.getSession({
-      headers: c.req.raw.headers, query: { disableCookieCache: true, disableRefresh: true },
-    });
+    const session = await readSession(c);
     return session ? activeMember(pool, session.user.id) : null;
   }
 
@@ -83,10 +107,15 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
   }
 
   async function signIn(c: Context, { email, password }: Input<"login">) {
-    const { headers, response } = await api.signInEmail({
-      body: { email: email.toLowerCase(), password },
-      headers: new Headers({ origin: publicOrigin }),
-      returnHeaders: true,
+    const { headers, response } = await store.transaction(async client => {
+      // A login with the old password must finish before session rotation.
+      await client.query(`SELECT m.user_id FROM milk.workspace_members m JOIN public."user" u ON u.id = m.user_id
+        WHERE u.email = $1 FOR SHARE OF m`, [email.toLowerCase()]);
+      return transactionalApi(client).signInEmail({
+        body: { email: email.toLowerCase(), password },
+        headers: new Headers({ origin: publicOrigin }),
+        returnHeaders: true,
+      });
     }).catch(error => fail(error instanceof APIError && error.statusCode < 500 ? 401 : 503));
     const member = await activeMember(pool, response.user.id);
     if (!member) {
@@ -115,6 +144,34 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
       limitJoin(input.email);
       await enroll(pool, bootstrapToken, input);
       return signIn(c, input);
+    });
+    app.post(routes.changePassword.path, async c => {
+      browser(c);
+      const user = await requireActor(c);
+      const input = await body(c, routes.changePassword.input);
+      limitPassword(user.id);
+      const headers = await store.transaction(async client => {
+        const member = await client.query(`SELECT user_id FROM milk.workspace_members
+          WHERE user_id = $1 AND NOT disabled FOR UPDATE`, [user.id]);
+        if (!member.rows.length) return null;
+        const result = await transactionalApi(client).changePassword({
+          headers: c.req.raw.headers,
+          body: { ...input, revokeOtherSessions: true },
+          returnHeaders: true,
+        });
+        await client.query(`UPDATE milk.cli_tokens SET revoked_at = now()
+          WHERE user_id = $1 AND revoked_at IS NULL`, [user.id]);
+        return result.headers;
+      }).catch(error => {
+        if (error instanceof APIError) {
+          if (error.body?.code === "INVALID_PASSWORD") fail(400, "invalid_current_password");
+          if (error.statusCode === 401) fail(401);
+        }
+        fail(503);
+      });
+      if (!headers) fail(401);
+      cookies(c, headers);
+      return c.json({ ok: true });
     });
     app.post(routes.logout.path, async c => {
       browser(c);
@@ -155,14 +212,16 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
     });
     app.post(routes.mintToken.path, async c => {
       browser(c);
-      const user = await requireActor(c);
+      c.header("Cache-Control", "no-store");
+      const session = await readSession(c) ?? fail(401);
       const { name } = await body(c, routes.mintToken.input);
       const token = issue();
       const { rows } = await pool.query(`
         INSERT INTO milk.cli_tokens(user_id, name, token_hash, expires_at)
-        SELECT user_id, $2, $3, now() + interval '30 days' FROM milk.workspace_members
-         WHERE user_id = $1 AND NOT disabled FOR SHARE
-        RETURNING id, expires_at AS "expiresAt"`, [user.id, name, digest(token)]);
+        SELECT m.user_id, $2, $3, now() + interval '30 days' FROM milk.workspace_members m
+          JOIN public."session" s ON s."userId" = m.user_id
+         WHERE m.user_id = $1 AND NOT m.disabled AND s.id = $4 AND s."expiresAt" > now() FOR SHARE
+        RETURNING id, expires_at AS "expiresAt"`, [session.user.id, name, digest(token), session.session.id]);
       if (!rows.length) fail(401);
       return c.json({ token, ...rows[0] });
     });

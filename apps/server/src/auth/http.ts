@@ -12,8 +12,8 @@ const errors = {
   503: ["unavailable", "Authentication unavailable"],
 } as const;
 
-export function fail(status: keyof typeof errors): never {
-  const [code, message] = errors[status];
+export function fail(status: keyof typeof errors, reason?: "invalid_current_password"): never {
+  const [code, message] = reason ? [reason, "Incorrect current password"] : errors[status];
   throw new HTTPException(status, {
     message,
     res: Response.json({ error: { code, message } }, {

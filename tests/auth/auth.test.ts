@@ -251,3 +251,102 @@ test("workspace identity over HTTP and PostgreSQL", async t => {
     await call("join", { input: join }, 429);
   });
 });
+
+test("member password rotation over registered routes", async t => {
+  const pool = cluster(t);
+  await migrate(pool);
+  const bootstrapToken = random();
+  const { call, request } = await listen(t, { pool, publicOrigin, secret: random(), bootstrapToken });
+  const admin = await call("join", { input: { ...owner, token: bootstrapToken } });
+  const invite = await call("invite", { cookie: admin.cookie });
+  const member = await call("join", { input: { ...colleague, token: invite.data.token } });
+  const { cookie } = member;
+  const login = { email: colleague.email, password: colleague.password };
+  const other = await call("login", { input: login });
+  const mint = async (cookie: string) => (await call("mintToken", { cookie, input: { name: "Test" } })).data.token;
+  const bearer = await mint(cookie);
+  const second = await mint(other.cookie);
+  const independent = await mint(admin.cookie);
+  const input = { currentPassword: login.password, newPassword: random() };
+
+  await t.test("only a same-origin active session can submit the strict password pair", async () => {
+    await call("changePassword", { input }, 401);
+    await call("changePassword", { cookie, input, origin: "" }, 403);
+    await call("changePassword", { cookie, input, origin: "https://elsewhere.example" }, 403);
+    await call("changePassword", { bearer, input, origin: publicOrigin }, 403);
+    await call("changePassword", { bearer, cookie, input }, 403);
+    await call("changePassword", { cookie, input: { ...input, userId: admin.data.user!.id } }, 400);
+    await call("changePassword", { cookie, input: { ...input, newPassword: "" } }, 400);
+    await call("changePassword", { cookie, input: { newPassword: random() } }, 400);
+    assert.equal((await request("/api/auth/change-password", "POST", { cookie, input })).status, 404);
+  });
+
+  await t.test("incorrect password is retryable and returns no credentials", async () => {
+    const failure = await call("changePassword", { cookie, input: { ...input, currentPassword: random() } }, 400);
+    assert.deepEqual(failure.data, { error: { code: "invalid_current_password", message: "Incorrect current password" } });
+    assert.deepEqual((await call("me", { cookie })).data, member.data);
+    assert.deepEqual((await call("me", { bearer })).data, member.data);
+  });
+
+  await t.test("failed CLI revocation rolls back the password and both sessions", async () => {
+    await pool.query("ALTER TABLE milk.cli_tokens ADD CONSTRAINT keep_active CHECK (revoked_at IS NULL)");
+    try {
+      await call("changePassword", { cookie, input }, 503);
+    } finally {
+      await pool.query("ALTER TABLE milk.cli_tokens DROP CONSTRAINT keep_active");
+    }
+    assert.deepEqual((await call("me", { cookie })).data, member.data);
+    assert.deepEqual((await call("me", { cookie: other.cookie })).data, member.data);
+    assert.deepEqual((await call("me", { bearer: second })).data, member.data);
+    await call("login", { input: { ...login, password: input.newPassword } }, 401);
+  });
+
+  const rotated = await call("changePassword", { cookie, input });
+  await t.test("only the replacement cookie survives and unrelated credentials are untouched", async () => {
+    assert.ok(rotated.cookie && rotated.cookie !== cookie);
+    assert.deepEqual((await call("me", { cookie: rotated.cookie })).data, member.data);
+    assert.deepEqual((await call("tokens", { cookie: rotated.cookie })).data.tokens, []);
+    for (const stale of [cookie, other.cookie]) {
+      await call("changePassword", { cookie: stale, input }, 401);
+      await call("mintToken", { cookie: stale, input: { name: "Test" } }, 401);
+    }
+    await call("me", { bearer }, 401);
+    await call("me", { bearer: second }, 401);
+    assert.deepEqual((await call("me", { cookie: admin.cookie })).data, admin.data);
+    assert.deepEqual((await call("me", { bearer: independent })).data, admin.data);
+    await call("login", { input: login }, 401);
+    await call("login", { input: { ...login, password: input.newPassword } });
+    assert.equal((await pool.query("SELECT 1 FROM milk.audit")).rowCount, 0);
+  });
+
+  await t.test("disabled members cannot change their credentials", async () => {
+    await call("setMember", { cookie: admin.cookie, id: member.data.user!.id, input: { disabled: true } });
+    await call("changePassword", { cookie: rotated.cookie,
+      input: { currentPassword: input.newPassword, newPassword: random() } }, 401);
+  });
+});
+
+test("concurrent changes serialize across servers and password attempts are bounded", async t => {
+  const pool = cluster(t);
+  await migrate(pool);
+  const options = { pool, publicOrigin, secret: random(), bootstrapToken: random() };
+  const first = await listen(t, options);
+  const second = await listen(t, options);
+  const { cookie } = await first.call("join", { input: { ...owner, token: options.bootstrapToken } });
+  const other = await second.call("login", { input: { email: owner.email, password: owner.password } });
+  const changes = [cookie, other.cookie].map(cookie => ({
+    cookie, input: { currentPassword: owner.password, newPassword: random() },
+  }));
+  const results = await Promise.all([first, second].map((server, index) =>
+    server.request("/api/password", "POST", changes[index])));
+  assert.deepEqual(results.map(result => result.status).sort(), [200, 401]);
+  const winner = changes[results.findIndex(result => result.ok)];
+  const login = { email: owner.email, password: winner.input.newPassword };
+  const fresh = await first.call("login", { input: login });
+
+  const restarted = await listen(t, options);
+  const attempt = { cookie: fresh.cookie, input: { currentPassword: random(), newPassword: random() } };
+  for (let i = 0; i < 10; i++) await restarted.call("changePassword", attempt, 400);
+  await restarted.call("changePassword", attempt, 429);
+  await restarted.call("login", { input: login });
+});
