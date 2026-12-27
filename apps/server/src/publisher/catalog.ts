@@ -3,7 +3,8 @@ import type {
   AppDetail, AppMember, AppSummary, AuditEvent, Checkout, InventoryItem, Manifest,
   RevisionSummary, Role,
 } from "../../../../packages/core/src/index.js";
-import { database, fail } from "./archive.js";
+import { database } from "./archive.js";
+import { fail } from "./errors.js";
 
 const fields = `a.slug, a.name, a.description, a.version, a.revision_id as "revisionId",
   a.updated_at as "updatedAt", u.name as "ownerName"`;

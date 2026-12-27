@@ -4,7 +4,8 @@ import type {
   DatabaseSchema, DeployResult, Manifest,
 } from "../../../../packages/core/src/index.js";
 import type { ProvisionDatabase, StoredRevision } from "../base/index.js";
-import { archiveHash, database, fail, validateArchive } from "./archive.js";
+import { archiveHash, database, validateArchive } from "./archive.js";
+import { fail } from "./errors.js";
 import { access, authorize, hidden, live, type Access } from "./catalog.js";
 
 type Project = Pick<StoredRevision, "manifest" | "source">;

@@ -2,7 +2,8 @@ import type { Context, Hono } from "hono";
 import type { Pool, PoolClient } from "pg";
 import { MAX_DEPLOY_BYTES, routes, type Actor } from "../../../../packages/core/src/index.js";
 import { MetadataStore, type ProvisionDatabase } from "../base/index.js";
-import { fail, validateArchive } from "./archive.js";
+import { validateArchive } from "./archive.js";
+import { fail } from "./errors.js";
 import { access, audit, catalog, checkout, detail, favorite, inventory } from "./catalog.js";
 import { activate, deploy } from "./releases.js";
 
@@ -15,6 +16,9 @@ export type PublisherDependencies = {
 };
 
 async function body(c: Context, limit = 16384): Promise<unknown> {
+  if (c.req.header("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+    fail(400, "INVALID_INPUT", "Expected JSON");
+  }
   const reader = c.req.raw.body?.getReader();
   if (!reader) fail(400, "INVALID_INPUT", "Missing request body");
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -35,6 +39,12 @@ async function body(c: Context, limit = 16384): Promise<unknown> {
     fail(400, "INVALID_INPUT", "Invalid JSON");
   }
   fail(400, "INVALID_INPUT", "Request exceeds byte limit");
+}
+
+function parameter(c: Context, name: string) {
+  const value = c.req.param(name);
+  if (!value || value.includes("\0")) fail(400, "INVALID_INPUT", "Invalid path parameter");
+  return value;
 }
 
 export function registerPublisher(app: Hono, deps: PublisherDependencies) {
@@ -59,7 +69,7 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
   for (const operation of ["detail", "checkout", "audit"] as const) {
     app.get(routes[operation].path, async c => {
       const { id } = await deps.requireActor(c);
-      const slug = c.req.param("slug");
+      const slug = parameter(c, "slug");
       c.header("Cache-Control", "private, no-store");
       const data = await run(id, async client => {
         const scope = await access(client, id, slug);
@@ -74,7 +84,7 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
     const { id } = await deps.requireActor(c);
     const parsed = routes.favorite.input.safeParse(await body(c));
     if (!parsed.success) fail(400, "INVALID_INPUT", "Expected favorite flag");
-    const slug = c.req.param("slug");
+    const slug = parameter(c, "slug");
     return c.json(await run(id, async client =>
       favorite(client, await access(client, id, slug), id, parsed.data.favorite)));
   });
@@ -88,7 +98,7 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
       const { id } = await deps.requireActor(c);
       const parsed = routes[action].input.safeParse(await body(c));
       if (!parsed.success) fail(400, "INVALID_INPUT", "Expected live version");
-      const revision = c.req.param("revisionId");
+      const revision = parameter(c, "revisionId");
       return c.json(await run(id, client =>
         activate({ ...deps, actor: id, client }, action, revision, parsed.data.version)));
     });

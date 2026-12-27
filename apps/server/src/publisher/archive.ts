@@ -1,46 +1,55 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { HTTPException } from "hono/http-exception";
 import { parse } from "yaml";
 import {
   DatabaseSchemaSchema, DeployInputSchema, ManifestSchema, SeedSchema,
   type DeployInput, type Files, type Manifest,
 } from "../../../../packages/core/src/index.js";
+import { fail } from "./errors.js";
 
-export function fail(status: 400 | 403 | 404 | 409 | 503, code: string, message: string): never {
-  throw new HTTPException(status, { res: Response.json({ error: { code, message } }, { status }) });
+const privateName = /^(?:node_modules|__macosx|__pycache__|id_(?:rsa|ed25519|dsa|ecdsa)|credentials?|secrets?|private|real[-_]data|production[-_]data|service[-_]account|kubeconfig|netrc|passwd|shadow|thumbs\.db)(?:[._-]|$)/i;
+const privateExtension = /\.(?:env|local)(?:\.|$)|\.(?:pem|key|pfx|p12|keystore|sqlite3?|db|sql|dump|bak|zip|tar|gz|tgz|7z|rar|lnk|symlink)$/i;
+const secretPatterns = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  /(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|xox[baprs]-)[\w-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}/,
+  /eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|Bearer\s+[\w.+/=-]{12,}|:\/\/[^/\s:@]+:[^/\s@]+@/i,
+  // Require a whole key, including matching quotes. JSX autocomplete values can
+  // otherwise look like assignments when a ternary is minified.
+  /(?:^|[\s{,;&?([.])(["']?)(?:[a-z0-9]+_)*(?:password|passwd|(?:client[-_]?)?secret|(?:access[-_]?|refresh[-_]?|auth[-_]?)?token|api[_-]?key|database_url|authorization|access[_-]?key|private[_-]?key)\1\s*(?::|=(?![=>]))\s*["']?[^\s"',;{}]{4,}/i,
+];
+
+const magic: Record<string, RegExp> = {
+  png: /^89504e470d0a1a0a/, jpg: /^ffd8ff/, jpeg: /^ffd8ff/, gif: /^47494638/,
+  webp: /^52494646.{8}57454250/, woff: /^774f4646/, woff2: /^774f4632/,
+  wasm: /^0061736d01000000/, ico: /^00000100/,
+};
+
+function checkPath(path: string, paths: Map<string, string>, files: Files) {
+  if (path !== path.normalize("NFC") || Buffer.byteLength(path) > 4096 ||
+      /[\u007f-\u009f\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u.test(path)) throw Error();
+  let prefix = "";
+  for (const part of path.split("/")) {
+    if (part.startsWith(".") || part.endsWith(".") || part.trim() !== part ||
+        Buffer.byteLength(part) > 255 || privateName.test(part) || privateExtension.test(part) ||
+        /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)|[<>?"*|]/i.test(part)) throw Error();
+    prefix = prefix ? prefix + "/" + part : part;
+    const key = prefix.toLowerCase();
+    if ((paths.has(key) && paths.get(key) !== prefix) ||
+        (prefix !== path && Object.hasOwn(files, prefix))) throw Error();
+    paths.set(key, prefix);
+  }
 }
-
-const privateName = /^(?:node_modules|__macosx|__pycache__|id_(?:rsa|ed25519|dsa|ecdsa)|credentials?|secrets?|private|real[-_]data|production[-_]data|env)(?:\.|$)|\.(?:pem|key|pfx|p12|keystore|sqlite3?|db|sql|dump|bak|zip|tar|gz|tgz|7z|rar|lnk|symlink)$/i;
-const secret = /-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|xox[baprs]-)[\w-]{16,}|AKIA[A-Z0-9]{16}|Bearer\s+[\w.+/=-]{12,}|:\/\/[^/\s:@]+:[^/\s@]+@|(?:password|passwd|secret|token|api[_-]?key|database_url|authorization)["']?\s*[:=]\s*["']?[^\s"',;{}]{4,}/i;
 
 function checkTree(files: Files, source: boolean) {
   const paths = new Map<string, string>();
   for (const [path, encoded] of Object.entries(files)) {
-    if (path !== path.normalize("NFC") || Buffer.byteLength(path) > 4096 ||
-        /[\u007f-\u009f\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u.test(path)) throw Error();
-    let prefix = "";
-    for (const part of path.split("/")) {
-      if (part.startsWith(".") || part.endsWith(".") || part.trim() !== part ||
-          Buffer.byteLength(part) > 255 || privateName.test(part) ||
-          /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)|[<>?"*|]/i.test(part)) throw Error();
-      prefix = prefix ? prefix + "/" + part : part;
-      const key = prefix.toLowerCase();
-      if ((paths.has(key) && paths.get(key) !== prefix) ||
-          (prefix !== path && Object.hasOwn(files, prefix))) throw Error();
-      paths.set(key, prefix);
-    }
-
+    checkPath(path, paths, files);
     const bytes = Buffer.from(encoded, "base64");
-    if (bytes.toString("base64") !== encoded || secret.test(bytes.toString("latin1"))) throw Error();
+    const raw = bytes.toString("latin1");
+    if (bytes.toString("base64") !== encoded || secretPatterns.some(pattern => pattern.test(raw))) throw Error();
     // Only identified binary formats may bypass UTF-8 validation in editable trees.
     const signature = bytes.subarray(0, 12).toString("hex");
     const binary = /\.(png|jpe?g|gif|webp|woff2?|wasm|ico)$/i.exec(path)?.[1].toLowerCase();
-    const magic: Record<string, RegExp> = {
-      png: /^89504e470d0a1a0a/, jpg: /^ffd8ff/, jpeg: /^ffd8ff/, gif: /^47494638/,
-      webp: /^52494646.{8}57454250/, woff: /^774f4646/, woff2: /^774f4632/,
-      wasm: /^0061736d01000000/, ico: /^00000100/,
-    };
     if (binary && magic[binary].test(signature)) continue;
     if (source || /\.(html?|svg|[cm]?js|css|json|map|txt|xml|ya?ml)$/i.test(path)) {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -72,6 +81,10 @@ export function validateArchive(value: unknown) {
     checkTree(input.source, true);
     checkTree(input.assets, false);
     const { manifest, source } = input;
+    checkPath(manifest.frontend.replace(/\/$/, "") + "/index.html", new Map(), source);
+    for (const value of [manifest.name, manifest.description]) {
+      if (value && /[\x00\ud800-\udfff]/u.test(value)) throw Error();
+    }
     if (!isDeepStrictEqual(manifest, ManifestSchema.parse(yaml(source, "milk.yaml"))) ||
         !input.assets["index.html"] || (manifest.design && !Object.hasOwn(source, manifest.design))) throw Error();
     return { input, db: database(manifest, source), digest: archiveHash(input) };
