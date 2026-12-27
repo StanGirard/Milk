@@ -20,12 +20,22 @@ private app. Open the returned `url` as a signed-in member.
 
 ## Author locally
 
-For local runtime builds, start a new project from its parent directory.
+With Docker running locally and Compose installed, run `milk dev` in the directory
+containing `milk.yaml` and the built frontend. No remote login is required.
+For a new project, start from its parent directory.
 
 ```sh
 milk init mon-app
-cd mon-app && milk dev
+cd mon-app
+milk dev
 ```
+
+Open the returned app or Studio URL. Sign in with the displayed email and
+the password from the private file named by `passwordFile`. Milk chooses a
+free localhost port. After editing or rebuilding, rerun `milk dev` and
+refresh the browser. Use `milk stop` in the same directory to stop the
+services and keep your data. See the [local development guide](development.md)
+for Docker requirements, port selection and simulated connections.
 
 `milk init mon-app` creates a new `./mon-app/` and refuses an existing
 destination. It ignores unrelated parent files. To wrap the current project
@@ -39,8 +49,8 @@ For an existing Vite project, run `milk init --frontend dist` in its root.
 If a manifest already exists, edit `frontend` there to name the directory
 containing the built `index.html`. Run your own reviewed build locally.
 For Vite, set `base: "./"` and `frontend: dist`. Keep asset references
-relative apart from Milk's `/sdk.js`. The CLI never installs project
-dependencies, runs builds or executes downloaded scripts.
+relative apart from Milk's `/sdk.js`. The CLI never installs your app's
+dependencies, runs its build or executes downloaded project scripts.
 
 To add tables and connector calls, see [the contract](contract.md) and
 [the browser SDK](sdk.md). Run `milk types` after editing the schema or
@@ -207,12 +217,15 @@ destination. Check live state before retrying a write after a network error.
 From the repository root run `npm ci`, `npm run check` and `npm run build`.
 The build creates `dist/cli.mjs` and `dist/milk-cli.tgz`. Serve the archive
 as `/downloads/milk-cli.tgz`. It contains an executable with bundled npm
-dependencies, the browser SDK and package metadata.
+dependencies, the browser SDK, package metadata and `dev.tgz`. This bundled
+Docker Compose build context lets the installed CLI start Milk without a
+platform checkout.
 
 Run `node --import tsx --test tests/cli/cli.test.ts` for the isolated
 loopback installation, terminal and pipe login, PostgreSQL workspace auth,
 publisher contract fixture, Vite and pilot tests. Use an unprivileged account
 with native PostgreSQL tools and util-linux `script` for the terminal test.
-The local runtime integration point is `packages/cli/src/dev.ts`. The
-adapter receives an optional port and runs in the current project.
-Until the runtime is integrated, `milk dev` reports `DEV_UNAVAILABLE`.
+
+After building, run `node --test tests/dev/installed.mjs` with native
+PostgreSQL tools, PostgREST 18 and Playwright Chromium to test the packaged
+local runtime.
