@@ -11,6 +11,7 @@ import { DataError, provisionDatabase, type DataService } from "../data/index.js
 import { registerDomains } from "../domains/index.js";
 import type { DomainResolver } from "../domains/dns.js";
 import { registerIdentity } from "../identity/index.js";
+import { registerMcp } from "../mcp/index.js";
 import { registerPublisher } from "../publisher/index.js";
 import { registerRuntime } from "../runtime/index.js";
 import { mime } from "../runtime/static.js";
@@ -156,6 +157,7 @@ export function compose(config: Config, pool: Pool, data: DataService, resolver?
   registerPublisher(app, {
     pool, publicOrigin, requireActor, requireAdmin, provisionDatabase, connectionStatus: connections.status,
   });
+  registerMcp(app, { pool, publicOrigin, requireActor });
   registerGallery(app);
   registerRuntime(app, { pool, publicOrigin, secret, requireActor, query: data.query, connections });
   return app;

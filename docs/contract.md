@@ -22,7 +22,8 @@ versions positive integers. Path parameters are separate from bodies.
   changes and createdAt (Date). Authorize source access before lookup.
   Call migrate before serving. Run from repository root with
   `apps/server/migrations/001_metadata.sql` present. The build bundles the
-  organization migration from `apps/server/migrations/002_organizations.ts`.
+  organization and lifecycle migrations from
+  `apps/server/migrations/002_organizations.ts` and `003_lifecycle.ts`.
 - Integration entry `apps/server/src/main.ts` composes Hono. The module
   entrypoints under `apps/server/src/` are `auth/index.ts` (registerAuth),
   `publisher/index.ts` (registerPublisher), `data/index.ts` (provisionDatabase),
@@ -87,6 +88,8 @@ Never return stored token hashes or encrypted credentials.
 |favorite|PUT /apps/:slug/favorite|{favorite:boolean}|Ok|
 |grant|PUT /apps/:slug/members/:userId|{role:'viewer' or 'editor'}|Ok|
 |remove|DELETE /apps/:slug/members/:userId|{}|Ok|
+|deleteApp|DELETE /apps/:slug|{confirm:slug}|Ok|
+|transfer|POST /apps/:slug/transfer|{userId}|Ok|
 |deploy|POST /deploy|DeployInput|DeployResult|
 |starter|POST /starters|{template,slug}|DeployResult|
 |checkout|GET /apps/:slug/checkout|{}|Checkout|
@@ -101,6 +104,7 @@ Never return stored token hashes or encrypted credentials.
 |frame|POST /apps/:slug/frame|{revisionId}|{url}|
 |audit|GET /apps/:slug/audit|{}|{events:AuditEvent[]}|
 |data|GET /apps/:slug/data/:table|{}|{rows:object[]}|
+|problems|GET /apps/:slug/problems|{}|{problems:Problem[]}, live revision and open previews|
 |runtime|POST /apps/:slug/runtime|{revisionId,request:PortRequest}|PortResponse|
 
 Actor {id,name,email}. WorkspaceMember extends Actor with isAdmin,disabled
@@ -131,7 +135,8 @@ favorite:boolean,hasCover?:true}. Only app members can fetch cover bytes
 for the current live revisionId. Missing covers and other revisions return
 404. The server sets hasCover only for an eligible live image and sends
 it as private, no-store binary data. InventoryItem omits role, favorite
-and hasCover. AppDetail adds
+and hasCover. InventoryItem and AppDetail carry ownerDisabled:true, for
+administrators only, while the owner has no active membership. AppDetail adds
 members:AppMember[] (Actor + role), revisions:RevisionSummary[],
 connections:ConnectionStatus[], database:ServiceStatus, tables:string[]. RevisionSummary
 {id,createdAt,authorName,baseVersion:number,preview:boolean,changes:string[]}.
@@ -152,8 +157,11 @@ enforces the same personal/team row permissions as runtime for the actor.
 
 Role = owner | editor | viewer. Members can run production, see app summary
 and favorite. Only editors and owners see source, change previews and
-revision details. Only owner changes access, promotes or rolls back. Owner
-is fixed. Filter detail for viewers. Stable /apps/:slug and
+revision details. Only owner changes access, promotes, rolls back, transfers
+or deletes the app. An organization administrator can also transfer or delete
+it while its owner has no active membership. This grants no other access.
+Transfer requires another active member of the app's organization. See
+[publisher](publisher.md). Filter detail for viewers. Stable /apps/:slug and
 /apps/:slug/preview/:revisionId require membership and appropriate role.
 
 Shared limits in bytes (1 MiB = 1048576). Reject oversized requests before
@@ -182,6 +190,16 @@ connections record of alias to {connector:'name@1',identity:'viewer',allow:strin
 DatabaseSchema {tables:{[name]:{visibility:'personal'|'team',columns:
 {[name]:'text'|'number'|'boolean'|'json'}}}}. Generated id, user_id,
 created_at are reserved. Seed maps table names to arrays of JSON rows.
+
+## MCP
+
+`POST /mcp` sits outside /api. It is stateless and accepts only a bearer CLI
+token, never a cookie. It supports protocol revisions 2026-07-28, 2025-11-25
+and 2025-06-18. Tools call the routes above with the caller's token, so roles,
+organization scope, limits and errors stay the same. MCP requests are limited
+to 12 MiB. Editors can also read the source of previews based on the live
+version, and the owner that of any revision. A failed operation returns a tool result with `isError` and text
+starting with the ApiError code. See [MCP](mcp.md) for the tools.
 
 ## Organizations and portal services
 
@@ -231,11 +249,15 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
   environment = 'production'. JSON definition.
 - connectors(id,name,url,tools,created_by,created_at,organization_id)
   PK (organization_id,id). JSON array of Tool.
-  Revisions, activations, connectors and audit are append-only.
+  Revisions, activations, connectors and audit are append-only. Deleting an
+  app removes its own revisions and activations.
 - user_connections(user_id,connector,ciphertext,updated_at,organization_id)
   PK (organization_id,user_id,connector).
   Ciphertext is a text envelope including encryption parameters.
 - audit(id,actor_id,app_id,action,details,created_at) JSON details, no secrets.
+  Events outlive their app. app_id has no foreign key and is never reused.
+- app_problems(app_id,revision_id,message,file,line,count,last_seen_at)
+  PK (revision_id,message,file,line).
 
 ## Runtime port
 
@@ -249,6 +271,14 @@ PortRequest {id:string,op,args} is discriminated by op.
   columns?:string,values?:object or object[],filters?:Array<{column:string,value:unknown}>}
   and returns rows.
 - connections.call takes ConnectionCall {alias,tool,input:object} and returns JSON.
+- app.report takes ProblemReport {message,file?,line?} and returns null. The
+  SDK sends it for uncaught errors, unhandled rejections, missing files and
+  sandbox violations, at most 10 distinct problems per page load. It sees
+  only what happens after it loads, so load it first.
+
+The server also records database and connector calls it rejects as invalid.
+Problems are grouped by revision, with 20 distinct entries at most, and
+carry no user identity. Text can quote app data, so only editors read it.
 
 Each port field `input`, `values`, `filters` and response `data` is limited to
 10 MiB of compact UTF-8 JSON. Shared objects are allowed and count once per

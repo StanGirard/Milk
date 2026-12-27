@@ -37,22 +37,31 @@ function checkPath(path: string, paths: Map<string, string>, files: Files) {
   }
 }
 
-function checkTree(files: Files, source: boolean) {
-  const paths = new Map<string, string>();
-  for (const [path, encoded] of Object.entries(files)) {
-    checkPath(path, paths, files);
-    const bytes = Buffer.from(encoded, "base64");
-    if (bytes.toString("base64") !== encoded || hasArchiveCredential(path, bytes.toString("latin1"))) throw Error();
-    // Only identified binary formats may bypass UTF-8 validation in editable trees.
-    const signature = bytes.subarray(0, 12).toString("hex");
-    const binary = /\.(png|jpe?g|gif|webp|woff2?|wasm|ico)$/i.exec(path)?.[1].toLowerCase();
-    if (binary && magic[binary].test(signature)) continue;
-    if (source || /\.(html?|svg|[cm]?js|css|json|map|txt|xml|ya?ml)$/i.test(path)) {
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      const builtScript = !source && /\.[cm]?js$/i.test(path);
-      if (/[\x00-\x08\x0b\x0e-\x1f]/.test(builtScript ? text.replace(yamlMarker, "") : text)) throw Error();
-    }
+function checkFile(path: string, encoded: string, source: boolean) {
+  const bytes = Buffer.from(encoded, "base64");
+  if (bytes.toString("base64") !== encoded || hasArchiveCredential(path, bytes.toString("latin1"))) throw Error();
+  // Only identified binary formats may bypass UTF-8 validation in editable trees.
+  const signature = bytes.subarray(0, 12).toString("hex");
+  const binary = /\.(png|jpe?g|gif|webp|woff2?|wasm|ico)$/i.exec(path)?.[1].toLowerCase();
+  if (binary && magic[binary].test(signature)) return;
+  if (source || /\.(html?|svg|[cm]?js|css|json|map|txt|xml|ya?ml)$/i.test(path)) {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    const builtScript = !source && /\.[cm]?js$/i.test(path);
+    if (/[\x00-\x08\x0b\x0e-\x1f]/.test(builtScript ? text.replace(yamlMarker, "") : text)) throw Error();
   }
+}
+
+// The first file the publisher refuses for its name or content.
+export function rejectedFile(files: Files, source: boolean) {
+  const paths = new Map<string, string>();
+  return Object.entries(files).find(([path, encoded]) => {
+    try {
+      checkPath(path, paths, files);
+      checkFile(path, encoded, source);
+    } catch {
+      return true;
+    }
+  })?.[0];
 }
 
 function read(files: Files, path: string) {
@@ -75,8 +84,7 @@ export function database(manifest: Manifest, source: Files) {
 export function validateArchive(value: unknown) {
   try {
     const input = DeployInputSchema.parse(value);
-    checkTree(input.source, true);
-    checkTree(input.assets, false);
+    if (rejectedFile(input.source, true) !== undefined || rejectedFile(input.assets, false) !== undefined) throw Error();
     const { manifest, source } = input;
     checkPath(manifest.frontend.replace(/\/$/, "") + "/index.html", new Map(), source);
     for (const value of [manifest.name, manifest.description]) {

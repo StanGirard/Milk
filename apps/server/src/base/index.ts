@@ -1,8 +1,10 @@
-import { organizations } from "../../migrations/002_organizations.js";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
+import { organizations } from "../../migrations/002_organizations.js";
+import { lifecycle } from "../../migrations/003_lifecycle.js";
+import { appProblems } from "../../migrations/004_app_problems.js";
 import {
   FilesSchema, ManifestSchema, OrganizationNameSchema, type DatabaseSchema, type Seed,
 } from "../../../../packages/core/src/index.js";
@@ -78,7 +80,11 @@ export function displayOrganizationName(value?: string) {
 }
 
 export async function migrate(pool: Pool): Promise<void> {
-  const migrations = [await readFile("apps/server/migrations/001_metadata.sql", "utf8"), organizations];
+  // Add new migrations here. A changed list runs again in full, in this order.
+  const migrations = [
+    await readFile("apps/server/migrations/001_metadata.sql", "utf8"),
+    organizations, lifecycle, appProblems,
+  ];
   const applied = createHash("sha256").update(migrations.join("\0")).digest("hex");
   await new MetadataStore(pool).transaction(async (client) => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('milk.metadata'), 1)");

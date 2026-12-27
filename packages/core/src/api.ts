@@ -57,10 +57,11 @@ export const RevisionSummarySchema = z.strictObject({
 export type RevisionSummary = z.infer<typeof RevisionSummarySchema>;
 export const InventoryItemSchema = z.strictObject({
   slug: SlugSchema, name, description: z.string(), revisionId: id,
-  version, updatedAt: time, ownerName: name,
+  version, updatedAt: time, ownerName: name, ownerDisabled: z.literal(true).optional(),
 });
 export type InventoryItem = z.infer<typeof InventoryItemSchema>;
-export const AppSummarySchema = InventoryItemSchema.extend({
+// Released CLIs reject unknown summary keys. Only administrators get ownerDisabled.
+export const AppSummarySchema = InventoryItemSchema.omit({ ownerDisabled: true }).extend({
   role: RoleSchema, favorite: z.boolean(), hasCover: z.literal(true).optional(),
 });
 export type AppSummary = z.infer<typeof AppSummarySchema>;
@@ -70,8 +71,15 @@ export const AppDetailSchema = AppSummarySchema.extend({
   connections: z.array(ConnectionStatusSchema),
   database: ServiceStatusSchema,
   tables: z.array(identifier),
+  ownerDisabled: z.literal(true).optional(),
 });
 export type AppDetail = z.infer<typeof AppDetailSchema>;
+
+export const ProblemSchema = z.strictObject({
+  revisionId: id, message: z.string(), file: z.string().optional(), line: z.int().positive().optional(),
+  count: z.int().positive(), lastSeenAt: time,
+});
+export type Problem = z.infer<typeof ProblemSchema>;
 
 export const CheckoutSchema = z.strictObject({
   manifest: ManifestSchema, source: FilesSchema, revisionId: id, version,
@@ -180,6 +188,8 @@ export const routes = {
     role: RoleSchema.exclude(["owner"]),
   }), OkSchema),
   remove: route("DELETE", "/api/apps/:slug/members/:userId", empty, OkSchema),
+  deleteApp: route("DELETE", "/api/apps/:slug", z.strictObject({ confirm: SlugSchema }), OkSchema),
+  transfer: route("POST", "/api/apps/:slug/transfer", z.strictObject({ userId: id.regex(/^[^\0]+$/) }), OkSchema),
   deploy: route("POST", "/api/deploy", DeployInputSchema, DeployResultSchema),
   starter: route("POST", "/api/starters", z.strictObject({
     template: z.enum(["pistes", "point-du-matin", "signal"]), slug: SlugSchema,
@@ -201,6 +211,7 @@ export const routes = {
   }), ConnectorSchema),
   frame: route("POST", "/api/apps/:slug/frame", z.strictObject({ revisionId: id }), z.strictObject({ url: z.httpUrl() })),
   audit: route("GET", "/api/apps/:slug/audit", empty, z.strictObject({ events: z.array(AuditEventSchema) })),
+  problems: route("GET", "/api/apps/:slug/problems", empty, z.strictObject({ problems: z.array(ProblemSchema) })),
   data: route("GET", "/api/apps/:slug/data/:table", empty, z.strictObject({ rows: z.array(jsonObject) })),
   runtime: route("POST", "/api/apps/:slug/runtime", z.strictObject({
     revisionId: id, request: PortRequestSchema,

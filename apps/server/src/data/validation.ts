@@ -21,18 +21,20 @@ export function conflict(): never {
 type Table = DatabaseSchema["tables"][string];
 const generated = { id: "text", user_id: "text", created_at: "text" } as const;
 // These names change how PostgREST parses paths/filters, or identify system columns.
-const reserved = new Set([
+export const reservedNames = [
   "constructor", "prototype", "rpc", "select", "columns", "on_conflict",
   "order", "limit", "offset", "and", "or", "ctid", "oid", "xmin", "xmax",
   "cmin", "cmax", "tableoid",
-]);
+];
+
+export function reservedName({ tables }: DatabaseSchema) {
+  return Object.entries(tables).flatMap(([name, { columns }]) => [name, ...Object.keys(columns)])
+    .find(name => reservedNames.includes(name));
+}
 
 export function definition(value: unknown) {
   const parsed = DatabaseSchemaSchema.safeParse(value);
-  if (!parsed.success) invalid();
-  for (const [name, table] of Object.entries(parsed.data.tables)) {
-    if (reserved.has(name) || Object.keys(table.columns).some(key => reserved.has(key))) invalid();
-  }
+  if (!parsed.success || reservedName(parsed.data)) invalid();
   return parsed.data;
 }
 

@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { registerAuth } from "../../apps/server/src/auth/index.js";
 import { mount } from "../../apps/server/src/connections/routes.js";
 import { provisionDatabase } from "../../apps/server/src/data/index.js";
+import { registerMcp } from "../../apps/server/src/mcp/index.js";
 import { registerPublisher } from "../../apps/server/src/publisher/index.js";
 import { registerRuntime } from "../../apps/server/src/runtime/index.js";
 import { provider } from "../connections/provider.js";
@@ -46,6 +47,7 @@ export async function fixture(t: TestContext) {
   const deps = { ...options, requireActor, requireAdmin };
   const connections = mount(app, deps, open);
   registerPublisher(app, { ...deps, provisionDatabase, connectionStatus: connections.status });
+  registerMcp(app, deps);
   registerRuntime(app, { ...deps, connections, query: api.query });
 
   function session(cookie: string) {

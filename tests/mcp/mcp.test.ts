@@ -1,0 +1,302 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { change, review } from "../../apps/server/src/mcp/project.js";
+import { fixture } from "../tenant-runtime/fixture.js";
+
+const origin = "https://milk.example";
+const revision = "2026-07-28";
+const meta = {
+  "io.modelcontextprotocol/protocolVersion": revision,
+  "io.modelcontextprotocol/clientCapabilities": {},
+};
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+type Member = Fixture["owner"];
+
+async function setup(t: Parameters<typeof fixture>[0]) {
+  const context = await fixture(t);
+  const { app, owner } = context;
+
+  async function post(body: unknown, headers: Record<string, string> = {}) {
+    const response = await app.request(origin + "/mcp", {
+      method: "POST", body: typeof body === "string" ? body : JSON.stringify(body),
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
+    });
+    const text = await response.text();
+    return { status: response.status, headers: response.headers, body: text ? JSON.parse(text) : undefined };
+  }
+  async function agent(member: Member) {
+    const { token } = await member.request("tokens", "POST", { name: "agent" });
+    const authorization = "Bearer " + token;
+    return async (name: string, input: object = {}) => {
+      const { status, body } = await post(
+        { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: input, _meta: meta } },
+        { authorization, "MCP-Protocol-Version": revision, "Mcp-Method": "tools/call", "Mcp-Name": name });
+      assert.equal(status, 200);
+      const { content: [{ text }], isError } = body.result;
+      return isError ? { error: text as string } : text.startsWith("{") ? JSON.parse(text) : text;
+    };
+  }
+  const { token } = await owner.request("tokens", "POST", { name: "protocol" });
+  return { ...context, post, agent, authorization: "Bearer " + token };
+}
+
+test("serves current and earlier MCP clients without a session", async t => {
+  const { post, authorization, app, owner } = await setup(t);
+  const auth = { authorization };
+  const legacy = (method: string, params?: object, id: number | undefined = 7) =>
+    post({ jsonrpc: "2.0", id, method, params }, { ...auth, "MCP-Protocol-Version": "2025-06-18" });
+
+  // Earlier handshake.
+  for (const [requested, negotiated] of [["2025-06-18", "2025-06-18"], ["2025-11-25", "2025-11-25"], ["2024-11-05", "2025-11-25"]]) {
+    const { status, body, headers } = await post({
+      jsonrpc: "2.0", id: 0, method: "initialize",
+      params: { protocolVersion: requested, capabilities: {}, clientInfo: { name: "test", version: "1" } },
+    }, auth);
+    assert.equal(status, 200);
+    assert.equal(body.id, 0);
+    assert.equal(body.result.protocolVersion, negotiated);
+    assert.match(body.result.instructions, /read_guide/);
+    assert.equal(headers.get("mcp-session-id"), null);
+    assert.equal(headers.get("cache-control"), "no-store");
+  }
+  const notice = await post({ jsonrpc: "2.0", method: "notifications/initialized" }, auth);
+  assert.deepEqual([notice.status, notice.body], [202, undefined]);
+  assert.deepEqual((await legacy("ping")).body.result, {});
+  const listed = (await legacy("tools/list")).body.result;
+  assert.deepEqual(Object.keys(listed), ["tools"]);
+  assert.equal((await legacy("resources/list")).body.error.code, -32601);
+  assert.equal((await legacy("tools/call", { name: "absent" })).body.error.code, -32602);
+
+  // Current protocol. Each request stands alone.
+  const modern = (method: string, params: object = {}, headers: Record<string, string> = {}) =>
+    post({ jsonrpc: "2.0", id: "a", method, params: { ...params, _meta: meta } },
+      { ...auth, "MCP-Protocol-Version": revision, "Mcp-Method": method, ...headers });
+  const discovered = (await modern("server/discover")).body.result;
+  assert.equal(discovered.resultType, "complete");
+  assert.deepEqual(discovered.supportedVersions, [revision, "2025-11-25", "2025-06-18"]);
+  assert.equal(discovered._meta["io.modelcontextprotocol/serverInfo"].name, "milk");
+  const current = (await modern("tools/list")).body.result;
+  assert.deepEqual(current.tools, listed.tools);
+  assert.equal(current.cacheScope, "private");
+  for (const item of current.tools) {
+    assert.match(item.name, /^[a-z_]+$/);
+    assert.equal(item.inputSchema.type, "object");
+    assert.equal(item.inputSchema.additionalProperties, false);
+    assert.equal(typeof item.annotations.openWorldHint, "boolean");
+  }
+  const encoded = "=?base64?" + Buffer.from("list_apps").toString("base64") + "?=";
+  const named = await modern("tools/call", { name: "list_apps", arguments: {} }, { "Mcp-Name": encoded });
+  assert.equal(named.body.result.resultType, "complete");
+  const missing = await modern("initialize");
+  assert.deepEqual([missing.status, missing.body.error.code], [404, -32601]);
+
+  // Refused requests keep the error a client needs to recover.
+  const request = { jsonrpc: "2.0", id: 1, method: "tools/list", params: { _meta: meta } };
+  const sent = { ...auth, "MCP-Protocol-Version": revision, "Mcp-Method": "tools/list" };
+  const older = { ...meta, "io.modelcontextprotocol/protocolVersion": "1900-01-01" };
+  for (const [body, headers, code] of [
+    [request, { ...sent, "MCP-Protocol-Version": "2025-06-18" }, -32020],
+    [request, { ...sent, "Mcp-Method": "tools/call" }, -32020],
+    [{ ...request, method: "tools/call", params: { name: "list_apps", _meta: meta } }, { ...sent, "Mcp-Method": "tools/call" }, -32020],
+    [{ ...request, params: {} }, sent, -32602],
+    [{ ...request, params: { _meta: { "io.modelcontextprotocol/protocolVersion": revision } } }, sent, -32602],
+    [{ ...request, params: { _meta: older } }, { ...sent, "MCP-Protocol-Version": "1900-01-01" }, -32022],
+    [[request], sent, -32600],
+    [{ jsonrpc: "2.0", id: 1, result: {} }, sent, -32600],
+    ["{", sent, -32700],
+  ] as const) {
+    const { status, body: { error } } = await post(body, headers);
+    assert.deepEqual([status, error.code], [400, code]);
+    if (code === -32022) assert.deepEqual(error.data, { supported: discovered.supportedVersions, requested: "1900-01-01" });
+  }
+
+  // Only an active token opens the endpoint, never a browser session.
+  const denied = await post(request, {});
+  assert.equal(denied.status, 401);
+  assert.match(denied.headers.get("www-authenticate")!, /^Bearer/);
+  assert.equal((await post(request, { ...sent, authorization: "Bearer " + "x".repeat(43) })).status, 401);
+  assert.equal((await post(request, { ...sent, origin: "https://other.example" })).status, 403);
+  assert.equal((await post(request, { ...sent, cookie: "a=b" })).status, 403);
+  assert.equal((await post("x".repeat(12 * 1024 * 1024 + 1), sent)).status, 413);
+  for (const method of ["GET", "DELETE"]) {
+    const response = await app.request(origin + "/mcp", { method });
+    assert.deepEqual([response.status, response.headers.get("allow")], [405, "POST"]);
+  }
+  const { tokens } = await owner.request("tokens");
+  await owner.request("tokens/" + tokens[0].id, "DELETE", {});
+  assert.equal((await post(request, sent)).status, 401);
+});
+
+const page = "<!doctype html><title>Repas</title><script src=\"/sdk.js\"></script><h1>Où mange-t-on ?</h1>";
+const schema = "tables:\n  choices:\n    visibility: team\n    columns: { place: text }\n";
+
+test("an agent creates, previews, publishes, shares and rolls back an app", async t => {
+  const { owner, invite, agent, api, pool } = await setup(t);
+  const call = await agent(owner);
+  const guide = await call("read_guide");
+  assert.match(guide, /You act for owner in the organization Mon organisation/);
+  assert.match(guide, /https:\/\/milk\.example\/registry\//);
+
+  const created = await call("create_app", {
+    slug: "repas", name: "Repas d’équipe", description: "Le choix du midi",
+    files: [{ path: "./web/index.html", content: page }, { path: "milk/schema.yaml", content: schema },
+      { path: "web/dot.png", content: "iVBORw0KGgo=", encoding: "base64" }],
+  });
+  assert.deepEqual([created.url, created.version, created.access], [origin + "/apps/repas", 1, "private"]);
+  const detail = await owner.request("apps/repas");
+  assert.deepEqual([detail.name, detail.database, detail.tables], ["Repas d’équipe", "ready", ["choices"]]);
+  assert.match((await call("create_app", { slug: "repas", files: [{ path: "web/index.html", content: page }] })).error,
+    /^SLUG_TAKEN: .+[^.]\. Choose another slug\.$/);
+  const { apps } = await call("list_apps");
+  assert.deepEqual(apps.map((item: { slug: string }) => item.slug), ["repas"]);
+
+  // Previews build on each other and leave the live app untouched.
+  const first = await call("update_app", {
+    slug: "repas", edits: [{ path: "web/index.html", find: "Où mange-t-on ?", replace: "$& Midi" }],
+    files: [{ path: "web/app.js", content: "export {}" }],
+  });
+  assert.equal(first.previewUrl, origin + "/apps/repas/preview/" + first.revisionId);
+  const second = await call("update_app", {
+    slug: "repas", basedOn: first.revisionId, remove: ["web/dot.png"],
+    files: [{ path: "milk/schema.yaml", content: schema.replace("place: text", "place: text, day: text") }],
+  });
+  assert.deepEqual(second.changes, ["+ column choices.day text"]);
+  assert.ok((await call("read_files", { slug: "repas", paths: ["web/index.html"] })).includes("Où mange-t-on ?</h1>"));
+  const draft = await call("read_files", { slug: "repas", revisionId: second.revisionId });
+  assert.match(draft, /=== web\/app\.js ===/);
+  assert.ok(draft.includes("<h1>$& Midi</h1>"));
+  assert.ok(!draft.includes("dot.png"));
+
+  const published = await call("publish_update", { slug: "repas", revisionId: second.revisionId });
+  assert.deepEqual([published.version, published.url], [2, created.url]);
+  assert.match((await call("update_app", { slug: "repas", basedOn: first.revisionId, remove: ["web/app.js"] })).error, /^VERSION_CONFLICT/);
+  assert.match((await call("publish_update", { slug: "repas", revisionId: first.revisionId })).error, /^VERSION_CONFLICT.*update_app/);
+  const repeated = await call("publish_update", { slug: "repas", revisionId: second.revisionId });
+  assert.deepEqual([repeated.version, repeated.note], [2, "Already live"]);
+  assert.match((await call("publish_update", { slug: "repas", revisionId: created.revisionId })).error, /rollback_app/);
+  assert.match((await call("rollback_app", { slug: "repas", revisionId: second.revisionId })).error, /already live/);
+  assert.match((await call("rollback_app", { slug: "repas", revisionId: first.revisionId })).error, /publish_update/);
+  assert.match((await call("update_app", { slug: "repas", files: [{ path: "milk/schema.yaml", content: "tables: {}" }] })).error,
+    /^INCOMPATIBLE_SCHEMA.*only add/);
+
+  const { app: appId } = (await pool.query("select id as app from milk.apps where slug='repas'")).rows[0];
+  await api.query({ actorId: owner.id, appId, environment: "production", revisionId: second.revisionId,
+    query: { table: "choices", action: "insert", values: [{ place: "Marché" }, { place: "Cantine" }] } });
+  const data = await call("read_data", { slug: "repas", table: "choices", limit: 1 });
+  assert.deepEqual([data.total, data.rows.length], [2, 1]);
+
+  // A colleague starts with no access, then opens the app without its source.
+  const colleague = await invite("camille");
+  const other = await agent(colleague);
+  assert.match((await other("get_app", { slug: "repas" })).error, /^NOT_FOUND/);
+  assert.deepEqual(await call("share_app", { slug: "repas", organization: true }), { slug: "repas", organization: true });
+  const seen = await other("get_app", { slug: "repas" });
+  assert.deepEqual([seen.role, seen.source, seen.members, seen.revisions], ["viewer", undefined, [], []]);
+  for (const [name, input] of [
+    ["read_files", {}], ["update_app", { remove: ["web/app.js"] }], ["publish_update", { revisionId: first.revisionId }],
+    ["rollback_app", { revisionId: created.revisionId }], ["share_app", { organization: false }], ["read_data", { table: "choices" }],
+  ] as const) assert.match((await other(name, { slug: "repas", ...input })).error, /^forbidden|^FORBIDDEN|^NOT_FOUND/, name);
+  const promotion = { email: "Camille@milk.example", role: "editor" };
+  assert.match((await call("share_app", { slug: "repas", organization: false, member: promotion })).error, /either/);
+  assert.equal((await other("get_app", { slug: "repas" })).role, "viewer");
+  await call("share_app", { slug: "repas", organization: false });
+  assert.deepEqual(await call("share_app", { slug: "repas", member: promotion }), { slug: "repas", member: promotion });
+  const proposal = await other("update_app", { slug: "repas", remove: ["web/app.js"] });
+  assert.match(proposal.previewUrl, /preview/);
+  assert.match((await other("publish_update", { slug: "repas", revisionId: proposal.revisionId })).error, /^FORBIDDEN/);
+  // An editor reads what is live or proposed. Earlier source stays with the owner.
+  assert.match(await other("read_files", { slug: "repas", revisionId: proposal.revisionId }), /index\.html/);
+  assert.match(await call("read_files", { slug: "repas", revisionId: created.revisionId }), /dot\.png/);
+  for (const revisionId of [created.revisionId, first.revisionId]) {
+    assert.match((await other("read_files", { slug: "repas", revisionId })).error, /^NOT_FOUND/);
+    assert.match((await other("update_app", { slug: "repas", basedOn: revisionId, remove: ["web/index.html"] })).error, /^NOT_FOUND/);
+  }
+  await call("share_app", { slug: "repas", member: { email: "camille@milk.example", role: "none" } });
+  assert.match((await other("read_files", { slug: "repas" })).error, /^NOT_FOUND/);
+  assert.match((await call("share_app", { slug: "repas", member: { email: "camille@milk.example", role: "none" } })).error,
+    /no individual access/);
+  assert.match((await call("share_app", { slug: "repas", member: { email: "nobody@milk.example", role: "viewer" } })).error, /invite/);
+
+  const restored = await call("rollback_app", { slug: "repas", revisionId: created.revisionId });
+  assert.equal(restored.version, 3);
+
+  // A token stays in its organization, including for revisions it could name.
+  await owner.request("organizations", "POST", { name: "Atelier" });
+  const elsewhere = await agent(owner);
+  assert.deepEqual((await elsewhere("list_apps")).apps, []);
+  for (const [name, input] of [
+    ["read_files", { revisionId: second.revisionId }], ["rollback_app", { revisionId: second.revisionId }], ["get_app", {}],
+  ] as const) assert.match((await elsewhere(name, { slug: "repas", ...input })).error, /^NOT_FOUND/);
+  assert.equal((await call("get_app", { slug: "repas" })).version, 3);
+});
+
+const encode = (value: string) => Buffer.from(value).toString("base64");
+const token = "q7-opaque_Token-without-a-known-prefix-0123";
+const build = (...files: [string, string][]) => {
+  const { touched: _, ...project } = change({ source: {}, assets: {} },
+    { files: files.map(([path, content]) => ({ path, content })) });
+  review(project, "demo", token);
+  return project;
+};
+
+test("explains project mistakes and keeps compiled files out of the source", () => {
+  const manifest = "app: demo\nfrontend: web\n";
+  const index: [string, string] = ["web/index.html", "<p>ok"];
+  for (const [files, problem] of [
+    [[["milk.yaml", "app: other\nfrontend: web\n"], index], /must declare app: demo/],
+    [[["milk.yaml", manifest + "service: {}"], index], /milk\.yaml is invalid.*service/],
+    [[["milk.yaml", "app: [demo"], index], /^milk\.yaml: /],
+    [[["milk.yaml", manifest]], /Missing web\/index\.html/],
+    [[["milk.yaml", manifest + "design: DESIGN.md\n"], index], /DESIGN\.md, which is missing/],
+    [[["milk.yaml", manifest + "services: { database: { schema: db.yaml } }"], index,
+      ["db.yaml", "tables: { notes: { visibility: team, columns: { id: text } } }"]], /db\.yaml is invalid\. tables\.notes\.columns\.id/],
+    [[["milk.yaml", manifest], index, ["web/app.js", "const password = \"hunter-2-hunter\""]], /web\/app\.js looks like/],
+    [[["milk.yaml", manifest], index, ["web/app.js", `call("${token}")`]], /contains the Milk token of this connection/],
+    [[["milk.yaml", manifest], index, [token + ".md", "x"]], /contains the Milk token of this connection/],
+    [[["milk.yaml", manifest + "services: { database: { schema: db.yaml } }"], index,
+      ["db.yaml", "tables: { cards: { visibility: team, columns: { title: text, order: number } } }"]], /reserved name order/],
+    [[["milk.yaml", manifest], index, ["web/.hidden.js", "x"]], /^web\/\.hidden\.js has a name/],
+    [[["milk.yaml", manifest], index, ["./web/index.html", "x"]], /^web\/index\.html is sent twice/],
+    [[["milk.yaml", manifest], index, ["web/a.png", "iVBORw0KGgo="]], /^web\/a\.png is a binary format/],
+    [[["milk.yaml", "app: demo\nfrontend: dist\nservices: { database: { schema: db.yaml } }"], ["package.json", "{}"],
+      ["db.yaml", "tables: { notes: { visibility: team, columns: { body: text } } }"], ["dist/index.html", "x"]], /Include the editable/],
+    [[["milk.yaml", "app: demo\nfrontend: dist"], ["dist/index.html", "x"]], /Include the editable sources/],
+  ] as [[string, string][], RegExp][]) assert.throws(() => build(...files), { message: problem });
+
+  const app = build(["milk.yaml", "app: demo\nfrontend: dist"], ["src/main.ts", "1"], ["dist/index.html", "a"], ["dist/app.js", "1"]);
+  assert.deepEqual(Object.keys(app.source), ["milk.yaml", "src/main.ts"]);
+  assert.deepEqual(Object.keys(app.assets), ["index.html", "app.js"]);
+  const base = { ...app, frontend: app.manifest.frontend };
+  assert.throws(() => change(base, { files: [{ path: "src/main.ts", content: "2" }] }), { code: "BUILD_REQUIRED" });
+  const next = change(base, { files: [{ path: "src/main.ts", content: "2" }, { path: "dist/app.js", content: "2" }] });
+  assert.deepEqual([next.source["src/main.ts"], next.assets["app.js"], next.assets["index.html"]], [encode("2"), encode("2"), encode("a")]);
+  assert.ok(!Object.keys(next.source).some(path => path.startsWith("dist/")));
+
+  assert.throws(() => build(["milk.yaml", "app: demo\nfrontend: web/dist"], ["web/dist/index.html", "x"]), /Include the editable/);
+  const nested = build(["milk.yaml", "app: demo\nfrontend: web/dist"], ["web/src/main.js", "1"], ["web/dist/index.html", "x"]);
+  assert.throws(() => change({ ...nested, frontend: "web/dist" }, { files: [{ path: "web/src/main.js", content: "2" }] }),
+    { code: "BUILD_REQUIRED" });
+
+  // Media kept only as a served asset survives an unrelated edit.
+  const video = Buffer.from([0, 255, 1]).toString("base64");
+  const plain = change({ source: {}, assets: {} }, { files: [
+    { path: "milk.yaml", content: manifest }, { path: index[0], content: index[1] },
+    { path: "web/guide.pdf", content: video, encoding: "base64" }, { path: "web/clip.mp4", content: video, encoding: "base64" },
+  ] });
+  assert.deepEqual(Object.keys(plain.source), ["milk.yaml", "web/index.html"]);
+  assert.throws(() => change({ ...plain, frontend: "web" }, { edits: [{ path: "web/clip.mp4", find: "\0", replace: "" }] }),
+    { message: /binary/ });
+  const edited = change({ ...plain, frontend: "web" }, { edits: [{ path: "web/index.html", find: "ok", replace: "oui" }] });
+  assert.deepEqual([edited.assets["clip.mp4"], edited.assets["guide.pdf"]], [video, video]);
+  assert.ok(!Object.hasOwn(edited.source, "web/clip.mp4"));
+  const moved = [{ path: "milk.yaml", content: "app: demo\nfrontend: site\n" }, { path: "site/index.html", content: "x" }];
+  assert.throws(() => change({ ...plain, frontend: "web" }, { files: moved, remove: ["web/index.html"] }), /web\/guide\.pdf is only stored/);
+  // The source stays authoritative when a direct deployment served something else.
+  const uneven = { ...plain, frontend: "web", assets: { ...plain.assets, "index.html": encode("served") } };
+  assert.equal(change(uneven, { files: [{ path: "README.md", content: "x" }] }).source["web/index.html"], encode("<p>ok"));
+  for (const find of ["absent", "<"]) {
+    const twice = change({ ...plain, frontend: "web" }, { files: [{ path: "web/index.html", content: "<<" }] });
+    assert.throws(() => change({ ...twice, frontend: "web" }, { edits: [{ path: "web/index.html", find, replace: "" }] }),
+      { code: "EDIT_MISMATCH" });
+  }
+});

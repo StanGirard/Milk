@@ -9,6 +9,7 @@ import { Confirm, date } from "./shared.js";
 import { useOptions, useOrganization } from "../organizations.js";
 import { Audience } from "./Audience.js";
 import { Domains } from "./Domains.js";
+import { Lifecycle, Takeover, Unavailable } from "./Lifecycle.js";
 import { Data } from "./Data.js";
 
 const roles = { owner: "Propriétaire", editor: "Éditeur", viewer: "Lecteur" };
@@ -27,18 +28,30 @@ const pages = [
   ["Domaines", Globe],
 ] as const;
 
-export function Studio({ slug }: StudioProps) {
+export function Studio({ slug, user, isAdmin }: StudioProps) {
   const options = useOptions();
   const organization = useOrganization();
   const { data: app, error, retry } = useLoad((signal) => call("detail", { slug }, {}, signal));
   const [page, setPage] = useState<string>("Versions");
   const [notice, setNotice] = useState("");
-  if (!app) return <Loading error={error} retry={retry} />;
+  function transferred(text: string) {
+    setPage("Versions");
+    refresh(text);
+  }
+  if (!app) {
+    return isAdmin && error
+      ? <Unavailable slug={slug} error={error} notice={notice} retry={retry} transferred={transferred} />
+      : <Loading error={error} retry={retry} />;
+  }
   const live = "/apps/" + encodeURIComponent(slug);
+  if (app.role === "viewer" && app.ownerDisabled) {
+    return <Takeover app={app} live={live} transferred={transferred} />;
+  }
   if (app.role === "viewer" || app.slug !== slug)
     return (
       <section className="panel notice">
         <h1>Accès en lecture</h1>
+        {notice && <p role="status">{notice}</p>}
         <p>Vous pouvez ouvrir l’application.</p>
         <a className="button primary" href={live}>
           Ouvrir
@@ -91,6 +104,7 @@ export function Studio({ slug }: StudioProps) {
         )}
       </nav>
       {notice && <p role="status">{notice}</p>}
+      {app.ownerDisabled && <Lifecycle app={app} transferred={transferred} />}
       {page === "Versions" && <Versions app={app} refresh={refresh} />}
       {page === "Données" && <Data app={app} />}
       {page === "Code" && <Code app={app} />}
@@ -101,6 +115,7 @@ export function Studio({ slug }: StudioProps) {
             l’identité du membre connecté via <code>await milk.auth.getUser()</code>, sans second mot de passe.</p>
           {organization && <Audience slug={slug} />}
           <Access app={app} refresh={refresh} />
+          <Lifecycle app={app} owner={user.id} transferred={transferred} />
         </>
       )}
       {owner && page === "Domaines" && options?.domains && <Domains slug={slug} />}
