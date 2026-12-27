@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { KeyRound, UserPlus } from "lucide-react";
+import { routes } from "../../../packages/core/src/index.js";
+import { useOptions, useOrganization } from "./organizations.js";
+import { KeyRound, Mail, UserPlus } from "lucide-react";
 import type { Actor, CliToken, InventoryItem, WorkspaceMember } from "./model.js";
 import { request, useAction, useResource } from "./api.js";
 import { CopyLine, Dialog, Failure, Loading } from "./ui.js";
@@ -16,7 +18,9 @@ interface IssueProps {
 }
 
 function Issue({ close, onMint }: IssueProps) {
-  const [issued, setIssued] = useState<{ token: string; expiresAt: string }>();
+  const organization = useOrganization();
+  const [issued, setIssued] = useState<{ token: string; expiresAt: string; email?: string }>();
+  const [sent, setSent] = useState(false);
   const { run, pending, error } = useAction();
   const isCli = !!onMint;
   const title = isCli ? "Nouveau jeton CLI" : "Inviter un membre";
@@ -30,7 +34,8 @@ function Issue({ close, onMint }: IssueProps) {
           "POST",
           isCli ? { name: value } : { email: value },
         );
-        setIssued(result);
+        const issued = isCli ? routes.mintToken.output.parse(result) : routes.invite.output.parse(result);
+        setIssued({ ...issued, email: isCli ? undefined : value });
         onMint?.();
       },
       isCli
@@ -41,19 +46,27 @@ function Issue({ close, onMint }: IssueProps) {
 
   return (
     <Dialog title={title} close={close} busy={pending}>
+      {organization && <p>Organisation · <strong>{organization.name}</strong></p>}
       {issued ? (
         <div className="stack">
           <p role="status">
             {isCli
               ? "Copiez ce jeton maintenant. Il ne sera plus affiché. Gardez-le secret."
-              : "Transmettez ce lien à usage unique en privé à la personne invitée."}
+              : sent ? `Invitation envoyée à ${issued.email}.`
+              : `Lien à usage unique réservé à ${issued.email}. Partagez-le en privé.`}
           </p>
           <CopyLine
             label={isCli ? "le jeton" : "le lien d’invitation"}
             value={isCli ? issued.token : `${location.origin}/join#token=${encodeURIComponent(issued.token)}`}
           />
           <small>Expire le {formatTime(issued.expiresAt)}</small>
-          <button className="button primary" onClick={close}>
+          {issued.email && !sent && <SendInvitation send={() => run(async () => {
+            const response = await request("/invites/email", "POST", { token: issued.token, email: issued.email });
+            if (response.ok !== true) throw new Error();
+            setSent(true);
+          }, "L’envoi a échoué.")} pending={pending} />}
+          {error && <Failure error={error + " Copiez le lien pour le transmettre vous-même."} />}
+          <button className="button primary" disabled={pending} onClick={close}>
             Terminé
           </button>
         </div>
@@ -82,6 +95,16 @@ function Issue({ close, onMint }: IssueProps) {
         </form>
       )}
     </Dialog>
+  );
+}
+
+function SendInvitation({ send, pending }: { send: () => void; pending: boolean }) {
+  const options = useOptions();
+  if (!options?.email) return null;
+  return (
+    <button className="button" disabled={pending} onClick={send}>
+      <Mail />{pending ? "Envoi en cours…" : "Envoyer par e-mail"}
+    </button>
   );
 }
 
@@ -121,6 +144,7 @@ function Confirm({ value, close }: { value: Confirmation; close: () => void }) {
 }
 
 export function Tokens() {
+  const organization = useOrganization();
   const { data, error, retry } = useResource<{ tokens: CliToken[] }>("/tokens");
   const [creating, setCreating] = useState(false);
   const [confirm, setConfirm] = useState<Confirmation>();
@@ -145,6 +169,10 @@ export function Tokens() {
           Nouveau jeton
         </button>
       </div>
+      {organization && (
+        <p>Ces jetons restent liés à <strong>{organization.name}</strong>, même si vous changez
+          d’organisation dans le navigateur.</p>
+      )}
       <p>
         Créez un jeton par appareil. Dans votre terminal, lancez <code>milk login {location.origin}</code> et
         saisissez le jeton à l’invite.
@@ -217,7 +245,7 @@ function Directory({ user }: { user: Actor }) {
       field === "disabled"
         ? member.disabled
           ? ["Réactiver", "pourra de nouveau accéder à son espace.", false]
-          : ["Désactiver", "perdra l’accès à Milk, y compris via ses jetons CLI.", true]
+          : ["Désactiver", "perdra l’accès à cette organisation, y compris via ses jetons CLI.", true]
         : member.isAdmin
           ? ["Retirer les droits", "ne pourra plus gérer l’équipe ni consulter l’inventaire.", true]
           : [

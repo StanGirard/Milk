@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { fixture, lookup, project, random } from "./fixture.js";
+
+test("discovery, version history, bindings and MCP calls follow the selected organization", async t => {
+  const { owner, invite, state, connections, pool } = await fixture(t);
+  const { request } = owner;
+  const url = "https://synthetic.example/mcp";
+  const id = "directory@1";
+  const recipe = { id, name: "Directory", url, tools: ["lookup"] };
+  const connect = "connections/" + id;
+  const first = random();
+  const second = random();
+  const discover = () => request("connectors/discover", "POST", { url });
+  await discover();
+  const { current } = await request("organizations", "POST", { name: "Studio" });
+  await request("connectors", "POST", recipe, 409);
+  await discover();
+  await request("connectors", "POST", recipe);
+  await request(connect, "PUT", { credentials: { token: second } });
+  const input = project("people");
+  const { revisionId } = await request("deploy", "POST", input);
+  const draft = await request("deploy", "POST", { ...input, version: 1, preview: true });
+  const appId = (await pool.query("select id from milk.apps where slug='people'")).rows[0].id;
+  const scope = { appId, revisionId, actorId: owner.id, environment: "production" as const, call: lookup };
+  await assert.rejects(connections.call(scope), { code: "FORBIDDEN" });
+  await assert.rejects(connections.call({ ...scope, environment: "preview", revisionId: draft.revisionId }),
+    { code: "PREVIEW_DENIED" });
+  const run = (revisionId: string) => ({ revisionId, request: { id: "find", op: "connections.call", args: lookup } });
+  const runtime = "apps/people/runtime";
+  assert.deepEqual((await request(runtime, "POST", run(draft.revisionId))).data, { total: 42 });
+
+  await request("organizations/default/switch", "POST", {});
+  assert.equal((await request("connectors")).connectors.length, 1);
+  assert.deepEqual(await request("connections"), { connections: [] });
+  await request(connect, "PUT", { credentials: { token: first } }, 404);
+  await request("connectors", "POST", { ...recipe, id: "directory@2" }, 409);
+  await request("connectors", "POST", recipe);
+  await request(connect, "PUT", { credentials: { token: first } });
+  const original = await request("deploy", "POST", project("contacts"));
+  assert.deepEqual((await request("apps/contacts/runtime", "POST", run(original.revisionId))).data, { total: 2 });
+  assert.ok(state.calls.at(-1)?.authorization === "Bearer " + first);
+  await request(connect, "DELETE", {});
+
+  await request("organizations/" + current + "/switch", "POST", {});
+  assert.equal((await request("apps/people")).connections[0].status, "ready");
+  assert.deepEqual((await request(runtime, "POST", run(revisionId))).data, { total: 2 });
+  assert.ok(state.calls.at(-1)?.authorization === "Bearer " + second);
+  const viewer = await invite("viewer");
+  const personal = random();
+  await viewer.request(connect, "PUT", { credentials: { token: personal } });
+  const audience = "apps/people/audience";
+  await request(audience, "PUT", { organization: true });
+  assert.deepEqual((await viewer.request(runtime, "POST", run(revisionId))).data, { total: 2 });
+  assert.ok(state.calls.at(-1)?.authorization === "Bearer " + personal);
+  const count = state.calls.length;
+  state.duringList = async () => { await request(audience, "PUT", { organization: false }); };
+  const denied = await viewer.request(runtime, "POST", run(revisionId));
+  assert.equal(denied.error.code, "FORBIDDEN");
+  assert.equal(state.calls.length, count);
+});

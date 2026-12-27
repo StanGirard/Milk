@@ -2,6 +2,8 @@ import type { Context, Hono } from "hono";
 import type { Pool, PoolClient } from "pg";
 import { MAX_DEPLOY_BYTES, routes, type Actor } from "../../../../packages/core/src/index.js";
 import { MetadataStore, type ProvisionDatabase } from "../base/index.js";
+import { organization } from "../runtime/organization.js";
+import { audience } from "./audience.js";
 import { validateArchive } from "./archive.js";
 import { fail } from "./errors.js";
 import {
@@ -52,18 +54,19 @@ function parameter(c: Context, name: string) {
 
 export function registerPublisher(app: Hono, deps: PublisherDependencies) {
   const store = new MetadataStore(deps.pool);
-  function run<T>(actor: string, work: (client: PoolClient) => Promise<T>, admin = false) {
+  function run<T>(c: Context, actor: string, work: (client: PoolClient, organizationId: string) => Promise<T>, admin = false) {
+    const organizationId = organization(c);
     return store.transaction(async client => {
       const active = await client.query(`select from milk.workspace_members
-        where user_id=$1 and not disabled and (not $2::boolean or is_admin) for share`, [actor, admin]);
+        where user_id=$1 and organization_id=$3 and not disabled and (not $2::boolean or is_admin) for share`, [actor, admin, organizationId]);
       if (!active.rowCount) fail(403, "FORBIDDEN", "Active membership required");
-      return work(client);
+      return work(client, organizationId);
     });
   }
 
   app.get(routes.apps.path, async c => {
     const { id } = await deps.requireActor(c);
-    return c.json(await run(id, client => catalog(client, id)));
+    return c.json(await run(c, id, (client, org) => catalog(client, id, org)));
   });
   app.get(routes.cover.path, async (c, next) => {
     // A grant or rollback can make a 404 valid again. Include Hono's error responses.
@@ -73,7 +76,8 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
     const { id } = await deps.requireActor(c);
     const slug = parameter(c, "slug");
     const revision = parameter(c, "revisionId");
-    const image = await run(id, async client => liveCover(client, await access(client, id, slug), revision));
+    const image = await run(c, id, async (client, org) =>
+      liveCover(client, await access(client, id, org, slug), revision));
     return c.body(image.bytes, 200, {
       "Content-Type": image.mime,
       "X-Content-Type-Options": "nosniff",
@@ -82,15 +86,15 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
   });
   app.get(routes.inventory.path, async c => {
     const { id } = await deps.requireAdmin(c);
-    return c.json(await run(id, inventory, true));
+    return c.json(await run(c, id, inventory, true));
   });
   for (const operation of ["detail", "checkout", "audit"] as const) {
     app.get(routes[operation].path, async c => {
       const { id } = await deps.requireActor(c);
       const slug = parameter(c, "slug");
       c.header("Cache-Control", "private, no-store");
-      const data = await run(id, async client => {
-        const scope = await access(client, id, slug);
+      const data = await run(c, id, async (client, org) => {
+        const scope = await access(client, id, org, slug);
         if (operation === "audit") return audit(client, scope);
         if (operation === "checkout") return checkout(client, scope);
         return detail(client, scope, id, deps.connectionStatus);
@@ -98,18 +102,29 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
       return c.json(data);
     });
   }
+  for (const method of ["get", "put"] as const) {
+    app[method]("/api/apps/:slug/audience", async c => {
+      const { id } = await deps.requireActor(c);
+      c.header("Cache-Control", "private, no-store");
+      const slug = parameter(c, "slug");
+      const write = method === "put";
+      const update = write ? await body(c) : undefined;
+      return c.json(await run(c, id, async (client, org) =>
+        audience(client, await access(client, id, org, slug, write), id, update)));
+    });
+  }
   app.put(routes.favorite.path, async c => {
     const { id } = await deps.requireActor(c);
     const parsed = routes.favorite.input.safeParse(await body(c));
     if (!parsed.success) fail(400, "INVALID_INPUT", "Expected favorite flag");
     const slug = parameter(c, "slug");
-    return c.json(await run(id, async client =>
-      favorite(client, await access(client, id, slug), id, parsed.data.favorite)));
+    return c.json(await run(c, id, async (client, org) =>
+      favorite(client, await access(client, id, org, slug), id, parsed.data.favorite)));
   });
   app.post(routes.deploy.path, async c => {
     const { id } = await deps.requireActor(c);
     const archive = validateArchive(await body(c, MAX_DEPLOY_BYTES));
-    return c.json(await run(id, client => deploy({ ...deps, actor: id, client }, archive)));
+    return c.json(await run(c, id, (client, organizationId) => deploy({ ...deps, actor: id, organizationId, client }, archive)));
   });
   for (const action of ["promote", "rollback"] as const) {
     app.post(routes[action].path, async c => {
@@ -117,8 +132,8 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
       const parsed = routes[action].input.safeParse(await body(c));
       if (!parsed.success) fail(400, "INVALID_INPUT", "Expected live version");
       const revision = parameter(c, "revisionId");
-      return c.json(await run(id, client =>
-        activate({ ...deps, actor: id, client }, action, revision, parsed.data.version)));
+      return c.json(await run(c, id, (client, organizationId) =>
+        activate({ ...deps, actor: id, organizationId, client }, action, revision, parsed.data.version)));
     });
   }
 }

@@ -137,7 +137,9 @@ export async function request<K extends Endpoint>(
         401: "Run milk login with a valid CLI token.",
         403: "Insufficient permissions.",
         404: "Resource not found or hidden.",
-        409: "Check out the current live version before retrying.",
+        409: code === "SLUG_TAKEN"
+          ? "Choose another app slug in milk.yaml or check out your existing app."
+          : "Check out the current live version before retrying.",
       };
       fail(safe ? code : "HTTP_ERROR", "HTTP " + response.status + ". " + (hint[response.status] ?? "Request failed."));
     }

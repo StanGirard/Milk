@@ -2,6 +2,7 @@ import type { Context, Hono } from "hono";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { connectorId, routes, type Actor } from "../../../../packages/core/src/index.js";
+import { organization } from "../runtime/organization.js";
 import { ConnectionError, fail, safe } from "./errors.js";
 import type { OpenClient } from "./mcp.js";
 import { service } from "./service.js";
@@ -36,13 +37,13 @@ function id(c: Context) {
 export function mount(app: Hono, options: ConnectionOptions, open: OpenClient) {
   const { pool, secret, requireActor, requireAdmin, crispyUrl } = options;
   const api = service(pool, secret, open, crispyUrl);
-  function route(admin: boolean, work: (c: Context, actor: string) => Promise<unknown>) {
+  function route(admin: boolean, work: (c: Context, org: string, actor: string) => Promise<unknown>) {
     return async (c: Context) => {
       c.header("Cache-Control", "no-store");
       const actor = await (admin ? requireAdmin : requireActor)(c);
       try {
         if (c.req.method !== "GET" && c.req.header("Authorization") !== undefined) fail("FORBIDDEN");
-        return await safe(async () => c.json(await work(c, actor.id)));
+        return await safe(async () => c.json(await work(c, organization(c), actor.id)));
       } catch (error) {
         if (!(error instanceof ConnectionError)) throw error;
         const { code, message, status } = error;
@@ -51,22 +52,22 @@ export function mount(app: Hono, options: ConnectionOptions, open: OpenClient) {
     };
   }
 
-  app.get(routes.catalog.path, route(false, async () => ({ connectors: await api.catalog() })));
-  app.get(routes.connections.path, route(false, (_, actor) => api.bindings(actor)));
-  app.put(routes.connect.path, route(false, async (c, actor) => {
+  app.get(routes.catalog.path, route(false, async (_, org) => ({ connectors: await api.catalog(org) })));
+  app.get(routes.connections.path, route(false, (_, org, actor) => api.bindings(org, actor)));
+  app.put(routes.connect.path, route(false, async (c, org, actor) => {
     const input = await body(c, routes.connect.input.extend({
       credentials: z.strictObject({ token: bearer }),
     }));
-    return api.connect(actor, id(c), input.credentials.token);
+    return api.connect(org, actor, id(c), input.credentials.token);
   }));
-  app.delete(routes.disconnect.path, route(false, async (c, actor) => {
+  app.delete(routes.disconnect.path, route(false, async (c, org, actor) => {
     await body(c, routes.disconnect.input);
-    return api.disconnect(actor, id(c));
+    return api.disconnect(org, actor, id(c));
   }));
-  app.post(routes.discover.path, route(true, async (c, actor) =>
-    api.discover(actor, await body(c, routes.discover.input.extend({ token: bearer.optional() })))));
-  app.post(routes.registerConnector.path, route(true, async (c, actor) =>
-    api.register(actor, await body(c, routes.registerConnector.input.extend({
+  app.post(routes.discover.path, route(true, async (c, org, actor) =>
+    api.discover(org, actor, await body(c, routes.discover.input.extend({ token: bearer.optional() })))));
+  app.post(routes.registerConnector.path, route(true, async (c, org, actor) =>
+    api.register(org, actor, await body(c, routes.registerConnector.input.extend({
       token: bearer.optional(), id: connectorId.max(128), name: z.string().min(1).max(128).regex(/^[^\x00-\x1f]+$/),
     })))));
   return api.runtime;
