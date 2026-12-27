@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Pistes · Festival Onde</title>
+    <link href="./style.css" rel="stylesheet" />
+    <script src="/sdk.js"></script>
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <strong><i></i>Pistes</strong><a href="#votes">Votes de l’équipe ↓</a>
+      </header>
+      <section class="intro">
+        <div>
+          <small>Direction artistique &nbsp; / &nbsp; Affiche</small>
+          <h1>Festival Onde</h1>
+          <p>
+            Trois pistes pour une nuit électronique. Agrandissez les affiches ou confrontez deux
+            versions.<br />Votre nom et votre vote seront visibles par l’équipe.
+          </p>
+        </div>
+        <button id="compare">Comparer les pistes</button>
+      </section>
+      <div id="gallery"></div>
+      <section id="votes">
+        <h2>Votes de l’équipe</h2>
+        <p>Pour changer d’avis, votez pour une autre affiche. Seul votre dernier choix compte.</p>
+        <div role="status" id="status"></div>
+        <button id="retry" hidden>Actualiser</button>
+        <table>
+          <thead>
+            <tr>
+              <th>Membre</th>
+              <th>Piste</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </section>
+    </main>
+    <dialog aria-labelledby="mode">
+      <header><strong id="mode"></strong><button id="close">Fermer ×</button></header>
+      <div id="stage"></div>
+    </dialog>
+  </body>
+</html>

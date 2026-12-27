@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 148" fill="#201f19">
+ <defs>
+  <pattern id="shade" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(44)"><rect width="1.6" height="3"/></pattern>
+  <pattern id="light" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(-60)"><rect width=".9" height="4"/></pattern>
+  <pattern id="water" width="143" height="6" patternUnits="userSpaceOnUse"><path d="M0 0h130v1H0zM12 3h90v1H12zM107 3h36v1h-36z"/></pattern>
+  <g id="pine"><path d="M0 0l-3 14 2-1-4 9 3-1-5 10 5-2-7 11 6-1-8 12 10-3v9h2v-9l9 4-6-12 5 1-7-12 5 3-5-11 4 2-5-12 2 2z"/></g>
+  <g id="grove"><use href="#pine" y="8"/><use href="#pine" x="10" y="14"/><use href="#pine" x="18"/><use href="#pine" x="28" y="12"/></g>
+ </defs>
+ <circle cx="247" cy="67" r="57" fill="#d84420"/>
+ <path d="M0 102L69 84 96 68 124 61 161 78 196 86 202 82 238 96 293 76 328 49 346 53 364 43 395 69 460 90V116H0Z" fill="#faf6e9"/>
+ <path d="M0 102L69 84 96 68 124 61 161 78 196 86 202 82 238 96 293 76 328 49 346 53 364 43 395 69 460 90V116H0Z" fill="url(#light)"/>
+ <path d="M0 106L71 85 124 61 91 91 127 74 110 89 169 80 149 94 188 88 211 103 268 91 328 49 310 70 350 56 364 43 350 70 386 61 432 92 460 100V115H0Z" fill="url(#shade)"/>
+ <path d="M0 98L55 92 79 101 115 99 165 108 229 114H0ZM252 114L284 103 311 99 346 82 361 84 410 58 460 71V114Z"/>
+ <path d="M0 114H460V148H0Z" fill="url(#water)"/>
+ <path d="M0 107Q72 123 160 127L106 130 191 141 0 148ZM460 110L328 121 375 125 268 148H460Z"/>
+ <use href="#grove" transform="translate(20 51) scale(1.3)"/><use href="#grove" x="68" y="72"/><use href="#grove" transform="translate(105 98) scale(.55)"/>
+ <use href="#grove" transform="translate(398 31) scale(1.65)"/><use href="#grove" x="373" y="78"/><use href="#grove" transform="translate(355 102) scale(.55)"/>
+ <path d="M50 32q7 0 12 4 3-6 14-7-11 4-13 11zM78 42q8 0 10 3 4-6 12-6-8 3-11 9zM135 23l8 3 8-5-8 8z"/>
+</svg>

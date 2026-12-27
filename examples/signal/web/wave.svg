@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 46 36" fill="none" stroke="#97ffd1" stroke-width="3">
+<path id="w" d="M1 12Q9 12 15 6T30 6T45 1"/>
+<use href="#w" y="7"/><use href="#w" y="14"/><use href="#w" y="21"/>
+</svg>

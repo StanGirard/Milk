@@ -1,0 +1,74 @@
+# Trois applications Milk en français
+
+Chaque dossier contient un projet autonome. Depuis le dossier choisi, lancez
+`milk dev` pour l’essayer avec le SDK local. Le manifeste pointe sur `web/`,
+qui contient les fichiers prêts à servir. Il n’y a ni compilation du frontend
+ni dépendance distante. Le SDK est fourni par Milk à l’adresse `/sdk.js`.
+Les tables sont vides à la création.
+
+## Point du matin
+
+Dans `examples/point-du-matin`, le journal et le tableau présentent les mêmes
+appels d’offres. Le filtre court inclut aujourd’hui, demain et après-demain
+selon le calendrier local. Le connecteur Crispy utilise l’identité du lecteur
+et autorise uniquement `crispy_find_tenders`. En cas d’indisponibilité, utilisez
+**Exemples fictifs** pour explorer les deux vues sans lancer de nouvelle requête
+Crispy. **Retour à Crispy** rétablit la source connectée.
+
+Le carnet `notes` est personnel. Chaque note est associée à un marché par
+`externalId`, puis à défaut par `opportunityId` ou par le triplet titre,
+acheteur et date limite. Dans ce dernier cas une modification de ces
+informations change la clé. Les exemples ont leurs propres clés. Leurs notes
+sont elles aussi enregistrées dans Milk.
+
+## Pistes
+
+Dans `examples/pistes`, ouvrez une affiche du festival fictif Onde pour
+l’agrandir. **Comparer les pistes** juxtapose deux versions. Choisir la même
+affiche des deux côtés les intervertit. Échap ferme la comparaison.
+
+**Voter** publie le nom et le choix dans la table collective `votes`.
+Un deuxième choix met à jour la ligne du membre courant. Le décompte retient
+la dernière ligne par `user_id` en cas de premiers votes simultanés.
+**Actualiser** relit les votes de l’équipe.
+
+## Signal
+
+Dans `examples/signal`, les 48 relevés horaires de mai 2026 sont synthétiques
+et fournis dans `web/measurements.js`. Les plages de 12, 24 et 48 heures se
+terminent au dernier relevé. Choisissez une heure sur le graphique, avec les
+flèches ou dans le tableau. La hauteur est exprimée en mètres, la période en
+secondes et la provenance en degrés depuis le nord.
+
+Les brouillons restent en mémoire par heure jusqu’au rechargement de la page.
+**Ajouter au journal** écrit une observation dans la table collective
+`observations`, avec l’heure UTC du relevé dans `measured_at`.
+
+## Vérification locale
+
+Depuis la racine, avec Node 22.22+ et Playwright Test disponible dans
+l’environnement de développement avec Chromium installé, exécutez les tests
+suivants.
+
+```sh
+node --test examples/point-du-matin/deadlines.test.mjs
+npx --no-install playwright test examples/point-du-matin/browser.spec.mjs examples/pistes/browser.spec.mjs examples/signal/browser.spec.mjs --workers=1
+```
+
+Les scénarios Chromium utilisent une **fixture SDK** locale, hors de `web/`.
+Elle intercepte les requêtes et conserve des lignes synthétiques le temps du
+test, y compris lors d’un rechargement. Les scénarios couvrent les vues
+tactiles à 390 px et de bureau à 1280 px. L’authentification, les droits des
+tables, le stockage durable et l’accès réel au connecteur restent à vérifier
+sur une instance Milk.
+
+Les tests vérifient la largeur de chaque vue sans enregistrer d’image par
+défaut. Pour conserver les douze captures PNG, indiquez un répertoire privé
+neuf dans `PILOT_SCREENSHOTS` pour cette exécution. Les tests refusent
+d’écraser un fichier existant.
+
+```sh
+captures=$(mktemp -d) || exit 1
+echo "$captures"
+PILOT_SCREENSHOTS="$captures" npx --no-install playwright test examples/point-du-matin/browser.spec.mjs examples/pistes/browser.spec.mjs examples/signal/browser.spec.mjs --workers=1
+```
