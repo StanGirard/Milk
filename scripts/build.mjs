@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { build } from "esbuild";
+import { esbuildNotices, notices, portalNotices } from "./notices.mjs";
 
 for (const [entry, name] of [
   ["apps/server/src/main.ts", "server"],
@@ -13,6 +14,7 @@ for (const [entry, name] of [
     outfile: `dist/${name}.mjs`,
     bundle: true,
     packages: "external",
+    footer: { js: notices() },
     platform: "node",
     target: "node22",
     format: "esm",
@@ -22,7 +24,8 @@ for (const [entry, name] of [
 // The SDK entry installs window.milk itself, or exports it as default or milk.
 const sdk = "packages/sdk/src/index.ts";
 if (existsSync(sdk)) {
-  await build({
+  const { metafile } = await build({
+    metafile: true,
     stdin: {
       contents: `import * as sdk from "./${sdk}";
         window.milk = Reflect.get(sdk, "default") ?? Reflect.get(sdk, "milk") ?? window.milk;
@@ -34,11 +37,16 @@ if (existsSync(sdk)) {
     platform: "browser",
     format: "iife",
   });
+  appendFileSync("dist/sdk.js", esbuildNotices(metafile, "sdk"));
 }
 
 if (existsSync("apps/control/index.html")) {
   const { build: viteBuild } = await import("vite");
-  await viteBuild({ root: "apps/control", build: { outDir: resolve("dist/web"), emptyOutDir: true } });
+  await viteBuild({
+    root: "apps/control",
+    plugins: [portalNotices],
+    build: { outDir: resolve("dist/web"), emptyOutDir: true },
+  });
 }
 
 for (const script of ["packages/cli/build.mjs", "examples/registry/build.mjs"]) {

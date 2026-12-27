@@ -55,3 +55,16 @@ Les sources sont indiquées par dépôt GitHub. Les versions exactes figurent da
 | bun-types | Bun · `oven-sh/bun` | MIT | Déclaration SQLite |
 | tsx | Hiroki Osame · `privatenumber/tsx` | MIT | Tests TypeScript |
 | Playwright et @playwright/test | Microsoft · `microsoft/playwright` | Apache-2.0 | Tests navigateur |
+
+## Notices dans les fichiers distribués
+
+Après `npm run build`, la CLI de `/downloads/milk-cli.tgz`, chaque fichier JavaScript du portail et `/sdk.js` contiennent la licence MIT de Milk en fin de fichier. Les copies du portail et du SDK dans `dev.tgz` conservent ces notices. Le SDK ne contient aucune dépendance npm.
+
+Le [générateur de notices](../scripts/notices.mjs) identifie les modules présents dans chaque fichier à partir des résultats d’esbuild et de Rollup. Il vérifie leurs versions et licences dans l’inventaire npm, puis lit les textes locaux. Les paquets qui partagent un texte identique restent nommés individuellement. La notice de lucide-react inclut les icônes issues de Feather et leur licence MIT.
+
+Si une licence change ou si une nouvelle dépendance entre dans le code distribué, la compilation échoue. Vérifiez le texte complet et ses attributions avant de mettre à jour les empreintes SHA-256 dans le générateur. Après `npm ci`, exécutez ces commandes à la racine du dépôt pour comparer l’inventaire aux fichiers servis et à la CLI installée hors ligne.
+
+```sh
+npm run build
+node --import tsx --test scripts/notices.test.mjs tests/distribution/notices.mjs
+```

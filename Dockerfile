@@ -3,7 +3,7 @@ FROM postgrest/postgrest:v18.0@sha256:69ce4e101755c94fd8381ba9a1fc69793a1853fb53
 
 FROM node:24-bookworm-slim AS build
 WORKDIR /milk
-COPY package.json package-lock.json tsconfig.json ./
+COPY package.json package-lock.json tsconfig.json LICENSE ./
 COPY scripts ./scripts
 COPY apps ./apps
 COPY packages ./packages
