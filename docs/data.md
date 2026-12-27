@@ -77,6 +77,22 @@ changing their attribution. Select supports comma-separated fields or
 match the schema. SQL expressions, system columns and PostgREST control
 parameters are unavailable to apps.
 
+## SDK row and write types
+
+On full rows, `id`, `user_id` and `created_at` are required, non-null strings
+(UUID, actor ID and timestamp respectively). Omit them from insert and update
+types. Supplying any of them, even as null, is rejected. They are selectable
+and filterable. A projection returns only the selected keys.
+
+Manifest columns are required keys on full rows and their values are nullable.
+Map `text` to `string | null`, `number` to `number | null`, `boolean` to
+`boolean | null` and `json` to a JSON value including null. There is no
+generated `user` object. A column named `user` follows its manifest type.
+
+Each insert or update object must provide at least one manifest column.
+Individual fields may be omitted. Omitted fields default to null on insert
+and retain their values on update. Explicit null clears a field.
+
 ## Verification
 
 Run `node --import tsx --test tests/data/service.test.ts` after `npm ci`.

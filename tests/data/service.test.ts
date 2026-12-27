@@ -7,7 +7,7 @@ import type { DatabaseSchema, DbQuery } from "../../packages/core/src/index.js";
 import { cluster } from "./cluster.js";
 
 const schema: DatabaseSchema = { tables: {
-  notes: { visibility: "personal", columns: { body: "text" } },
+  notes: { visibility: "personal", columns: { body: "text", user: "text" } },
   votes: { visibility: "team", columns: { score: "number", ok: "boolean", payload: "json" } },
 } };
 const primary = { appId: "a", environment: "production", revisionId: "one", actorId: "alice" } as const;
@@ -80,6 +80,25 @@ test("private PostgREST with a CREATEROLE database owner", async t => {
     assert.deepEqual(await query({ ...select, action: "update", values: { body: "bad" }, filters }, "bob"), []);
     assert.deepEqual(await query({ ...select, action: "delete", filters }, "bob"), []);
     assert.deepEqual(await query({ ...select, columns: "id, body", filters }), [{ id: row.id, body: "mine" }]);
+  });
+
+  await t.test("generated strings, user_id filters and nullable app columns", async () => {
+    const filters = [{ column: "user_id", value: "alice" }];
+    const [row] = await query({ ...select, filters });
+    assert.equal(typeof row.id, "string");
+    assert.equal(typeof row.created_at, "string");
+    assert.equal(row.user_id, "alice");
+    assert.equal(row.body, "mine");
+    assert.equal(row.user, null);
+    assert.deepEqual(await query({ ...select, filters }, "bob"), []);
+    await assert.rejects(query({ ...select, filters: [{ column: "user_id", value: 42 }] }), { status: 400 });
+    const [added] = await query({ ...select, action: "insert", values: { user: "Élodie", body: null } });
+    assert.equal(added.body, null);
+    assert.equal(added.user, "Élodie");
+    const byId = [{ column: "id", value: added.id }];
+    await assert.rejects(query({ ...select, action: "update", filters: byId, values: { user_id: "bob" } }),
+      { status: 400 });
+    await query({ ...select, action: "delete", filters: byId });
   });
 
   await t.test("team CRUD, sparse batches and literal filters", async () => {
