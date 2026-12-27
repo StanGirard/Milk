@@ -99,7 +99,14 @@ test("clean CLI install, local session, data, fixtures, sandbox and refresh", as
   assert.equal(services.postgres.volumes[0], "pgdata18:/var/lib/postgresql");
   assert.equal(services.postgres.ports, undefined);
   assert.deepEqual(services.milk.ports, ["127.0.0.1:${DEV_PORT}:${DEV_PORT}"]);
-  assert.deepEqual(readdirSync(join(cwd, "dist")).sort(), ["local.mjs", "registry", "sdk.js", "sync.mjs", "web"]);
+  assert.deepEqual(readdirSync(join(cwd, "dist")).sort(), ["local.mjs", "registry", "sdk.js", "starters", "sync.mjs", "web"]);
+  const starters = join(cwd, "dist/starters");
+  assert.deepEqual(readdirSync(starters).sort(), ["pistes.json", "point-du-matin.json", "signal.json"]);
+  for (const template of readdirSync(starters)) {
+    const source = JSON.parse(readFileSync(join(starters, template), "utf8"));
+    assert.equal(parse(Buffer.from(source["milk.yaml"], "base64").toString("utf8")).app, template.slice(0, -5));
+    assert.ok(source["web/index.html"] && source["milk/schema.yaml"] && source["DESIGN.md"]);
+  }
   const image = readFileSync(join(cwd, "Dockerfile"), "utf8");
   for (const source of ["package.json package-lock.json", "apps/server/migrations", "dist"]) {
     assert.ok(image.includes("COPY --chown=1000:1000 " + source + " "));

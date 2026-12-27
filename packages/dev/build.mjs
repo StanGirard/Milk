@@ -2,6 +2,7 @@ import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { build } from "esbuild";
 import { create } from "tar";
+import { starterFiles } from "../../scripts/starters.mjs";
 import { buildGallery, buildRegistry } from "../../examples/registry/build.mjs";
 
 // The production Docker build includes packages/ but not ops/. Never
@@ -38,7 +39,8 @@ export async function bundleDev(cwd) {
   });
   if (adapters.size) throw Error("Missing local service adapters");
   await cp("dist/web/assets", join(cwd, "dist/web/assets"), { recursive: true });
-  await cp("dist/starters", join(cwd, "dist/starters"), { recursive: true });
+  await mkdir(join(cwd, "dist/starters"), { recursive: true });
+  for (const file of starterFiles) await copyFile(join("dist/starters", file), join(cwd, "dist/starters", file));
   await buildRegistry(join(cwd, "dist/registry"));
   await buildGallery(join(cwd, "dist/web/registry"));
   const html = await readFile("dist/web/index.html", "utf8");

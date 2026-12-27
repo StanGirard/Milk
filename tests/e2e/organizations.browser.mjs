@@ -73,6 +73,10 @@ test("organization signup, real starters, private checkout, sharing and a cross-
     assert.equal(cli(join(root, slug), token, "access").organization, false);
   }
   assert.equal(cli(root, token, "apps").apps.length, 3);
+  // A slug that is also a YAML scalar must stay a string on checkout.
+  assert.equal(cli(root, token, "create", "signal", "true").slug, "true");
+  cli(root, token, "checkout", origin + "/apps/true");
+  assert.equal(parse(readFileSync(join(root, "true/milk.yaml"), "utf8")).app, "true");
   cli(root, token, "checkout", origin + "/apps/festival");
   const folder = join(root, "festival");
   const { token: invitation } = await api(owner, "invites", { email: viewerMail });

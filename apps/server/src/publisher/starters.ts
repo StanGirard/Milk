@@ -14,7 +14,7 @@ export async function starter(input: unknown) {
     .catch(() => fail(503, "STARTER_UNAVAILABLE", "Starter unavailable"));
   const source = FilesSchema.parse(JSON.parse(file));
   const original = Buffer.from(source["milk.yaml"], "base64").toString("utf8");
-  const yaml = original.replace(/^app: [a-z-]+$/m, "app: " + slug);
+  const yaml = original.replace(/^app: [a-z-]+$/m, "app: " + JSON.stringify(slug));
   const manifest = ManifestSchema.parse(parse(yaml));
   if (manifest.app !== slug || manifest.frontend !== "web") {
     fail(503, "STARTER_UNAVAILABLE", "Unexpected starter manifest");

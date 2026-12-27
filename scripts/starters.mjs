@@ -9,6 +9,8 @@ const files = {
   "point-du-matin": ["brief.css", "brief.js", "dawn.svg", "deadlines.js", "triage.css", "triage.js"],
 };
 
+export const starterFiles = Object.keys(files).map(slug => slug + ".json");
+
 export async function buildStarters() {
   await mkdir("dist/starters", { recursive: true });
   for (const [slug, assets] of Object.entries(files)) {
