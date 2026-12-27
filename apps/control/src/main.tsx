@@ -13,12 +13,17 @@ import { Connections, Player, Studio } from "./features.js";
 import type { Actor, Me } from "./model.js";
 import "./style.css";
 
+import { resumeGoogle } from "./google.js";
+
+let resumedInvitation = resumeGoogle();
 const path = location.pathname.replace(/\/+$/, "") || "/";
 function captureInvitation() {
   if (path !== "/join") return undefined;
   const token = new URLSearchParams(location.hash.slice(1)).get("token");
   history.replaceState(null, "", "/join");
-  return token || "";
+  const invitation = token ?? resumedInvitation ?? "";
+  resumedInvitation = undefined;
+  return invitation;
 }
 
 // A cached document must not restore an earlier user's workspace or one-time values.
@@ -147,19 +152,20 @@ function Portal({ invitation }: { invitation?: string }) {
     );
   const { user, isAdmin } = data;
   if (!user || invitation !== undefined) {
-    return (
+    const auth = (
       <>
         <title>{invitation === undefined ? "Connexion · Milk" : "Invitation · Milk"}</title>
         <Auth
           invitation={invitation}
           signedIn={user?.email}
           onSuccess={(me) => {
-            if (me.user && ["/login", "/join"].includes(path)) location.replace("/");
+            if (me.user && path === "/login") location.replace("/");
             else setData(me);
           }}
         />
       </>
     );
+    return user ? <OrganizationScope>{auth}</OrganizationScope> : auth;
   }
   if (path === "/login") return null;
   const workspace = <Workspace user={user} isAdmin={isAdmin} />;

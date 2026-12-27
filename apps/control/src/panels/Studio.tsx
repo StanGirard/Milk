@@ -1,11 +1,14 @@
 import { useState } from "react";
-import { ArrowUpRight, Database, History, ListChecks, RefreshCw, Terminal, Users } from "lucide-react";
+import { ArrowUpRight, Database, Globe, History, ListChecks, RefreshCw, Terminal, Users } from "lucide-react";
 import type { AppDetail, RevisionSummary } from "../../../../packages/core/src/index.js";
 import type { StudioProps } from "../features.js";
 import { Cover } from "../art.js";
 import { CopyLine, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
 import { Confirm, date } from "./shared.js";
+import { useOptions, useOrganization } from "../organizations.js";
+import { Audience } from "./Audience.js";
+import { Domains } from "./Domains.js";
 import { Data } from "./Data.js";
 
 const roles = { owner: "Propriétaire", editor: "Éditeur", viewer: "Lecteur" };
@@ -21,9 +24,12 @@ const pages = [
   ["Code", Terminal],
   ["Accès", Users],
   ["Journal", ListChecks],
+  ["Domaines", Globe],
 ] as const;
 
 export function Studio({ slug }: StudioProps) {
+  const options = useOptions();
+  const organization = useOrganization();
   const { data: app, error, retry } = useLoad((signal) => call("detail", { slug }, {}, signal));
   const [page, setPage] = useState<string>("Versions");
   const [notice, setNotice] = useState("");
@@ -67,9 +73,11 @@ export function Studio({ slug }: StudioProps) {
       </div>
       <nav className="sections" aria-label="Studio">
         {pages.map(([label, Icon]) =>
-          !owner && (label === "Accès" || label === "Journal") ? null : (
+          (label === "Domaines" && (!owner || !options?.domains)) ||
+          (!owner && (label === "Accès" || label === "Journal")) ? null : (
             <button
               key={label}
+              className={label === "Domaines" ? "domains-tab" : undefined}
               aria-pressed={label === page}
               onClick={() => {
                 setPage(label);
@@ -86,7 +94,16 @@ export function Studio({ slug }: StudioProps) {
       {page === "Versions" && <Versions app={app} refresh={refresh} />}
       {page === "Données" && <Data app={app} />}
       {page === "Code" && <Code app={app} />}
-      {owner && page === "Accès" && <Access app={app} refresh={refresh} />}
+      {owner && page === "Accès" && (
+        <>
+          <h2>Connexion avec Milk</h2>
+          <p>Une seule connexion suffit pour toutes vos applications. Le SDK fournit automatiquement
+            l’identité du membre connecté via <code>await milk.auth.getUser()</code>, sans second mot de passe.</p>
+          {organization && <Audience slug={slug} />}
+          <Access app={app} refresh={refresh} />
+        </>
+      )}
+      {owner && page === "Domaines" && options?.domains && <Domains slug={slug} />}
       {owner && page === "Journal" && <Audit app={app} />}
     </section>
   );
@@ -237,7 +254,7 @@ function Access({ app, refresh }: ChangesProps) {
   const selected = active.find((m) => m.id === target);
   return (
     <>
-      <h2>Partager avec l’équipe</h2>
+      <h2 className="subhead">Partager avec l’équipe</h2>
       <p>
         Un lecteur utilise la version en ligne. Un éditeur peut aussi récupérer le code, consulter ses données
         autorisées et proposer des aperçus.
@@ -293,7 +310,7 @@ function Access({ app, refresh }: ChangesProps) {
                 }}
               >
                 <p>
-                  {member.email} perdra l’accès à {app.name}.
+                  Le rôle individuel de {member.email} sera retiré de {app.name}. L’accès par l’organisation reste applicable.
                 </p>
               </Confirm>
             )}

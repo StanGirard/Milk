@@ -305,3 +305,8 @@ dialog .guide .copy.row { margin: 0; }
   .top .wrap:has(.organization) nav svg { display: block; }
   .organization + .account svg { display: none; }
 }
+.auth .auth-link { padding: 12px 0; margin-top: 8px; font-size: 15px; }
+.divider { display: flex; align-items: center; gap: 12px; }
+.divider::before, .divider::after { content: ""; height: 1px; flex: 1; background: var(--line); }
+.auth:has(.divider, [name=organization]) .fan { width: 66%; margin: 32px 0 26px; }
+.auth form, dialog .stack, dialog form { grid-template-columns: minmax(0, 1fr); }

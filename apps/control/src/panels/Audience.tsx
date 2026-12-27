@@ -1,0 +1,41 @@
+import { z } from "zod";
+import { request, RequestError, useAction } from "../api.js";
+import { useOrganization } from "../organizations.js";
+import { Failure, Loading } from "../ui.js";
+import { useLoad } from "./api.js";
+
+const audience = z.object({ organization: z.boolean() });
+
+export function Audience({ slug }: { slug: string }) {
+  const organization = useOrganization();
+  const path = "/apps/" + encodeURIComponent(slug) + "/audience";
+  const { data, error, retry } = useLoad(async (signal) => {
+    try {
+      return audience.parse(await request(path, "GET", {}, signal));
+    } catch (reason) {
+      if (reason instanceof RequestError && reason.status === 404) return null;
+      throw reason;
+    }
+  });
+  const change = useAction();
+  if (data === null) return null;
+  if (!data) return <Loading error={error} retry={retry} />;
+  return (
+    <div className="sheet">
+      <div className="row flow">
+        <strong>Toute l’organisation · {organization?.name}</strong>
+        <button className={data.organization ? "button primary" : "button"} role="switch"
+          aria-label="Lecture pour toute l’organisation" aria-checked={data.organization}
+          disabled={change.pending} onClick={() => change.run(async () => {
+            audience.parse(await request(path, "PUT", { organization: !data.organization }));
+            retry();
+          }, "Impossible de modifier l’accès. Vérifiez vos droits.")}>
+          {data.organization ? "Lecture activée" : "Lecture désactivée"}
+        </button>
+      </div>
+      <p>Tous les membres actifs pourront utiliser la version en ligne en lecture seule.
+        Les rôles individuels restent prioritaires.</p>
+      <Failure error={change.error} />
+    </div>
+  );
+}
