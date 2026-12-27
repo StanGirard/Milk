@@ -1,5 +1,9 @@
 import { deadlines, isUrgent, remaining, element } from "./deadlines.js"
 
+/**
+ * @param {Array<{title:string, client:string, days:number}>} rows
+ * @returns {HTMLElement}
+ */
 export function triage(rows, urgentOnly = false) {
   const view = element("section", "")
   view.className = "milk-triage"

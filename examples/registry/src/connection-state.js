@@ -6,7 +6,10 @@ const messages = {
   connected: ["Source connectée · Données disponibles", "Actualiser"]
 }
 
-// The host owns access and rendering. Only the result count affects this block.
+/**
+ * The host owns access and rendering. Only the result count affects this block.
+ * @param {{label:string, onConnect:()=>PromiseLike<unknown[]|null>|unknown[]|null}} options
+ */
 export function connectionState({ label, onConnect }) {
   const view = document.createElement("section")
   view.className = "milk-connection"
