@@ -76,11 +76,14 @@ designs.forEach((design, index) => {
   const title = element("h2", design.name);
   title.prepend(element("small", "0" + (index + 1)));
   const button = element("button", "Voter");
+  button.disabled = true;
   button.onclick = () => vote(design.key);
   buttons.push(button);
   panel.append(expand, title, element("p", design.detail), button);
   get("gallery").append(panel);
 });
+
+get("compare").disabled = false;
 
 function pending(message) {
   get("status").textContent = message;

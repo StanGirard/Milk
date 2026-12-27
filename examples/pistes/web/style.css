@@ -85,8 +85,11 @@ button[aria-pressed="true"] {
 button:disabled {
   cursor: default;
 }
+button:disabled:not([aria-pressed="true"]) {
+  opacity: 0.55;
+}
 button:enabled:hover:not(.expand),
-#compare:hover {
+#compare:enabled:hover {
   background: #deff43;
   color: #161614;
 }

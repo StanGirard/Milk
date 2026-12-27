@@ -3,6 +3,7 @@ import { triage } from "./triage.js";
 import { element, tender } from "./deadlines.js";
 
 const get = (id) => document.getElementById(id);
+const toolbar = document.querySelectorAll("main nav button, main .tools button");
 const dialog = document.querySelector("dialog");
 const field = dialog.querySelector("textarea");
 const format = (date, options) => date.toLocaleDateString("fr-FR", options);
@@ -25,6 +26,7 @@ const examples = [
 ];
 
 function render() {
+  toolbar.forEach((button) => (button.disabled = loading));
   document.body.classList.toggle("dark", board);
   for (const [id, active] of Object.entries({ board, review: !board, urgent, week: !urgent })) {
     get(id).setAttribute("aria-pressed", String(active));
@@ -55,7 +57,6 @@ function render() {
 
 async function load({ notesOnly = false } = {}) {
   loading = true;
-  get("refresh").disabled = get("source").disabled = true;
   get("notice").textContent = "Lecture des dossiers et du carnet…";
   render();
   const now = new Date();
@@ -97,7 +98,6 @@ async function load({ notesOnly = false } = {}) {
   }
   loading = false;
   get("notice").textContent = messages.join(" ");
-  get("refresh").disabled = get("source").disabled = false;
   render();
 }
 

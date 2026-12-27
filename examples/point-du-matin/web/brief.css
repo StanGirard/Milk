@@ -57,7 +57,7 @@ button {
   padding: 10px 15px;
   min-height: 44px;
 }
-button:hover,
+button:enabled:hover,
 button:focus-visible {
   border-color: currentColor;
 }
@@ -177,8 +177,8 @@ header small,
   font-style: italic;
   font-size: 16px;
 }
-.milk-brief li button:hover,
-.milk-triage button:hover {
+.milk-brief li button:enabled:hover,
+.milk-triage button:enabled:hover {
   background: var(--ink);
   color: var(--paper);
 }

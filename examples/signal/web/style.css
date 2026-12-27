@@ -96,12 +96,13 @@ button[aria-pressed="true"],
   background: var(--mint);
   color: #071b16;
 }
-button:hover,
-#save:hover {
+button:enabled:hover,
+#save:enabled:hover {
   background: #dcffee;
   color: #071b16;
 }
-button:disabled {
+button:disabled,
+textarea:disabled {
   opacity: 0.55;
   cursor: default;
 }
