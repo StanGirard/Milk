@@ -9,10 +9,10 @@ listener on an ephemeral port. Keep inbound traffic blocked.
 
 ```sh
 npm ci
-npx --no-install playwright install chromium
+npx --no-install playwright install chromium firefox webkit
 npm run check
 npm run build
-node --test tests/e2e/acceptance.browser.mjs tests/e2e/organizations.browser.mjs
+node --test tests/e2e/acceptance.browser.mjs tests/e2e/organizations.browser.mjs tests/e2e/engines.browser.mjs
 ```
 
 The last command runs separately from the unit and integration suite. Rebuild
@@ -45,6 +45,11 @@ The organization scenario exercises self-service signup, three editable
 templates, a checkout, invitations, scoped tokens and switching on deep links.
 A user in another organization cannot read the private app. Shared users
 can open the app but cannot download its source.
+
+The engines scenario repeats signup, sign-in, app creation and opening in
+Firefox and WebKit. They send `Origin: null` for requests that Chromium sends
+with the page origin, and the server only accepts its own origin. Set
+`MILK_ENGINES=firefox` when WebKit is unavailable on the host.
 
 ## Additional checks
 
