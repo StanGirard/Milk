@@ -22,7 +22,8 @@ versions positive integers. Path parameters are separate from bodies.
   changes and createdAt (Date). Authorize source access before lookup.
   Call migrate before serving. Run from repository root with
   `apps/server/migrations/001_metadata.sql` present. The build bundles the
-  organization migration from `apps/server/migrations/002_organizations.ts`.
+  organization and lifecycle migrations from
+  `apps/server/migrations/002_organizations.ts` and `003_lifecycle.ts`.
 - Integration entry `apps/server/src/main.ts` composes Hono. The module
   entrypoints under `apps/server/src/` are `auth/index.ts` (registerAuth),
   `publisher/index.ts` (registerPublisher), `data/index.ts` (provisionDatabase),
@@ -87,6 +88,8 @@ Never return stored token hashes or encrypted credentials.
 |favorite|PUT /apps/:slug/favorite|{favorite:boolean}|Ok|
 |grant|PUT /apps/:slug/members/:userId|{role:'viewer' or 'editor'}|Ok|
 |remove|DELETE /apps/:slug/members/:userId|{}|Ok|
+|deleteApp|DELETE /apps/:slug|{confirm:slug}|Ok|
+|transfer|POST /apps/:slug/transfer|{userId}|Ok|
 |deploy|POST /deploy|DeployInput|DeployResult|
 |starter|POST /starters|{template,slug}|DeployResult|
 |checkout|GET /apps/:slug/checkout|{}|Checkout|
@@ -131,7 +134,8 @@ favorite:boolean,hasCover?:true}. Only app members can fetch cover bytes
 for the current live revisionId. Missing covers and other revisions return
 404. The server sets hasCover only for an eligible live image and sends
 it as private, no-store binary data. InventoryItem omits role, favorite
-and hasCover. AppDetail adds
+and hasCover. InventoryItem and AppDetail carry ownerDisabled:true, for
+administrators only, while the owner has no active membership. AppDetail adds
 members:AppMember[] (Actor + role), revisions:RevisionSummary[],
 connections:ConnectionStatus[], database:ServiceStatus, tables:string[]. RevisionSummary
 {id,createdAt,authorName,baseVersion:number,preview:boolean,changes:string[]}.
@@ -152,8 +156,11 @@ enforces the same personal/team row permissions as runtime for the actor.
 
 Role = owner | editor | viewer. Members can run production, see app summary
 and favorite. Only editors and owners see source, change previews and
-revision details. Only owner changes access, promotes or rolls back. Owner
-is fixed. Filter detail for viewers. Stable /apps/:slug and
+revision details. Only owner changes access, promotes, rolls back, transfers
+or deletes the app. An organization administrator can also transfer or delete
+it while its owner has no active membership. This grants no other access.
+Transfer requires another active member of the app's organization. See
+[publisher](publisher.md). Filter detail for viewers. Stable /apps/:slug and
 /apps/:slug/preview/:revisionId require membership and appropriate role.
 
 Shared limits in bytes (1 MiB = 1048576). Reject oversized requests before
@@ -231,11 +238,13 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
   environment = 'production'. JSON definition.
 - connectors(id,name,url,tools,created_by,created_at,organization_id)
   PK (organization_id,id). JSON array of Tool.
-  Revisions, activations, connectors and audit are append-only.
+  Revisions, activations, connectors and audit are append-only. Deleting an
+  app removes its own revisions and activations.
 - user_connections(user_id,connector,ciphertext,updated_at,organization_id)
   PK (organization_id,user_id,connector).
   Ciphertext is a text envelope including encryption parameters.
 - audit(id,actor_id,app_id,action,details,created_at) JSON details, no secrets.
+  Events outlive their app. app_id has no foreign key and is never reused.
 
 ## Runtime port
 

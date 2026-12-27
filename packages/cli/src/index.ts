@@ -6,6 +6,7 @@ import { dev, stop } from "./dev.js";
 import { CliError, fail } from "./errors.js";
 import { init } from "./init.js";
 import { types } from "./project.js";
+import { destroy, transfer } from "./lifecycle.js";
 import { access, activate, checkout, create, deploy, link, listApps, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
@@ -36,6 +37,12 @@ cli.command("create <template> <slug>").description("Publish a new private copy 
   .action((template, slug) => run(create(template, slug)));
 cli.command("access [mode]").description("Show or change organization access (private or organization). Individual grants stay active")
   .action(mode => run(access(mode)));
+cli.command("transfer <slug> <email>").description("Hand an app over to another active member. You become an editor")
+  .option("--yes", "confirm the transfer")
+  .action((slug, email, options) => run(transfer(slug, email, !!options.yes)));
+cli.command("delete <slug>").description("Permanently delete an app, its history and all its data")
+  .option("--yes", "confirm the permanent deletion")
+  .action((slug, options) => run(destroy(slug, !!options.yes)));
 cli.command("types").description("Generate milk/client.ts from the current schema")
   .action(() => run(types()));
 cli.command("deploy").description("Create a private app or propose a revision")

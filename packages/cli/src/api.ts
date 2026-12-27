@@ -98,7 +98,7 @@ function rejectToken(files: Files, token: string) {
 }
 
 type Endpoint = "detail" | "me" | "deploy" | "checkout" | "promote" | "rollback" |
-  "context" | "apps" | "audience" | "setAudience" | "starter";
+  "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp";
 export async function request<K extends Endpoint>(
   origin: string, operation: K, input: Input<K>, id = "", token = tokenFor(origin),
 ): Promise<Output<K>> {

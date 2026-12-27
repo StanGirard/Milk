@@ -43,7 +43,7 @@ export function link(value: string) {
 }
 
 // Respect the current directory's pin even if another login was more recent.
-function currentOrigin() {
+export function currentOrigin() {
   return optional(stateFile) ? project(manifestFrom().app).origin : defaultOrigin();
 }
 
@@ -117,6 +117,15 @@ function record(link: Link, result: DeployResult, preview: boolean, needsCheckou
   const base = preview ? { ...link.base!, previewId: revisionId } : { version, revisionId, needsCheckout };
   writeLink({ ...link, base });
   return { ...result, stableUrl, needsCheckout };
+}
+
+// Keep the project but forget a deleted app, so its next deploy creates a new one.
+export function unlink(origin: string, slug: string) {
+  if (!optional(stateFile)) return false;
+  const link = linkSchema.parse(jsonFile(stateFile));
+  if (link.origin !== origin || link.slug !== slug) return false;
+  writeLink({ origin, slug });
+  return true;
 }
 
 type DeployOptions = { preview?: boolean; dryRun?: boolean; artifact?: boolean; source?: string[] };
