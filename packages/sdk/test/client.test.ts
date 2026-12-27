@@ -87,6 +87,84 @@ test("unfiltered writes never dispatch and database failures resolve as results"
   assert.equal(count, 1);
 });
 
+test("order, limit and single rows apply to the loaded result", async (t) => {
+  const { client, parent } = setup(t);
+  const sent: unknown[] = [];
+  const rows: Record<string, unknown>[] = [
+    { id: "a", titre: "Zoo", at: "2026-01-01T10:00:00+00:00", rang: null },
+    { id: "b", titre: "Été", at: "2026-01-01T10:00:00.5+00:00", rang: 10 },
+    { id: "c", titre: "abri", at: "2026-01-01T10:00:00.45+00:00", rang: 9 },
+  ];
+  const initial = [...rows];
+  parent.onmessage = ({ data: { id, args } }) => {
+    sent.push(args.columns);
+    const keys = args.columns?.split(",").map((key: string) => key.trim());
+    const found = rows.filter(row => !args.filters || row.id === args.filters[0].value);
+    parent.postMessage({ id, ok: true, data: keys
+      ? found.map(row => Object.fromEntries(keys.map((key: string) => [key, row[key]]))) : found });
+  };
+  const items = client.from("items");
+  const ids = async (query: PromiseLike<{ data: { id?: unknown }[] | null }>) =>
+    (await query).data?.map(row => row.id).join("");
+  assert.equal(await ids(items.select().order("titre")), "cba");
+  assert.equal(await ids(items.select().order("at")), "acb");
+  assert.equal(await ids(items.select().order("at", { ascending: false })), "bca");
+  assert.equal(await ids(items.select().order("rang")), "cba");
+  assert.equal(await ids(items.select().order("rang", { ascending: false }).limit(2)), "bc");
+  // A json column sorts by type, then by value, whatever the first order.
+  const mixed = [[10], "10", { a: 1 }, 9, "9", [9, 1], true, null, 10];
+  rows.splice(0, rows.length, ...mixed.map(json => ({ json })));
+  for (let i = 0; i < 2; i++) {
+    const { data } = await items.select().order("json");
+    assert.deepEqual(data?.map(row => (row as Record<string, unknown>).json), [true, 9, 10, "10", "9", [10], [9, 1], { a: 1 }, null]);
+    rows.reverse();
+  }
+  rows.splice(0, rows.length, ...initial);
+  // A field used only for ordering is fetched and stays out of the result.
+  assert.deepEqual((await items.select("id").order("at").limit(1)).data, [{ id: "a" }]);
+  assert.equal(sent.at(-1), "id,at");
+  assert.equal((await items.select().order("absent")).error?.code, "INVALID_QUERY");
+  assert.equal((await items.select().eq("id", "b").single()).data?.titre, "Été");
+  assert.deepEqual(await items.select().eq("id", "z").maybeSingle(), { data: null, error: null });
+  assert.equal((await items.select().eq("id", "z").single()).error?.code, "NO_ROWS");
+  assert.equal((await items.select().single()).error?.code, "MULTIPLE_ROWS");
+  assert.deepEqual((await items.insert({ titre: "x" }).select("id").limit(1)).error?.code, "INVALID_QUERY");
+});
+
+test("values the player would drop are converted or refused by name without a request", async (t) => {
+  const { client, parent } = setup(t);
+  const sent: { values?: unknown }[] = [];
+  parent.onmessage = ({ data }) => {
+    sent.push(data.args);
+    parent.postMessage({ id: data.id, ok: true, data: [] });
+  };
+  const items = client.from("items");
+  const unsafe = (value: unknown) => value as Parameters<typeof items.update>[0];
+  const now = new Date(0);
+  await items.insert(unsafe({ titre: "x", client: undefined, meta: { at: now, skip: undefined } }));
+  assert.deepEqual(sent.pop()!.values, { titre: "x", meta: { at: now.toISOString() } });
+  const cycle: Record<string, unknown> = {};
+  cycle.self = cycle;
+  for (const [value, name] of [
+    [{ total: NaN }, /total.*NaN/], [{ total: Infinity }, /total/], [{ at: new Date("x") }, /at.*Date/],
+    [{ tags: ["a", undefined] }, /tags\[1\].*null/], [{ file: new Blob([]) }, /file.*Blob/],
+    [{ run() {} }, /run.*function/], [{ meta: new Map() }, /meta.*Map/], [{ meta: cycle }, /circular/],
+    [{ titre: undefined }, /at least one column/], [{}, /at least one column/], [null, /object/],
+  ] as [unknown, RegExp][]) {
+    for (const query of [items.insert(unsafe(value)), items.update(unsafe(value)).eq("id", "a")]) {
+      const { error } = await query;
+      assert.equal(error?.code, "INVALID_VALUE");
+      assert.match(error!.message, name);
+    }
+  }
+  assert.equal((await items.insert([])).error?.code, "INVALID_VALUE");
+  assert.equal((await items.delete().eq("id", () => 0)).error?.code, "INVALID_VALUE");
+  assert.equal((await items.delete().eq("id", undefined).eq("titre", "x")).error?.code, "INVALID_FILTER");
+  assert.equal((await items.delete().eq("id", "a").limit(1)).error?.code, "INVALID_QUERY");
+  await assert.rejects(client.connections.demo!.find!(unsafe({ n: NaN })), { code: "INVALID_VALUE" });
+  assert.equal(sent.length, 0);
+});
+
 test("connection proxies are not thenable and replies correlate in reverse order", async (t) => {
   const { client, parent } = setup(t);
   const tools = client.connections["crispy"]!;

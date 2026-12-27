@@ -4,8 +4,9 @@ Utilisez Node.js 22.22 ou supérieur dans la branche 22.x, ou Node.js 24.x,
 avec npm. Prévoyez Docker Engine 28+ ou Docker Desktop avec un moteur
 Linux local, un socket Unix et le module Docker Compose v2.24+ avec
 `up --wait`. Le premier démarrage télécharge les images et les dépendances
-npm verrouillées. Les autres commandes de la [CLI](cli.md) fonctionnent
-sans Docker.
+npm verrouillées, ce qui peut prendre plusieurs minutes. Les autres commandes
+de la [CLI](cli.md) fonctionnent sans Docker. Sous Windows, lancez `milk dev`
+et `milk stop` dans WSL 2 avec l’intégration WSL de Docker Desktop.
 
 ## Depuis un clone
 
@@ -37,14 +38,17 @@ le dossier parent, puis `cd mon-app` et `milk dev`.
 La commande se termine quand les services sont prêts et l’application
 chargée. Pour un agent, `milk dev --json` renvoie un objet sur une seule ligne
 avec les liens et le chemin du fichier privé. Transmettez les liens et le
-chemin à la personne qui se connecte. L’application s’exécute dans le cadre
-isolé de Milk. Elle ne reçoit ni mot de passe ni jeton de session.
+chemin à la personne qui se connecte. Un script de test peut lire ce fichier
+et remplir le formulaire de connexion, sans afficher le mot de passe.
+L’application s’exécute dans le cadre isolé de Milk. Elle ne reçoit ni mot de
+passe ni jeton de session. L’objet contient aussi `warnings` et `excluded`,
+avec le même sens que pour `milk deploy --dry-run`.
 
 ## Modifier et reprendre
 
 Modifiez la page statique, relancez `milk dev` depuis le même dossier puis
-actualisez le navigateur. La CLI génère `milk/client.ts`, vérifie les fichiers
-comme pour une publication et compare leur empreinte à la version locale
+actualisez le navigateur. La CLI génère `milk/client.ts` si l’application
+déclare des tables ou des connexions, vérifie les fichiers comme pour une publication et compare leur empreinte à la version locale
 active. Une modification passe par une prévisualisation puis une activation
 locales. Sans modification, la version reste la même.
 
@@ -61,10 +65,25 @@ milk dev
 ```
 
 `milk stop` arrête uniquement les deux services de ce projet. Le volume
-PostgreSQL et les identifiants sont conservés. Après une erreur de démarrage,
-vérifiez Docker et l’accès aux images puis relancez `milk dev` dans le même
-dossier. Pour une erreur de schéma, conservez les tables, les types et la
-visibilité existants et ajoutez les nouveaux champs.
+PostgreSQL et les identifiants sont conservés.
+
+`milk dev --reset` supprime d’abord la base locale de ce projet, puis applique
+le schéma et le jeu de données actuels. Utilisez cette option pour essayer un
+autre type de colonne avant la première publication, ou pour recharger un
+fichier `seed` modifié. Les données publiées ne sont jamais concernées. Une
+fois l’application publiée, conservez les tables, les types et la visibilité
+existants et ajoutez les nouveaux champs.
+
+| Erreur | Solution |
+|---|---|
+| `DOCKER_REQUIRED`, `COMPOSE_REQUIRED` | Installer Docker et le module Compose v2.24+. |
+| `DOCKER_NOT_RUNNING` | Démarrer Docker Desktop ou le service `docker`. |
+| `DOCKER_PERMISSION` | Autoriser le compte à utiliser Docker, puis ouvrir une nouvelle session. |
+| `DOCKER_DOWNLOAD_FAILED` | Vérifier le réseau et le proxy, puis relancer `milk dev`. |
+| `LOCAL_ONLY` | Choisir un contexte Docker local ou retirer `DOCKER_HOST`. |
+| `PORT_IN_USE` | Retirer `--port` pour laisser Milk choisir un port libre. |
+| `INCOMPATIBLE_SCHEMA` | Rétablir le champ nommé dans le message, ou `milk dev --reset` avant publication. |
+| `COMPOSE_FAILED` | Lire le journal privé indiqué dans le message. |
 
 Chaque chemin de projet réel sous le même compte dispose de son propre espace
 Compose. Un autre clone, même avec le même nom d’application, a ses propres
@@ -82,7 +101,12 @@ de la base de l’application applique le schéma et le jeu de données
 `services.database.seed` du [manifeste](contract.md). Les lignes personnelles
 appartiennent au développeur local. Les redémarrages et les nouvelles versions
 préservent les lignes existantes sans réimporter le jeu initial. Les règles
-[d’accès aux données](data.md) restent actives.
+[d’accès aux données](data.md) restent actives. Le jeu de données remplit aussi
+les aperçus. La version en ligne démarre avec des tables vides.
+
+Pour vérifier qu’une table `personal` sépare bien les membres, ouvrez **Équipe →
+Inviter** sur le portail local, créez un second compte dans une fenêtre privée
+et donnez-lui accès dans **Studio → Accès**.
 
 Le bandeau **Démo locale · Données fictives** identifie cet environnement.
 Pour simuler `crispy@1`, déclarez l’autorisation dans le manifeste et ajoutez

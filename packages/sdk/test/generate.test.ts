@@ -33,7 +33,7 @@ test("generated client compiles standalone and rejects each invalid usage", (t) 
     },
   );
   writeFileSync(join(dir, "client.ts"), source);
-  const valid = `import milk, { milk as named, type Row } from "./client.js";
+  const valid = `import milk, { milk as named, type Row, type Values } from "./client.js";
 const notes = named.from("notes");
 const row = {texte:"hi",score:1,done:false,meta:[null,{}]};
 const generated = {...row, id:"x", user_id:"u", created_at:"now"};
@@ -78,6 +78,14 @@ async function check() {
   bids.tenders.map(t => t.title);
   await milk.connections.offline.crispy_find_tenders();
   await milk.connections.crispy.lookup({extra:true});
+  const latest = await notes.select("id, texte").eq("done",false).order("created_at",{ascending:false}).order("score").limit(20);
+  latest.data?.map(n => n.id + n.texte);
+  const saved = await notes.insert({texte:"x"}).select("id").single();
+  if (!saved.error) saved.data.id.toUpperCase();
+  const found = await notes.select().eq("id","n").maybeSingle();
+  if (!found.error) found.data?.texte?.trim();
+  const save = (patch: Values<"notes">, id: string) => notes.update(patch).eq("id",id).single();
+  await save({texte:"x",score:null}, "n");
 }
 `;
   const invalid = [
@@ -120,6 +128,11 @@ async function check() {
     'milk.connections.offline.crispy_find_tenders(input).then(r=>r.tenders);',
     'milk.connections.crispy.lookup().then(r=>r.tenders);',
     "milk.connections.other.crispy_find_tenders({});",
+    'notes.select().order("missing");',
+    'notes.delete().eq("id","n").limit(1);',
+    'notes.insert({texte:"x"}).eq("id","n");',
+    'notes.select().single().then(r=>r.data.id);',
+    'const patch: Values<"notes"> = {id:"x"};',
   ];
   const path = join(dir, "app.ts");
   writeFileSync(path, valid + invalid.join("\n"));

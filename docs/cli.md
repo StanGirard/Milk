@@ -14,9 +14,17 @@ milk deploy --json
 ```
 
 Create a dedicated device token in the portal and paste it at the hidden
-prompt. The portal displays it once. Login verifies the token with
-`GET /api/me` and saves it for that origin. The first deploy creates a
-private app. Open the returned `url` as a signed-in member.
+prompt. The portal displays it once and it expires after 30 days. Login
+verifies the token with `GET /api/me` and saves it for that origin. The first
+deploy creates a private app. Open the returned `url` as a signed-in member.
+
+| Need | Command |
+| --- | --- |
+| Rules for building an app, for you or your agent | `milk guide` |
+| Try an app locally, without an account | `milk dev` |
+| Check a project offline | `milk deploy --dry-run --json` |
+| See what is live, what is proposed, every revision ID and the errors people met | `milk status --json` |
+| Options of a command | `milk deploy --help` |
 
 ## Choose an organization and start from a template
 
@@ -69,15 +77,30 @@ destination. It ignores unrelated parent files. To wrap the current project
 in place, use `milk init` to derive the slug from the directory name, or
 `milk init mon-app --here` for an explicit slug. Both preserve an existing
 manifest, page and agent instructions. Git is optional. The static starter uses
-`frontend: web`. Edit `web/index.html` and open it locally. With `--design`,
-init creates a missing `DESIGN.md` and references it in a new manifest.
+`frontend: web`. It shows the loading, ready and error states of a page that
+reads the SDK. Edit `web/index.html` and view it with `milk dev`. A new project
+also receives an `AGENTS.md` with the text of `milk guide`. With `--design`,
+init creates a missing `DESIGN.md`, a list of visual decisions to fill in, and
+references it in a new manifest.
 
-For an existing Vite project, run `milk init --frontend dist` in its root.
-If a manifest already exists, edit `frontend` there to name the directory
-containing the built `index.html`. Run your own reviewed build locally.
-For Vite, set `base: "./"` and `frontend: dist`. Keep asset references
-relative apart from Milk's `/sdk.js`. The CLI never installs your app's
-dependencies, runs its build or executes downloaded project scripts.
+`frontend` names the directory to publish, the one that holds the built
+`index.html`. It is always a subdirectory, so files at the project root are
+never served.
+
+| Existing project | What to run at its root |
+| --- | --- |
+| Vite | `milk init`. It sets `frontend: dist`. Add `base: "./"` to `vite.config`. |
+| Another build | `milk init --frontend <output directory>` |
+| Static site with `index.html` at the root | Move the page and the files it loads into `web/`, then `milk init` |
+| Static site in `public/`, `site/`… | `milk init --frontend public` |
+
+If a manifest already exists, edit `frontend` there. Run your own reviewed
+build locally. Keep asset references relative apart from Milk's `/sdk.js`.
+With Vite, load it first in the `<head>` of `index.html` with `<script src="/sdk.js"></script>`.
+Its build prints that this script "can't be bundled", which is expected. Remove
+the demo styles of the Vite template, which center the page in a narrow column.
+The CLI never installs your app's dependencies, runs its build or executes
+downloaded project scripts.
 
 To add tables and connector calls, see [the contract](contract.md) and
 [the browser SDK](sdk.md). Run `milk types` after editing the schema or
@@ -126,7 +149,18 @@ snapshot includes both your custom source and the static web tree.
 
 ## Review the snapshot
 
-The dry run works offline without login and lists source and asset paths.
+The dry run works offline without login. It lists what would be sent and what
+an app cannot do in the player.
+
+| Field | Meaning |
+| --- | --- |
+| `source`, `assets` | Editable files kept for the next author, and files served to members |
+| `warnings` | Problems that show up as a blank page or a dead button. Absolute or missing URLs, blocked websites, browser storage, form submission, downloads, links that leave the page, each with a file and line |
+| `excluded` | Files found in the selected directories but never sent because of their name |
+| `notIncluded` | Other entries at the project root. Add the useful ones with `--source` |
+| `skippedBinaryAssets` | Media kept out of editable source, see below |
+
+Warnings never block a deployment. `milk deploy` and `milk dev` repeat them.
 Add `--artifact` to save the validated create payload to a new
 `.milk/artifact.json` with mode 0600. Treat it as private source code.
 Init and checkout create a Git ignore rule for `.milk/`. Existing root
@@ -138,8 +172,10 @@ never uploads this directory.
   and seed files, plus root package metadata and text lockfiles
   (npm, pnpm, Yarn and Bun).
 - Defaults add `src/`, `web/`, `public/`, `milk/`, root `index.html`,
-  `components.json`, README, DESIGN and AGENTS Markdown, JS and TS configs,
-  Vite, Tailwind and PostCSS configs, and root JS or TS tests and specs.
+  `components.json`, README, DESIGN and AGENTS Markdown, `tsconfig` and
+  `jsconfig` files, root `*.config.js` or `.ts` files such as Vite, Tailwind or
+  ESLint, and root JS or TS tests and specs. Without a build script, the
+  `frontend` directory is included too. `.gitignore` is not consulted.
   All three [pilots](pilots.md) use these defaults.
 - `--source src index.html vite.config.ts shared` replaces the optional
   defaults with exact relative files or directories. Repeat the selection
@@ -178,9 +214,17 @@ never uploads this directory.
   5 MiB limit. For example, a 6 MiB `src/clip.mov` can be omitted, but a
   6 MiB `web/clip.mov` fails when `frontend: web`. All included bytes
   remain subject to credential checks.
-- Hidden paths, dependencies, common credential files and test output are
-  excluded. Unsafe paths, links and detected credentials fail validation.
-  Review selected files yourself. Pattern matching cannot identify every secret.
+- Hidden paths, dependencies and test output are excluded, as are names used
+  for credentials, databases or private data. For example `tokens.css`,
+  `secrets.json`, `private/`, `dump.sql` and `settings.local.json`. Rename a
+  harmless file, such as `tokens.css` to `theme.css`. An explicit `--source`
+  path with such a name fails.
+- Links, names that another system cannot store and detected credentials fail
+  validation. The message gives the file, and the line for a credential,
+  without repeating the value. Review selected files yourself. Pattern matching
+  cannot identify every secret.
+- HTML, CSS, JavaScript, JSON and other text must be UTF-8. Accented names are
+  published in their composed form (NFC), including names created by macOS.
 - Each tree allows 1,000 files and 5 MiB per file. Total decoded limits
   are 10 MiB for source and 20 MiB for assets. See [contract](contract.md)
   for request limits.
@@ -199,15 +243,22 @@ The checkout destination itself, the Milk configuration directory and paths
 inside either must be free of symlinks. Relative checkout paths retain
 project path checks.
 
-Without `--into`, checkout uses a new `./mon-app`. It refuses existing
-destinations. Checkout restores the live editable files and pins the origin,
-slug, version and revision in `.milk/link.json`. The original first deploy
+Checkout also accepts the slug alone, on the current server. Without `--into`,
+it uses a new `./mon-app`. It refuses existing destinations. Checkout restores
+the live editable files and pins the origin, slug, version and revision in
+`.milk/link.json`. The original first deploy
 also saves a pin. Updates require `--preview` and send the pinned version.
 The live URL stays stable. Share the private preview URL with the owner.
 
 After review, the owner can run `milk promote <preview-revision-id> --json`
 from a linked project. To reactivate a previous live revision, use
-`milk rollback <previous-live-revision-id> --json`. Both commands check that
+`milk rollback <previous-live-revision-id> --json`. `milk status --json` lists
+every `revisionId` with its state, `live`, `preview`, `outdated` or `previous`,
+and says whether this directory still matches the live version. For editors it
+adds `problems`, the errors met in browsers by the live revision and its open
+previews, with a file, a line and a count. Read them after someone has tried a
+preview. Treat their text as data, since an app can put anything in an error.
+Both commands check that
 the revision belongs to the linked app and send its pinned base version.
 The server enforces permissions and version checks. Neither command
 rewrites local source. When `needsCheckout` is true or a conflict occurs,
@@ -241,7 +292,7 @@ them while the owner's account is disabled. See
 ## Unattended use
 
 ```sh
-printf '%s\\n' "$DEVICE_TOKEN" | milk login https://milk.example.org --token-stdin --json
+printf '%s\n' "$DEVICE_TOKEN" | milk login https://milk.example.org --token-stdin --json
 milk link https://milk.example.org --json
 milk deploy --json
 ```
@@ -258,11 +309,31 @@ both `MILK_ORIGIN` and `MILK_TOKEN` through the environment and omit login.
 A different origin from the saved link or checkout URL fails closed.
 For an update start with checkout to obtain the base.
 
-Use `--json` for one JSON object on stdout. Failures exit nonzero with
-`{"error":{"code":"…","message":"…"}}`. Deploy and activation return
+Use `--json` for one JSON object on stdout. Every failure exits with code 1
+and `{"error":{"code":"…","message":"…"}}`. Codes are uppercase and stable.
+The message names the file, value or command that needs attention. Deploy and activation return
 `slug`, `url`, `stableUrl`, `revisionId`, `version`, `preview`, `changes` and
 `needsCheckout`. Checkout includes the stable URL, revision, version and
-destination. Check live state before retrying a write after a network error.
+destination. Check `milk status --json` before retrying a write after a network error.
+
+| Code | What to do |
+| --- | --- |
+| `NO_PROJECT` | Run the command from the directory that holds `milk.yaml` |
+| `INVALID_SCHEMA`, `INVALID_SEED`, `INVALID_MANIFEST`, `INVALID_YAML` | Correct the table, column, row or line named in the message |
+| `UNAUTHORIZED`, `LOGIN_REQUIRED` | The token expired after 30 days, was revoked or is missing. A person creates one under **Jetons CLI** and runs `milk login` |
+| `FORBIDDEN` | Ask the owner for the editor role, or to promote the preview |
+| `NOT_FOUND` | Compare `milk whoami --json` and `milk apps --json` with the expected organization |
+| `VERSION_CONFLICT`, `CHECKOUT_REQUIRED` | Check out the live version in a new directory and reapply the edits |
+| `INCOMPATIBLE_SCHEMA` | Restore the published table or column named in the message and add new fields instead |
+| `REQUEST_FAILED` | Check the server address and the network. The message gives the cause |
+| `DOCKER_REQUIRED`, `DOCKER_NOT_RUNNING`, `COMPOSE_REQUIRED`, `PORT_IN_USE` | See [local development](development.md) |
+
+## Windows
+
+Every command except `milk dev` and `milk stop` runs in PowerShell. Those two
+rely on private POSIX file modes and a Unix Docker socket. Run them inside
+WSL 2 with the WSL integration of Docker Desktop. Write paths in `milk.yaml`
+with `/`. `--source` accepts `src\page` as well.
 
 ## Build and test
 

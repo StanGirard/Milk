@@ -225,7 +225,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       await studio.goto("/tokens");
       await confirm(studio, studio, "Révoquer");
       await expect(studio.getByText(/pas encore de jeton/)).toBeVisible();
-      editor.cli(editor.home, ["checkout", url, "--into", "blocked"], "unauthorized");
+      editor.cli(editor.home, ["checkout", url, "--into", "blocked"], "UNAUTHORIZED");
       await studio.goto("/studio/pistes");
       await expect(link(studio, "Ouvrir la v3")).toBeVisible();
 

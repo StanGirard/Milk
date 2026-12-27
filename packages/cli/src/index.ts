@@ -4,30 +4,41 @@ import { ZodError } from "zod";
 import { login } from "./api.js";
 import { dev, stop } from "./dev.js";
 import { CliError, fail } from "./errors.js";
+import { describe } from "./explain.js";
+import { guide } from "./guide.js";
 import { init } from "./init.js";
 import { types } from "./project.js";
 import { destroy, transfer } from "./lifecycle.js";
-import { access, activate, checkout, create, deploy, link, listApps, whoami } from "./workflow.js";
+import { access, activate, checkout, create, deploy, link, listApps, status, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
 const cli = new Command().name("milk").version("1.1.0").description("Author and publish private Milk apps")
-  .option("--json", "print a single JSON result").exitOverride()
-  .configureOutput({ writeErr: () => {} });
+  .option("--json", "print one JSON object, also for errors").exitOverride()
+  .configureOutput({ writeErr: () => {} }).configureHelp({ showGlobalOptions: true })
+  .addHelpText("after", `
+New app      milk init mon-app, cd mon-app, edit web/, milk dev
+Publish      milk deploy --dry-run --json, then milk deploy --json (needs milk login)
+Update       milk checkout <url>, edit, milk deploy --preview --json, milk promote <revisionId>
+Rules        milk guide explains the data model, the browser SDK and what an app cannot do
+
+Exit code 0 means success, 1 any failure. With --json a failure prints {"error":{"code","message"}}.`);
 
 async function run(result: unknown) {
   console.log(JSON.stringify(await result, null, json ? undefined : 2));
 }
 
-cli.command("init [slug]").description("Create ./<slug> or initialize the current project without a slug")
+cli.command("guide").description("Print the rules for building an app: data, SDK, sandbox limits, checklist")
+  .action(() => json ? run({ guide }) : console.log(guide));
+cli.command("init [slug]").description("Create ./<slug>, or prepare the current project when no slug is given")
   .option("--here", "use the current directory even with an explicit slug")
-  .option("--frontend <directory>", "static output directory, e.g. dist")
-  .option("--design", "create DESIGN.md")
-  .option("--registry [origin]", "add @milk to components.json")
+  .option("--frontend <directory>", "directory holding the built index.html, e.g. dist")
+  .option("--design", "create DESIGN.md, a list of visual decisions to fill in")
+  .option("--registry [origin]", "add the @milk shadcn registry to components.json")
   .action((slug, options) => run(init(slug, options)));
-cli.command("login <origin>").description("Verify and store a dedicated CLI token")
+cli.command("login <origin>").description("Verify and store a CLI token created in the portal under Jetons CLI")
   .option("--token-stdin", "read token from a pipe")
   .action((origin, options) => run(login(origin, !!options.tokenStdin)));
-cli.command("link <origin>").description("Pin the server for a new project")
+cli.command("link <origin>").description("Choose the server a new project will be published to")
   .action(origin => run(link(origin)));
 cli.command("whoami").description("Show the signed-in user and the organization pinned to this token")
   .action(() => run(whoami()));
@@ -35,6 +46,8 @@ cli.command("apps").description("List apps available to this token in the curren
   .action(() => run(listApps()));
 cli.command("create <template> <slug>").description("Publish a new private copy of pistes, signal or point-du-matin")
   .action((template, slug) => run(create(template, slug)));
+cli.command("status").description("Compare this directory with the live app, list revision IDs and errors met in browsers")
+  .action(() => run(status()));
 cli.command("access [mode]").description("Show or change organization access (private or organization). Individual grants stay active")
   .action(mode => run(access(mode)));
 cli.command("transfer <slug> <email>").description("Hand an app over to another active member. You become an editor")
@@ -43,43 +56,61 @@ cli.command("transfer <slug> <email>").description("Hand an app over to another 
 cli.command("delete <slug>").description("Permanently delete an app, its history and all its data")
   .option("--yes", "confirm the permanent deletion")
   .action((slug, options) => run(destroy(slug, !!options.yes)));
-cli.command("types").description("Generate milk/client.ts from the current schema")
+cli.command("types").description("Generate milk/client.ts, the typed SDK module, from tables and connections")
   .action(() => run(types()));
-cli.command("deploy").description("Create a private app or propose a revision")
-  .option("--preview", "submit a preview against the pinned version")
-  .option("--dry-run", "validate and list files offline")
-  .option("--artifact", "save a new .milk/artifact.json during dry run")
-  .option("--source <path...>", "choose editable source files and directories")
+cli.command("deploy").description("Publish a new private app, or propose an update with --preview")
+  .option("--preview", "propose an update of the published app without changing it")
+  .option("--dry-run", "check the project offline: files, exclusions and warnings")
+  .option("--artifact", "with --dry-run, save the payload to .milk/artifact.json")
+  .option("--source <path...>", "replace the default choice of editable source files")
   .action(options => run(deploy(options)));
-cli.command("checkout <url>").description("Retrieve editable live source")
+cli.command("checkout <url>").description("Copy the live source of an app, given its URL or slug, to a new directory")
   .option("--into <directory>", "use a new directory instead of ./<slug>")
   .action((url, options) => run(checkout(url, options.into)));
 for (const op of ["promote", "rollback"] as const) {
-  cli.command(op + " <revision>").description("Activate a revision as owner using the pinned version")
+  cli.command(op + " <revision>").description(op === "promote"
+    ? "Put a proposed preview live, as the owner" : "Put an earlier live revision back, as the owner. Data stays")
     .action(id => run(activate(op, id)));
 }
-cli.command("stop").description("Stop local Milk, retaining project data").action(() => run(stop()));
-cli.command("dev").description("Start the local runtime")
-  .option("--port <port>", "local port")
+cli.command("stop").description("Stop the local server of this project and keep its data").action(() => run(stop()));
+cli.command("dev").description("Start the local server with Docker, or send it the current files")
+  .option("--port <port>", "local port instead of a free one")
+  .option("--reset", "delete this project's local database first, then apply the schema and seed")
   .action(options => {
     const port = options.port === undefined ? undefined : Number(options.port);
     if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) {
-      fail("INVALID_PORT", "Expected port 1–65535.");
+      fail("INVALID_PORT", "Expected --port with a number from 1 to 65535.");
     }
     if (port === 80) fail("INVALID_PORT", "Use a non-default HTTP port for a canonical localhost URL.");
-    return run(dev({ port }));
+    return run(dev({ port, reset: !!options.reset, notify: json ? undefined : console.error }));
   });
 
+// Repeat what was wrong without a value that could be a pasted token.
+function usage(error: CommanderError) {
+  const [name] = process.argv.slice(2).filter(argument => !argument.startsWith("-"));
+  const known = cli.commands.some(command => command.name() === name);
+  const detail = error.message.replace(/^error: /, "").replace(/=[^']*'/g, "'").split("\n").join(" ");
+  const problem = error.code === "commander.unknownCommand" && /[^a-z-]|.{24}/.test(name ?? "") ? "unknown command" : detail;
+  return new CliError("USAGE", problem[0].toUpperCase() + problem.slice(1) + (/[.?!)]$/.test(problem) ? "" : ".") +
+    " Run milk " + (known ? name + " " : "") + "--help.");
+}
+
+function explain(error: unknown) {
+  if (error instanceof CliError) return error;
+  if (error instanceof CommanderError) return usage(error);
+  if (error instanceof ZodError) return new CliError("INVALID_DATA", "Unexpected value in local Milk state, " + describe(error) + ". Check .milk/link.json and MILK_ORIGIN, or run milk login again.");
+  const { code, path, message } = error as NodeJS.ErrnoException;
+  return new CliError("IO_ERROR", code && path ? code + " on " + path + ". Check that the path exists, its permissions and free disk space."
+    : "Unexpected failure: " + message);
+}
+
 try {
-  await cli.parseAsync();
+  if (!process.argv.slice(2).some(argument => argument !== "--json")) cli.outputHelp();
+  else await cli.parseAsync();
 } catch (error) {
   if (!(error instanceof CommanderError && error.exitCode === 0)) {
     process.exitCode = 1;
-    const problem = error instanceof CliError ? error :
-      error instanceof CommanderError ? new CliError("USAGE", "Invalid arguments. Run milk --help.") :
-      error instanceof ZodError ? new CliError("INVALID_DATA", "Check project data and local configuration.") :
-      new CliError("IO_ERROR", "Check paths, permissions and available disk space.");
-    const { code, message } = problem;
+    const { code, message } = explain(error);
     if (json) console.log(JSON.stringify({ error: { code, message } }));
     else console.error(code + ": " + message);
   }

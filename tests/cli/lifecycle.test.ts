@@ -85,7 +85,7 @@ test("milk transfer and milk delete against the publisher", async t => {
   });
 
   await t.test("transfer finds an active member by email", async () => {
-    await heir.milk(root, ["transfer", "notes", "heir@example.org", "--yes"], "forbidden");
+    await heir.milk(root, ["transfer", "notes", "heir@example.org", "--yes"], "FORBIDDEN");
     await owner.milk(root, ["transfer", "notes", "nobody@example.org", "--yes"], "MEMBER_NOT_FOUND");
     assert.deepEqual(await owner.milk(root, ["transfer", "notes", "Heir@example.org", "--yes"]),
       { origin: publicOrigin, slug: "notes", owner: "heir@example.org" });

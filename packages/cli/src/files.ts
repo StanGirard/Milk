@@ -9,7 +9,7 @@ import { fail } from "./errors.js";
 
 export function inspect(file: string) {
   const stat = lstatSync(file, { throwIfNoEntry: false });
-  if (stat?.isSymbolicLink()) fail("UNSAFE_PATH", "Symbolic links are not supported.");
+  if (stat?.isSymbolicLink()) fail("UNSAFE_PATH", "Symbolic links are not supported: " + file + ". Replace it with a regular file or directory.");
   return stat;
 }
 
@@ -38,20 +38,20 @@ export function directory(path: string, create = false) {
     const stat = inspect(current);
     if (!stat && create) mkdirSync(current, { mode: 0o700 });
     else if (!stat) return false;
-    else if (!stat.isDirectory()) fail("UNSAFE_PATH", "Expected a directory.");
+    else if (!stat.isDirectory()) fail("UNSAFE_PATH", "Expected a directory: " + current);
   }
   return true;
 }
 
 export function read(file: string): Buffer {
   if (!directory(dirname(file)) || !inspect(file)?.isFile()) {
-    fail("MISSING_FILE", "Missing required file: " + file);
+    fail("MISSING_FILE", "Missing required file: " + file + ". Create it or correct the path that names it.");
   }
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.nlink !== 1) fail("UNSAFE_PATH", "Expected a regular file without hard links.");
-    if (stat.size > MAX_FILE_BYTES) fail("LIMIT", "File exceeds 5 MiB: " + file);
+    if (!stat.isFile() || stat.nlink !== 1) fail("UNSAFE_PATH", "Expected a regular file without hard links: " + file + ". Copy its contents to a new file.");
+    if (stat.size > MAX_FILE_BYTES) fail("LIMIT", "File exceeds 5 MiB: " + file + " (" + (stat.size / 1048576).toFixed(1) + " MiB). Compress or split it, or keep it out of the project.");
     return readFileSync(fd);
   } finally {
     closeSync(fd);
@@ -77,7 +77,7 @@ export function jsonFile(file: string): unknown {
   try {
     return JSON.parse(read(file).toString());
   } catch (error) {
-    if (error instanceof SyntaxError) fail("INVALID_JSON", "Invalid JSON file.");
+    if (error instanceof SyntaxError) fail("INVALID_JSON", "Invalid JSON in " + file + ".");
     throw error;
   }
 }

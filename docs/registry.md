@@ -136,6 +136,41 @@ type Entry = { id: string, name: string, detail?: string, children?: Entry[] }
 
 Pour les données chargées avant le montage, utiliser `connectionState` pour annoncer le chargement et les erreurs. Retirer les vues quand l’accès prend fin. Aucune fonction de rappel ne remplace le contrôle des droits par le service.
 
+### Utiliser un bloc dans React
+
+Les blocs portent leurs types en commentaires JSDoc. Dans un projet TypeScript, ajoutez `"allowJs": true` aux `compilerOptions` de `tsconfig.app.json` ou de `tsconfig.json`. Sans cette option, la compilation échoue avec `TS7016`.
+
+Chaque fonction renvoie un élément HTML. Ce composant l’insère et le retire avec la page. Déclarez la fonction `create` hors du composant ou avec `useCallback`, sinon le bloc est recréé à chaque rendu.
+
+```tsx
+import { useEffect, useRef } from "react"
+import { milk } from "../milk/client"
+import { dataTable } from "./milk-ui/data-table"
+import "./milk-ui/data-table.css"
+
+function Block({ create }: { create: () => HTMLElement }) {
+  const host = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const view = create()
+    host.current!.replaceChildren(view)
+    return () => view.remove()
+  }, [create])
+  return <div ref={host} />
+}
+
+const notes = () => dataTable({
+  label: "Notes",
+  columns: { texte: "Texte" },
+  load: () => milk.from("notes").select("id, texte").order("created_at")
+})
+
+export default function App() {
+  return <main><h1>Mes notes</h1><Block create={notes} /></main>
+}
+```
+
+Dans un projet Vite neuf, videz `src/index.css` et `src/App.css`. Les styles de démonstration centrent la page dans une colonne étroite.
+
 ### Exemple avec le SDK facultatif
 
 Dans une application Milk disposant d’une table `notes`, charger `/sdk.js` avant le module. Le bloc accepte directement le résultat de la requête. Pour une page statique autonome, omettre le script SDK et remplacer `load` par `rows: [{ texte: "Préparer la revue" }]`.
