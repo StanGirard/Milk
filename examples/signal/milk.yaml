@@ -1,0 +1,8 @@
+app: signal
+name: Signal
+description: Observatoire de la houle et journal de station.
+frontend: web
+design: DESIGN.md
+services:
+  database:
+    schema: milk/schema.yaml

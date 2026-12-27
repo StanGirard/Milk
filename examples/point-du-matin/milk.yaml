@@ -1,0 +1,13 @@
+app: point-du-matin
+name: Point du matin
+description: Appels d’offres à sept jours et carnet privé.
+frontend: web
+design: DESIGN.md
+services:
+  database:
+    schema: milk/schema.yaml
+connections:
+  crispy:
+    connector: crispy@1
+    identity: viewer
+    allow: [crispy_find_tenders]

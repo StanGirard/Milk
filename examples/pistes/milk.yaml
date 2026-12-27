@@ -1,0 +1,8 @@
+app: pistes
+name: Pistes
+description: Trois affiches pour le festival Onde, au vote de l’équipe.
+frontend: web
+design: DESIGN.md
+services:
+  database:
+    schema: milk/schema.yaml

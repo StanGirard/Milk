@@ -1,0 +1,6 @@
+tables:
+  observations:
+    visibility: team
+    columns:
+      measured_at: text
+      body: text
