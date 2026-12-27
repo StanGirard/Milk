@@ -4,7 +4,7 @@ import { MAX_DEPLOY_BYTES, routes, type Actor } from "../../../../packages/core/
 import { MetadataStore, type ProvisionDatabase } from "../base/index.js";
 import { validateArchive } from "./archive.js";
 import { fail } from "./errors.js";
-import { access, audit, catalog, checkout, detail, favorite, inventory } from "./catalog.js";
+import { access, audit, catalog, checkout, detail, favorite, inventory, liveCover } from "./catalog.js";
 import { activate, deploy } from "./releases.js";
 
 export type PublisherDependencies = {
@@ -61,6 +61,18 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
   app.get(routes.apps.path, async c => {
     const { id } = await deps.requireActor(c);
     return c.json(await run(id, client => catalog(client, id)));
+  });
+  app.get(routes.cover.path, async c => {
+    const { id } = await deps.requireActor(c);
+    const slug = parameter(c, "slug");
+    const revision = parameter(c, "revisionId");
+    const image = await run(id, async client => liveCover(client, await access(client, id, slug), revision));
+    return c.body(image.bytes, 200, {
+      "Content-Type": image.mime,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Cross-Origin-Resource-Policy": "same-origin",
+    });
   });
   app.get(routes.inventory.path, async c => {
     const { id } = await deps.requireAdmin(c);

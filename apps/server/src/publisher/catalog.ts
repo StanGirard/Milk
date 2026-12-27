@@ -4,14 +4,16 @@ import type {
   RevisionSummary, Role,
 } from "../../../../packages/core/src/index.js";
 import { database } from "./archive.js";
+import { cover, coverFields, type CoverFields } from "./cover.js";
 import { fail } from "./errors.js";
 
 const fields = `a.slug, a.name, a.description, a.version, a.revision_id as "revisionId",
   a.updated_at as "updatedAt", u.name as "ownerName"`;
-const summary = `select ${fields},
+const summary = `select ${fields}, ${coverFields},
   case when a.owner_id=$1 then 'owner' else g.role end as role,
   exists(select from milk.favorites f where f.app_id=a.id and f.user_id=$1) as favorite
   from milk.apps a join public."user" u on u.id=a.owner_id
+  join milk.revisions r on r.app_id=a.id and r.id=a.revision_id
   left join milk.app_members g on g.app_id=a.id and g.user_id=$1
   where (a.owner_id=$1 or g.role is not null)`;
 
@@ -21,9 +23,15 @@ export async function inventory(client: PoolClient) {
   return { apps: rows };
 }
 
+type SummaryRow = AppSummary & CoverFields;
+
+function summarize({ png, webp, ...app }: SummaryRow): AppSummary {
+  return cover({ png, webp }) ? { ...app, hasCover: true } : app;
+}
+
 export async function catalog(client: PoolClient, actor: string) {
-  const { rows } = await client.query<AppSummary>(summary + " order by favorite desc, a.slug", [actor]);
-  return { apps: rows };
+  const { rows } = await client.query<SummaryRow>(summary + " order by favorite desc, a.slug", [actor]);
+  return { apps: rows.map(summarize) };
 }
 
 export function hidden(): never {
@@ -47,6 +55,13 @@ export async function access(client: PoolClient, actor: string, slug: string, wr
     "select role from milk.app_members where app_id=$1 and user_id=$2 for share", [app.id, actor]);
   if (!grant) hidden();
   return { ...app, role: grant.role };
+}
+
+export async function liveCover(client: PoolClient, app: Access, revision: string) {
+  if (app.revision_id !== revision) hidden();
+  const { rows: [fields] } = await client.query<CoverFields>(
+    `select ${coverFields} from milk.revisions r where r.app_id=$1 and r.id=$2`, [app.id, revision]);
+  return cover(fields) ?? hidden();
 }
 
 export async function favorite(client: PoolClient, app: Access, actor: string, enabled: boolean) {
@@ -84,13 +99,13 @@ async function connections(client: PoolClient, actor: string, manifest: Manifest
 }
 
 export async function detail(client: PoolClient, app: Access, actor: string): Promise<AppDetail> {
-  const { rows: [info] } = await client.query<AppSummary>(summary + " and a.id=$2", [actor, app.id]);
+  const { rows: [info] } = await client.query<SummaryRow>(summary + " and a.id=$2", [actor, app.id]);
   const { rows: [current] } = await client.query<{ manifest: Manifest; ready: boolean }>(
     `select r.manifest, exists(select from milk.environments e where e.app_id=r.app_id
       and e.environment='production' and e.revision_id=r.id) as ready
       from milk.revisions r where r.app_id=$1 and r.id=$2`, [app.id, app.revision_id]);
   const result: AppDetail = {
-    ...info, members: [], revisions: [], tables: [],
+    ...summarize(info), members: [], revisions: [], tables: [],
     database: current.manifest.services?.database ? (current.ready ? "ready" : "error") : "disabled",
     connections: await connections(client, actor, current.manifest),
   };
