@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { hkdfSync, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:net";
@@ -139,57 +139,71 @@ export async function launch(pool: Pool, databaseUrl: string, bin: string, insta
   const jwtSecret = randomBytes(32).toString("hex");
   const key = new TextEncoder().encode(jwtSecret);
   const [port, admin] = await ports();
-  const child = spawn(bin, [], {
-    stdio: "ignore",
-    env: {
-      PATH: process.env.PATH,
-      PGRST_SERVER_HOST: host,
-      PGRST_SERVER_PORT: port,
-      PGRST_ADMIN_SERVER_HOST: host,
-      PGRST_ADMIN_SERVER_PORT: admin,
-      PGRST_DB_URI: uri.href,
-      // One sentinel row makes overflow distinguishable from an exact fit.
-      PGRST_DB_MAX_ROWS: String(maxRows + 1),
-      PGRST_JWT_SECRET: jwtSecret,
-      PGRST_DB_PRE_CONFIG: "milk_rest.configure",
-      PGRST_DB_SCHEMAS: "milk_empty",
-      PGRST_DB_EXTRA_SEARCH_PATH: "pg_catalog",
-      PGRST_OPENAPI_MODE: "disabled",
-    },
-  });
-  let closed = false;
-  const stopped = new Promise<void>(resolve => child.once("close", () => {
-    closed = true;
-    resolve();
-  }));
-  await once(child, "spawn");
+  const env = {
+    PATH: process.env.PATH,
+    PGRST_SERVER_HOST: host,
+    PGRST_SERVER_PORT: port,
+    PGRST_ADMIN_SERVER_HOST: host,
+    PGRST_ADMIN_SERVER_PORT: admin,
+    PGRST_DB_URI: uri.href,
+    // One sentinel row makes overflow distinguishable from an exact fit.
+    PGRST_DB_MAX_ROWS: String(maxRows + 1),
+    PGRST_JWT_SECRET: jwtSecret,
+    PGRST_DB_PRE_CONFIG: "milk_rest.configure",
+    PGRST_DB_SCHEMAS: "milk_empty",
+    PGRST_DB_EXTRA_SEARCH_PATH: "pg_catalog",
+    PGRST_OPENAPI_MODE: "disabled",
+  };
+  let child: ChildProcess;
+  let stopped: Promise<void>;
+  let running = false;
+  let closing = false;
+  let supervised = false;
+  let restart: NodeJS.Timeout | undefined;
+  function start() {
+    child = spawn(bin, [], { stdio: "ignore", env });
+    running = true;
+    // A failed spawn or signal must not end the server. Close follows.
+    child.on("error", () => {});
+    stopped = new Promise(resolve => child.once("close", () => {
+      running = false;
+      // Hosts may only check health while releasing. Replace a crashed child
+      // instead of leaving every app without its data until someone notices.
+      if (supervised && !closing) restart = setTimeout(start, 1000);
+      resolve();
+    }));
+  }
+  start();
   async function close() {
-    if (closed) return;
+    closing = true;
+    clearTimeout(restart);
+    if (!running) return;
     child.kill();
     const timeout = setTimeout(() => child.kill("SIGKILL"), 2000);
     await stopped;
     clearTimeout(timeout);
   }
   async function ready() {
-    if (closed) return false;
+    if (!running) return false;
     try {
       const response = await fetch(`http://${host}:${admin}/ready`, {
         signal: AbortSignal.timeout(1500), redirect: "error",
       });
       await response.body?.cancel();
-      return response.ok && !closed;
+      return response.ok && running;
     } catch {
       return false;
     }
   }
   const deadline = Date.now() + 30_000;
   while (!(await ready())) {
-    if (closed || Date.now() > deadline) {
+    if (!running || Date.now() > deadline) {
       await close();
       throw unavailable();
     }
     await delay(100);
   }
+  supervised = true;
 
   let refreshing: Promise<void> | undefined;
   async function refresh() {
@@ -204,7 +218,7 @@ export async function launch(pool: Pool, databaseUrl: string, bin: string, insta
       : "return=representation";
     const token = await new SignJWT({ role }).setProtectedHeader({ alg: "HS256" })
       .setSubject(actor).setIssuedAt().setExpirationTime("30s").sign(key);
-    for (let attempt = 0; attempt < 10 && !closed; attempt++) {
+    for (let attempt = 0; attempt < 10 && !closing; attempt++) {
       const response = await fetch(`http://${host}:${port}${request.path}`, {
         method: request.method, body: request.body, redirect: "error",
         signal: AbortSignal.timeout(10_000),

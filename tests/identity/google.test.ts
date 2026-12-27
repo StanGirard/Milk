@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
 import { clientId, cookies, origin, owner, portal } from "./portal.js";
@@ -154,12 +154,35 @@ test("Google code exchange, account isolation and portal session", async t => {
   assert.equal(membership.loginProvider, "google");
   assert.equal(membership.organizations.length, 1);
   assert.equal((await request("/api/invites/accept", { token }, guestCookie)).status, 403);
+  const password = { currentPassword: "synthetic", newPassword: "synthetic-replacement" };
+  assert.equal((await request("/api/password", password, guestCookie)).status, 400);
   await pool.query("UPDATE milk.workspace_members SET disabled=true WHERE user_id=$1", [me.user.id]);
   denied(await (await begin())());
   assert.equal((await pool.query('SELECT email FROM public."user" WHERE id=$1', [me.user.id])).rows[0].email, updated);
   assert.equal((await (await request("/api/me", undefined, cookie)).json()).user, null);
+  // Another organization may still invite an account disabled everywhere.
+  const design = await (await request("/api/organizations", { name: "Design" }, ownerCookie)).json();
+  const rejoin = await (await request("/api/invites", { email: updated }, ownerCookie)).json();
+  denied(await (await begin({ email: updated, sub: "another" }, closed, "/join", rejoin.token))());
+  await pool.query(`UPDATE public."session" SET "expiresAt"=now() WHERE "userId"=$1`, [me.user.id]);
+  const returned = await (await begin({ email: updated }, closed, "/join", rejoin.token))();
+  assert.equal(returned.headers.get("location"), "/");
+  const organizations = await (await request("/api/organizations", undefined, cookies(returned))).json();
+  assert.deepEqual(organizations.organizations, [{ id: design.current, name: "Design", isAdmin: false }]);
+  assert.equal((await pool.query(`SELECT 1 FROM public."session" WHERE "expiresAt"<=now()`)).rowCount, 0);
   for (const seen of exchangesSeen) assert.deepEqual(JSON.parse(seen), [
     "https://oauth2.googleapis.com/token", "POST", "error", clientId, origin + callback,
     "authorization_code", "synthetic", true,
   ]);
+});
+
+test("anonymous requests do not lock everyone out of Google sign-in or password recovery", async t => {
+  const { request } = await portal(t);
+  const statuses = async (path: string, input: () => object) => new Set((await Promise.all(
+    Array.from({ length: 101 }, () => request(path, input())))).map(res => res.status));
+  assert.deepEqual(await statuses(start, () => ({})), new Set([200]));
+  let i = 0;
+  assert.deepEqual(await statuses("/api/password/request", () => ({ email: `user${i++}@milk.example` })), new Set([200]));
+  const token = () => randomBytes(32).toString("base64url");
+  assert.deepEqual(await statuses("/api/password/reset", () => ({ token: token(), newPassword: token() })), new Set([400]));
 });

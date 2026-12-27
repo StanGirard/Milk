@@ -58,17 +58,21 @@ export async function enroll(client: PoolClient, bootstrapToken: string | undefi
     organization = await claimInvite(client, input.token, email) ?? fail(401);
   }
 
-  // The caller signs in through Better Auth on this same transaction.
   const id = randomUUID();
   const user = await client.query(`
     INSERT INTO public."user" (id, name, email) VALUES ($1, $2, $3)
     ON CONFLICT (email) DO NOTHING`, [id, name, email]);
-  if (!user.rowCount) fail(401);
-  await client.query(`
+  if (user.rowCount) await client.query(`
     INSERT INTO public."account" (id, "accountId", "userId", "providerId", password)
     VALUES ($1, $2, $2, 'credential', $3)`, [randomUUID(), id, await hashPassword(input.password)]);
-  await client.query("INSERT INTO milk.workspace_members(user_id, is_admin, organization_id) VALUES ($1, $2, $3)",
-    [id, admin, organization]);
+  // An account disabled everywhere cannot sign in to accept an invitation, so
+  // it joins here. The caller checks the password on this same transaction.
+  const member = await client.query(`
+    INSERT INTO milk.workspace_members(user_id, is_admin, organization_id)
+    SELECT id, $2, $3 FROM public."user" u WHERE email = $1
+       AND NOT EXISTS (SELECT 1 FROM milk.workspace_members WHERE user_id = u.id AND NOT disabled)
+    ON CONFLICT DO NOTHING`, [email, admin, organization]);
+  if (!member.rowCount) fail(401);
 }
 
 // Both password changes and recovery invalidate every outstanding recovery

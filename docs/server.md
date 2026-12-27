@@ -26,10 +26,10 @@ listening. Forward public traffic to Node only. Preserve the canonical Host
 including its port and terminate public TLS at the proxy. Forwarded headers
 never select the public origin. Only GET and HEAD on `/healthz` accept an
 internal Host. Expect 200 when a database query and PostgREST readiness both
-succeed, otherwise 503 or a connection failure during startup. If the
-PostgREST child exits, `/healthz` stays at 503 and the Node process keeps
-running, so Compose does not restart it. Monitor `/healthz` and restart the
-service, for example with `docker compose restart milk`. SIGTERM stops
+succeed, otherwise 503 or a connection failure during startup. Once started,
+the server replaces a PostgREST child that exits, and `/healthz` returns 503
+until the new one is ready. Compose does not restart an unhealthy container,
+so monitor `/healthz` and restart the service if the 503 lasts. SIGTERM stops
 accepting requests, drains HTTP for up to ten seconds, then stops PostgREST
 and closes the pool. Allow at least 15 seconds before SIGKILL.
 

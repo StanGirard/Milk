@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { encoded, fixture } from "./fixture.js";
 
 test("authenticated gateway and revision-scoped assets", async t => {
@@ -103,6 +104,17 @@ test("authenticated gateway and revision-scoped assets", async t => {
     const broken = await studio(owner.cookie, "broken");
     assert.equal(broken.status, 409);
     assert.doesNotMatch(await broken.text(), /diagnostic/);
+  });
+
+  await t.test("a deploy holding the app lock never stalls its players or drains the pool", async () => {
+    const { url } = await (await frame(viewer.cookie)).json();
+    const loads = await store.transaction(async db => {
+      await db.query("select from milk.apps where id='a' for update");
+      // More than one pool's worth of requests, as for a page with many assets.
+      const pending = Promise.all(Array.from({ length: 12 }, () => app.request(url)));
+      return Promise.race([pending, delay(3000, null)]);
+    });
+    assert.deepEqual(loads?.map(response => response.status), Array(12).fill(200));
   });
 
   await t.test("asset access expires independently of the session", async t => {

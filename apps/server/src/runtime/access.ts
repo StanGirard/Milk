@@ -2,7 +2,6 @@ import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { Pool } from "pg";
 import { ManifestSchema, SlugSchema, type Role } from "../../../../packages/core/src/index.js";
-import { MetadataStore } from "../base/index.js";
 
 export type Scope = {
   organizationId?: string;
@@ -37,29 +36,28 @@ type Selection = {
   asset: string | null;
 };
 
-// One snapshot for all access decisions. Never fetch the source tree, even
-// for editors. A null revision selects live for the Studio inspector.
+// One snapshot for all access decisions, without row locks. A waiting asset
+// load would hold a pooled connection for as long as a deploy locks the app.
+// Never fetch the source tree, even for editors. A null revision selects
+// live for the Studio inspector.
 export async function selectRevision(pool: Pool, slug: string, actorId: string,
   organizationId: string, revisionId: string | null, path: string | null = null) {
   if (!SlugSchema.safeParse(slug).success || revisionId?.includes("\0")) fail(400);
-  const row = await new MetadataStore(pool).transaction(async client => {
-    const result = await client.query<Selection>(`
-      SELECT a.id AS "appId", r.id AS "revisionId", a.version,
-             a.revision_id = r.id AS live,
-             r.base_version = a.version AND NOT EXISTS (
-               SELECT FROM milk.activations h WHERE h.app_id = a.id AND h.revision_id = r.id
-             ) AS preview,
-             CASE WHEN a.owner_id = w.user_id THEN 'owner' ELSE coalesce(m.role, 'viewer') END AS role,
-             r.manifest, CASE WHEN $4::text IS NOT NULL THEN r.assets ->> $4::text END AS asset
-        FROM milk.apps a
-        JOIN milk.workspace_members w ON w.organization_id = a.organization_id AND w.user_id = $2 AND NOT w.disabled
-        LEFT JOIN milk.app_members m ON m.app_id = a.id AND m.user_id = w.user_id
-        JOIN milk.revisions r ON r.app_id = a.id AND r.id = coalesce($3, a.revision_id)
-       WHERE a.slug = $1 AND a.organization_id = $5
-         AND (a.owner_id = w.user_id OR m.role IS NOT NULL OR a.organization_access)
-       FOR SHARE OF a, w`, [slug, actorId, revisionId, path, organizationId]);
-    return result.rows[0];
-  });
+  const { rows: [row] } = await pool.query<Selection>(`
+    SELECT a.id AS "appId", r.id AS "revisionId", a.version,
+           a.revision_id = r.id AS live,
+           r.base_version = a.version AND NOT EXISTS (
+             SELECT FROM milk.activations h WHERE h.app_id = a.id AND h.revision_id = r.id
+           ) AS preview,
+           CASE WHEN a.owner_id = w.user_id THEN 'owner' ELSE coalesce(m.role, 'viewer') END AS role,
+           r.manifest, CASE WHEN $4::text IS NOT NULL THEN r.assets ->> $4::text END AS asset
+      FROM milk.apps a
+      JOIN milk.workspace_members w ON w.organization_id = a.organization_id AND w.user_id = $2 AND NOT w.disabled
+      LEFT JOIN milk.app_members m ON m.app_id = a.id AND m.user_id = w.user_id
+      JOIN milk.revisions r ON r.app_id = a.id AND r.id = coalesce($3, a.revision_id)
+     WHERE a.slug = $1 AND a.organization_id = $5
+       AND (a.owner_id = w.user_id OR m.role IS NOT NULL OR a.organization_access)`,
+  [slug, actorId, revisionId, path, organizationId]);
   if (!row) fail(404);
   if (!row.live && row.role === "viewer") fail(403);
   if (!row.live && !row.preview) fail(409);

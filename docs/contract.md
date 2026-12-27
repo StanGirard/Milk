@@ -273,7 +273,8 @@ PortRequest {id:string,op,args} is discriminated by op.
 - connections.call takes ConnectionCall {alias,tool,input:object} and returns JSON.
 - app.report takes ProblemReport {message,file?,line?} and returns null. The
   SDK sends it for uncaught errors, unhandled rejections, missing files and
-  sandbox violations, at most 10 distinct problems per page load.
+  sandbox violations, at most 10 distinct problems per page load. It sees
+  only what happens after it loads, so load it first.
 
 The server also records database and connector calls it rejects as invalid.
 Problems are grouped by revision, with 20 distinct entries at most, and

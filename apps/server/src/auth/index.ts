@@ -1,8 +1,10 @@
+import { createHmac } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import type { Context, Hono } from "hono";
+import { getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
-import { sessionDatabase, sessionSettings } from "./session.js";
+import { dropExpiredSessions, sessionDatabase, sessionSettings } from "./session.js";
 import type { Pool, PoolClient } from "pg";
 import { displayOrganizationName, MetadataStore } from "../base/index.js";
 import {
@@ -47,8 +49,13 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
 
   const limitPassword = attemptLimit();
   const limitLogin = attemptLimit();
+  const limitKnown = attemptLimit(1000);
   const limitRegister = attemptLimit();
-  const limitJoin = attemptLimit();
+  const limitJoin = attemptLimit(1000);
+
+  // Proves an earlier sign-in to this account from this browser. Outsiders can
+  // use up an address's attempts, but not those of its own browsers.
+  const known = (email: string) => createHmac("sha256", secret).update("milk.known:" + email).digest("base64url");
 
   function browser(c: Context) {
     requireBrowser(c, publicOrigin);
@@ -120,6 +127,7 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
       });
       const member = membership.rows[0];
       if (!member || response.user.id !== member.id) fail(401);
+      await dropExpiredSessions(client, member.id);
       await pinSession(client, response.token, member.organizationId);
       return { headers, member };
     }).catch(error => {
@@ -127,6 +135,10 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
       fail(error instanceof APIError && error.statusCode < 500 ? 401 : 503);
     });
     cookies(c, headers);
+    setCookie(c, "milk-known", known(email), {
+      path: routes.login.path, maxAge: 365 * 86400, httpOnly: true, sameSite: "Strict",
+      secure: publicOrigin.startsWith("https:"),
+    });
     c.header("Cache-Control", "no-store");
     return c.json({ user: actor(member), isAdmin: member.isAdmin });
   }
@@ -159,7 +171,9 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
     app.post(routes.login.path, async c => {
       browser(c);
       const input = await body(c, routes.login.input);
-      limitLogin(input.email);
+      const email = input.email.toLowerCase();
+      const returning = digest(getCookie(c, "milk-known") ?? "") === digest(known(email));
+      (returning ? limitKnown : limitLogin)(email);
       return signIn(c, input);
     });
     app.post(routes.join.path, async c => {
@@ -192,6 +206,7 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
         if (error instanceof APIError) {
           if (error.body?.code === "INVALID_PASSWORD") fail(400, "invalid_current_password");
           if (error.statusCode === 401) fail(401);
+          if (error.body?.code === "CREDENTIAL_ACCOUNT_NOT_FOUND") fail(400);
         }
         fail(503);
       });

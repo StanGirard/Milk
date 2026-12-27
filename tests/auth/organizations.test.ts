@@ -247,3 +247,46 @@ test("session switches isolate roles, invitations, administration and deployment
   await call("/api/me", bearer(cli.token), undefined, 401);
   await call("/api/me", bearer(second.token), undefined, 401);
 });
+
+test("someone disabled everywhere can join another organization with their existing password", async t => {
+  setting(t, "MILK_SIGNUP_ENABLED", "true");
+  const { call, bootstrap } = await setup(t);
+  const { session: alice } = await bootstrap();
+  const bob = { name: "Bob", email: "bob@example.org", password: random() };
+  const invite = async () => (await call("/api/invites", alice, { email: bob.email })).data.token;
+  const { data: { user } } = await call("/api/join", {}, { ...bob, token: await invite() });
+  await call("/api/members/" + user.id, alice, { disabled: true }, 200, "PATCH");
+  await call("/api/login", {}, { email: bob.email, password: bob.password }, 401);
+  // The organization that disabled them decides when they come back.
+  await call("/api/join", {}, { ...bob, token: await invite() }, 401);
+
+  const design = (await call("/api/organizations", alice, { name: "Design" })).data.current;
+  const token = await invite();
+  await call("/api/join", {}, { ...bob, password: random(), token }, 401);
+  const joined = await call("/api/join", {}, { ...bob, token });
+  assert.deepEqual(joined.data, { user, isAdmin: false });
+  const { current, organizations } = (await call("/api/organizations", joined.session)).data;
+  assert.equal(current, design);
+  assert.equal(organizations.length, 1);
+
+  await call("/api/members/" + user.id, alice, { disabled: true }, 200, "PATCH");
+  const own = await call("/api/register", {}, { ...bob, organization: "Studio" });
+  assert.deepEqual(own.data, { user, isAdmin: true });
+  await call("/api/register", {}, { ...bob, organization: "Again" }, 401);
+});
+
+test("disabling an admin revokes the invitations they issued", async t => {
+  const { call, bootstrap } = await setup(t);
+  const { session: alice } = await bootstrap();
+  const invite = async (session: Headers) => (await call("/api/invites", session, {})).data.token;
+  const join = async (token: string, name: string, status = 200) => call("/api/join", {},
+    { name, email: name.toLowerCase() + "@example.org", password: random(), token }, status);
+  const bob = await join(await invite(alice), "Bob");
+  const member = "/api/members/" + bob.data.user.id;
+  await call(member, alice, { isAdmin: true }, 200, "PATCH");
+  const [kept, revoked] = [await invite(alice), await invite(bob.session)];
+  await call(member, alice, { disabled: true }, 200, "PATCH");
+  assert.equal((await call("/api/invites", alice)).data.invites.length, 1);
+  await join(revoked, "Robert", 401);
+  await join(kept, "Carol");
+});

@@ -52,10 +52,14 @@ starts empty. To show it with sample rows, add \`seed: milk/seed.json\` beside \
 
 ## SDK
 
-Load it before the app module. It exists only inside Milk.
+Load it first in \`<head>\`, so Milk also sees files that fail to load. It exists only inside Milk.
 
 \`\`\`html
-<script src="/sdk.js"></script>
+<head>
+  <script src="/sdk.js"></script>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<!-- at the end of the body -->
 <script type="module" src="./app.js"></script>
 \`\`\`
 
