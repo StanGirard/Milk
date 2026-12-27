@@ -8,7 +8,7 @@ import {
   type Operation,
   type Output,
 } from "../../../../packages/core/src/index.js";
-import { organizationHeaders, sessionEvents } from "../api.js";
+import { organizationHeaders, RequestError, sessionEvents } from "../api.js";
 
 // Local Milk also serves HTTP on localhost, which z.httpUrl() excludes.
 // These links must belong to the current control origin in all environments.
@@ -19,17 +19,17 @@ const localLink = z.url({ protocol: /^https?$/ }).refine((value) => {
 const frame = routes.frame.output.extend({ url: localLink });
 const activation = routes.promote.output.extend({ url: localLink });
 
-export class FailureResponse extends Error {
+export class FailureResponse extends RequestError {
   constructor(
-    readonly status: number,
+    status: number,
     readonly error?: ApiError["error"],
   ) {
-    super();
+    super(status, error?.code);
   }
 }
 
 export function message(reason: unknown) {
-  if (reason instanceof FailureResponse) {
+  if (reason instanceof RequestError) {
     switch (reason.status) {
       case 400:
         return "Vérifiez les champs et les autorisations demandées.";

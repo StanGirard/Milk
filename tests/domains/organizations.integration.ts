@@ -115,6 +115,7 @@ test("owner session, org isolation, global collision, proof rotation and host ga
   txt = "expired";
   assert.equal((await visit()).status, 421);
   assert.equal((await api(verify, owner, body)).json.verified, false);
+  await api(other, member, body, 409); // A failed recheck starts a fresh repair window.
   txt = pending.challenge;
   assert.equal((await visit()).status, 421);
   duringLookup = async () => {
@@ -134,6 +135,7 @@ test("owner session, org isolation, global collision, proof rotation and host ga
   assert.equal((await api(verify, owner, body)).json.verified, false);
   assert.equal((await visit()).status, 421);
   await ageReservation();
+  assert.equal((await api(verify, owner, body)).json.verified, false);
   const reclaimed = (await api(other, member, body)).json;
   assert.notEqual(reclaimed.challenge, pending.challenge);
   assert.equal(reclaimed.verified, false);
