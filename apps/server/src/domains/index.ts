@@ -1,13 +1,11 @@
 import { randomBytes } from "node:crypto";
 import type { Context, Hono } from "hono";
 import type { Pool } from "pg";
-import { z } from "zod";
-import { SlugSchema, type Actor } from "../../../../packages/core/src/index.js";
+import { routes, SlugSchema, type Actor } from "../../../../packages/core/src/index.js";
 import { body, fail } from "../auth/http.js";
 import { dnsResolver, hostname, proves, type DomainResolver } from "./dns.js";
 
-const route = "/api/apps/:slug/domains";
-const input = z.strictObject({ host: z.string() });
+const route = routes.domains.path;
 type RecordRow = { host: string; challenge: string; verified: boolean };
 
 interface Dependencies {
@@ -46,7 +44,7 @@ export function registerDomains(app: Hono, {
 
   async function change(c: Context) {
     const scope = await owner(c);
-    const host = candidate((await body(c, input)).host) ?? fail(400);
+    const host = candidate((await body(c, routes.addDomain.input)).host) ?? fail(400);
     return { ...scope, host };
   }
 
@@ -82,7 +80,7 @@ export function registerDomains(app: Hono, {
     return c.json({ ok: true });
   });
 
-  app.post(route + "/verify", async c => {
+  app.post(routes.verifyDomain.path, async c => {
     const { appId, host, target } = await change(c);
     const { rows } = await pool.query<{ challenge: string }>(
       "SELECT challenge FROM milk.app_domains WHERE host = $1 AND app_id = $2", [host, appId],

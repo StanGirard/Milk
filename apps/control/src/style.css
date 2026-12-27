@@ -203,7 +203,7 @@ dialog .guide .copy.row { margin: 0; }
 .auth form { width: 100%; text-align: left; }
 .auth form .button { margin-top: 6px; min-height: 48px; font-size: 16px; font-weight: 600; }
 .auth label, .auth .password-field, dialog label { display: grid; gap: 7px; font-size: 14px; font-weight: 500; }
-.auth input, dialog input {
+.auth input, dialog input, .starter-form input {
   width: 100%;
   min-width: 0;
   padding: 12px 14px;

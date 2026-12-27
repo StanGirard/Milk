@@ -1,8 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
 import type { PoolClient } from "pg";
-import { z } from "zod";
-import { OrganizationNameSchema, routes, type Input } from "../../../../packages/core/src/index.js";
+import type { Input } from "../../../../packages/core/src/index.js";
 import { fail } from "./http.js";
 
 export function issue() {
@@ -17,14 +16,6 @@ export function bearerHash(header: string) {
   const match = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(header);
   return match ? digest(match[1]) : fail(401);
 }
-
-export const organizationName = OrganizationNameSchema;
-export const registration = routes.login.input.extend({
-  name: organizationName.regex(/\p{L}/u).regex(/^[\p{L}\p{M}\p{Zs}.'’·\p{Pd}]+$/u),
-  email: z.email().max(254),
-  password: z.string().min(8).max(128),
-  organization: organizationName,
-});
 
 export async function createOrganization(client: PoolClient, name: string) {
   const id = randomUUID();
@@ -44,7 +35,7 @@ export async function claimInvitationHash(client: PoolClient, hash: string, emai
   return claim.rows[0]?.organization_id;
 }
 
-export type Enrollment = Input<"join"> | z.infer<typeof registration>;
+export type Enrollment = Input<"join"> | Input<"register">;
 
 export async function enroll(client: PoolClient, bootstrapToken: string | undefined, input: Enrollment) {
   const email = input.email.toLowerCase();

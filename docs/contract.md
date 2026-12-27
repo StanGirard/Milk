@@ -1,6 +1,8 @@
-# Milk contract v1
+# Milk HTTP and runtime contract
 
-One workspace. Use relative ESM imports ending in `.js`. The browser-safe
+One account may have several organization memberships. Each browser session
+selects one organization. CLI tokens are pinned to their issuing organization.
+Use relative ESM imports ending in `.js`. The browser-safe
 `packages/core/src/index.ts` exports the named DTOs below and a Zod
 `NameSchema` for each. `routes` maps operation to method, path, input
 (JSON body, or {}), output. `Input<'deploy'>` and `Output<'deploy'>` infer
@@ -46,17 +48,33 @@ Never return stored token hashes or encrypted credentials.
 |Operation|Method and path|Input|Success|
 |---|---|---|---|
 |me|GET /me|{}|Me {user:Actor or null,isAdmin:boolean}|
+|context|GET /context|{}|{user:Actor,organization:Organization}|
+|options|GET /options|{}|{signup,google,email,domains} booleans|
+|register|POST /register|{name,email,password,organization}|Me|
+|google|POST /auth/google|{returnTo?,invitation?}|{url}|
+|organizations|GET /organizations|{} (optional query `app`)|Memberships|
+|createOrganization|POST /organizations|{name}|Memberships|
+|renameOrganization|PATCH /organizations/:id|{name}|Memberships|
+|switchOrganization|POST /organizations/:id/switch|{}|Memberships|
 |login|POST /login|{email,password}|Me|
 |join|POST /join|{token,name,email,password}|Me|
 |changePassword|POST /password|{currentPassword,newPassword}|Ok|
 |logout|POST /logout|{}|Ok|
 |invite|POST /invites|{email?}|{token,expiresAt}|
+|acceptInvite|POST /invites/accept|{token}|Memberships|
+|emailInvite|POST /invites/email|{token,email}|Ok|
 |members|GET /members|{}|{members:WorkspaceMember[]}|
 |setMember|PATCH /members/:userId|{isAdmin?,disabled?}|Ok|
 |tokens|GET /tokens|{}|{tokens:CliToken[]}|
 |mintToken|POST /tokens|{name}|{token,id,expiresAt}|
 |revokeToken|DELETE /tokens/:tokenId|{}|Ok|
 |apps|GET /apps|{}|{apps:AppSummary[]}|
+|audience|GET /apps/:slug/audience|{}|{organization:boolean}|
+|setAudience|PUT /apps/:slug/audience|{organization:boolean}|{organization:boolean}|
+|domains|GET /apps/:slug/domains|{}|{domains:Domain[]}|
+|addDomain|POST /apps/:slug/domains|{host}|Domain|
+|verifyDomain|POST /apps/:slug/domains/verify|{host}|Domain|
+|removeDomain|DELETE /apps/:slug/domains|{host}|Ok|
 |inventory|GET /admin/apps|{}|{apps:InventoryItem[]}|
 |detail|GET /apps/:slug|{}|AppDetail|
 |cover|GET /apps/:slug/cover/:revisionId|{}|PNG or WebP bytes|
@@ -64,6 +82,7 @@ Never return stored token hashes or encrypted credentials.
 |grant|PUT /apps/:slug/members/:userId|{role:'viewer' or 'editor'}|Ok|
 |remove|DELETE /apps/:slug/members/:userId|{}|Ok|
 |deploy|POST /deploy|DeployInput|DeployResult|
+|starter|POST /starters|{template,slug}|DeployResult|
 |checkout|GET /apps/:slug/checkout|{}|Checkout|
 |promote|POST /revisions/:revisionId/promote|{version:number}|DeployResult|
 |rollback|POST /revisions/:revisionId/rollback|{version:number}|DeployResult|
@@ -148,6 +167,20 @@ connections record of alias to {connector:'name@1',identity:'viewer',allow:strin
 DatabaseSchema {tables:{[name]:{visibility:'personal'|'team',columns:
 {[name]:'text'|'number'|'boolean'|'json'}}}}. Generated id, user_id,
 created_at are reserved. Seed maps table names to arrays of JSON rows.
+
+## Organizations and portal services
+
+Organization is `{id,name,isAdmin}`. Memberships is
+`{current,organizations:Organization[],destination?}`. A direct app link
+can ask for an authorized destination by slug. Only a POST switches the
+session. An optional `X-Milk-Organization` header asserts the expected
+organization for stale-tab protection. It cannot grant access. The Google
+callback is a top-level GET navigation to `/api/auth/callback/google`.
+Domain is `{host,challenge,target,verified}`. A verified hostname redirects
+to the canonical player, which checks access. Owner-managed organization
+access grants the viewer role. A viewer can use in-app actions, including
+authorized writes. An app starts private, including when created from a
+bundled starter. An unavailable address returns HTTP 409 with `SLUG_TAKEN`.
 
 ## Storage
 

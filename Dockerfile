@@ -7,7 +7,7 @@ COPY package.json package-lock.json tsconfig.json LICENSE ./
 COPY scripts ./scripts
 COPY apps ./apps
 COPY packages ./packages
-COPY examples/registry ./examples/registry
+COPY examples ./examples
 RUN npm ci && npm run build
 
 FROM node:24-bookworm-slim AS production

@@ -19,7 +19,7 @@ async function freePort() {
 }
 
 // No supplied origin, database, bootstrap, connector or CLI configuration.
-export async function installation(t) {
+export async function installation(t, { signup = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "milk-server-"));
   let running = false;
   let server;
@@ -58,7 +58,7 @@ export async function installation(t) {
   const settings = {
     ...env, PORT: port, PUBLIC_ORIGIN: origin, NODE_ENV: "production",
     DATABASE_URL: `postgresql://milk:${pg.MILK_DB_PASSWORD}@127.0.0.1:${pg.PGPORT}/milk`,
-    MILK_SECRET: random(), MILK_BOOTSTRAP_TOKEN: bootstrap,
+    MILK_SECRET: random(), MILK_BOOTSTRAP_TOKEN: bootstrap, MILK_SIGNUP_ENABLED: String(signup),
   };
   async function stop() {
     if (!server) return;

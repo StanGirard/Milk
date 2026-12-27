@@ -9,7 +9,7 @@ import {
   routes, type Actor, type Input, type WorkspaceMember,
 } from "../../../../packages/core/src/index.js";
 import { activeMember, listMembers, lookupRole, selectedOrganization, setMember, share, type Membership } from "./access.js";
-import { bearerHash, digest, enroll, issue, registration, type Enrollment } from "./credentials.js";
+import { bearerHash, digest, enroll, issue, type Enrollment } from "./credentials.js";
 import { attemptLimit, body, fail, param } from "./http.js";
 import { registerOrganizations } from "./organizations.js";
 
@@ -164,12 +164,21 @@ export function createAuth({ pool, publicOrigin, secret, bootstrapToken }: AuthO
       browser(c);
       return requireActor(c);
     });
-    app.post("/api/register", async c => {
+    app.post(routes.register.path, async c => {
       browser(c);
       if (process.env.MILK_SIGNUP_ENABLED !== "true") fail(403);
-      const input = await body(c, registration);
+      const input = await body(c, routes.register.input);
       limitRegister(input.email);
       return signIn(c, input);
+    });
+    app.get(routes.context.path, async c => {
+      const member = await required(c);
+      const { rows } = await pool.query<{ name: string }>(
+        "SELECT name FROM milk.organizations WHERE id = $1", [member.organizationId]);
+      if (!rows.length) fail(403);
+      return c.json({ user: actor(member), organization: {
+        id: member.organizationId, name: rows[0].name, isAdmin: member.isAdmin,
+      } });
     });
     app.get(routes.me.path, async c => {
       const member = await current(c);

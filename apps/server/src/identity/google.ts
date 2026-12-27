@@ -3,7 +3,7 @@ import type { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
-import { SlugSchema } from "../../../../packages/core/src/index.js";
+import { GoogleReturnSchema, routes } from "../../../../packages/core/src/index.js";
 import { digest, issue } from "../auth/credentials.js";
 import { attemptLimit, body, fail } from "../auth/http.js";
 import type { IdentityOptions } from "./index.js";
@@ -11,14 +11,8 @@ import { signIn } from "./session.js";
 
 const callback = "/api/auth/callback/google";
 const randomValue = z.string().regex(/^[\w-]{43}$/);
-const destination = z.string().refine(path => path === "/" || path === "/join" ||
-  (path.startsWith("/apps/") && SlugSchema.safeParse(path.slice(6).replace(/\/$/, "")).success));
-const start = z.strictObject({
-  returnTo: destination.default("/"),
-  invitation: randomValue.optional(),
-}).refine(value => !value.invitation || value.returnTo === "/join");
 const flow = z.strictObject({
-  returnTo: destination, verifier: randomValue, nonce: randomValue,
+  returnTo: GoogleReturnSchema, verifier: randomValue, nonce: randomValue,
   invitationHash: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 });
 const profile = z.object({
@@ -38,11 +32,11 @@ export function registerGoogle(app: Hono, options: IdentityOptions) {
   const keys = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
   const limit = attemptLimit();
 
-  app.post("/api/auth/google", async c => {
+  app.post(routes.google.path, async c => {
     c.header("Cache-Control", "no-store");
     if (c.req.header("Origin") !== publicOrigin || c.req.header("Authorization") !== undefined) fail(403);
     if (!clientId || !secret) fail(503);
-    const { returnTo, invitation } = await body(c, start);
+    const { returnTo = "/", invitation } = await body(c, routes.google.input);
     const invitationHash = invitation && digest(invitation);
     const state = issue();
     const binding = issue();

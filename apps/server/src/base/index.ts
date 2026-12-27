@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import {
-  FilesSchema, ManifestSchema, type DatabaseSchema, type Seed,
+  FilesSchema, ManifestSchema, OrganizationNameSchema, type DatabaseSchema, type Seed,
 } from "../../../../packages/core/src/index.js";
 
 export type ProvisionDatabase = (client: PoolClient, request: {
@@ -71,7 +71,7 @@ export async function migrate(pool: Pool): Promise<void> {
     await client.query("SET LOCAL search_path = pg_catalog");
     await client.query(sql);
     await client.query("SELECT set_config('milk.organization_name', $1, true)",
-      [process.env.MILK_ORGANIZATION_NAME?.trim() || "Mon organisation"]);
+      [OrganizationNameSchema.parse(process.env.MILK_ORGANIZATION_NAME?.trim() || "Mon organisation")]);
     await client.query(organizations);
   });
 }

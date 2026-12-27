@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Command, Pin, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { request, useAction, useResource } from "./api.js";
 import { Cover } from "./art.js";
+import { Starters } from "./starters.js";
 import type { AppSummary } from "../../../packages/core/src/index.js";
 import { CopyLine, Dialog, Failure, Loading } from "./ui.js";
 
@@ -59,7 +60,7 @@ const publicationTime = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", ti
 
 function Poster({ app }: { app: AppSummary }) {
   const [broken, setBroken] = useState(false);
-  if (!app.hasCover || broken) return <Cover slug={app.slug} />;
+  if (!app.hasCover || broken) return <Cover slug={app.slug.replace(/-[0-9a-f]{8}$/, "")} />;
   return (
     <img
       className="cover"
@@ -129,6 +130,7 @@ export function Shelf() {
   const [query, setQuery] = useState("");
   const [pinned, setPinned] = useState(false);
   const [guide, setGuide] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const search = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -147,10 +149,9 @@ export function Shelf() {
   const { apps } = data;
   if (!apps.length)
     return (
-      <div className="panel narrow">
+      <div className="panel first-app">
         <h1>Votre première application</h1>
-        <p>Vos applications et celles que l’équipe partage avec vous apparaîtront ici.</p>
-        <Guide />
+        <Starters onBusy={setPublishing}><Guide /></Starters>
       </div>
     );
 
@@ -252,8 +253,8 @@ export function Shelf() {
         </div>
       )}
       {guide && (
-        <Dialog title="Publier une application" close={() => setGuide(false)}>
-          <Guide />
+        <Dialog title="Publier une application" busy={publishing} close={() => setGuide(false)}>
+          <Starters onBusy={setPublishing}><Guide /></Starters>
         </Dialog>
       )}
     </div>

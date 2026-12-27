@@ -10,6 +10,7 @@ import {
   access, audit, catalog, checkout, detail, favorite, inventory, liveCover, type ConnectionStatusReader,
 } from "./catalog.js";
 import { activate, deploy } from "./releases.js";
+import { starter } from "./starters.js";
 
 export type PublisherDependencies = {
   pool: Pool;
@@ -103,7 +104,7 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
     });
   }
   for (const method of ["get", "put"] as const) {
-    app[method]("/api/apps/:slug/audience", async c => {
+    app[method](routes.audience.path, async c => {
       const { id } = await deps.requireActor(c);
       c.header("Cache-Control", "private, no-store");
       const slug = parameter(c, "slug");
@@ -120,6 +121,11 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
     const slug = parameter(c, "slug");
     return c.json(await run(c, id, async (client, org) =>
       favorite(client, await access(client, id, org, slug), id, parsed.data.favorite)));
+  });
+  app.post(routes.starter.path, async c => {
+    const { id } = await deps.requireActor(c);
+    const archive = await starter(await body(c));
+    return c.json(await run(c, id, (client, organizationId) => deploy({ ...deps, actor: id, organizationId, client }, archive)));
   });
   app.post(routes.deploy.path, async c => {
     const { id } = await deps.requireActor(c);

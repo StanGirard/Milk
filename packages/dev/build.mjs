@@ -38,6 +38,7 @@ export async function bundleDev(cwd) {
   });
   if (adapters.size) throw Error("Missing local service adapters");
   await cp("dist/web/assets", join(cwd, "dist/web/assets"), { recursive: true });
+  await cp("dist/starters", join(cwd, "dist/starters"), { recursive: true });
   await buildRegistry(join(cwd, "dist/registry"));
   await buildGallery(join(cwd, "dist/web/registry"));
   const html = await readFile("dist/web/index.html", "utf8");

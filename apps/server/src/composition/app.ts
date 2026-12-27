@@ -148,7 +148,7 @@ export function compose(config: Config, pool: Pool, data: DataService, resolver?
 
   const { requireActor, requireAdmin } = registerAuth(app, { pool, publicOrigin, secret, bootstrapToken });
   registerIdentity(app, { pool, publicOrigin, secret, requireActor, requireAdmin });
-  app.get("/api/options", c => c.json(options));
+  app.get(routes.options.path, c => c.json(options));
   const domainDestination = registerDomains(app, { pool, requireActor, publicOrigin, previousHost, target, resolver });
   const connections = registerConnections(app, { pool, secret, requireActor, requireAdmin, crispyUrl });
   registerPublisher(app, {

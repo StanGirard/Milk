@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { bundleDev } from "../dev/build.mjs";
 import { appendFile, chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -31,7 +32,7 @@ try {
   await writeFile(join(dir, "sdk.js"), sdk.endsWith(footer) ? sdk : sdk + "\n" + footer);
   await writeFile(join(dir, "package.json"), JSON.stringify({
     name: "milk-cli",
-    version: "1.0.0",
+    version: execFileSync(process.execPath, [join(dir, "cli.mjs"), "--version"], { encoding: "utf8" }).trim(),
     private: true,
     type: "module",
     engines: { node: "^22.22.0 || ^24.0.0" },

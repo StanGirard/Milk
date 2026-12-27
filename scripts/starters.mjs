@@ -1,0 +1,27 @@
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+// Keep the source list explicit. No local settings, browser artifacts or
+// credentials from a developer's example directory can join the distribution.
+const files = {
+  pistes: ["bloom.svg", "phase.svg", "resonances.svg", "style.css"],
+  signal: ["chart.js", "measurements.js", "style.css", "wave.svg"],
+  "point-du-matin": ["brief.css", "brief.js", "dawn.svg", "deadlines.js", "triage.css", "triage.js"],
+};
+
+export async function buildStarters() {
+  await mkdir("dist/starters", { recursive: true });
+  for (const [slug, assets] of Object.entries(files)) {
+    const source = {};
+    for (const file of [
+      "milk.yaml", "milk/schema.yaml", "DESIGN.md", "browser.spec.mjs",
+      ...(slug === "point-du-matin" ? ["deadlines.test.mjs"] : []),
+      ...["index.html", "app.js", ...assets].map(name => "web/" + name),
+    ]) {
+      const path = resolve("examples", slug, file);
+      if (await realpath(path) !== path) throw new Error("Unexpected link in starter " + slug);
+      source[file] = await readFile(path, "base64");
+    }
+    await writeFile("dist/starters/" + slug + ".json", JSON.stringify(source));
+  }
+}
