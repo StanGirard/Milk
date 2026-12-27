@@ -1,0 +1,10 @@
+.milk-chat { font:14px/1.5 system-ui; color:#18332f; background:white; overflow-wrap:anywhere; }
+.milk-chat [role=log] { max-height:45vh; overflow:auto; }
+.milk-chat [data-role] { background:#eff5f3; width:fit-content; max-width:80%; margin-bottom:12px; border-radius:14px 14px 14px 0; padding:12px 16px; }
+.milk-chat [data-role=user] { margin-left:auto; background:#145849; color:white; border-radius:14px 14px 0 14px; }
+.milk-chat p { margin:4px 0; white-space:pre-wrap; }
+.milk-chat [role=status] { min-height:1.5em; color:#784623; }
+.milk-chat form { display:flex; gap:10px; flex-wrap:wrap; align-items:end; }
+.milk-chat textarea { flex:1 1 180px; min-width:0; resize:vertical; color:inherit; background:white; border:1px solid #9cb5ae; border-radius:10px; padding:12px; font:inherit; }
+.milk-chat button { font:inherit; color:white; background:#145849; border:none; padding:12px 18px; border-radius:10px; cursor:pointer; }
+.milk-chat button[aria-disabled=true] { cursor:progress; opacity:.65; }
