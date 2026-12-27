@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Command, Pin, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { request, useAction, useResource } from "./api.js";
 import { Cover } from "./art.js";
-import type { AppSummary } from "./model.js";
+import type { AppSummary } from "../../../packages/core/src/index.js";
 import { CopyLine, Dialog, Failure, Loading } from "./ui.js";
 
 function Guide() {
@@ -21,12 +21,22 @@ function Guide() {
       />
       <CopyLine label="la commande de connexion" value={`milk login ${location.origin}`} />
       <p>
-        Créez un projet. Remplacez <code>mon-app</code> par un identifiant unique en minuscules.
+        Depuis le dossier parent, créez votre projet avec un identifiant unique en minuscules.
+        Cette commande crée <code>DESIGN.md</code> et configure <code>@milk</code> pour le{" "}
+        <a className="text-link" href="/registry/">registre public</a>.
       </p>
-      <CopyLine label="la commande de création" value="milk init mon-app" />
+      <CopyLine
+        label="la commande de création"
+        value={`milk init mon-app --design --registry ${location.origin}\ncd mon-app`}
+      />
+      <p>Dans ce dossier, vous pouvez confier la suite à votre agent local.</p>
+      <CopyLine
+        label="la consigne pour l’agent"
+        value="Lis DESIGN.md. Crée dans web/ un carnet de notes en français avec des données fictives hors ligne. Ajoute web/milk-cover.png (960 × 600). Vérifie avec milk deploy --dry-run --json sans publier."
+      />
       <p>
-        Depuis le dossier qui contient <code>milk.yaml</code>, publiez votre application. Vous seul y aurez
-        accès au départ.
+        Vérifiez les fichiers, puis publiez depuis le dossier qui contient <code>milk.yaml</code>.
+        Vous seul y aurez accès au départ.
       </p>
       <CopyLine label="la commande de publication" value="milk deploy --json" />
       <a href="/" className="text-link">
@@ -36,8 +46,28 @@ function Guide() {
   );
 }
 
+const publicationDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" });
+const publicationTime = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "long" });
+
+function Poster({ app }: { app: AppSummary }) {
+  const [broken, setBroken] = useState(false);
+  if (!app.hasCover || broken) return <Cover slug={app.slug} />;
+  return (
+    <img
+      className="cover"
+      alt=""
+      loading="lazy"
+      src={`/api/apps/${encodeURIComponent(app.slug)}/cover/${encodeURIComponent(app.revisionId)}`}
+      onError={() => setBroken(true)}
+    />
+  );
+}
+
 function Card({ app, toggle }: { app: AppSummary; toggle: () => void }) {
   const { pending, error, run } = useAction();
+  const [showTime, setShowTime] = useState(false);
+  const published = new Date(app.updatedAt);
+  const exact = `Publiée le ${publicationTime.format(published)}`;
   const pin = app.favorite ? "Désépingler" : "Épingler";
   async function update() {
     await request(`/apps/${encodeURIComponent(app.slug)}/favorite`, "PUT", { favorite: !app.favorite });
@@ -47,13 +77,19 @@ function Card({ app, toggle }: { app: AppSummary; toggle: () => void }) {
     <article className="card">
       <a className="launch" href={`/apps/${app.slug}`}>
         <span className="print">
-          <Cover slug={app.slug} />
+          <Poster key={app.revisionId} app={app} />
         </span>
         <h2>{app.name}</h2>
       </a>
       <div className="byline">
-        {app.ownerName}
-        <span>·</span>v{app.version}
+        <div>
+          {app.ownerName} <span>· v{app.version}</span>
+        </div>
+        <button type="button" aria-expanded={showTime} onClick={() => setShowTime(!showTime)}>
+          <time dateTime={app.updatedAt} title={exact}>
+            {showTime ? exact : `Publiée le ${publicationDate.format(published)}`}
+          </time>
+        </button>
       </div>
       <div className="tools">
         {app.role !== "viewer" && (

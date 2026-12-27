@@ -59,6 +59,7 @@ Never return stored token hashes or encrypted credentials.
 |apps|GET /apps|{}|{apps:AppSummary[]}|
 |inventory|GET /admin/apps|{}|{apps:InventoryItem[]}|
 |detail|GET /apps/:slug|{}|AppDetail|
+|cover|GET /apps/:slug/cover/:revisionId|{}|PNG or WebP bytes|
 |favorite|PUT /apps/:slug/favorite|{favorite:boolean}|Ok|
 |grant|PUT /apps/:slug/members/:userId|{role:'viewer' or 'editor'}|Ok|
 |remove|DELETE /apps/:slug/members/:userId|{}|Ok|
@@ -92,7 +93,11 @@ Success rotates the browser cookie and revokes all previous sessions and CLI
 tokens belonging to this user.
 
 AppSummary {slug,name,description,role,revisionId,version,updatedAt,ownerName,
-favorite:boolean}. InventoryItem omits role and favorite. AppDetail adds
+favorite:boolean,hasCover?:true}. Only app members can fetch cover bytes
+for the current live revisionId. Missing covers and other revisions return
+404. The server sets hasCover only for an eligible live image and sends
+it as private, no-store binary data. InventoryItem omits role, favorite
+and hasCover. AppDetail adds
 members:AppMember[] (Actor + role), revisions:RevisionSummary[],
 connections:ConnectionStatus[], database:ServiceStatus, tables:string[]. RevisionSummary
 {id,createdAt,authorName,baseVersion:number,preview:boolean,changes:string[]}.

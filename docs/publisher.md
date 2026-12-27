@@ -91,3 +91,29 @@ The final command validates the built portal as a real static archive.
 
 The localhost integration test mounts the identity and publisher facades together.
 It exercises real invitations, CLI bearer authentication, grant changes and removal.
+
+## A cover for the application shelf
+
+Start in the parent directory with the Milk CLI. Replace the example origin
+with your Milk server and use a device token from `/tokens` at the login
+prompt. The registry option configures the public `@milk` blocks listed at
+[/registry/](/registry/). The design option creates `DESIGN.md`.
+
+```sh
+milk login https://milk.example.org
+milk init mon-app --design --registry https://milk.example.org
+cd mon-app
+```
+
+Place an optional static `milk-cover.png` or `milk-cover.webp` beside the
+published `index.html`. For this starter, save it in `web/` so an editor
+can recover it with `milk checkout <app-url>`. For a separate build, keep
+the original in the editable tree and copy it to the frontend root during
+the build. Use synthetic offline data for any screenshots. Aim for 960 × 600
+pixels with the subject near the center. Keep each side at most 2048 pixels
+and the file at most 512 KiB. A valid PNG takes precedence over WebP.
+
+Check the file lists with `milk deploy --dry-run --json`,
+then use `milk deploy --json` for the first private publication. The cover
+follows the live revision through promotion and rollback. Previews leave
+the shelf unchanged. Missing or unreadable images fall back to Milk artwork.
