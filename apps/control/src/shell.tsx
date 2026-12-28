@@ -1,5 +1,5 @@
 import "./shell.css";
-import { Suspense, useState, useEffect } from "react";
+import { Suspense, useState, useEffect, useRef } from "react";
 import { BookOpen, Bot, ChevronDown, KeyRound, LayoutGrid, LogOut, Plug, Ticket, Users } from "lucide-react";
 import { OrganizationScope, OrganizationSwitcher, useLoginProvider, useOrganization } from "./organizations.js";
 import { PasswordDialog } from "./account.js";
@@ -145,6 +145,7 @@ export default function Shell({ user, isAdmin }: { user: Actor; isAdmin: boolean
 }
 
 function Workspace({ user, isAdmin: legacyAdmin }: { user: Actor; isAdmin: boolean }) {
+  const content = useRef<HTMLElement>(null);
   const path = usePath();
   const { Player, Studio, Shelf, Tokens, Connections, Members } = routes;
   const isAdmin = useOrganization()?.isAdmin ?? legacyAdmin;
@@ -181,11 +182,16 @@ function Workspace({ user, isAdmin: legacyAdmin }: { user: Actor; isAdmin: boole
   return (
     <>
       <title>{title + " · Milk"}</title>
-      <a className="skip" href="#content">
+      <a className="skip" href="#content" onClick={event => {
+        if (!content.current) return;
+        event.preventDefault();
+        content.current.focus();
+        content.current.scrollIntoView({ block: "start" });
+      }}>
         Aller au contenu
       </a>
       <Header user={user} isAdmin={isAdmin} path={path} />
-      <main id="content" tabIndex={-1}>
+      <main ref={content} id="content" tabIndex={-1}>
         <Boundary key={path}>
           <Suspense fallback={<Loading error="" retry={() => {}} />}>{view}</Suspense>
         </Boundary>

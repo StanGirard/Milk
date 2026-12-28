@@ -39,7 +39,7 @@ const pages = [
   ["Journal", ListChecks, "journal"],
 ] as const;
 type Page = (typeof pages)[number][0];
-const pageFromHash = () => pages.find(([, , key]) => key === location.hash.slice(1))?.[0] ?? "Versions";
+const pageFromHash = () => location.hash ? pages.find(([, , key]) => key === location.hash.slice(1))?.[0] : "Versions";
 
 function setRevision(id?: string) {
   const next = new URL(location.href);
@@ -65,11 +65,13 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
   const options = useOptions();
   const organization = useOrganization();
   const { data: app, error, retry } = useLoad(signal => workspace(slug, signal));
-  const [selected, select] = useState<Page>(pageFromHash);
+  const [selected, select] = useState<Page>(() => pageFromHash() ?? "Versions");
   const [notice, setNotice] = useState("");
   useEffect(() => {
     function followSection() {
-      select(pageFromHash());
+      const section = pageFromHash();
+      if (!section) return;
+      select(section);
       setNotice("");
     }
     window.addEventListener("hashchange", followSection);

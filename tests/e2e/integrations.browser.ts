@@ -137,7 +137,19 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   await modal.getByLabel("Valeur en aperçu").fill("Démo");
   await shot("public-variable");
   await button("Enregistrer la variable").click();
-  await expect(page.getByText(/SITE_TITLE enregistrée/)).toBeVisible();
+  const notice = page.getByText(/SITE_TITLE enregistrée/);
+  await expect(notice).toBeVisible();
+  const skip = page.getByRole("link", { name: "Aller au contenu" });
+  await skip.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("main#content")).toBeFocused();
+  assert.equal(new URL(page.url()).hash, "#variables");
+  await expect(notice).toBeVisible();
+  // A non-section fragment should leave the selected tab and notice intact.
+  await page.goto("/studio/finance#content");
+  await expect(page.getByRole("button", { name: "Variables", pressed: true })).toBeVisible();
+  await expect(notice).toBeVisible();
+  await page.goto("/studio/finance#variables");
   await page.setViewportSize({ width: 360, height: 800 });
   await saveSecret("SLACK_BOT", slack, "finance");
   await button("Ajouter une connexion").click();
