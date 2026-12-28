@@ -21,6 +21,11 @@ const empty = z.strictObject({});
 export const OkSchema = z.strictObject({ ok: z.literal(true) });
 export type Ok = z.infer<typeof OkSchema>;
 export const ActorSchema = z.strictObject({ id, name, email });
+const guestEmail = z.email().max(254).toLowerCase();
+const GuestSessionSchema = z.strictObject({
+  user: ActorSchema, name, version: z.int().positive(), revisionId: id,
+});
+export type GuestSession = z.infer<typeof GuestSessionSchema>;
 export type Actor = z.infer<typeof ActorSchema>;
 export const MeSchema = z.strictObject({ user: ActorSchema.nullable(), isAdmin: z.boolean() });
 export type Me = z.infer<typeof MeSchema>;
@@ -233,6 +238,19 @@ export const routes = {
     storage: z.strictObject({ visibility: z.enum(["personal", "team"]) }).optional(),
     job: z.strictObject({ name: identifier, definition: JobSchema.nullable() }).optional(),
   }), DeployResultSchema),
+  guests: route("GET", "/api/apps/:slug/guests", empty, z.strictObject({
+    ready: z.boolean(), guests: z.array(ActorSchema.extend({ lastLogin: time.nullable() })),
+  })),
+  addGuest: route("POST", "/api/apps/:slug/guests", z.strictObject({
+    name: z.string().trim().min(1).max(80).regex(/^[^\x00-\x1f\x7f]+$/), email: guestEmail,
+  }), OkSchema),
+  revokeGuest: route("DELETE", "/api/apps/:slug/guests/:guest", empty, OkSchema),
+  guestSession: route("GET", "/api/apps/:slug/guest", empty, z.strictObject({ session: GuestSessionSchema.nullable() })),
+  guestRequest: route("POST", "/api/apps/:slug/guest/request", z.strictObject({ email: guestEmail }), OkSchema),
+  guestEnter: route("POST", "/api/apps/:slug/guest/enter", z.strictObject({
+    ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  }), OkSchema),
+  guestLeave: route("POST", "/api/apps/:slug/guest/leave", empty, OkSchema),
   services: route("GET", "/api/apps/:slug/services", empty, ServiceOverviewSchema),
   toggleService: route("PATCH", "/api/apps/:slug/services", serviceSwitch, OkSchema),
   mailDomains: route("POST", "/api/apps/:slug/email/domains", ResendKeySchema, MailDomainsSchema),

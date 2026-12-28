@@ -13,6 +13,7 @@ export interface StudioProps extends PanelProps {
 
 export interface PlayerProps extends StudioProps {
   previewRevisionId?: string;
+  guest?: import("../../../packages/core/src/index.js").GuestSession;
 }
 
 import "./panels/panels.css";

@@ -9,7 +9,8 @@ export const mailKey = ResendKeySchema.required();
 const digest = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 type Attempt = { id: string; state: "sent" | "pending" | "failed"; fingerprint: string; recent: boolean; expired: boolean };
 
-export async function sendEmail(ctx: ServiceContext, scope: Scope, mail: SendEmail, test = false) {
+export async function sendEmail(ctx: ServiceContext, scope: Scope, mail: SendEmail, purpose: "app" | "test" | "signin" = "app") {
+  if (scope.guestSession) problem(403, "FORBIDDEN");
   if (scope.environment === "preview") return { id: randomUUID(), simulated: true };
   const { appId, actorId } = scope;
   const requestKey = digest(mail.idempotencyKey ?? randomUUID());
@@ -17,16 +18,20 @@ export async function sendEmail(ctx: ServiceContext, scope: Scope, mail: SendEma
   // are part of the database transaction. Never store addresses or message bodies.
   const reservation = await new MetadataStore(ctx.pool).transaction(async client => {
     await client.query("select pg_advisory_xact_lock(hashtext('milk.mail'),hashtext($1))", [appId]);
-    if (!(await activeMembers(client, scope.organizationId ?? "default", [actorId])).has(actorId)) problem(403, "FORBIDDEN");
+    if (purpose !== "signin" && !(await activeMembers(client, scope.organizationId ?? "default", [actorId])).has(actorId)) problem(403, "FORBIDDEN");
     const { binding, config } = await configured(client, scope, "email", true);
-    if (actorId !== binding.owner_id) {
-      if (test) problem(403, "FORBIDDEN");
+    if (purpose === "signin") {
+      const guest = await client.query("select from milk.app_guests where app_id=$1 and user_id=$2 and email=$3 for share",
+        [appId, actorId, mail.to]);
+      if (!guest.rowCount) problem(403, "FORBIDDEN");
+    } else if (actorId !== binding.owner_id) {
+      if (purpose === "test") problem(403, "FORBIDDEN");
       const allowed = await client.query(`select from milk.apps a where id=$1 and
         (organization_access or exists(select from milk.app_members where app_id=$1 and user_id=$2))`, [appId, actorId]);
       if (!allowed.rowCount) problem(403, "FORBIDDEN");
     }
     const { from, name, recipients } = config.settings;
-    if (recipients === "members" || test) {
+    if (purpose === "test" || (recipients === "members" && purpose === "app")) {
       const member = await client.query(`select from milk.apps a
         join milk.workspace_members w on w.organization_id=a.organization_id and not w.disabled
         join public."user" u on u.id=w.user_id

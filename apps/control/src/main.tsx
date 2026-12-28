@@ -19,6 +19,7 @@ import { Connections, Player, Studio } from "./features.js";
 import type { Actor, Me } from "./model.js";
 import "./style.css";
 
+const Guest = lazy(() => import("./guest.js"));
 const Home = lazy(async () => {
   const home = await import("./home/index.js");
   await home.lettering();
@@ -27,6 +28,7 @@ const Home = lazy(async () => {
 
 let resumedInvitation = resumeGoogle();
 const entry = currentPath();
+const guestSlug = /^\/acces\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)$/.exec(entry)?.[1];
 const authPage = entry === "/login" || entry === "/register";
 function captureInvitation() {
   if (entry !== "/join") return undefined;
@@ -278,6 +280,14 @@ if (authPage || entry === "/join" || entry === "/") void loadOptions();
 const root = createRoot(document.getElementById("root")!);
 let visit = 0;
 function renderVisit() {
+  if (guestSlug && guestSlug.length <= 63) {
+    const ticket = new URLSearchParams(location.hash.slice(1)).get("ticket") ?? undefined;
+    if (location.hash) history.replaceState(null, "", entry);
+    root.render(<Boundary key={visit++}><Suspense fallback={<Loading page error="" retry={() => {}} />}>
+      <Guest slug={guestSlug} ticket={ticket} />
+    </Suspense></Boundary>);
+    return;
+  }
   if (entry === "/reset") {
     const token = new URLSearchParams(location.hash.slice(1)).get("token") ?? "";
     history.replaceState(null, "", "/reset");
@@ -287,5 +297,5 @@ function renderVisit() {
   root.render(<Boundary key={visit++}><Portal invitation={captureInvitation()} /></Boundary>);
 }
 
-if (entry === "/join" || entry === "/reset") window.addEventListener("hashchange", renderVisit);
+if (entry === "/join" || entry === "/reset" || guestSlug) window.addEventListener("hashchange", renderVisit);
 renderVisit();

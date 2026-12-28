@@ -8,7 +8,7 @@ import { fail, selectRevision, type Scope } from "./access.js";
 import { mime, opaqueResource } from "./static.js";
 
 const claims = z.object({
-  organizationId: z.string().default("default"),
+  organizationId: z.string().default("default"), guestSession: z.uuid().optional(),
   slug: SlugSchema, appId: z.string(), actorId: z.string(), revisionId: z.string(),
   version: z.int().nonnegative(), environment: z.enum(["preview", "production"]),
   exp: z.int(),
@@ -56,7 +56,7 @@ export function registerAssets(app: Hono, pool: Pool, origin: string, secret: st
     const type = mime(path);
     if (!type) fail(404);
     const { slug, actorId, revisionId } = grant;
-    const { scope, version, asset } = await selectRevision(pool, slug, actorId, grant.organizationId, revisionId, path);
+    const { scope, version, asset } = await selectRevision(pool, slug, actorId, grant.organizationId, revisionId, path, grant.guestSession);
     if (version !== grant.version || scope.appId !== grant.appId ||
         scope.environment !== grant.environment || asset === null) fail(404);
 

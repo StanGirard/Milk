@@ -1,10 +1,12 @@
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { Pool } from "pg";
+import { guestJoin } from "../guests/session.js";
 import { ManifestSchema, SlugSchema, type Role } from "../../../../packages/core/src/index.js";
 
 export type Scope = {
   organizationId?: string;
+  guestSession?: string;
   appId: string;
   revisionId: string;
   actorId: string;
@@ -41,8 +43,10 @@ type Selection = {
 // Never fetch the source tree, even for editors. A null revision selects
 // live for the Studio inspector.
 export async function selectRevision(pool: Pool, slug: string, actorId: string,
-  organizationId: string, revisionId: string | null, path: string | null = null) {
+  organizationId: string, revisionId: string | null, path: string | null = null, guestSession?: string) {
   if (!SlugSchema.safeParse(slug).success || revisionId?.includes("\0")) fail(400);
+  const principal = guestSession ? guestJoin("$2") :
+    "JOIN milk.workspace_members w ON w.organization_id = a.organization_id AND w.user_id = $2 AND NOT w.disabled";
   const { rows: [row] } = await pool.query<Selection>(`
     SELECT a.id AS "appId", r.id AS "revisionId", a.version,
            a.revision_id = r.id AS live,
@@ -52,12 +56,12 @@ export async function selectRevision(pool: Pool, slug: string, actorId: string,
            CASE WHEN a.owner_id = w.user_id THEN 'owner' ELSE coalesce(m.role, 'viewer') END AS role,
            r.manifest, CASE WHEN $4::text IS NOT NULL THEN r.assets ->> $4::text END AS asset
       FROM milk.apps a
-      JOIN milk.workspace_members w ON w.organization_id = a.organization_id AND w.user_id = $2 AND NOT w.disabled
+      ${principal}
       LEFT JOIN milk.app_members m ON m.app_id = a.id AND m.user_id = w.user_id
       JOIN milk.revisions r ON r.app_id = a.id AND r.id = coalesce($3, a.revision_id, a.draft_id)
      WHERE a.slug = $1 AND a.organization_id = $5
-       AND (a.owner_id = w.user_id OR m.role IS NOT NULL OR a.organization_access)`,
-  [slug, actorId, revisionId, path, organizationId]);
+       AND ${guestSession ? "r.id=a.revision_id" : "(a.owner_id = w.user_id OR m.role IS NOT NULL OR a.organization_access)"}`,
+  [slug, actorId, revisionId, path, organizationId, ...(guestSession ? [guestSession] : [])]);
   if (!row) fail(404);
   if (!row.live && row.role === "viewer") fail(403);
   if (!row.live && !row.preview) fail(409);
@@ -66,10 +70,11 @@ export async function selectRevision(pool: Pool, slug: string, actorId: string,
   const scope: Scope = {
     // Keep the v1 dependency request shape for the default workspace.
     ...(organizationId === "default" ? {} : { organizationId }),
+    ...(guestSession && { guestSession }),
     appId: row.appId, revisionId: row.revisionId, actorId,
     environment: row.live ? "production" : "preview",
   };
-  return { scope, version: row.version, role: row.role, manifest: manifest.data, asset: row.asset };
+  return { scope, version: row.version, role: guestSession ? "viewer" as const : row.role, manifest: manifest.data, asset: row.asset };
 }
 
 export function checkPlayer(c: Context, selection: Awaited<ReturnType<typeof selectRevision>>) {

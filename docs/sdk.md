@@ -52,6 +52,8 @@ try {
 
 `auth.getUser()` resolves to `{ id, name, email }`. Only request the fields
 you need with `select("id, texte")`, or use `select()` for all columns.
+Each [app guest](services.md#guest-access) has a distinct identity. Use the
+returned ID for attribution. A matching email alone does not grant access.
 Chain equality filters to narrow a query. The server enforces access to rows.
 
 ### Sort, limit and expect one row

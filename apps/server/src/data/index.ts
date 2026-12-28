@@ -1,3 +1,4 @@
+import { guestJoin } from "../guests/session.js";
 import { MetadataStore } from "../base/index.js";
 import { changed, changeFeed } from "./changes.js";
 import { analytics } from "./analytics.js";
@@ -11,6 +12,7 @@ export { DataError } from "./validation.js";
 
 export interface DataRequest {
   organizationId?: string;
+  guestSession?: string;
   appId: string;
   environment: "production" | "preview";
   revisionId: string;
@@ -27,14 +29,17 @@ export interface DataService {
 }
 
 async function resolveScope(pool: Pool | PoolClient, request: Omit<DataRequest, "query">, lock = false) {
-  const { appId, environment, revisionId, actorId } = request;
+  const { appId, environment, revisionId, actorId, guestSession } = request;
+  if (guestSession && environment !== "production") throw new DataError(403, "FORBIDDEN", "Published apps only");
+  const principal = guestSession ? guestJoin("$4") :
+    "JOIN milk.workspace_members w ON w.organization_id = a.organization_id AND w.user_id = $4 AND NOT w.disabled";
   // A rollback can leave more columns installed than are visible to the
   // active code. Read only that revision's schema file, never its entire tree.
   const { rows } = await pool.query(`
     SELECT e.schema_name, e.role_name, e.definition,
       r.source ->> (r.manifest #>> '{services,database,schema}') AS file
     FROM milk.apps a
-    JOIN milk.workspace_members w ON w.organization_id = a.organization_id AND w.user_id = $4 AND NOT w.disabled
+    ${principal}
     LEFT JOIN milk.app_members m ON m.app_id = a.id AND m.user_id = w.user_id
     JOIN milk.revisions r ON r.app_id = a.id AND r.id = $3
     JOIN milk.environments e ON e.app_id = a.id AND e.environment = $2
@@ -42,11 +47,11 @@ async function resolveScope(pool: Pool | PoolClient, request: Omit<DataRequest, 
       AND e.role_name = replace(e.schema_name, 'milk_data_', 'milk_role_')
     WHERE a.id = $1 AND a.organization_id = $5 AND e.revision_id = r.id AND (
       ($2 = 'production' AND a.revision_id = r.id
-        AND (a.owner_id = w.user_id OR m.role IS NOT NULL OR a.organization_access))
+        AND ${guestSession ? "true" : "(a.owner_id = w.user_id OR m.role IS NOT NULL OR a.organization_access)"})
       OR ($2 = 'preview' AND r.base_version = a.version AND r.id IS DISTINCT FROM a.revision_id
         AND NOT EXISTS (SELECT FROM milk.activations h WHERE h.app_id = a.id AND h.revision_id = r.id)
         AND (a.owner_id = w.user_id OR m.role = 'editor'))
-    ) ${lock ? "for share of a,e,w" : ""}`, [appId, environment, revisionId, actorId, request.organizationId ?? "default"]);
+    ) ${lock ? "for share of a,e,w" : ""}`, [appId, environment, revisionId, actorId, request.organizationId ?? "default", ...(guestSession ? [guestSession] : [])]);
   const scope = rows[0];
   if (!scope?.file) throw new DataError(404, "NO_DATABASE", "Database not available");
   const schema = revisionSchema(scope.file);

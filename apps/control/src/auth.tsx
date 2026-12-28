@@ -1,3 +1,4 @@
+import { appRoute } from "./routes.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight } from "lucide-react";
 import { leave, request, useAction } from "./api.js";
@@ -29,6 +30,7 @@ function GoogleMark() {
 }
 
 export function Auth({ invitation, signedIn, expired, onSuccess }: AuthProps) {
+  const application = appRoute(location.pathname);
   const joining = invitation !== undefined;
   const options = useOptions();
   const organization = useOrganization();
@@ -171,6 +173,9 @@ export function Auth({ invitation, signedIn, expired, onSuccess }: AuthProps) {
         </form>
       )}
       <Failure error={error} />
+      {application?.panel === "player" && !application.previewRevisionId && (
+        <a className="text-link" href={"/acces/" + application.slug}>Je suis invité par e-mail</a>
+      )}
       {!signedIn && invitation !== "" && (joining || options?.signup) && (
         <button className="text-link auth-link" disabled={pending} onClick={toggle}>
           {create ? "J’ai déjà un compte Milk" : joining ? "Créer un compte avec cette invitation" : "Créer mon organisation"}

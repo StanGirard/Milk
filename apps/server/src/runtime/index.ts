@@ -4,6 +4,8 @@ import {
   identifier, PortResponseSchema, routes, type Actor, type ConnectionCall,
   type DbQuery, type Manifest, type PortRequest,
 } from "../../../../packages/core/src/index.js";
+import { identity } from "../guests/session.js";
+import { fail as authFailure } from "../auth/http.js";
 import type { DataService } from "../data/index.js";
 import type { ServiceHandler } from "../services/index.js";
 import { checkPlayer, fail, selectRevision, type Scope } from "./access.js";
@@ -50,6 +52,7 @@ function serviceFailure(error: unknown) {
 
 async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest: Manifest, request: PortRequest, signal: AbortSignal) {
   const denied = { error: { code: "FORBIDDEN", message: "Opération non autorisée." } };
+  if (scope.guestSession && (request.op === "connections.call" || request.op === "email.send")) return denied;
   switch (request.op) {
     case "auth.user":
       return { data: { id: actor.id, name: actor.name, email: actor.email } };
@@ -92,24 +95,33 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
   registerDemos(app, origin);
   registerStatic(app, origin);
   registerProblems(app, deps.pool, deps.requireActor);
+  async function principal(c: Context) {
+    if (c.req.header("X-Milk-Guest") === "1") {
+      const guest = await identity(c, deps.pool, origin, c.req.param("slug") ?? "");
+      if (!guest) authFailure(401);
+      return { actor: guest.app.user, org: guest.organization, session: guest.session };
+    }
+    const actor = await deps.requireActor(c);
+    return { actor, org: organization(c), session: undefined };
+  }
   app.post(routes.frame.path, async c => {
     c.header("Cache-Control", "private, no-store");
-    const actor = await deps.requireActor(c);
+    const { actor, org, session } = await principal(c);
     const parsed = routes.frame.input.safeParse(await body(c, origin));
     if (!parsed.success) fail(400);
     const slug = c.req.param("slug");
-    const selected = await selectRevision(deps.pool, slug, actor.id, organization(c), parsed.data.revisionId);
+    const selected = await selectRevision(deps.pool, slug, actor.id, org, parsed.data.revisionId, null, session);
     checkPlayer(c, selected);
     return c.json({ url: await frameURL(slug, selected.scope, selected.version) });
   });
 
   app.post(routes.runtime.path, async c => {
     c.header("Cache-Control", "private, no-store");
-    const actor = await deps.requireActor(c);
+    const { actor, org, session } = await principal(c);
     const parsed = routes.runtime.input.safeParse(await body(c, origin));
     if (!parsed.success) fail(400);
     const { request, revisionId } = parsed.data;
-    const selected = await selectRevision(deps.pool, c.req.param("slug"), actor.id, organization(c), revisionId);
+    const selected = await selectRevision(deps.pool, c.req.param("slug"), actor.id, org, revisionId, null, session);
     checkPlayer(c, selected);
     const { id } = request;
     async function reject(error: { code: string; message: string }) {

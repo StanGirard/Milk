@@ -54,7 +54,7 @@ function registerGallery(app: Hono) {
 }
 
 function portalPath(path: string) {
-  const match = /^\/(?:apps|studio)\/([^/]+)\/?$/.exec(path);
+  const match = /^\/(?:apps|studio|acces)\/([^/]+)\/?$/.exec(path);
   return match ? SlugSchema.safeParse(match[1]).success :
     /^\/(?:login|register|members|tokens|connections)\/?$/.test(path) || path === "/";
 }

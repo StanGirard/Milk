@@ -99,6 +99,13 @@ Never return stored token hashes or encrypted credentials.
 |starter|POST /starters|{template,slug,mode?}|DeployResult|
 |schema|GET /apps/:slug/schema|{}|{revisionId,version,schema:DatabaseSchema or null}|
 |createDraft|POST /apps/:slug/drafts|{revisionId,version,email?,storage?,job?}|DeployResult|
+|guests|GET /apps/:slug/guests|{}|{ready,guests:Guest[]}|
+|addGuest|POST /apps/:slug/guests|{name,email}|Ok|
+|revokeGuest|DELETE /apps/:slug/guests/:guest|{}|Ok|
+|guestSession|GET /apps/:slug/guest|{}|{session:GuestSession or null}|
+|guestRequest|POST /apps/:slug/guest/request|{email}|Ok|
+|guestEnter|POST /apps/:slug/guest/enter|{ticket}|Ok|
+|guestLeave|POST /apps/:slug/guest/leave|{}|Ok|
 |services|GET /apps/:slug/services|{}|ServiceOverview|
 |toggleService|PATCH /apps/:slug/services|{service,enabled}|Ok|
 |mailDomains|POST /apps/:slug/email/domains|{key?}|{restricted,domains:{name,verified}[]}|
@@ -228,6 +235,20 @@ createDraft copies the current release or a current-base preview into an
 isolated draft. Optional email (true), storage ({visibility}) and job
 ({name,definition}, null definition removes a task) update milk.yaml in
 the copied sources. The same analysis and promotion rules apply.
+
+## Guest access
+
+A browser session belonging to the owner manages exact email addresses.
+Guest contains id, name, email and a nullable lastLogin timestamp. The public
+entry point is /acces/:slug. A valid request form returns Ok regardless
+of eligibility. The server sends a single-use link through that app's Resend
+sender for authorized addresses. The ticket stays in a URL fragment until
+the page removes it. Confirmation creates a separate app cookie.
+GuestSession contains user (Actor), name of the app, version and revisionId.
+The frame and runtime endpoints accept X-Milk-Guest: 1 to select this cookie
+instead of the portal identity. Guest sessions have viewer access to that
+one live app, including its shared data and files. Guest sessions cannot
+send mail, use connections, visit previews or call management endpoints.
 
 ## Application services
 

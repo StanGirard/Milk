@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, LogOut, RefreshCw } from "lucide-react";
 import { PortRequestSchema, ReadySchema, type PortResponse } from "../../../../packages/core/src/index.js";
 import type { PlayerProps } from "../features.js";
+import { useAction } from "../api.js";
 import { call, FailureResponse, message } from "./api.js";
 import "./player.css";
 
@@ -19,6 +20,7 @@ function mount(
   named: (name: string) => void,
   status: (text: string) => void,
   fail: (error: PlayerError) => void,
+  guest?: PlayerProps["guest"],
 ) {
   const controller = new AbortController();
   const { signal } = controller;
@@ -40,8 +42,14 @@ function mount(
     stop();
     fail({ status: reason instanceof FailureResponse ? reason.status : undefined, text: message(reason) });
   }
-  async function checkSession() {
-    const { user } = await call("me", {}, {}, signal);
+  let checking: Promise<void> | undefined;
+  function checkSession() {
+    return checking ??= readSession().finally(() => { checking = undefined; });
+  }
+  async function readSession() {
+    const user = guest
+      ? (await call("guestSession", { slug }, {}, signal)).session?.user
+      : (await call("me", {}, {}, signal)).user;
     if (signal.aborted) return;
     if (!user) throw new FailureResponse(401);
     if (user.id !== userId) {
@@ -52,9 +60,9 @@ function mount(
   }
 
   async function start() {
-    await checkSession();
-    if (signal.aborted) return;
-    const detail = await call("detail", { slug }, {}, signal);
+    const detail = guest
+      ? { ...guest, slug, role: "viewer" as const, revisions: [] }
+      : (await Promise.all([call("detail", { slug }, {}, signal), checkSession()]))[0];
     if (signal.aborted) return;
     if (!detail.version && preview === undefined) {
       stop();
@@ -69,7 +77,8 @@ function mount(
           !detail.revisions.some((r) => r.preview && r.baseVersion === detail.version && r.id === preview)))
     )
       throw new FailureResponse(403);
-    const headers = {
+    const headers: Record<string, string> = {
+      ...(guest && { "X-Milk-Guest": "1" }),
       "X-Milk-Actor": userId,
       "X-Milk-Version": String(detail.version),
       "X-Milk-Environment": preview === undefined ? "production" : "preview",
@@ -167,9 +176,9 @@ function mount(
   return stop;
 }
 
-type RecoveryProps = Pick<PlayerProps, "slug" | "previewRevisionId" | "refresh"> & { error: PlayerError };
+type RecoveryProps = Pick<PlayerProps, "slug" | "previewRevisionId" | "refresh" | "guest"> & { error: PlayerError };
 
-function Recovery({ error, slug, previewRevisionId, refresh }: RecoveryProps) {
+function Recovery({ error, slug, previewRevisionId, refresh, guest }: RecoveryProps) {
   const preview = previewRevisionId !== undefined;
   const denied = error.status === 403 || error.status === 404;
   let title = preview ? "Aperçu indisponible" : "Application indisponible";
@@ -181,7 +190,7 @@ function Recovery({ error, slug, previewRevisionId, refresh }: RecoveryProps) {
       ? "Cet aperçu n’est plus à jour. La version publiée utilise les données réelles."
       : "Ouvrez la version en ligne pour retrouver les dernières modifications.";
     action = (
-      <a className="button primary" href={`/apps/${encodeURIComponent(slug)}`} referrerPolicy="no-referrer">
+      <a className="button primary" href={guest ? "/acces/" + slug : `/apps/${encodeURIComponent(slug)}`} referrerPolicy="no-referrer">
         Ouvrir la version en ligne
       </a>
     );
@@ -200,7 +209,7 @@ function Recovery({ error, slug, previewRevisionId, refresh }: RecoveryProps) {
         <p>{description}</p>
         <div className="actions">
           {action}
-          {error.status !== 401 && (
+          {!guest && error.status !== 401 && (
             <a className={denied ? "button primary" : "button"} href="/" referrerPolicy="no-referrer">
               Mes applications
             </a>
@@ -211,7 +220,8 @@ function Recovery({ error, slug, previewRevisionId, refresh }: RecoveryProps) {
   );
 }
 
-export function Player({ slug, previewRevisionId, user, refresh }: PlayerProps) {
+export function Player({ slug, previewRevisionId, user, refresh, guest }: PlayerProps) {
+  const logout = useAction();
   const host = useRef<HTMLDivElement>(null);
   const [name, setName] = useState(slug);
   const [status, setStatus] = useState("");
@@ -221,16 +231,19 @@ export function Player({ slug, previewRevisionId, user, refresh }: PlayerProps) 
   useLayoutEffect(() => {
     setError(undefined);
     setStatus("Chargement…");
-    return mount(host.current!, slug, previewRevisionId, user.id, setName, setStatus, setError);
-  }, [slug, previewRevisionId, user.id, attempt]);
+    return mount(host.current!, slug, previewRevisionId, user.id, setName, setStatus, setError, guest);
+  }, [slug, previewRevisionId, user.id, attempt, guest]);
 
   return (
     <main className="milk-player">
       <title>{name + " · Milk"}</title>
       <nav aria-label="Application">
-        <a href="/">
-          <ArrowLeft /> Milk
-        </a>
+        {guest ? <button className="guest-leave" disabled={logout.pending} onClick={() => logout.run(async () => {
+          await call("guestLeave", { slug }, {});
+          refresh();
+        }, "La déconnexion a échoué.")}><LogOut /> Se déconnecter</button> : (
+          <a href="/"><ArrowLeft /> Milk</a>
+        )}
         {previewRevisionId !== undefined && (
           <strong className="preview-label">Aperçu{!open && " · Connexions de test"}</strong>
         )}
@@ -253,8 +266,9 @@ export function Player({ slug, previewRevisionId, user, refresh }: PlayerProps) 
           {open ? <ChevronUp /> : <ChevronDown />}
         </button>
       </nav>
+      {logout.error && <p role="alert">{logout.error}</p>}
       {error && (
-        <Recovery error={error} slug={slug} previewRevisionId={previewRevisionId} refresh={refresh} />
+        <Recovery guest={guest} error={error} slug={slug} previewRevisionId={previewRevisionId} refresh={refresh} />
       )}
       <div ref={host} hidden={!!error} />
     </main>

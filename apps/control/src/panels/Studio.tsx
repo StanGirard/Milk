@@ -7,6 +7,7 @@ import { CopyLine, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
 import { Confirm, date } from "./shared.js";
 import { useOptions, useOrganization } from "../organizations.js";
+import { Guests } from "./Guests.js";
 import { Audience } from "./Audience.js";
 import { Domains } from "./Domains.js";
 import { Lifecycle, Takeover, Unavailable } from "./Lifecycle.js";
@@ -122,6 +123,7 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
           <p>Une seule connexion suffit pour toutes vos applications. Le SDK fournit automatiquement
             l’identité du membre connecté via <code>await milk.auth.getUser()</code>, sans second mot de passe.</p>
           {app.version > 0 ? organization && <Audience slug={slug} /> : <p>Seuls les éditeurs peuvent vous aider à préparer la première publication. Les lecteurs pourront ensuite accéder à la version en ligne.</p>}
+          {app.version > 0 && <Guests slug={slug} configure={() => setPage("Services")} />}
           <Access app={app} refresh={refresh} />
           <Lifecycle app={app} owner={user.id} transferred={transferred} />
         </>
@@ -396,6 +398,8 @@ const events: Record<string, string> = {
   "job.toggle": "Planification modifiée",
   "job.run": "Exécution manuelle",
   "service.toggle.patch": "Activation d’un service modifiée",
+  "guest.add": "Adresse invitée autorisée",
+  "guest.remove": "Accès invité révoqué",
   "owner.transfer": "Propriété transférée",
 };
 

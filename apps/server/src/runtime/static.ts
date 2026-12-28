@@ -88,7 +88,7 @@ export function registerStatic(app: Hono, origin?: string) {
     return response;
   });
   for (const path of ["/", "/login", "/register", "/join", "/reset", "/members", "/tokens", "/connections",
-    "/studio/:slug", "/apps/:slug", "/apps/:slug/preview/:revisionId"]) {
+    "/acces/:slug", "/studio/:slug", "/apps/:slug", "/apps/:slug/preview/:revisionId"]) {
     app.get(path, c => shell(c, origin));
     if (path !== "/") app.get(path + "/", c => shell(c, origin));
   }

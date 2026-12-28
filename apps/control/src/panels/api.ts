@@ -29,6 +29,8 @@ export class FailureResponse extends RequestError {
 }
 
 const details: Record<string, string> = {
+  SENDER_REQUIRED: "Publiez une première version et activez un expéditeur Resend.",
+  GUEST_CONFLICT: "Adresse déjà autorisée ou limite de 250 invités atteinte.",
   RESEND_KEY: "Resend a refusé la clé. Vérifiez sa valeur et ses droits d’envoi.",
   RESEND_LIMIT: "Resend a atteint sa limite d’envoi. Réessayez plus tard.",
   RESEND_SENDER: "Vérifiez votre expéditeur et le domaine autorisé dans Resend.",

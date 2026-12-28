@@ -51,6 +51,15 @@ Milk refuses to retry a failed or uncertain send after 23 hours. Check the
 provider log before initiating a fresh send. Milk stores timestamps, status
 and digests, with no plaintext message or recipient in the event table.
 
+### Guest access
+
+In **Studio → Accès**, authorize individual addresses to sign into one
+published app via [single-use links](identity.md#invités-dune-seule-application).
+The owner can do this with a connected sender independently of `email: true`.
+Guest sessions can access team rows and files, plus their own personal data.
+Functions that send mail or call a connector return `FORBIDDEN` for guests.
+Handle these errors when sharing with people outside the organization.
+
 ## Files and images
 
 ```yaml
@@ -153,7 +162,7 @@ requires a new opt-in. A frontend-only release preserves the existing clock.
 
 ## Verification
 
-Run `node --import tsx --test tests/tenant-runtime/{services,jobs}.test.ts`.
+Run `node --import tsx --test tests/tenant-runtime/{services,jobs,guests}.test.ts`.
 After a build, `node --import tsx --test tests/e2e/services.browser.ts` covers
 the Studio forms, drafts, DNS, player, live data and simulated delivery.
 `node --import tsx --test tests/tenant-runtime/s3.integration.mjs` separately

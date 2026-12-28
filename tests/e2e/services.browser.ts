@@ -24,6 +24,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   const bootstrap = random();
   const key = "re_" + random();
   const deliveries: string[] = [];
+  let signIn: string | undefined;
   const config = configuration({ PUBLIC_ORIGIN: origin, MILK_SECRET: random(), MILK_BOOTSTRAP_TOKEN: bootstrap,
     DATABASE_URL: databaseUrl, PORT: String(info.port) });
   process.env.MILK_DOMAINS_ENABLED = "true";
@@ -41,6 +42,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
         assert.equal(input, key);
         assert.equal(from, "Rapports <bonjour@example.org>");
         deliveries.push(mail.to);
+        if (mail.to === "guest@example.org") signIn = mail.text.match(/http:\S+/)?.[0];
       },
     },
   });
@@ -71,14 +73,14 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
     <script type="module">
     try {
       const me = await milk.auth.getUser();
-      const email = await milk.email.send({to:me.email,subject:"Rapport",text:"Bonjour"});
+      const email = me.id.startsWith("guest_") ? null : await milk.email.send({to:me.email,subject:"Rapport",text:"Bonjour"});
       const bytes = Uint8Array.from(atob("${png}"), c=>c.charCodeAt(0));
       const photo = await milk.storage.upload(new Blob([bytes],{type:"image/png"}),"exemple.png");
       const image = new Image();
       image.src = await milk.storage.image(photo.id);
       await image.decode();
       const list = await milk.storage.list();
-      document.querySelector("main").textContent = (email.simulated?"Simulation":"Envoyé")+" · "+list.length+" image";
+      document.querySelector("main").textContent = (!email?"Invité "+me.name:email.simulated?"Simulation":"Envoyé")+" · "+list.length+" image";
     } catch (e) { document.querySelector("main").textContent = "Erreur "+e.code; }
     </script>`;
   await post("deploy", { manifest, source: {
@@ -158,5 +160,37 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await page.goto("/apps/studio");
   await expect(page.frameLocator("iframe").locator("main")).toHaveText("Envoyé · 1 image");
   assert.equal(deliveries.length, 2);
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.goto("/studio/studio");
+  await button("Accès").click();
+  await page.getByText("Invités par e-mail", { exact: true }).click();
+  await button("Autoriser une adresse").click();
+  await modal.getByLabel("Pseudo de l’invité").fill("Alex");
+  await modal.getByLabel("Adresse e-mail de l’invité").fill("guest@example.org");
+  await button("Autoriser").click();
+  await expect(page.getByText("guest@example.org", { exact: true })).toBeVisible();
+  await shot("guests");
+  const guest = await browser.newPage({ baseURL: origin, viewport: { width: 390, height: 844 } });
+  guest.setDefaultTimeout(7500);
+  guest.on("pageerror", e => errors.push(e.message));
+  await guest.goto("/apps/studio");
+  await guest.getByRole("link", { name: "Je suis invité par e-mail" }).click();
+  await guest.getByLabel("Adresse e-mail").fill("guest@example.org");
+  await guest.getByRole("button", { name: "Recevoir mon lien" }).click();
+  await expect(guest.getByText("Consultez votre messagerie")).toBeVisible();
+  assert.ok(signIn);
+  await guest.goto(signIn);
+  const confirm = guest.getByRole("button", { name: "Confirmer la connexion" });
+  await expect(confirm).toBeVisible();
+  assert.equal(guest.url(), origin + "/acces/studio");
+  await confirm.click();
+  await expect(guest.frameLocator("iframe").locator("main")).toHaveText("Invité Alex · 1 image");
+  await expect(guest.getByRole("button", { name: "Se déconnecter" })).toBeVisible();
+  await page.locator(".guest-directory").getByRole("button", { name: "Révoquer" }).click();
+  await modal.getByRole("button", { name: "Révoquer" }).click();
+  await expect(page.getByText("Accès révoqué.")).toBeVisible();
+  await guest.reload();
+  await expect(guest.getByRole("button", { name: "Recevoir mon lien" })).toBeVisible();
+  assert.equal(deliveries.length, 3);
   assert.deepEqual(errors, []);
 });

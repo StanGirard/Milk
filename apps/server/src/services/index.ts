@@ -6,6 +6,8 @@ import {
   type PortRequest, type ServiceOverview,
 } from "../../../../packages/core/src/index.js";
 import { body, param, requireBrowser } from "../auth/http.js";
+import { registerGuests } from "../guests/index.js";
+import { expireGuests } from "../guests/session.js";
 import { MetadataStore } from "../base/index.js";
 import { endpoint } from "../connections/network.js";
 import { vault } from "../connections/vault.js";
@@ -57,6 +59,7 @@ export async function overview(client: PoolClient, app: Access, privateSettings:
 
 export function registerServices(app: Hono, deps: Dependencies): ServiceHandler {
   const ctx = serviceContext(deps);
+  registerGuests(app, ctx, deps);
   const store = new MetadataStore(deps.pool);
   // Only an owner's browser may configure providers. Read-only status stays
   // available to editors and to agents, without provider settings or secrets.
@@ -113,6 +116,7 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
       if (!row || (enabled && !row.ciphertext && !("provider" in row.settings && row.settings.provider === "milk"))) {
         problem(409, "NOT_CONFIGURED");
       }
+      if (service === "email" && !enabled) await expireGuests(client, a.id);
       await client.query("update milk.app_services set enabled=$3,updated_at=now() where app_id=$1 and service=$2",
         [a.id, service, enabled]);
       return { ok: true };
@@ -150,7 +154,7 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
     return sendEmail(ctx, {
       appId: a.id, organizationId: a.organization_id, revisionId: a.revision_id, actorId: actor.id, environment: "production",
     }, { to: actor.email.toLowerCase(), subject: "Milk · Test de l’expéditeur",
-      text: "Ce message confirme la configuration de Resend pour " + a.slug + " dans Milk." }, true);
+      text: "Ce message confirme la configuration de Resend pour " + a.slug + " dans Milk." }, "test");
   }));
 
   app.put(routes.configureStorage.path, c => handle(c, async () => {
@@ -195,6 +199,7 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
       const { run } = await scope(c, true);
       await body(c, route.input);
       return run(async (client, a) => {
+        if (service === "email") await expireGuests(client, a.id);
         // Keep the bucket binding while stored files still refer to it.
         await client.query(`update milk.app_services set enabled=false,ciphertext=null,updated_at=now()
           where app_id=$1 and service=$2`, [a.id, service]);
