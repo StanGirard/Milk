@@ -36,6 +36,14 @@ async function connection(ctx: ServiceContext, scope: Scope, db: PoolClient, wri
   return { settings: config.settings as S3Settings, keys };
 }
 
+// Reservations survive a process crash between the transaction and the
+// remote PUT. Reap only unpublished rows, far beyond the 9 s network limit.
+// The caller already holds a share/update lock on the app's configuration.
+export async function releaseStaleUploads(db: PoolClient, appId: string) {
+  await db.query(`delete from milk.files where app_id=$1 and provider='s3'
+    and not ready and created_at < now() - interval '1 hour'`, [appId]);
+}
+
 export async function storage(ctx: ServiceContext, scope: Scope, manifest: Manifest, request: Request) {
   const visibility = manifest.services?.storage?.visibility;
   if (!visibility) problem(403, "UNDECLARED_SERVICE");
@@ -69,6 +77,7 @@ export async function storage(ctx: ServiceContext, scope: Scope, manifest: Manif
       await client.query("select pg_advisory_xact_lock(hashtext('milk.files'),hashtext($1))", [appId]);
       const remote = await connection(ctx, scope, client, true);
       const provider = remote ? "s3" : "milk";
+      if (remote) await releaseStaleUploads(client, appId);
       const { rows: [usage] } = await client.query(`select coalesce(sum(size),0) as bytes,count(*) as files
         from milk.files where app_id=$1 and (preview_id is not null)=$2`, [appId, !!preview]);
       if (Number(usage.bytes) + bytes.length > quota[preview ? "preview" : provider] ||

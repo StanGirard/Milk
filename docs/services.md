@@ -145,6 +145,13 @@ Disconnecting removes the keys. Removing the app deletes Milk's metadata and
 integrated files. S3 objects remain in the customer bucket. Apply the bucket's
 own retention and backup policies, including any previous object versions.
 
+S3 uploads reserve quota until the object is ready. If the process stops
+between writing the object and confirming it in PostgreSQL, the unfinished
+file stays invisible. After an hour, the next upload or bucket switch
+releases abandoned reservations. Milk never deletes an unconfirmed object
+from your bucket automatically. Include these objects in your retention
+policy and reconcile the bucket inventory with `milk.files` before cleanup.
+
 ## Scheduled jobs
 
 In **Studio → Tâches**, choose **Nouvelle tâche**, a schedule, the target team

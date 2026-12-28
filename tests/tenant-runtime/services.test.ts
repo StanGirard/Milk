@@ -204,9 +204,23 @@ test("personal and team files, cursor, permissions, preview cleanup and private 
   await admin("revisions/" + draft.revisionId + "/promote", "POST", { version: 1 });
   assert.equal((await pool.query("select from milk.files where preview_id is not null")).rowCount, 0);
   assert.deepEqual((await runtime("list", {}, draft.revisionId)).data, []);
+  // A stopped process can leave an invisible reservation after a PUT. It
+  // must not pin the bucket or the quota forever. Current PUTs still count.
+  const interrupted = async () => (await pool.query<{ id: string }>(`
+    insert into milk.files (app_id,actor_id,visibility,name,type,size,provider,checksum,ready)
+    select app_id,actor_id,'team','pending','text/plain',1,'s3','pending',false
+    from milk.files where id=$1 returning id`, [first.id])).rows[0].id;
+  const age = (id: string) => pool.query("update milk.files set created_at=now()-interval '2 hours' where id=$1", [id]);
+  const stale = await interrupted();
+  const recent = await interrupted();
+  await age(stale);
+  await admin(path + "storage", "PUT", { provider: "milk" }, 409);
   const file = (await runtime("upload", image, draft.revisionId)).data;
+  assert.deepEqual((await pool.query("select id from milk.files where not ready")).rows, [{ id: recent }]);
+  await age(recent);
   assert.equal(bucket.size, 1);
   assert.deepEqual((await runtime("list", {}, draft.revisionId, viewer.request)).data, [file]);
+  await age(file.id);
   const target = { id: file.id };
   assert.equal((await runtime("get", target, draft.revisionId, viewer.request)).data.base64, image.base64);
   assert.equal((await runtime("remove", target, draft.revisionId, viewer.request)).error.code, "FILE_NOT_FOUND");
@@ -219,6 +233,7 @@ test("personal and team files, cursor, permissions, preview cleanup and private 
   assert.equal(bucket.size, 0);
   await admin(path + "storage", "PUT", { provider: "milk" });
   assert.equal((await admin(path + "services")).storage.files, 2);
+  assert.equal((await pool.query("select from milk.files where not ready")).rowCount, 0);
 });
 
 test("Resend transport pins endpoints, paginates, respects sending-only keys and maps safe errors", async () => {

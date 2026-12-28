@@ -20,7 +20,7 @@ import { mailKey, sendEmail } from "./mail.js";
 import { resend } from "./resend.js";
 import { s3 } from "./s3.js";
 import { linkSender, registerSenders, verifySender } from "./senders.js";
-import { quota, storage } from "./storage.js";
+import { quota, releaseStaleUploads, storage } from "./storage.js";
 
 type Dependencies = {
   pool: Pool; publicOrigin: string; secret: string;
@@ -190,6 +190,7 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
       const previous = (await stored(client, a.id, "storage"))?.settings;
       if (previous?.provider === "s3" && (settings.provider !== "s3" ||
           previous.endpoint !== settings.endpoint || previous.bucket !== settings.bucket)) {
+        await releaseStaleUploads(client, a.id);
         const existing = await client.query("select from milk.files where app_id=$1 and provider='s3' limit 1", [a.id]);
         if (existing.rowCount) problem(409, "BUCKET_IN_USE");
       }
