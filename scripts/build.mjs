@@ -38,6 +38,7 @@ if (existsSync(sdk)) {
     },
     outfile: "dist/sdk.js",
     bundle: true,
+    minify: true,
     platform: "browser",
     format: "iife",
   });

@@ -91,7 +91,9 @@ test("hosted JS, offline CLI install and nested dev assets carry the locked lice
       const label = row.name + "@" + row.version;
       const matches = scripts.filter(script => script.includes(label));
       assert.equal(matches.length > 0, row.bundledIn.includes(target), target + " " + label);
-      const terms = read(row.path + (row.name === "tar" ? "/LICENSE.md" : "/LICENSE")).trimEnd();
+      // Match the line endings used by notices.mjs, including CRLF source
+      // licenses such as Croner's. All other characters must match exactly.
+      const terms = read(row.path + (row.name === "tar" ? "/LICENSE.md" : "/LICENSE")).replaceAll("\r\n", "\n").trimEnd();
       for (const script of matches) assert.ok(script.includes(terms), label);
     }
   }

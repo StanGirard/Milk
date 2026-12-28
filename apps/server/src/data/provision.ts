@@ -121,7 +121,7 @@ export const provisionDatabase: ProvisionDatabase = async (client, request) => {
         WHERE app_id = $1 ORDER BY version DESC LIMIT 1
       )
       SELECT r.manifest #> '{services,database}' IS NOT NULL AS enabled,
-        r.source ->> (r.manifest #>> '{services,database,schema}') AS file,
+        r.db_schema, CASE WHEN r.db_schema IS NULL THEN r.source ->> (r.manifest #>> '{services,database,schema}') END AS file,
         EXISTS (SELECT FROM milk.activations h
           WHERE h.app_id = $1 AND h.revision_id = $2 AND h.version <= prev.version) AS historical
       FROM latest
@@ -136,8 +136,8 @@ export const provisionDatabase: ProvisionDatabase = async (client, request) => {
       installed = physical;
     } else {
       if (active.enabled) {
-        if (!active.file) invalid();
-        extendsSchema(revisionSchema(active.file), schema);
+        if (!active.db_schema && !active.file) invalid();
+        extendsSchema(active.db_schema ? definition(active.db_schema) : revisionSchema(active.file), schema);
       }
       const merged = mergeInstallation(physical, schema);
       if (environment === "production") installed = merged;

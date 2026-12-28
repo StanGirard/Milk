@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { setTimeout as delay } from "node:timers/promises";
 import { encoded, fixture } from "./fixture.js";
 
@@ -7,6 +8,7 @@ test("authenticated gateway and revision-scoped assets", async t => {
   const origin = "http://localhost:3000";
   const { app, pool, store, owner, joinMember, queries, calls } = await fixture(t, origin, encoded({
     "index.html": "<h1>Live</h1>", "dir/a b.js": "export default 42", "empty.css": "",
+    "large.js": "console.log(42);\n".repeat(1024),
     ".hidden.js": "hidden", "archive.tgz": "archive", "debug.js.map": "source map",
   }));
   const viewer = await joinMember("viewer");
@@ -145,11 +147,24 @@ test("authenticated gateway and revision-scoped assets", async t => {
       "%2e%2e%2fprivate.js", "archive.tgz", "bad%ZZ.js"]) {
       assert.equal((await get(path)).status, 404);
     }
+    for (const [encoding, decompress] of [["br", brotliDecompressSync], ["gzip", gunzipSync]] as const) {
+      for (const path of ["large.js", "large.js?v=2"]) {
+        const response = await get(path, { "Accept-Encoding": encoding });
+        assert.equal(response.headers.get("content-encoding"), encoding);
+        assert.equal(response.headers.get("vary"), "Accept-Encoding");
+        assert.match(response.headers.get("cache-control")!, /private, no-store/);
+        assert.equal(response.headers.get("etag"), null);
+        const body = Buffer.from(await response.arrayBuffer());
+        assert.ok(body.byteLength < 512);
+        assert.equal(decompress(body).toString(), "console.log(42);\n".repeat(1024));
+      }
+    }
     const token = new URL(url).pathname.split("/")[2];
     assert.equal((await app.request(url.replace(token, "x" + token))).status, 404);
     assert.equal((await runtime("", user, "live", { authorization: "Bearer " + token })).status, 401);
     await pool.query("delete from milk.app_members where user_id=$1", [viewer.actor.id]);
     assert.equal((await get("index.html")).status, 404);
+    assert.equal((await get("large.js", { "Accept-Encoding": "br" })).status, 404);
     assert.equal((await runtime(viewer.cookie, user)).status, 404);
 
     const preview = await (await frame(editor.cookie, "preview")).json();

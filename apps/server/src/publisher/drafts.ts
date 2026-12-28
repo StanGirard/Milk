@@ -1,15 +1,17 @@
 import type { PoolClient } from "pg";
 import { parseDocument } from "yaml";
 import { ManifestSchema, type DeployInput, type Input } from "../../../../packages/core/src/index.js";
-import { revisionSchema } from "../data/validation.js";
+import { definition, revisionSchema } from "../data/validation.js";
 import { authorize, type Access } from "./catalog.js";
 import { fail } from "./errors.js";
 
 export async function activeSchema(client: PoolClient, app: Access) {
   authorize(app.role, "editor");
-  const { rows: [current] } = await client.query(`select source ->> (manifest #>> '{services,database,schema}') as file
+  const { rows: [current] } = await client.query(`select db_schema,
+      case when db_schema is null then source ->> (manifest #>> '{services,database,schema}') end as file
     from milk.revisions where app_id=$1 and id=$2`, [app.id, app.revision_id]);
-  return { version: app.version, revisionId: app.revision_id, schema: current.file ? revisionSchema(current.file) : null };
+  const schema = current.db_schema ? definition(current.db_schema) : current.file ? revisionSchema(current.file) : null;
+  return { version: app.version, revisionId: app.revision_id, schema };
 }
 
 export async function baseForDraft(client: PoolClient, app: Access, change: Input<"createDraft">) {

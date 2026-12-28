@@ -5,6 +5,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { SlugSchema } from "../../../../packages/core/src/index.js";
 import { fail, selectRevision, type Scope } from "./access.js";
+import { representations, respond, variant } from "./representations.js";
 import { mime, opaqueResource } from "./static.js";
 
 const claims = z.object({
@@ -27,6 +28,7 @@ export function policy(origin: string, root: string) {
 export function registerAssets(app: Hono, pool: Pool, origin: string, secret: string) {
   if (secret.length < 32) throw new Error("Runtime requires a strong server secret");
   const key = new Uint8Array(hkdfSync("sha256", secret, origin, "milk/runtime/assets/v1", 32));
+  const files = representations(16 * 1024 ** 2);
   const header = { alg: "dir", enc: "A256GCM" };
 
   app.get("/_milk/:token/*", async c => {
@@ -56,14 +58,20 @@ export function registerAssets(app: Hono, pool: Pool, origin: string, secret: st
     const type = mime(path);
     if (!type) fail(404);
     const { slug, actorId, revisionId } = grant;
-    const { scope, version, asset } = await selectRevision(pool, slug, actorId, grant.organizationId, revisionId, path, grant.guestSession);
+    // Even on a hit, re-check current membership, guest revocation, app,
+    // revision and version in PostgreSQL. Skip only the large JSONB lookup.
+    const format = variant(c, type);
+    const fileKey = JSON.stringify([grant.appId, revisionId, path, format]);
+    const cached = files.get(fileKey);
+    const { scope, version, asset } = await selectRevision(pool, slug, actorId, grant.organizationId,
+      revisionId, cached ? null : path, grant.guestSession);
     if (version !== grant.version || scope.appId !== grant.appId ||
-        scope.environment !== grant.environment || asset === null) fail(404);
+        scope.environment !== grant.environment || (!cached && asset === null)) fail(404);
 
     opaqueResource(c);
     c.header("Content-Security-Policy", policy(origin, origin + prefix));
     c.header("Content-Type", type);
-    return c.body(Buffer.from(asset, "base64"));
+    return respond(c, cached ?? await files.prepare(fileKey, Buffer.from(asset!, "base64"), format));
   });
 
   return async (slug: string, scope: Scope, version: number) => {

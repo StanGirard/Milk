@@ -57,14 +57,14 @@ export async function install(client: PoolClient, appId: string, jobs: NonNullab
 
 export async function execute(client: PoolClient, appId: string, name: string, job: Job, date: Date) {
   const { rows: [db] } = await client.query(`select e.schema_name,e.role_name,e.definition,
-    r.source ->> (r.manifest #>> '{services,database,schema}') as file
+    r.db_schema, case when r.db_schema is null then r.source ->> (r.manifest #>> '{services,database,schema}') end as file
     from milk.apps a join milk.revisions r on r.app_id=a.id and r.id=a.revision_id
     join milk.environments e on e.app_id=a.id and e.environment='production' and e.revision_id=r.id
     where a.id=$1 and e.schema_name ~ '^milk_data_[0-9a-f]{32}$'
       and e.role_name=replace(e.schema_name,'milk_data_','milk_role_')
       and r.manifest->'services'->'jobs'->$2::text=$3::jsonb`, [appId, name, job]);
-  if (!db?.file) throw new Error("Inactive job");
-  const schema = revisionSchema(db.file);
+  if (!db?.db_schema && !db?.file) throw new Error("Inactive job");
+  const schema = db.db_schema ? definition(db.db_schema) : revisionSchema(db.file);
   extendsSchema(schema, definition(db.definition));
   if (jobIssue(job, schema)) throw new Error("Invalid job");
   const command = statement(db.schema_name, schema, job, date);
