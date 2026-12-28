@@ -10,14 +10,17 @@ import { Pool } from "pg";
 import { migrate } from "../../apps/server/src/base/index.js";
 import { startData, type DataService } from "../../apps/server/src/data/index.js";
 
-export async function cluster(t: TestContext) {
+async function freePort() {
   const socket = createServer().listen(0, "127.0.0.1");
   await once(socket, "listening");
   const address = socket.address();
   socket.close();
   await once(socket, "close");
   if (!address || typeof address === "string") throw new Error("No local port");
-  const port = address.port;
+  return address.port;
+}
+
+export async function cluster(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "milk-data-"));
   const backup = join(root, "backup");
   let path = process.env.PATH;
@@ -26,9 +29,9 @@ export async function cluster(t: TestContext) {
   } catch {
     // All tools may already be on PATH.
   }
-  const env = {
+  const env: NodeJS.ProcessEnv = {
     PATH: path, LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH,
-    PGHOST: root, PGPORT: String(port), PGUSER: "postgres", PGDATABASE: "postgres",
+    PGHOST: root, PGUSER: "postgres", PGDATABASE: "postgres",
   };
   const run = (file: string, ...args: string[]) => execFileSync(file, args, { env });
   let running = false;
@@ -51,6 +54,10 @@ export async function cluster(t: TestContext) {
     data = join(root, database);
     run("initdb", "-D", data, "-U", "postgres", "-A", "trust", "--auth-host=scram-sha-256",
       "--no-locale", "-E", "UTF8");
+    // initdb can take several seconds when suites start in parallel. Select
+    // the port immediately before binding it, including on restore.
+    const port = await freePort();
+    env.PGPORT = String(port);
     run("pg_ctl", "-D", data, "-l", join(root, database + ".log"), "-o",
       `-h 127.0.0.1 -k .. -p ${port}`, "-w", "start");
     running = true;
