@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Hono } from "hono";
 import type { Pool } from "pg";
+import { cluster } from "../../../../tests/auth/cluster.js";
+import { migrate } from "../base/index.js";
 import { registerStats, type StatsResponse } from "./index.js";
 
 function createTestApp(env: NodeJS.ProcessEnv, row: StatsResponse = {
@@ -63,4 +65,20 @@ test("GET /api/stats returns 200 with expected JSON shape when authorized", asyn
   assert.equal(res.headers.get("cache-control"), "no-store");
   const body = await res.json();
   assert.deepEqual(body, expected);
+});
+
+test("GET /api/stats counts users in PostgreSQL by creation time", async t => {
+  const pool = cluster(t);
+  await migrate(pool);
+  await pool.query(`INSERT INTO public."user"(id, name, email, "createdAt") VALUES
+    ('a', 'A', 'a@example.org', now() - interval '1 hour'),
+    ('b', 'B', 'b@example.org', now() - interval '3 days'),
+    ('c', 'C', 'c@example.org', now() - interval '30 days')`);
+  const app = new Hono();
+  registerStats(app, pool, { STATS_TOKEN: "secret-stats-token" });
+  const res = await app.request("/api/stats", { headers: { Authorization: "Bearer secret-stats-token" } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), {
+    total_users: 3, new_users_1d: 1, new_users_7d: 2, active_users_1d: null, active_users_7d: null,
+  });
 });
