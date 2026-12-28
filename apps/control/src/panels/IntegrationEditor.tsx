@@ -2,10 +2,11 @@ import { useState, type FormEvent } from "react";
 import { ArrowRight, Braces, Cloud, CreditCard, Hash, Mail, KeyRound, LockKeyhole, Plus, Server, Trash2 } from "lucide-react";
 import {
   ApiAuthSchema, IntegrationSchema, isStripePreset, providers as directory, stripePreset, type ProviderId,
-  type Connector, type HttpIntegration, type Integration, type IntegrationInfo,
+  type Connector, type HttpIntegration, type Integration, type IntegrationInfo, type SecretRef,
 } from "../../../../packages/core/src/index.js";
 import { Dialog, Failure } from "../ui.js";
 import { call } from "./api.js";
+import { SecretPicker, useAccountCheck } from "./Secrets.js";
 import { useMutation } from "./shared.js";
 import "./integrations.css";
 
@@ -189,6 +190,8 @@ type EditorProps = Setup & {
   provider: Provider; source?: IntegrationInfo; connectors: Connector[];
 };
 export function IntegrationEditor({ provider: kind, source, connectors, slug, saved, close }: EditorProps) {
+  const [secret, choose] = useState<SecretRef>();
+  const account = useAccountCheck();
   const [invalid, setInvalid] = useState("");
   const { busy, run, error } = useMutation();
   const previous = source?.definition;
@@ -209,15 +212,17 @@ export function IntegrationEditor({ provider: kind, source, connectors, slug, sa
     }
     const label = field(form, "label");
     const definition = parsed.data;
-    const key = takeKey(element);
+    const key = secret ? "" : takeKey(element);
+    const credential = secret ? { secret } : key ? { key } : {};
     const scope = slug ? { app: slug } : {};
     setInvalid("");
     void run(async () => {
       if (source) {
-        await call("changeIntegration", { integration: source.id }, { ...scope, revision: source.revision, definition, ...(key && { key }) });
+        await account.verify(() => call("changeIntegration", { integration: source.id },
+          { ...scope, revision: source.revision, definition, ...credential, ...account.input }));
         saved(slug ? "Connexion mise à jour." : "Connexion mise à jour. Vérifiez les accès aux actions modifiées.");
       } else {
-        await call("newIntegration", {}, { ...scope, label, definition, key });
+        await call("newIntegration", {}, { ...scope, label, definition, ...credential });
         saved(slug ? "Clé enregistrée pour cette app." : "Connexion ajoutée. Choisissez les applications qui pourront l’utiliser.");
       }
     });
@@ -253,17 +258,21 @@ export function IntegrationEditor({ provider: kind, source, connectors, slug, sa
         {kind === "slack" && <SlackFields source={previous?.kind === "slack" ? previous : undefined} />}
         {kind === "http" && <HttpFields source={previous?.kind === "http" ? previous : undefined} />}
         {kind === "mcp" && <McpFields connectors={available} source={previous?.kind === "mcp" ? previous : undefined} />}
+        {source?.secretId && !secret && <small>Un secret enregistré est lié à cette connexion. Laissez le champ vide pour le conserver.</small>}
+        <SecretPicker provider={kind} slug={slug} value={secret} onChange={choose}>
         {kind === "slack" ? <label>Jeton du bot Slack
           <input type="password" autoComplete="new-password" name="key" required={!source} pattern="xoxb-[A-Za-z0-9\-]{8,}"
             placeholder={source ? "Conserver le jeton actuel" : "xoxb-…"} maxLength={4096} />
         </label> : <SecretField required={!source} mcp={kind === "mcp"} />}
+        </SecretPicker>
+        {account.warning}
         {source && <small>Changer de domaine, d’en-tête ou de serveur demande une nouvelle clé.
           {!slug && " Les actions modifiées devront être autorisées à nouveau."}</small>}
         {!source && <small>{slug ? "Seuls les membres qui ouvrent cette app pourront appeler les actions publiées. Les invités sont exclus." :
           "Les membres verront les actions dans le catalogue. Aucune application n’aura accès sans votre accord."}</small>}
         <Failure error={invalid || error} />
         <button className="button primary" disabled={busy}><KeyRound />{busy ? "Enregistrement…" : source ?
-          "Enregistrer les modifications" : kind === "stripe" || kind === "slack" ? "Vérifier et connecter" : slug ? "Enregistrer le secret" : "Créer la connexion"}</button>
+          "Enregistrer les modifications" : kind === "stripe" || kind === "slack" ? "Vérifier et connecter" : slug ? "Enregistrer la connexion" : "Créer la connexion"}</button>
       </form>}
   </Dialog>;
 }

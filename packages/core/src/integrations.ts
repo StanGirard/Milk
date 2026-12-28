@@ -1,9 +1,9 @@
 import { z } from "zod";
+import { SecretInfoSchema, SecretRefSchema, VariableNameSchema } from "./secrets.js";
 import { isJson, portInput } from "./records.js";
 
 // Only names and JSON cross the app boundary. The owner picks the host,
 // method, path and allowed fields in Studio, outside the released files.
-export const VariableNameSchema = z.string().regex(/^[A-Z][A-Z0-9_]{0,62}$/);
 export const sensitiveVariable = /(?:^|_)(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|AUTHORIZATION|COOKIE|PRIVATE_?KEY|DATABASE_URL|ACCESS_?KEY(?:_?ID)?)(?:_|$)/;
 export const ApiNameSchema = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/)
   .refine(name => !["constructor", "prototype", "then"].includes(name));
@@ -56,16 +56,18 @@ export type ApiAuth = z.infer<typeof ApiAuthSchema>;
 const rev = z.uuid();
 const version = { revision: rev };
 export const ApiKeySchema = z.string().regex(/^[!-~]{8,4096}$/);
-const token = { key: ApiKeySchema };
+const token = { key: ApiKeySchema.optional(), secret: SecretRefSchema.optional() };
 const scope = { app: z.string().min(1).max(63).optional() };
-export const NewIntegrationSchema = z.strictObject({ ...scope, ...token, label: plain, definition: IntegrationSchema });
+export const NewIntegrationSchema = z.strictObject({ ...scope, ...token, label: plain, definition: IntegrationSchema })
+  .refine(input => !!input.key !== !!input.secret);
 export const ChangeIntegrationSchema = z.strictObject({
-  ...scope, ...version, key: ApiKeySchema.optional(), definition: IntegrationSchema.optional(), enabled: z.boolean().optional(),
-}).refine(value => value.key !== undefined || value.definition !== undefined || value.enabled !== undefined);
+  ...scope, ...version, ...token, confirmAccountChange: z.literal(true).optional(), definition: IntegrationSchema.optional(), enabled: z.boolean().optional(),
+}).refine(value => !value.key || !value.secret)
+  .refine(value => !!value.key || !!value.secret || !!value.definition || value.enabled !== undefined);
 export const RemoveIntegrationSchema = z.strictObject({ ...scope, ...version });
 export const GrantApiSchema = z.strictObject({ ...version, appId: z.string().min(1).max(128), allow: ApiNamesSchema });
 export const IntegrationInfoSchema = z.strictObject({
-  id: rev, ...version, label: plain, enabled: z.boolean(), updatedAt: z.iso.datetime(), definition: IntegrationSchema,
+  id: rev, ...version, secretId: rev.optional(), label: plain, enabled: z.boolean(), updatedAt: z.iso.datetime(), definition: IntegrationSchema,
   grants: z.array(z.strictObject({ appId: z.string(), allow: ApiNamesSchema })),
   calls: z.int().nonnegative(), failures: z.int().nonnegative(),
 });
@@ -99,7 +101,7 @@ export const ApiCatalogSchema = z.strictObject({
   providers: z.array(ProviderSummarySchema),
   projects: z.array(z.strictObject({ slug: z.string(), name: z.string() })).optional(),
   actions: z.array(z.strictObject(descriptor)),
-  management: z.strictObject({ integrations: z.array(IntegrationInfoSchema), apps: z.array(target) }).optional(),
+  management: z.strictObject({ secrets: z.array(SecretInfoSchema), integrations: z.array(IntegrationInfoSchema), apps: z.array(target) }).optional(),
 });
 export type ApiCatalog = z.infer<typeof ApiCatalogSchema>;
 
@@ -115,7 +117,7 @@ export const AppConfigSchema = z.strictObject({
     ...descriptor, source: z.enum(["team", "app"]), authorized: z.boolean(),
   })),
   declared: ApiNamesSchema, requested: z.array(ApiNameSchema),
-  integrations: z.array(IntegrationInfoSchema).optional(),
+  integrations: z.array(IntegrationInfoSchema).optional(), secrets: z.array(SecretInfoSchema).optional(),
 });
 export type AppConfig = z.infer<typeof AppConfigSchema>;
 

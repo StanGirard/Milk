@@ -28,7 +28,9 @@ async function post(ctx: ServiceContext, name: "auth.test" | "chat.postMessage",
 export async function verifySlack(ctx: ServiceContext, key: string) {
   if (!bot.test(key)) problem(400, "SLACK_TOKEN");
   const result = await post(ctx, "auth.test", key, {});
-  if (!auth.safeParse(result).success) problem(403, "SLACK_TOKEN");
+  const account = auth.safeParse(result);
+  if (!account.success) problem(403, "SLACK_TOKEN");
+  return account.data.team_id;
 }
 
 export function message(input: ApiCall["input"]) {

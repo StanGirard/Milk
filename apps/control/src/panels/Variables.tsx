@@ -4,6 +4,7 @@ import { type AppConfig, type Connector } from "../../../../packages/core/src/in
 import { CopyLine, Dialog, Failure, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
 import { DraftButton, type DraftProps } from "./Draft.js";
+import { SecretEditor, SecretList } from "./Secrets.js";
 import { Install } from "./Install.js";
 import { IntegrationCard, Snippet } from "./IntegrationAccess.js";
 import { Mark } from "./IntegrationEditor.js";
@@ -116,7 +117,7 @@ export function Variables({ admin, ...draft }: DraftProps & { admin: boolean }) 
       owner && !localDemo ? call("catalog", {}, {}, signal) : Promise.resolve({ connectors: [] as Connector[] })]);
     return { config, connectors: catalog.connectors };
   }, { keep: true });
-  const [open, edit] = useState<"public" | "secret" | Variable>();
+  const [open, edit] = useState<"public" | "secret" | "connect" | Variable>();
   const [notice, setNotice] = useState("");
   const close = () => edit(undefined);
   const saved = (message: string) => {
@@ -130,22 +131,27 @@ export function Variables({ admin, ...draft }: DraftProps & { admin: boolean }) 
     <h2>Variables et secrets</h2>
     <p>Utilisez les services de l’équipe ou ajoutez vos propres réglages pour <strong>{app.name}</strong>.</p>
     {notice && <p role="status">{notice}</p>}
-    <div className="api-duo">
+    {owner && <div className="actions api-create">
+      {!localDemo && <button className="button primary" onClick={() => edit("connect")}><Plus /> Ajouter une connexion</button>}
+      {!localDemo && <button className="button" onClick={() => edit("secret")}><KeyRound /> Ajouter un secret</button>}
+      <button className="button" onClick={() => edit("public")}><Plus /> Ajouter une variable</button>
+    </div>}
+    {!config.variables.length && !config.secrets?.length && !config.actions.length && <div className="api-duo">
       <article className="sheet api-choice">
         <span className="api-mark http"><Braces /></span>
         <h3>Variables publiques</h3>
         <p>Un titre, une couleur, un identifiant. Ces valeurs sont lisibles par les utilisateurs de l’app.</p>
-        {owner && <button className="button" onClick={() => edit("public")}><Plus /> Ajouter une variable</button>}
       </article>
       <article className="sheet api-choice">
         <span className="api-mark stripe"><LockKeyhole /></span>
         <h3>Secrets et connexions</h3>
         <p>Les clés restent chiffrées sur le serveur. L’app appelle les actions que vous autorisez.</p>
-        {owner && !localDemo && <button className="button primary" onClick={() => edit("secret")}><KeyRound /> Ajouter un secret</button>}
       </article>
-    </div>
+    </div>}
     {!owner && <small>Le propriétaire gère les valeurs et les clés. Vous pouvez ajouter des actions au brouillon.</small>}
     {localDemo && <small>En local, les API sont simulées à partir de <code>milk/fixtures.json</code>. Configurez les secrets sur votre instance.</small>}
+    <Actions {...draft} admin={admin} config={config} />
+    {!!config.secrets && <SecretList slug={slug} secrets={config.secrets} saved={saved} />}
     {config.variables.length > 0 && <section className="sheet api-values">
       <h3>Variables de l’app</h3>
       {config.variables.map(variable => <article key={variable.name} className="api-line">
@@ -167,8 +173,8 @@ export function Variables({ admin, ...draft }: DraftProps & { admin: boolean }) 
       <h3>Connexions de cette app</h3>
       {config.integrations.map(service => <IntegrationCard key={service.id} service={service} slug={slug} connectors={connectors} saved={saved} />)}
     </section>}
-    <Actions {...draft} admin={admin} config={config} />
-    {open === "secret" ? <Install saved={saved} close={close} slug={slug} projects={[{ slug, name: app.name }]} admin={admin} connectors={connectors} />
+    {open === "secret" ? <SecretEditor saved={saved} close={close} slug={slug} projects={[{ slug, name: app.name }]} admin={admin} />
+    : open === "connect" ? <Install saved={saved} close={close} slug={slug} projects={[{ slug, name: app.name }]} admin={admin} connectors={connectors} />
     : open && <PublicVariable slug={slug} close={close} saved={saved} variable={open === "public" ? undefined : open} />}
   </div>;
 }

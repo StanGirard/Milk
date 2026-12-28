@@ -5,6 +5,7 @@ import {
 } from "../../../../packages/core/src/index.js";
 import type { Access } from "../publisher/catalog.js";
 import type { ServiceContext } from "../services/common.js";
+import { secretList } from "../secrets/values.js";
 import type { Binding } from "./binding.js";
 
 // Include the published version and all still-publishable proposals. No
@@ -15,14 +16,14 @@ const requested = `array(
   where r.app_id=a.id and (r.id=a.revision_id or (r.base_version=a.version and not exists
     (select from milk.activations h where h.app_id=a.id and h.revision_id=r.id))) order by action)`;
 
-type Row = Pick<Binding, "id" | "label" | "definition" | "app_id" | "enabled" | "revision"> & {
+type Row = Pick<Binding, "id" | "label" | "definition" | "app_id" | "enabled" | "revision" | "secret_id"> & {
   updated_at: Date; allowed: string[];
 };
 
 // Only metadata crosses this boundary. In particular no query here selects
 // ciphertext, and grants for other apps are only loaded by management().
 async function list(ctx: ServiceContext, db: PoolClient, org: string, appId?: string) {
-  const { rows } = await db.query<Row>(`select id,label,definition,app_id,enabled,revision,updated_at,
+  const { rows } = await db.query<Row>(`select id,label,definition,app_id,enabled,revision,secret_id,updated_at,
     array(select name from milk.api_grants g where g.integration_id=i.id and g.app_id=$2) as allowed
     from milk.integrations i where organization_id=$1 and (app_id is null or app_id=$2)
     order by label,id`, [org, appId ?? null]);
@@ -64,10 +65,10 @@ async function management(db: PoolClient, rows: Row[]): Promise<IntegrationInfo[
     select integration_id as id,count(*)::int as calls,count(*) filter (where not success)::int as failures
     from milk.api_events where integration_id=any($1) and created_at>=now()-interval '24 hours'
     group by integration_id`, [ids]);
-  return rows.map(({ id, label, definition, enabled, revision, updated_at }) => {
+  return rows.map(({ id, label, definition, enabled, revision, secret_id, updated_at }) => {
     const count = counts.find(c => c.id === id);
     return {
-      id, label, definition, enabled, revision, updatedAt: updated_at.toISOString(),
+      id, label, definition, enabled, revision, ...(secret_id && { secretId: secret_id }), updatedAt: updated_at.toISOString(),
       grants: grants.filter(g => g.id === id).map(({ appId, allow }) => ({ appId, allow })),
       calls: count?.calls ?? 0, failures: count?.failures ?? 0,
     };
@@ -99,7 +100,7 @@ export async function catalog(ctx: ServiceContext, db: PoolClient, org: string, 
         and (a.organization_access or a.owner_id=w.user_id or exists
         (select from milk.app_members m where m.user_id=w.user_id and m.app_id=a.id))) as audience
       from milk.apps a join public."user" u on a.owner_id=u.id where a.organization_id=$1 order by a.slug`, [org]);
-    result.management = { apps, integrations: await management(db, rows) };
+    result.management = { apps, secrets: await secretList(db, org, null), integrations: await management(db, rows) };
   }
   return ApiCatalogSchema.parse(result);
 }
@@ -114,6 +115,6 @@ export async function appConfig(ctx: ServiceContext, db: PoolClient, app: Access
       end as details from milk.variables where app_id=$1 order by name`, [app.id, owner]);
   return AppConfigSchema.parse({
     ...appState, actions, variables: variables.map(({ name, preview, details }) => ({ name, preview, ...(details && { details }) })),
-    ...(owner && { integrations: await management(db, rows.filter(r => r.app_id === app.id)) }),
+    ...(owner && { secrets: await secretList(db, app.organization_id, app.id), integrations: await management(db, rows.filter(r => r.app_id === app.id)) }),
   });
 }

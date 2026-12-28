@@ -6,11 +6,12 @@ import {
 } from "../../../../packages/core/src/index.js";
 import { body, param } from "../auth/http.js";
 import { endpoint } from "../connections/network.js";
-import { open, problem, type Binding, type ServiceContext, type Stored } from "./common.js";
+import { location, namedPair } from "../secrets/values.js";
+import { open, problem, reference, type Binding, type ServiceContext, type Stored } from "./common.js";
 import { teamResource, type TeamDependencies } from "./team.js";
 
 const purpose = "s3:team";
-type Row = { id: string; settings: S3Settings; ciphertext: string };
+type Row = { id: string; settings: S3Settings; ciphertext: string; secret_id: string | null };
 
 export async function verifyBucket(ctx: ServiceContext, settings: S3Settings, keys: S3Keys, prefix: string) {
   try { endpoint(settings.endpoint); } catch { problem(400, "INVALID_ENDPOINT"); }
@@ -27,7 +28,7 @@ export async function verifyBucket(ctx: ServiceContext, settings: S3Settings, ke
 }
 
 export async function findBucket(db: PoolClient, org: string, id: string, lock = false) {
-  const { rows: [row] } = await db.query<Row>(`select id,settings,ciphertext from milk.team_buckets
+  const { rows: [row] } = await db.query<Row>(`select id,settings,ciphertext,secret_id from milk.team_buckets
     where organization_id=$1 and id=$2` + (lock ? " for share nowait" : ""), [org, id]).catch(error => {
     if (error.code === "55P03") problem(409, "CONFIG_CHANGED");
     throw error;
@@ -40,6 +41,10 @@ export async function storageKeys(ctx: ServiceContext, db: PoolClient, app: Bind
   const settings = config.settings;
   if (settings.provider !== "s3") problem(409, "NOT_CONFIGURED");
   const { bucketId, ...identity } = settings;
+  if (config.secret_id) {
+    const id = await reference(ctx, app, "storage", config);
+    return namedPair(ctx, db, location(app.organization_id, app), id, identity.endpoint);
+  }
   if (!bucketId) return open(ctx, app, "storage", config, S3KeysSchema);
   const ref = await open(ctx, app, "storage", config, BucketRefSchema);
   if (ref.bucketId !== bucketId) problem(503, "DISCONNECTED");
@@ -48,7 +53,11 @@ export async function storageKeys(ctx: ServiceContext, db: PoolClient, app: Bind
   const context = JSON.stringify(row.settings);
   if (context !== JSON.stringify(identity)) problem(503, "DISCONNECTED");
   try {
-    const value = await ctx.vault.open(bucketId, purpose, context, row.ciphertext, org);
+    const value = await ctx.vault.open(bucketId, row.secret_id ? purpose + ":ref" : purpose, context, row.ciphertext, org);
+    if (row.secret_id) {
+      if (value !== row.secret_id) problem(503, "DISCONNECTED");
+      return await namedPair(ctx, db, location(org), row.secret_id, identity.endpoint);
+    }
     return S3KeysSchema.parse(JSON.parse(Buffer.from(value, "base64url").toString("utf8")));
   } catch {
     problem(503, "DISCONNECTED");
@@ -67,9 +76,9 @@ export function registerBuckets(app: Hono, ctx: ServiceContext, deps: TeamDepend
       [actor, "bucket." + action, { organizationId: org, bucketId }]);
     return { ok: true };
   }
-  const encrypt = (org: string, bucketId: string, settings: S3Settings, keys: S3Keys) =>
-    ctx.vault.seal(bucketId, purpose, JSON.stringify(S3SettingsSchema.parse(settings)),
-      Buffer.from(JSON.stringify(keys)).toString("base64url"), org);
+  const encrypt = (org: string, bucketId: string, settings: S3Settings, keys: S3Keys, secretId?: string) =>
+    ctx.vault.seal(bucketId, secretId ? purpose + ":ref" : purpose, JSON.stringify(S3SettingsSchema.parse(settings)),
+      secretId ?? Buffer.from(JSON.stringify(keys)).toString("base64url"), org);
 
   app.get(routes.buckets.path, c => handle(c, false, ({ org, run }) => run(async (db, admin) => {
     const { rows } = await db.query<{ id: string; settings: S3Settings; uses: number }>(`
@@ -81,16 +90,21 @@ export function registerBuckets(app: Hono, ctx: ServiceContext, deps: TeamDepend
 
   app.post(routes.addBucket.path, c => handle(c, true, async ({ org, actor, run }) => {
     await run(async () => {});
-    const { accessKeyId, secretAccessKey, ...settings } = await body(c, routes.addBucket.input);
-    const keys = { accessKeyId, secretAccessKey };
+    const input = await body(c, routes.addBucket.input);
+    const { provider, endpoint, bucket, region } = input;
+    const settings = { provider, endpoint, bucket, region };
+    const secret = "secret" in input ? input.secret : undefined;
+    const keys = "secret" in input ? await run(db => namedPair(ctx, db, location(org), input.secret, endpoint))
+      : { accessKeyId: input.accessKeyId, secretAccessKey: input.secretAccessKey };
     const bucketId = randomUUID();
     await verifyBucket(ctx, settings, keys, "check-" + bucketId);
-    const encrypted = await encrypt(org, bucketId, settings, keys);
+    const encrypted = await encrypt(org, bucketId, settings, keys, secret?.id);
     return run(async db => {
+      if (secret) await namedPair(ctx, db, location(org), secret, endpoint);
       await db.query("select pg_advisory_xact_lock(hashtext('milk.buckets'),hashtext($1))", [org]);
-      const added = await db.query(`insert into milk.team_buckets(id,organization_id,settings,ciphertext)
-        select $1,$2,$3,$4 where (select count(*) from milk.team_buckets where organization_id=$2)<20
-        on conflict do nothing`, [bucketId, org, settings, encrypted]);
+      const added = await db.query(`insert into milk.team_buckets(id,organization_id,settings,ciphertext,secret_id)
+        select $1,$2,$3,$4,$5 where (select count(*) from milk.team_buckets where organization_id=$2)<20
+        on conflict do nothing`, [bucketId, org, settings, encrypted, secret?.id ?? null]);
       if (!added.rowCount) problem(409, "BUCKET_CONFLICT");
       return audit(db, actor, org, bucketId, "add");
     });
@@ -98,13 +112,16 @@ export function registerBuckets(app: Hono, ctx: ServiceContext, deps: TeamDepend
 
   app.put(routes.rotateBucket.path, c => handle(c, true, async ({ org, actor, run }) => {
     const bucketId = id(c);
-    const keys = await body(c, routes.rotateBucket.input);
+    const input = await body(c, routes.rotateBucket.input);
+    const secret = "secret" in input ? input.secret : undefined;
     const initial = await run(db => findBucket(db, org, bucketId));
+    const keys = "secret" in input ? await run(db => namedPair(ctx, db, location(org), input.secret, initial.settings.endpoint)) : input;
     await verifyBucket(ctx, initial.settings, keys, "check-" + bucketId);
-    const encrypted = await encrypt(org, bucketId, initial.settings, keys);
+    const encrypted = await encrypt(org, bucketId, initial.settings, keys, secret?.id);
     return run(async db => {
-      const changed = await db.query(`update milk.team_buckets set ciphertext=$3,updated_at=now()
-        where organization_id=$1 and id=$2 and ciphertext=$4`, [org, bucketId, encrypted, initial.ciphertext]);
+      if (secret) await namedPair(ctx, db, location(org), secret, initial.settings.endpoint);
+      const changed = await db.query(`update milk.team_buckets set ciphertext=$3,secret_id=$5,updated_at=now()
+        where organization_id=$1 and id=$2 and ciphertext=$4`, [org, bucketId, encrypted, initial.ciphertext, secret?.id ?? null]);
       if (!changed.rowCount) problem(409, "CONFIG_CHANGED");
       return audit(db, actor, org, bucketId, "rotate");
     });

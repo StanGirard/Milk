@@ -6,6 +6,7 @@ import {
 import { CopyLine, Dialog, Failure } from "../ui.js";
 import { call } from "./api.js";
 import { IntegrationEditor, Mark, SecretField, takeKey, type Setup } from "./IntegrationEditor.js";
+import { useAccountCheck } from "./Secrets.js";
 import { Confirm, date, useMutation } from "./shared.js";
 
 type TeamApp = NonNullable<ApiCatalog["management"]>["apps"][number];
@@ -90,13 +91,15 @@ function Grant({ service, apps, initial, saved, close }: Setup & { service: Inte
 
 function Rotate({ service, slug, saved, close }: Setup & { service: IntegrationInfo }) {
   const { busy, run, error } = useMutation();
+  const account = useAccountCheck();
   return <Dialog title={"Remplacer la clé · " + service.label} close={close} busy={busy}>
     <form autoComplete="off" onSubmit={event => {
       event.preventDefault();
       const key = takeKey(event.currentTarget);
       void run(async () => {
-        await call("changeIntegration", { integration: service.id }, { key, revision: service.revision, ...(slug && { app: slug }) });
-        saved("Clé remplacée. Les accès restent inchangés.");
+        await account.verify(() => call("changeIntegration", { integration: service.id },
+          { key, revision: service.revision, ...(slug && { app: slug }), ...account.input }));
+        saved(account.warning && !slug ? "Clé remplacée. Vérifiez les accès avant de les accorder à nouveau." : "Clé remplacée.");
       });
     }}>
       <p>Vérifiez la destination avant de remplacer la clé. Cette modification s’appliquera immédiatement
@@ -104,6 +107,7 @@ function Rotate({ service, slug, saved, close }: Setup & { service: IntegrationI
       <code>{destination(service.definition)}</code>
       {isStripePreset(service.definition) && <small>Milk vérifiera les lectures Stripe avec la nouvelle clé.</small>}
       <SecretField mcp={service.definition.kind === "mcp"} />
+      {account.warning}
       <Failure error={error} />
       <button className="button primary" disabled={busy}>{busy ? "Vérification…" : "Remplacer la clé"}</button>
     </form>
@@ -164,7 +168,9 @@ export function IntegrationCard({ service, apps, connectors, slug, saved }: Card
       <small>Modifiée le {date(service.updatedAt)} · 5 000 appels par jour, 30 par minute et par membre.</small>
     </details>
     <div className="api-maintenance">
-      <button className="text-link" onClick={() => open("rotate")}><KeyRound /> Remplacer la clé</button>
+      {service.secretId ? <button className="text-link" onClick={() =>
+        document.getElementById(slug ? "app-secrets" : "secrets")?.scrollIntoView({ block: "center" })}><KeyRound /> Secret lié</button> :
+        <button className="text-link" onClick={() => open("rotate")}><KeyRound /> Remplacer la clé</button>}
       <Confirm label={enabled ? "Suspendre" : "Réactiver"} title={enabled ? "Suspendre la connexion ?" : "Réactiver la connexion ?"}
         action={async () => {
           await call("changeIntegration", { integration: id }, { revision, enabled: !enabled, ...scope });
@@ -175,9 +181,10 @@ export function IntegrationCard({ service, apps, connectors, slug, saved }: Card
       </Confirm>
       <Confirm label="Supprimer" danger title={"Supprimer " + service.label + " ?"} action={async () => {
         await call("removeIntegration", { integration: id }, { revision, ...scope });
-        saved("Clé et autorisations supprimées.");
+        saved(service.secretId ? "Connexion et autorisations supprimées. Secret conservé." : "Clé et autorisations supprimées.");
       }}>
-        <p>La clé et toutes les autorisations seront supprimées de Milk. Les appels déjà publiés échoueront.
+        <p>{service.secretId ? "Le secret lié sera conservé. Cette connexion et ses accès seront supprimés." :
+          "La clé et toutes les autorisations seront supprimées de Milk."} Les appels déjà publiés échoueront.
           Pour révoquer également la clé chez le fournisseur, utilisez son tableau de bord.</p>
       </Confirm>
     </div>

@@ -344,3 +344,81 @@ test("an organization S3 bucket shares keys, isolates objects per app and suppor
   assert.equal((await get()).data.base64, image.base64);
   assert.ok(last === keys.accessKeyId);
 });
+
+test("named sender and S3 credentials resolve by reference in both scopes and a failed rotation leaves delivery working", async t => {
+  const values = ["re_" + random(), "re_" + random(), "re_" + random()];
+  const pairs = values.map(() => ({ accessKeyId: random(), secretAccessKey: random() }));
+  const files = new Map<string, Buffer>();
+  const attempts: number[] = [];
+  let last = -1;
+  const { owner, invite, pool } = await fixture(t, {
+    resend: {
+      async domains(key) {
+        return { restricted: false, domains: [{ name: "demo.example", verified: values.includes(key) }] };
+      },
+      async send(key) { attempts.push(values.indexOf(key)); },
+    },
+    objects: async (_s, pair, prefix, id, method, content) => {
+      last = pairs.findIndex(p => p.accessKeyId === pair.accessKeyId && p.secretAccessKey === pair.secretAccessKey);
+      if (last < 0) throw new ServiceError(400, "S3_ACCESS");
+      const path = prefix + "/" + id;
+      if (method === "PUT") files.set(path, content!);
+      if (method === "GET") return files.get(path)!;
+      if (method === "DELETE") files.delete(path);
+      return Buffer.alloc(0);
+    },
+  });
+  const admin = owner.request;
+  const member = (await invite("builder")).request;
+  const { revisionId } = await member("deploy", "POST", bundle());
+  const s3 = { provider: "s3", endpoint: "https://objects.example", bucket: "private-assets", region: "auto" };
+  const secret = async (name: string, value: unknown, app?: string) => {
+    const client = app ? member : admin;
+    await client("secrets", "POST", { app, name, value });
+    const data = app ? await client(path + "config") : (await client("integrations")).management;
+    const { id, revision } = data.secrets.find((row: { name: string }) => row.name === name);
+    return { id, revision };
+  };
+  const mailRef = await secret("POSTE", values[0]);
+  const bucketRef = await secret("ARCHIVES", pairs[0]);
+  const senderRef = { secret: mailRef };
+  assert.equal((await admin("senders/domains", "POST", senderRef)).domains.length, 1);
+  await admin("senders", "POST", { ...sender, ...senderRef });
+  await admin("buckets", "POST", { ...s3, secret: bucketRef });
+  await member(path + "email", "PUT", { ...sender, ...senderRef }, 404);
+  await member(path + "storage", "PUT", { ...s3, secret: bucketRef }, 404);
+  const { senders: [shared] } = await member("senders");
+  const { buckets: [teamBucket] } = await member("buckets");
+  await member(path + "email", "PUT", { senderId: shared.senderId });
+  await member(path + "storage", "PUT", { provider: "team", bucketId: teamBucket.bucketId });
+  const run = async (index: number) => {
+    await member(path + "email/test", "POST", {});
+    assert.equal(attempts.at(-1), index);
+    const upload = await member(path + "runtime", "POST", call(revisionId, "storage.upload", image));
+    assert.equal(upload.ok, true, upload.error?.code);
+    assert.equal(last, index);
+  };
+  await run(0);
+  await admin("secrets/" + mailRef.id, "PUT", { revision: mailRef.revision, value: "re_" + random() }, 400);
+  await admin("secrets/" + bucketRef.id, "PUT", { revision: bucketRef.revision,
+    value: { ...pairs[1], secretAccessKey: random() } }, 400);
+  await run(0);
+  await admin("secrets/" + mailRef.id, "PUT", { revision: mailRef.revision, value: values[1] });
+  await admin("secrets/" + bucketRef.id, "PUT", { revision: bucketRef.revision, value: pairs[1] });
+  await run(1);
+  const personal = await secret("POSTE", values[2], "gallery");
+  const personalBucket = await secret("ARCHIVES", pairs[2], "gallery");
+  await member(path + "email", "PUT", { ...sender, secret: personal });
+  await member(path + "email", "PUT", sender);
+  await member(path + "storage", "PUT", { ...s3, secret: personalBucket });
+  await run(2);
+  const log = JSON.stringify([await member(path + "config"), await admin("integrations"), await admin("senders"),
+    await admin("buckets"), ...await Promise.all(["team_senders", "team_buckets", "app_services", "secrets", "audit"]
+      .map(async table => (await pool.query("select * from milk." + table)).rows))]);
+  assert.ok([...values, ...pairs.flatMap(pair => Object.values(pair))].every(v => !log.includes(v)));
+  await member(path + "email", "DELETE", {});
+  await member(path + "storage", "DELETE", {});
+  for (const { id, revision } of [personal, personalBucket]) {
+    await member("secrets/" + id, "DELETE", { app: "gallery", revision });
+  }
+});

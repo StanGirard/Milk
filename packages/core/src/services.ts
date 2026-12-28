@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { S3KeysSchema, SecretRefSchema } from "./secrets.js";
 import { MAX_FILE_BYTES } from "./project.js";
 
 const key = z.string().regex(/^re_[a-zA-Z0-9_-]{8,250}$/);
@@ -10,10 +11,15 @@ const senderFields = z.strictObject({
 export const SenderRefSchema = z.strictObject({ senderId: z.uuid() });
 export const EmailConfigSchema = senderFields.extend({ senderId: z.uuid().optional() });
 export const TeamSenderSchema = senderFields.extend({ senderId: z.uuid(), uses: z.int().nonnegative().optional(), attempts: z.int().nonnegative().optional() });
-export const AddSenderSchema = senderFields.extend({ key });
+const reference = z.strictObject({ secret: SecretRefSchema });
+export const SenderKeyInput = z.union([z.strictObject({ key }), reference]);
+export const AddSenderSchema = z.union([senderFields.extend({ key }), senderFields.extend(reference.shape)]);
 export type EmailConfig = z.infer<typeof EmailConfigSchema>;
 export const ResendKeySchema = z.strictObject({ key: key.optional() });
-export const ConfigureEmailSchema = z.union([senderFields.extend({ key: key.optional() }), SenderRefSchema]);
+export const MailKeyInput = z.union([ResendKeySchema, reference]);
+export const ConfigureEmailSchema = z.union([
+  senderFields.extend({ key: key.optional() }), senderFields.extend(reference.shape), SenderRefSchema,
+]);
 export const MailDomainsSchema = z.strictObject({
   restricted: z.boolean(), domains: z.array(z.strictObject({ name: z.string(), verified: z.boolean() })),
 });
@@ -35,21 +41,17 @@ export const S3SettingsSchema = z.strictObject({
   }),
   region: z.string().regex(/^[a-z0-9-]{1,63}$/), bucket,
 });
-export const S3KeysSchema = z.strictObject({
-  accessKeyId: z.string().regex(/^[A-Za-z0-9_~-]{3,256}$/),
-  secretAccessKey: z.string().regex(/^[!-~]{8,1024}$/),
-});
 export type S3Settings = z.infer<typeof S3SettingsSchema>;
-export type S3Keys = z.infer<typeof S3KeysSchema>;
 const local = z.strictObject({ provider: z.literal("milk") });
 export const BucketRefSchema = z.strictObject({ bucketId: z.uuid() });
 export const TeamBucketSchema = S3SettingsSchema.extend({ ...BucketRefSchema.shape, uses: z.int().nonnegative().optional() });
-export const AddBucketSchema = S3SettingsSchema.extend(S3KeysSchema.shape);
+export const BucketKeyInput = z.union([S3KeysSchema, reference]);
+export const AddBucketSchema = z.union([S3SettingsSchema.extend(S3KeysSchema.shape), S3SettingsSchema.extend(reference.shape)]);
 export const StorageSettingsSchema = z.discriminatedUnion("provider", [
   local, S3SettingsSchema.extend({ bucketId: z.uuid().optional() }),
 ]);
 export type StorageSettings = z.infer<typeof StorageSettingsSchema>;
-export const ConfigureStorageSchema = z.discriminatedUnion("provider", [
+export const ConfigureStorageSchema = z.union([
   local, AddBucketSchema, BucketRefSchema.extend({ provider: z.literal("team") }),
 ]);
 export const serviceSwitch = z.strictObject({ service: z.enum(["email", "storage"]), enabled: z.boolean() });

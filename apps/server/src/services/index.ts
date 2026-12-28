@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import type { Pool, PoolClient } from "pg";
 import {
   EmailConfigSchema, routes, S3KeysSchema, StorageSettingsSchema, type Actor, type Manifest,
-  type PortRequest, type ServiceOverview,
+  type PortRequest, type SecretRef, type ServiceOverview,
 } from "../../../../packages/core/src/index.js";
 import { body, param, requireBrowser } from "../auth/http.js";
 import { registerGuests } from "../guests/index.js";
@@ -17,11 +17,12 @@ import { access, activeMembers, authorize, type Access } from "../publisher/cata
 import { fail } from "../publisher/errors.js";
 import { organization } from "../runtime/organization.js";
 import type { Scope } from "../runtime/access.js";
-import { open, problem, seal, ServiceError, stored, writeConfig, type ServiceContext } from "./common.js";
-import { mailKey, sendEmail } from "./mail.js";
+import { getSecret, location, namedKey, namedPair, resendTarget } from "../secrets/values.js";
+import { problem, seal, ServiceError, stored, writeConfig, type ServiceContext } from "./common.js";
+import { sendEmail } from "./mail.js";
 import { resend } from "./resend.js";
 import { s3 } from "./s3.js";
-import { linkSender, registerSenders, verifySender } from "./senders.js";
+import { linkSender, registerSenders, sendingKey, verifySender } from "./senders.js";
 import { quota, releaseStaleUploads, storage } from "./storage.js";
 
 export const simulatedApis = false;
@@ -102,13 +103,20 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
     }
   }
 
-  async function credential(c: Context, key?: string) {
+  async function credential(c: Context, input: { key?: string } | { secret: SecretRef }) {
     const { run } = await scope(c, false);
     return run(async (client, a) => {
-      if (key) return { a, key };
+      const scope = location(a.organization_id, a);
+      if ("secret" in input) {
+        const key = await namedKey(ctx, client, scope, input.secret, resendTarget);
+        return { a, key, secret: input.secret };
+      }
+      if (input.key) return { a, key: input.key };
       const previous = await stored(client, a.id, "email");
       if (!previous || previous.settings.senderId) problem(409, "NOT_CONFIGURED");
-      return { a, key: (await open(ctx, a, "email", previous, mailKey)).key, previous };
+      const id = previous.secret_id;
+      const secret = id ? { id, revision: (await getSecret(client, scope, id)).revision } : undefined;
+      return { a, key: await sendingKey(ctx, client, a, previous), previous, secret };
     });
   }
 
@@ -133,7 +141,7 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
   }));
   app.post(routes.mailDomains.path, c => handle(c, async () => {
     const input = await body(c, routes.mailDomains.input);
-    const { key } = await credential(c, input.key);
+    const { key } = await credential(c, input);
     return ctx.resend.domains(key);
   }));
   app.put(routes.configureEmail.path, c => handle(c, async () => {
@@ -142,9 +150,9 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
       const { run } = await scope(c, true);
       return run((db, binding) => linkSender(ctx, db, binding, input.senderId));
     }
-    const { key, ...settings } = input;
-    const checked = await credential(c, key);
-    const sender = EmailConfigSchema.parse(settings);
+    const { from, name, recipients } = input;
+    const checked = await credential(c, input);
+    const sender = EmailConfigSchema.parse({ from, name, recipients });
     await verifySender(ctx, checked.key, sender.from);
     const { run } = await scope(c, true);
     return run(async (client, a) => {
@@ -152,8 +160,11 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
           (checked.previous && (await stored(client, a.id, "email"))?.ciphertext !== checked.previous.ciphertext)) {
         problem(409, "CONFIG_CHANGED");
       }
-      const ciphertext = await seal(ctx, a, "email", sender, { key: checked.key });
-      await writeConfig(client, a, "email", sender, ciphertext);
+      const { secret } = checked;
+      if (secret) await namedKey(ctx, client, location(a.organization_id, a), secret, resendTarget);
+      const ciphertext = await seal(ctx, a, "email", sender, secret ? { secretId: secret.id } : { key: checked.key });
+      if (sender.recipients === "members" && checked.previous?.settings.recipients === "any") await expireGuests(client, a.id);
+      await writeConfig(client, a, "email", sender, ciphertext, secret?.id);
       return { ok: true };
     });
   }));
@@ -176,10 +187,13 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
     const privateBucket = input.provider === "s3" ? StorageSettingsSchema.parse({
       provider: input.provider, endpoint: input.endpoint, region: input.region, bucket: input.bucket,
     }) : undefined;
+    const secret = "secret" in input ? input.secret : undefined;
     if (input.provider === "s3" && privateBucket?.provider === "s3") {
-      const keys = S3KeysSchema.parse({ accessKeyId: input.accessKeyId, secretAccessKey: input.secretAccessKey });
+      const keys = "secret" in input ? await run((client, a) =>
+        namedPair(ctx, client, location(a.organization_id, a), input.secret, input.endpoint)) :
+        S3KeysSchema.parse({ accessKeyId: input.accessKeyId, secretAccessKey: input.secretAccessKey });
       await verifyBucket(ctx, privateBucket, keys, initial.id);
-      encrypted = await seal(ctx, initial, "storage", privateBucket, keys);
+      encrypted = await seal(ctx, initial, "storage", privateBucket, secret ? { secretId: secret.id } : keys);
     }
     const after = await scope(c, true);
     return after.run(async (client, a) => {
@@ -195,7 +209,8 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
         const existing = await client.query("select from milk.files where app_id=$1 and provider='s3' limit 1", [a.id]);
         if (existing.rowCount) problem(409, "BUCKET_IN_USE");
       }
-      await writeConfig(client, a, "storage", settings, encrypted);
+      if (secret && settings.provider === "s3") await namedPair(ctx, client, location(a.organization_id, a), secret, settings.endpoint);
+      await writeConfig(client, a, "storage", settings, encrypted, secret?.id);
       return { ok: true };
     });
   }));
@@ -207,7 +222,7 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
       return run(async (client, a) => {
         if (service === "email") await expireGuests(client, a.id);
         // Keep the bucket binding while stored files still refer to it.
-        await client.query(`update milk.app_services set enabled=false,ciphertext=null,updated_at=now()
+        await client.query(`update milk.app_services set enabled=false,ciphertext=null,secret_id=null,updated_at=now()
           where app_id=$1 and service=$2`, [a.id, service]);
         return { ok: true };
       });

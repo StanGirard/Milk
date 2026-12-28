@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import { ArrowUpRight, KeyRound, LockKeyhole, Mail, Plus, Users } from "lucide-react";
-import type { EmailConfig, Output } from "../../../../packages/core/src/index.js";
+import type { EmailConfig, Output, SecretRef } from "../../../../packages/core/src/index.js";
 import { Dialog, Failure, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
+import { SecretPicker } from "./Secrets.js";
 import { Confirm, useMutation } from "./shared.js";
 import "./services.css";
 
@@ -13,6 +14,7 @@ const access = (sender: Sender) => sender.recipients === "any"
 
 export function Email({ slug, close, saved, settings }: Setup & { slug?: string; settings?: EmailConfig }) {
   const { busy, error, run } = useMutation();
+  const [secret, choose] = useState<SecretRef>();
   const key = useRef<HTMLInputElement>(null);
   const [discovery, setDiscovery] = useState<Output<"mailDomains">>();
   const [domain, setDomain] = useState(settings?.from.split("@")[1] ?? "");
@@ -26,10 +28,12 @@ export function Email({ slug, close, saved, settings }: Setup & { slug?: string;
   const savedKey = !!settings && !settings.senderId;
   const title = slug ? "Envoi avec Resend" : "Ajouter un expéditeur d’équipe";
   const credential = () => key.current?.value.trim() || undefined;
+  const source = () => secret ? { secret } : { key: credential() };
+  const shared = () => secret ? { secret } : { key: credential()! };
   function lookup() {
     void run(async () => {
-      const result = slug ? await call("mailDomains", { slug }, { key: credential() })
-        : await call("senderDomains", {}, { key: credential()! });
+      const result = slug ? await call("mailDomains", { slug }, source())
+        : await call("senderDomains", {}, shared());
       setDiscovery(result);
       if (!result.restricted && !result.domains.some(d => d.verified && d.name === domain)) {
         setDomain(result.domains.find(d => d.verified)?.name ?? "");
@@ -58,10 +62,10 @@ export function Email({ slug, close, saved, settings }: Setup & { slug?: string;
         };
         void run(async () => {
           if (slug) {
-            await call("configureEmail", { slug }, { ...sender, key: credential() });
+            await call("configureEmail", { slug }, { ...sender, ...source() });
             saved("Resend est connecté. Testez votre expéditeur en vous envoyant un message.");
           } else {
-            await call("addSender", {}, { ...sender, key: credential()! });
+            await call("addSender", {}, { ...sender, ...shared() });
             saved("Expéditeur disponible dans les services de chaque app.");
           }
         });
@@ -84,12 +88,14 @@ export function Email({ slug, close, saved, settings }: Setup & { slug?: string;
           <small>{access(selected)}. L’administration gère cet expéditeur dans Connexions.</small>
           {savedKey && <small className="danger">Activer cet expéditeur remplacera la clé enregistrée dans cette app.</small>}
         </> : <>
+        <SecretPicker provider="resend" slug={slug} value={secret} onChange={ref => { choose(ref); setDiscovery(undefined); }}>
         <label>Clé API Resend
           <input ref={key} type="password" autoComplete="new-password" spellCheck={false} required={!savedKey}
             placeholder={savedKey ? "Clé enregistrée · saisir pour remplacer" : "re_…"}
             maxLength={253} data-autofocus={!discovery || undefined} pattern="re_[a-zA-Z0-9_\-]{8,250}"
             onChange={() => setDiscovery(undefined)} disabled={busy} />
         </label>
+        </SecretPicker>
         <div className="provider-meta">
           <a className="text-link" href="https://resend.com/api-keys" target="_blank" rel="noreferrer">Créer une clé <ArrowUpRight /></a>
           <a className="text-link" href="https://resend.com/domains" target="_blank" rel="noreferrer">Vérifier un domaine <ArrowUpRight /></a>
@@ -143,20 +149,23 @@ export function Email({ slug, close, saved, settings }: Setup & { slug?: string;
 
 function Rotation({ sender, close, saved }: Setup & { sender: Sender }) {
   const { busy, error, run } = useMutation();
+  const [secret, choose] = useState<SecretRef>();
   return <Dialog title="Remplacer la clé Resend" close={close} busy={busy}>
     <form className="service-form" autoComplete="off" onSubmit={event => {
       event.preventDefault();
       const key = String(new FormData(event.currentTarget).get("key")).trim();
       void run(async () => {
-        await call("rotateSender", { sender: sender.senderId }, { key });
+        await call("rotateSender", { sender: sender.senderId }, secret ? { secret } : { key });
         saved("Nouvelle clé active sur toutes les apps liées.");
       });
     }}>
       <p>Cette clé sera utilisée par toutes les apps qui envoient depuis <strong>{sender.from}</strong>.</p>
+      <SecretPicker provider="resend" value={secret} onChange={choose}>
       <label>Nouvelle clé API Resend
         <input type="password" autoComplete="new-password" spellCheck={false} required name="key" placeholder="re_…"
           minLength={11} maxLength={253} data-autofocus pattern="re_[a-zA-Z0-9_\-]{8,250}" disabled={busy} />
       </label>
+      </SecretPicker>
       <Failure error={error} />
       <button className="button primary" disabled={busy}>{busy ? "Vérification…" : "Remplacer la clé"}</button>
     </form>

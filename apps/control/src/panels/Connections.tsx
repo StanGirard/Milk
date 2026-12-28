@@ -11,6 +11,7 @@ import { TeamBuckets } from "./Buckets.js";
 import { Install } from "./Install.js";
 import { Catalog, IntegrationCard } from "./IntegrationAccess.js";
 import { TeamSenders } from "./Resend.js";
+import { SecretEditor, SecretList } from "./Secrets.js";
 import { TeamZones } from "./Zones.js";
 import { Confirm, date, useMutation } from "./shared.js";
 
@@ -27,6 +28,7 @@ export function Connections({ isAdmin }: PanelProps) {
       connections.some(account => account.connector === c.id)), connections, inactive, services };
   }, { keep: true });
   const [notice, setNotice] = useState("");
+  const [creating, create] = useState(false);
   const [dialog, setDialog] = useState<Connector | "import">();
   const [provider, begin] = useState<ProviderId | "select">();
   const [generation, reload] = useState(0);
@@ -37,6 +39,7 @@ export function Connections({ isAdmin }: PanelProps) {
     setDialog("import");
   }
   function done(text: string) {
+    create(false);
     begin(undefined);
     setDialog(undefined);
     setNotice(text);
@@ -52,9 +55,11 @@ export function Connections({ isAdmin }: PanelProps) {
             <RefreshCw />
           </button>
           {(isAdmin || !!data?.services?.projects?.length) && !localDemo && (
+            <>
+            <button className="button" disabled={!data?.services} onClick={() => create(true)}><KeyRound /> Ajouter un secret</button>
             <button className="button primary" disabled={!data?.services} onClick={() => begin("select")}>
               <Plus /> Ajouter une connexion
-            </button>
+            </button></>
           )}
         </div>
       </div>
@@ -83,6 +88,7 @@ export function Connections({ isAdmin }: PanelProps) {
             </div>}
             <Catalog actions={data.services.actions} />
           </section>}
+          {management && <SecretList secrets={management.secrets} saved={done} />}
           <TeamSenders key={"email-" + generation} admin={isAdmin} />
           <TeamBuckets key={"s3-" + generation} admin={isAdmin} />
         </>}
@@ -158,6 +164,8 @@ export function Connections({ isAdmin }: PanelProps) {
         })}
       </div>
       </section>}
+      {creating && data?.services && <SecretEditor projects={data.services.projects ?? []} admin={!!management}
+        close={() => create(false)} saved={done} />}
       {provider && data?.services && <Install connectors={data.connectors} initial={provider === "select" ? undefined : provider}
         projects={data.services.projects ?? []} admin={!!management}
         close={() => begin(undefined)} importMcp={management ? importMcp : undefined} saved={done} />}

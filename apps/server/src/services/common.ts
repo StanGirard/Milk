@@ -15,7 +15,7 @@ export type ServiceContext = {
   externalApi: ExternalApi; mcp?: ReturnType<typeof service>["runtime"]["shared"]; simulation?: boolean;
 };
 export type Binding = { id: string; organization_id: string; owner_id: string };
-export type Stored<S extends Service> = { settings: Settings[S]; enabled: boolean; ciphertext: string | null };
+export type Stored<S extends Service> = { settings: Settings[S]; enabled: boolean; ciphertext: string | null; secret_id: string | null };
 type Database = Pick<PoolClient, "query">;
 
 export class ServiceError extends Error {
@@ -46,9 +46,15 @@ export async function open<T>(ctx: ServiceContext, binding: Binding, service: Se
   }
 }
 
+export async function reference(ctx: ServiceContext, binding: Binding, service: Service, config: Stored<Service>) {
+  const { secretId } = await open(ctx, binding, service, config, z.strictObject({ secretId: z.uuid() }));
+  if (config.secret_id !== secretId) problem(503, "DISCONNECTED");
+  return secretId;
+}
+
 export async function stored<S extends Service>(db: Database, appId: string, service: S): Promise<Stored<S> | undefined> {
-  const { rows: [row] } = await db.query<{ enabled: boolean; settings: unknown; ciphertext: string | null }>(
-    "select settings,enabled,ciphertext from milk.app_services where app_id=$1 and service=$2", [appId, service]);
+  const { rows: [row] } = await db.query<{ enabled: boolean; settings: unknown; ciphertext: string | null; secret_id: string | null }>(
+    "select settings,enabled,ciphertext,secret_id from milk.app_services where app_id=$1 and service=$2", [appId, service]);
   if (!row) return;
   const schema = service === "email" ? EmailConfigSchema : StorageSettingsSchema;
   return { ...row, settings: schema.parse(row.settings) as Settings[S] };
@@ -65,9 +71,9 @@ export async function configured<S extends Service>(db: Database, scope: Scope, 
   return { binding, config };
 }
 
-export async function writeConfig(db: Database, app: Binding, service: Service, settings: Settings[Service], encrypted: string | null) {
-  await db.query(`insert into milk.app_services (app_id,service,enabled,settings,ciphertext)
-    values ($1,$2,true,$3,$4) on conflict(app_id,service) do update set
-    enabled=true,settings=excluded.settings,ciphertext=excluded.ciphertext,updated_at=now()`,
-  [app.id, service, settings, encrypted]);
+export async function writeConfig(db: Database, app: Binding, service: Service, settings: Settings[Service], encrypted: string | null, secretId?: string) {
+  await db.query(`insert into milk.app_services (app_id,service,enabled,settings,ciphertext,secret_id)
+    values ($1,$2,true,$3,$4,$5) on conflict(app_id,service) do update set
+    enabled=true,settings=excluded.settings,ciphertext=excluded.ciphertext,secret_id=excluded.secret_id,updated_at=now()`,
+  [app.id, service, settings, encrypted, secretId ?? null]);
 }

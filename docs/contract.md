@@ -107,29 +107,32 @@ Never return stored token hashes or encrypted credentials.
 |guestEnter|POST /apps/:slug/guest/enter|{ticket}|Ok|
 |guestLeave|POST /apps/:slug/guest/leave|{}|Ok|
 |integrations|GET /integrations|{}|ApiCatalog|
-|newIntegration|POST /integrations|{app?,label,key,definition}|Ok|
-|changeIntegration|PUT /integrations/:integration|{app?,revision,key?,definition?,enabled?}|Ok|
+|createSecret|POST /secrets|{app?,name,value}|Ok|
+|rotateSecret|PUT /secrets/:secret|{app?,revision,value,confirmAccountChange?}|Ok|
+|removeSecret|DELETE /secrets/:secret|{app?,revision}|Ok|
+|newIntegration|POST /integrations|{app?,label,key? or secret?,definition}|Ok|
+|changeIntegration|PUT /integrations/:integration|{app?,revision,key? or secret?,definition?,enabled?,confirmAccountChange?}|Ok|
 |removeIntegration|DELETE /integrations/:integration|{app?,revision}|Ok|
 |grantApi|PUT /integrations/:integration/apps/:slug|{revision,appId,allow:string[]}|Ok|
 |appConfig|GET /apps/:slug/config|{}|AppConfig|
 |setVariable|PUT /apps/:slug/variables/:name|{value,previewValue?,revision?}|Ok|
 |removeVariable|DELETE /apps/:slug/variables/:name|{revision}|Ok|
 |buckets|GET /buckets|{}|{buckets:TeamBucket[]}|
-|addBucket|POST /buckets|{provider:"s3",endpoint,region,bucket,accessKeyId,secretAccessKey}|Ok|
-|rotateBucket|PUT /buckets/:bucket|{accessKeyId,secretAccessKey}|Ok|
+|addBucket|POST /buckets|{provider:"s3",endpoint,region,bucket,(accessKeyId,secretAccessKey) or secret}|Ok|
+|rotateBucket|PUT /buckets/:bucket|{accessKeyId,secretAccessKey} or {secret}|Ok|
 |deleteBucket|DELETE /buckets/:bucket|{}|Ok|
 |senders|GET /senders|{}|{senders:TeamSender[]}|
-|senderDomains|POST /senders/domains|{key}|{restricted,domains:{name,verified}[]}|
-|addSender|POST /senders|{key,from,name?,recipients}|Ok|
-|rotateSender|PUT /senders/:sender|{key}|Ok|
+|senderDomains|POST /senders/domains|{key} or {secret}|{restricted,domains:{name,verified}[]}|
+|addSender|POST /senders|{key or secret,from,name?,recipients}|Ok|
+|rotateSender|PUT /senders/:sender|{key} or {secret}|Ok|
 |deleteSender|DELETE /senders/:sender|{}|Ok|
 |services|GET /apps/:slug/services|{}|ServiceOverview|
 |toggleService|PATCH /apps/:slug/services|{service,enabled}|Ok|
-|mailDomains|POST /apps/:slug/email/domains|{key?}|{restricted,domains:{name,verified}[]}|
-|configureEmail|PUT /apps/:slug/email|{key?,from,name?,recipients} or {senderId}|Ok|
+|mailDomains|POST /apps/:slug/email/domains|{key?} or {secret}|{restricted,domains:{name,verified}[]}|
+|configureEmail|PUT /apps/:slug/email|{key? or secret,from,name?,recipients} or {senderId}|Ok|
 |testEmail|POST /apps/:slug/email/test|{}|{id,simulated}|
 |forgetEmail|DELETE /apps/:slug/email|{}|Ok|
-|configureStorage|PUT /apps/:slug/storage|{provider:"milk"} or {provider:"team",bucketId} or {provider:"s3",endpoint,bucket,region,accessKeyId,secretAccessKey}|Ok|
+|configureStorage|PUT /apps/:slug/storage|{provider:"milk"} or {provider:"team",bucketId} or {provider:"s3",endpoint,bucket,region,(accessKeyId,secretAccessKey) or secret}|Ok|
 |forgetStorage|DELETE /apps/:slug/storage|{}|Ok|
 |jobs|GET /apps/:slug/jobs|{}|{jobs:JobStatus[],runs:JobRun[]}|
 |toggleJob|PATCH /apps/:slug/jobs/:job|{version,enabled}|Ok|
@@ -303,6 +306,23 @@ revisions and private connection settings. API keys are write-only. A missing
 app slug on a connection mutation selects the organization and requires an
 administrator. A slug selects one application and requires its owner.
 All writes require a browser session and a same-origin request.
+
+The same scope rules apply to named secrets. A value is a nonempty string
+of up to 4096 UTF-8 bytes or a pair {accessKeyId,secretAccessKey}. Secret
+names are unique within each scope, with the same format as variable names.
+Project secrets cannot shadow public variables. The administrator's management
+view and the owner's AppConfig include secret metadata with id, name, kind,
+destination, revision, updatedAt and uses. Only a browser in that scope can
+supply an explicit {id,revision} as secret in place of a literal key or pair.
+No lookup by name, inheritance into project keys or value retrieval is allowed.
+First verification binds a secret to one destination, even if a provider
+rejects the verification. Disconnect all uses before deleting the secret.
+
+Rotation rechecks the affected native services, then commits only if the
+revision and users of the secret have not changed. A change of verified
+Slack workspace or Stripe key mode requires confirmAccountChange and removes
+shared API grants. Stripe mode does not establish a merchant identity.
+Transferring ownership removes private secrets with the private connections.
 
 Integration definitions are strict. A fixed HTTPS origin and authentication
 strategy allow up to eight named GET or POST routes with allowed input fields.

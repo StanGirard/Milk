@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Cloud, HardDrive, KeyRound, LockKeyhole, Plus } from "lucide-react";
 import type { Output, StorageSettings } from "../../../../packages/core/src/index.js";
 import { Dialog, Failure, Loading } from "../ui.js";
+import type { SecretRef } from "../../../../packages/core/src/index.js";
+import { SecretPicker } from "./Secrets.js";
 import { call, useLoad } from "./api.js";
 import { localDemo } from "./local.js";
 import { Confirm, useMutation } from "./shared.js";
@@ -14,6 +16,7 @@ const value = (form: FormData, key: string) => String(form.get(key) ?? "").trim(
 export function Storage({ slug, close, saved, settings, remoteOnly = false, rotation }: Setup &
   { settings?: StorageSettings; remoteOnly?: boolean; rotation?: Bucket }) {
   const { busy, error, run } = useMutation();
+  const [secret, choose] = useState<SecretRef>();
   const [remote, setRemote] = useState(!slug || remoteOnly || settings?.provider === "s3");
   const previous = settings?.provider === "s3" ? settings : undefined;
   const [choice, setChoice] = useState(previous ? previous.bucketId ?? "key" : undefined);
@@ -27,7 +30,7 @@ export function Storage({ slug, close, saved, settings, remoteOnly = false, rota
       <form className="service-form" autoComplete="off" onSubmit={event => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
-        const keys = { accessKeyId: value(form, "accessKeyId"), secretAccessKey: value(form, "secretAccessKey") };
+        const keys = secret ? { secret } : { accessKeyId: value(form, "accessKeyId"), secretAccessKey: value(form, "secretAccessKey") };
         const privateBucket = {
           provider: "s3" as const, endpoint: value(form, "endpoint").replace(/\/+$/, ""),
           bucket: value(form, "bucket"), region: value(form, "region"), ...keys,
@@ -80,8 +83,10 @@ export function Storage({ slug, close, saved, settings, remoteOnly = false, rota
                 <label>Région <input name="region" required autoCapitalize="none" defaultValue={previous?.region} placeholder="eu-west-3" /></label>
               </div>
             </>}
+            <SecretPicker slug={slug} provider="s3" value={secret} onChange={choose}>
             <label>Access key ID <input name="accessKeyId" required spellCheck={false} autoComplete="off" autoCapitalize="none" maxLength={256} /></label>
             <label>Secret access key <input name="secretAccessKey" required type="password" autoComplete="new-password" maxLength={1024} /></label>
+            </SecretPicker>
             <small className="secret-hint"><LockKeyhole /> Clés chiffrées. Les objets restent dans votre bucket après suppression de l’app.</small>
             {!slug && <small>Chaque propriétaire de l’organisation pourra utiliser ce bucket pour son application, dans un dossier isolé.</small>}
           </>}

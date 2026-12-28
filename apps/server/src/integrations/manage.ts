@@ -6,7 +6,9 @@ import {
 } from "../../../../packages/core/src/index.js";
 import type { App } from "../publisher/catalog.js";
 import { problem, type ServiceContext } from "../services/common.js";
-import { decrypt, encrypt, resolveTarget, type Binding } from "./binding.js";
+import { location, namedKey } from "../secrets/values.js";
+import { changedAccount } from "./verify.js";
+import { decrypt, destination, encrypt, resolveTarget, type Binding } from "./binding.js";
 
 export type Session = { db: PoolClient; org: string; actor: string; admin: boolean; browser: boolean };
 
@@ -52,16 +54,27 @@ export async function allow(s: Session, app: App, id: string, names: string[]) {
     select $1,$2,$3,name from unnest($4::text[]) as grant_names(name)`, [s.org, id, app.id, names]);
 }
 
-export async function create(ctx: ServiceContext, s: Session, app: App | null, input: z.infer<typeof NewIntegrationSchema>) {
-  const { label, definition, key } = input;
+type Input = z.infer<typeof ChangeIntegrationSchema> | z.infer<typeof NewIntegrationSchema>;
+export async function credential(ctx: ServiceContext, s: Session, app: App | null, input: Input, definition: Integration, previous?: Binding) {
+  if (input.key) return input.key;
+  const { url } = await resolveTarget(ctx, s.org, definition, s.db);
+  if (input.secret) return namedKey(ctx, s.db, location(s.org, app), input.secret, destination(definition, url));
+  if (!previous || target(previous.definition) !== target(definition)) problem(400, "API_KEY_REQUIRED");
+  return decrypt(ctx, previous, url, s.db);
+}
+
+export async function create(ctx: ServiceContext, s: Session, app: App | null, input: z.infer<typeof NewIntegrationSchema>, accountId: string | null) {
+  const { label, definition } = input;
+  const key = await credential(ctx, s, app, input, definition);
+  const secret = input.secret?.id ?? null;
   const id = randomUUID();
   const appId = app?.id ?? null;
   await available(s, id, appId, definition);
   const ciphertext = await encrypt(ctx, {
-    id, organization_id: s.org, app_id: appId, owner_id: app?.owner_id ?? null, label, definition, enabled: true,
+    id, organization_id: s.org, secret_id: secret, app_id: appId, owner_id: app?.owner_id ?? null, label, definition, enabled: true,
   }, key, s.db);
-  await s.db.query(`insert into milk.integrations(id,organization_id,app_id,label,definition,ciphertext)
-    values ($1,$2,$3,$4,$5,$6)`, [id, s.org, appId, label, definition, ciphertext]);
+  await s.db.query(`insert into milk.integrations(id,organization_id,app_id,label,definition,ciphertext,secret_id,account_id)
+    values ($1,$2,$3,$4,$5,$6,$7,$8)`, [id, s.org, appId, label, definition, ciphertext, secret, accountId]);
   if (app) await allow(s, app, id, definition.actions.map(a => a.name));
   return audit(s, app, "api.create", { id });
 }
@@ -71,35 +84,40 @@ function target(definition: Integration) {
   return definition.kind === "mcp" ? definition.connector : definition.auth + ":" + definition.origin;
 }
 
+// Display labels and the order of allowed input fields have no effect on a grant.
+export function actionContract(definition: Integration, name: string) {
+  const action = definition.actions.find(a => a.name === name);
+  if (!action) return;
+  const { title: _, ...contract } = action;
+  if ("fields" in contract) contract.fields = [...contract.fields].sort();
+  return JSON.stringify([target(definition), contract]);
+}
+
 export async function change(ctx: ServiceContext, s: Session, app: App | null, row: Binding,
-  input: z.infer<typeof ChangeIntegrationSchema>) {
+  input: z.infer<typeof ChangeIntegrationSchema>, verified: string | null | undefined) {
   const { id } = row;
   let ciphertext = row.ciphertext;
   const definition = input.definition ?? row.definition;
   const changed = JSON.stringify(definition) !== JSON.stringify(row.definition);
-  if (changed) {
-    await available(s, id, row.app_id, definition);
-    if (!input.key && target(definition) !== target(row.definition)) problem(400, "API_KEY_REQUIRED");
+  if (changed) await available(s, id, row.app_id, definition);
+  const secret = input.secret?.id ?? (input.key ? null : row.secret_id);
+  if (input.key || input.secret || changed) {
+    const key = await credential(ctx, s, app, input, definition, row);
+    ciphertext = await encrypt(ctx, { ...row, secret_id: secret, definition }, key, s.db);
   }
-  if (input.key || changed) {
-    let key = input.key;
-    if (!key) {
-      const { url } = await resolveTarget(ctx, s.org, row.definition, s.db);
-      key = await decrypt(ctx, row, url);
-    }
-    ciphertext = await encrypt(ctx, { ...row, definition }, key, s.db);
-  }
-  if (changed) {
+  const account = verified === undefined ? row.account_id : verified;
+  const switched = changedAccount(row.account_id, account, input.confirmAccountChange);
+  if (changed || switched) {
     // Preserve only previously approved actions whose entire contract and
     // destination are unchanged. Adding an action never grants it implicitly.
-    const retain = target(definition) !== target(row.definition) ? [] :
-      definition.actions.filter(a => row.definition.actions.some(b => JSON.stringify(a) === JSON.stringify(b)));
+    const retain = switched ? [] : definition.actions.filter(a =>
+      actionContract(row.definition, a.name) === actionContract(definition, a.name));
     await s.db.query("delete from milk.api_grants where integration_id=$1 and not (name=any($2))",
       [id, retain.map(a => a.name)]);
     if (app) await allow(s, app, id, definition.actions.map(a => a.name));
   }
   const enabled = input.enabled ?? row.enabled;
-  await s.db.query(`update milk.integrations set definition=$2,ciphertext=$3,enabled=$4,
-    revision=gen_random_uuid(),updated_at=now() where id=$1`, [id, definition, ciphertext, enabled]);
-  return audit(s, app, "api.update", { id, enabled, changed, rotated: !!input.key });
+  await s.db.query(`update milk.integrations set definition=$2,ciphertext=$3,enabled=$4,secret_id=$5,account_id=$6,
+    revision=gen_random_uuid(),updated_at=now() where id=$1`, [id, definition, ciphertext, enabled, secret, account]);
+  return audit(s, app, "api.update", { id, enabled, changed, switched, rotated: !!input.key || !!input.secret });
 }

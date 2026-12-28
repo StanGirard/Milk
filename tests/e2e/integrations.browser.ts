@@ -70,7 +70,22 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
     return response.json();
   }
   await post("join", { token: bootstrap, name: "Camille", email: "camille@example.org", password: random() });
+  async function saveSecret(name: string, value: string, scope: string) {
+    await button("Ajouter un secret").click();
+    await expect(modal.getByLabel("Disponible pour")).toHaveValue(scope);
+    await modal.getByLabel("Nom du secret").fill(name);
+    await shot(scope ? "secret-mobile" : "secret-team");
+    await modal.getByLabel("Valeur du secret").fill(value);
+    await button("Enregistrer le secret").click();
+    await expect(page.getByText(name + " enregistré", { exact: false })).toBeVisible();
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
+    assert.ok(!(await page.content()).includes(value));
+  }
+  async function useSecret(name: string) {
+    await modal.getByLabel("Utiliser un secret enregistré").selectOption({ label: name });
+  }
   await page.goto("/connections");
+  await saveSecret("STRIPE_KEY", stripe, "");
   await button("Ajouter une connexion").click();
   await expect(modal.getByLabel("Disponible pour")).toHaveValue("");
   await shot("catalog-picker");
@@ -78,7 +93,7 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   await expect(modal.getByLabel(/Consulter le solde/)).toBeChecked();
   await expect(modal.getByLabel(/Lister les virements/)).not.toBeChecked();
   await shot("catalog-stripe");
-  await modal.getByLabel(/Clé secrète/).fill(stripe);
+  await useSecret("STRIPE_KEY · Organisation");
   await button("Vérifier et connecter").click();
   await expect(page.getByText(/Connexion ajoutée/)).toBeVisible();
   assert.deepEqual(calls, ["/v1/balance"]);
@@ -110,13 +125,14 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   await button("Enregistrer la variable").click();
   await expect(page.getByText(/SITE_TITLE enregistrée/)).toBeVisible();
   await page.setViewportSize({ width: 360, height: 800 });
-  await button("Ajouter un secret").click();
+  await saveSecret("SLACK_BOT", slack, "finance");
+  await button("Ajouter une connexion").click();
   await expect(modal.getByLabel("Disponible pour")).toHaveValue("finance");
   await shot("catalog-picker-mobile");
   await modal.getByRole("button", { name: /Slack/ }).click();
   await modal.getByLabel("Identifiant du canal").fill("C000000001");
   await shot("catalog-slack-mobile");
-  await modal.getByLabel("Jeton du bot Slack").fill(slack);
+  await useSecret("SLACK_BOT · Cette app");
   await button("Vérifier et connecter").click();
   await expect(page.getByText(/Clé enregistrée/)).toBeVisible();
   await expect(page.getByText("À publier", { exact: true })).toBeVisible();

@@ -102,6 +102,22 @@ Laisse chaque membre associer son propre compte dans **Connexions**. Limite les 
 
 ## Services
 
+Consulte `milk integrations --json` ou `list_integrations` avant de proposer
+une API. Lis `get_app` pour les actions autorisées du projet. Les secrets
+nommés se gèrent dans **Connexions → Ajouter un secret** ou **Studio →
+Variables**. L’administrateur choisit le service d’équipe et les actions
+accordées au projet. Le propriétaire peut créer une connexion privée.
+Ne demande jamais de clé, même dans une variable publique ou une fixture.
+
+Déclare les seuls noms nécessaires dans `services.api`. Utilise par exemple
+`await milk.api.call("slack_alerte", {text: "Rapport prêt"})` si cette action
+existe. Fournis une réponse synthétique sous `$api.slack_alerte` dans
+`milk/fixtures.json`. En aperçu, vérifie aussi le cas où elle manque.
+Pour une donnée publique, utilise `await milk.env.get("SITE_TITLE")` et
+prévois un repli si le résultat vaut `null`. Utilise `$env` pour simuler
+cette valeur. Une clé de service reste sur le serveur et se remplace une
+seule fois pour toutes les connexions liées.
+
 Consulte `milk guide` pour les exemples complets. Déclare dans `milk.yaml` uniquement les services demandés.
 - `await milk.services.status()` indique l’environnement, l’audience e-mail et la visibilité des fichiers pour la personne connectée. Gère aussi les erreurs au moment de l’action.
 - `services.email: true` donne accès à `milk.email.send({to, subject, text, idempotencyKey})`. Le propriétaire choisit le domaine et connecte Resend dans **Studio → Services**. Laisse les clés hors des sources et de la conversation. Vérifie `simulated` avant de confirmer l’envoi.

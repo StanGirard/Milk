@@ -2,13 +2,14 @@ import { z } from "zod";
 import { jsonObject, record } from "./records.js";
 import { connectionAlias, connectorId, DatabaseSchemaSchema, JobSchema, FilesSchema, identifier, ManifestSchema, SlugSchema, validateFiles, toolName } from "./project.js";
 import {
-  ConfigureEmailSchema, ConfigureStorageSchema, MailDomainsSchema, ReceiptSchema, ResendKeySchema,
-  AddBucketSchema, S3KeysSchema, TeamBucketSchema, AddSenderSchema, ServiceOverviewSchema, TeamSenderSchema, serviceSwitch,
+  ConfigureEmailSchema, ConfigureStorageSchema, MailDomainsSchema, ReceiptSchema, MailKeyInput, SenderKeyInput,
+  AddBucketSchema, BucketKeyInput, TeamBucketSchema, AddSenderSchema, ServiceOverviewSchema, TeamSenderSchema, serviceSwitch,
 } from "./services.js";
 import {
   ApiCatalogSchema, ApiNameSchema, AppConfigSchema, ChangeIntegrationSchema, GrantApiSchema,
   NewIntegrationSchema, PublicVariableSchema, RemoveIntegrationSchema,
 } from "./integrations.js";
+import { CreateSecretSchema, RotateSecretSchema, RemoveSecretSchema } from "./secrets.js";
 import { PortRequestSchema, PortResponseSchema } from "./port.js";
 import {
   AudienceSchema, MembershipsSchema, OrganizationNameSchema, OrganizationSchema, PortalOptionsSchema,
@@ -256,6 +257,9 @@ export const routes = {
   }), OkSchema),
   guestLeave: route("POST", "/api/apps/:slug/guest/leave", empty, OkSchema),
   integrations: route("GET", "/api/integrations", empty, ApiCatalogSchema),
+  createSecret: route("POST", "/api/secrets", CreateSecretSchema, OkSchema),
+  rotateSecret: route("PUT", "/api/secrets/:secret", RotateSecretSchema, OkSchema),
+  removeSecret: route("DELETE", "/api/secrets/:secret", RemoveSecretSchema, OkSchema),
   newIntegration: route("POST", "/api/integrations", NewIntegrationSchema, OkSchema),
   changeIntegration: route("PUT", "/api/integrations/:integration", ChangeIntegrationSchema, OkSchema),
   removeIntegration: route("DELETE", "/api/integrations/:integration", RemoveIntegrationSchema, OkSchema),
@@ -265,16 +269,16 @@ export const routes = {
   removeVariable: route("DELETE", "/api/apps/:slug/variables/:name", z.strictObject({ revision: z.uuid() }), OkSchema),
   buckets: route("GET", "/api/buckets", empty, z.strictObject({ buckets: z.array(TeamBucketSchema) })),
   addBucket: route("POST", "/api/buckets", AddBucketSchema, OkSchema),
-  rotateBucket: route("PUT", "/api/buckets/:bucket", S3KeysSchema, OkSchema),
+  rotateBucket: route("PUT", "/api/buckets/:bucket", BucketKeyInput, OkSchema),
   deleteBucket: route("DELETE", "/api/buckets/:bucket", empty, OkSchema),
   senders: route("GET", "/api/senders", empty, z.strictObject({ senders: z.array(TeamSenderSchema) })),
-  senderDomains: route("POST", "/api/senders/domains", ResendKeySchema.required(), MailDomainsSchema),
+  senderDomains: route("POST", "/api/senders/domains", SenderKeyInput, MailDomainsSchema),
   addSender: route("POST", "/api/senders", AddSenderSchema, OkSchema),
-  rotateSender: route("PUT", "/api/senders/:sender", ResendKeySchema.required(), OkSchema),
+  rotateSender: route("PUT", "/api/senders/:sender", SenderKeyInput, OkSchema),
   deleteSender: route("DELETE", "/api/senders/:sender", empty, OkSchema),
   services: route("GET", "/api/apps/:slug/services", empty, ServiceOverviewSchema),
   toggleService: route("PATCH", "/api/apps/:slug/services", serviceSwitch, OkSchema),
-  mailDomains: route("POST", "/api/apps/:slug/email/domains", ResendKeySchema, MailDomainsSchema),
+  mailDomains: route("POST", "/api/apps/:slug/email/domains", MailKeyInput, MailDomainsSchema),
   configureEmail: route("PUT", "/api/apps/:slug/email", ConfigureEmailSchema, OkSchema),
   testEmail: route("POST", "/api/apps/:slug/email/test", empty, ReceiptSchema),
   forgetEmail: route("DELETE", "/api/apps/:slug/email", empty, OkSchema),

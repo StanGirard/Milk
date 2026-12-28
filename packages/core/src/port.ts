@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { ApiCallSchema, VariableNameSchema } from "./integrations.js";
+import { ApiCallSchema } from "./integrations.js";
+import { VariableNameSchema } from "./secrets.js";
 import { record, isPortJson, portData, portInput, portJsonError, portValues } from "./records.js";
 import { FileIdSchema, ListFilesSchema, SendEmailSchema, UploadSchema } from "./services.js";
 import { connectionAlias, identifier, toolName } from "./project.js";

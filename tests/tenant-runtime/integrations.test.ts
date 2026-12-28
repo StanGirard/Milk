@@ -310,3 +310,99 @@ test("Stripe verifies only the selected reads, checks replacement keys and prese
     definition: { ...stripePreset, actions: [stripePreset.actions[0]] } });
   assert.deepEqual((await runtime()).data, { object: "balance", available: [] });
 });
+
+test("named secrets stay scoped, are destination bound and rotate for approved projects without redeploying", async t => {
+  const values = [random(), random(), random()];
+  const used: number[] = [];
+  const { owner, invite, app, pool } = await fixture(t, { async externalApi(_def, _action, key) {
+    used.push(values.indexOf(key));
+    return { amount: 5 };
+  } });
+  const admin = owner.request;
+  const builder = await invite("builder");
+  const member = builder.request;
+  const name = "CRM_API_KEY";
+  const shared = { name, value: values[0] };
+  await member("secrets", "POST", shared, 403);
+  await admin("secrets", "POST", shared);
+  await admin("secrets", "POST", shared, 409);
+  const scope = { app: "private" };
+  const deployments = await Promise.all(["first", "second", "private"].map(slug =>
+    member("deploy", "POST", { ...bundle(slug, [slug === "private" ? "personal" : "balance"]), mode: "draft" })));
+  await member("secrets", "POST", { ...scope, name, value: values[2] });
+  const privateConfig = async (): Promise<AppConfig> => member("apps/private/config");
+  const personal = (await privateConfig()).secrets![0];
+  const primary = (await team(admin)).secrets[0];
+  const ref = ({ id, revision }: typeof primary) => ({ id, revision });
+  assert.notEqual(primary.id, personal.id);
+  assert.deepEqual(primary.uses, []);
+  const apiSetup = { label: "CRM", definition, secret: ref(primary) };
+  await member("integrations", "POST", { ...scope, ...apiSetup }, 404);
+  await admin("integrations", "POST", { ...apiSetup, secret: ref(personal) }, 404);
+  await admin("integrations", "POST", { ...apiSetup, key: values[1] }, 400);
+  await admin("integrations", "POST", apiSetup);
+  const one = { ...definition, actions: [{ ...definition.actions[0], name: "personal" }] };
+  await admin("integrations", "POST", { ...apiSetup, definition: { ...one, origin: "https://different.example" } }, 409);
+  await member("integrations", "POST", { ...scope, ...apiSetup, definition: one, secret: ref(personal) });
+  await grant(admin, "first", ["balance"]);
+  await grant(admin, "second", ["balance"]);
+  for (const { revisionId } of deployments) await member("revisions/" + revisionId + "/promote", "POST", { version: 0 });
+  const execute = async () => {
+    for (const [i, slug] of ["first", "second", "private"].entries()) {
+      const result = await member("apps/" + slug + "/runtime", "POST", api(deployments[i].revisionId, i === 2 ? "personal" : "balance"));
+      assert.deepEqual(result.data, { amount: 5 });
+    }
+  };
+  await execute();
+  assert.deepEqual(used, [0, 0, 2]);
+  assert.equal((await member("apps/private/runtime", "POST", env(deployments[2].revisionId, name))).data, null);
+  const link = "secrets/" + primary.id;
+  assert.equal((await admin(link, "DELETE", { revision: primary.revision }, 409)).error.code, "SECRET_IN_USE");
+  await admin(link, "PUT", { revision: primary.revision, value: values[1] });
+  await admin(link, "PUT", { revision: primary.revision, value: values[0] }, 409);
+  await execute();
+  assert.deepEqual(used, [0, 0, 2, 1, 1, 2]);
+  const info = await team(admin);
+  assert.deepEqual(info.secrets[0].uses, ["CRM"]);
+  assert.equal(info.secrets[0].destination, "http:bearer:https://provider.example");
+  const { token } = await admin("tokens", "POST", { name: "Agent" });
+  const request = (path: string, data?: object) => app.request("https://milk.example/api/" + path, {
+    method: data ? "POST" : "GET", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  assert.equal((await request("secrets", shared)).status, 403);
+  assert.equal((await (await request("integrations")).json()).management, undefined);
+  const stored = JSON.stringify([info, await privateConfig(), (await pool.query("select * from milk.secrets")).rows,
+    (await pool.query("select * from milk.integrations")).rows, (await pool.query("select * from milk.audit")).rows]);
+  assert.ok(values.every(value => !stored.includes(value)));
+  await member("apps/private/transfer", "POST", { userId: owner.id });
+  assert.deepEqual((await admin("apps/private/config")).secrets, []);
+  await admin("integrations/" + info.integrations[0].id, "DELETE", { revision: info.integrations[0].revision });
+  await admin(link, "DELETE", { revision: info.secrets[0].revision });
+  assert.deepEqual((await team(admin)).secrets, []);
+});
+
+test("rotating a shared Slack secret checks the provider first and changing workspaces requires a new approval", async t => {
+  const value = "xoxb-" + random();
+  const next = "xoxb-" + random();
+  const { owner } = await fixture(t, { async externalApi(_def, _action, key) {
+    if (key !== value && key !== next) return { ok: false, error: "invalid_auth" };
+    return { ok: true, bot_id: "B001", team_id: key === value ? "T001" : "T002" };
+  } });
+  const admin = owner.request;
+  await admin("secrets", "POST", { name: "BOT", value });
+  const [{ id, revision }] = (await team(admin)).secrets;
+  const name = "alert";
+  await admin("integrations", "POST", { label: "Alerts", secret: { id, revision },
+    definition: { kind: "slack", actions: [{ name, method: "SLACK", channel: "C000000002", title: "Partager" }] } });
+  await admin("deploy", "POST", { ...bundle("report", [name]), mode: "draft" });
+  await grant(admin, "report", [name]);
+  const path = "secrets/" + id;
+  await admin(path, "PUT", { revision, value: "xoxb-" + random() }, 403);
+  assert.equal((await admin(path, "PUT", { revision, value: next }, 409)).error.code, "ACCOUNT_CHANGED");
+  const previous = await team(admin);
+  assert.equal(previous.secrets[0].revision, revision);
+  assert.equal(previous.integrations[0].grants.length, 1);
+  await admin(path, "PUT", { revision, value: next, confirmAccountChange: true });
+  assert.deepEqual((await team(admin)).integrations[0].grants, []);
+});

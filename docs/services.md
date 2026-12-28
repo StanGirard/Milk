@@ -16,6 +16,58 @@ to call the SDK where the service is useful. Every draft gets its own database
 and file area. No mail is delivered and no schedules run from a preview.
 Publishing drops test files and leaves production data intact.
 
+## Public variables, secret values and actions
+
+Choose **Studio → Variables → Ajouter une variable** for a value every
+user of this app may read, such as a site title. Set a separate preview
+value to keep previews independent. `await milk.env.get("SITE_TITLE")`
+returns a string or `null`. Public variables are never a place for API keys.
+
+Choose **Connexions → Ajouter un secret** to save an organization credential
+as an administrator, or **Studio → Variables → Ajouter un secret** for a
+private project key. Check **Disponible pour** before saving. Choose a name
+like `CRM_API_KEY` and enter the key in Milk. S3 uses a pair of keys.
+The name, destination, last update and linked connections remain visible to
+the manager of that scope. Nobody can read the stored value from the UI,
+SDK, agent API, CLI or checkout. Two scopes can have the same name.
+A private credential is removed on ownership transfer.
+
+1. Choose **Ajouter une connexion**, select the same scope, then choose
+   Stripe, Slack, Resend, S3, a custom HTTPS API or an approved MCP server.
+2. Select the saved credential under **Utiliser un secret enregistré**.
+   You can also enter a one-off key instead. Check the destination. The
+   first verification reserves a saved credential for this destination.
+3. For a custom API, set an HTTPS origin, auth header and named routes.
+   For example, expose a GET named `commandes` with a `page` field. POST
+   accepts JSON and can change external state. Slack permits plain text
+   on a fixed channel. Invite the bot to the channel. The initial check
+   verifies bot authentication. Channel permissions are checked on send.
+4. In a project declare the exact action names in `services.api`. Team API
+   actions also need approval for this specific project in **Connexions**.
+   An organization administrator can approve the balance without approving
+   payouts. Apps use actions, never the underlying credential. A personal
+   MCP connection stays separate from a shared service account.
+5. Call `await milk.api.call("commandes", {page: 1})`. For Slack, use
+   `await milk.api.call("slack_alerte", {text: "Rapport prêt"})`. Add synthetic
+   responses to the `$api` object in `milk/fixtures.json`. During development
+   and preview these actions make no external requests. Provide public
+   fallback strings in `$env`. No keys belong in the repository or fixtures.
+
+A saved secret is linked by ID. Replace it in **Secrets** once for all linked
+connections. Milk checks known provider operations before saving, including
+the selected Stripe reads, Slack bot identity, Resend domains where available
+and temporary object operations for S3. Custom routes and MCP tools are never
+invoked merely to check a key. Confirming a switch of Slack workspace or Stripe
+key mode revokes shared grants. A Stripe key's mode cannot identify its merchant.
+Detach or replace dependent connections before deleting a secret. Also revoke
+discarded keys with their issuer.
+
+`milk integrations --json` and the MCP tool `list_integrations` describe the
+available team actions. `get_app` also provides safe app-specific metadata.
+The agent can prepare a draft before an administrator connects a service.
+App users must be organization members to execute an API action. Guests and
+control-plane bearer tokens cannot invoke these actions.
+
 ## Check the active services
 
 `await milk.services.status()` returns the capabilities of the current

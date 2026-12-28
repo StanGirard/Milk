@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import {
-  isStripePreset, routes, sensitiveVariable, SlugSchema, VariableNameSchema, type Actor, type Integration,
+  routes, sensitiveVariable, SlugSchema, VariableNameSchema, type Actor,
 } from "../../../../packages/core/src/index.js";
 import { hasArchiveCredential } from "../../../../packages/core/src/credential.js";
 import { body, param, requireBrowser } from "../auth/http.js";
@@ -11,9 +11,12 @@ import { access, activeMembers, authorize, locate } from "../publisher/catalog.j
 import { fail } from "../publisher/errors.js";
 import { organization } from "../runtime/organization.js";
 import { problem, ServiceError, type ServiceContext } from "../services/common.js";
-import { verifySlack } from "./slack.js";
+import { createSecret, removeSecret, rotation } from "../secrets/manage.js";
+import { accepts } from "../secrets/values.js";
+import { destination, resolveTarget } from "./binding.js";
+import { verifyProvider } from "./verify.js";
 import { appConfig, catalog } from "./catalog.js";
-import { allow, audit, change, create, current, serialize, type Session } from "./manage.js";
+import { allow, audit, change, create, credential, current, serialize, type Session } from "./manage.js";
 
 export function registerIntegrations(app: Hono, ctx: ServiceContext, deps: {
   publicOrigin: string; requireActor(c: Context): Promise<Actor>;
@@ -57,29 +60,27 @@ export function registerIntegrations(app: Hono, ctx: ServiceContext, deps: {
     return app;
   }
 
-  function verify(c: Context) {
-    return async (s: Session, input: { app?: string; revision?: string; key?: string; definition?: Integration }) => {
-      const { key } = input;
-      if (!key) return;
-      const app = await scope(s, input.app);
-      const row = input.revision ? await current(s, app, id(c), input.revision) : undefined;
-      const definition = input.definition ?? row?.definition;
-      if (definition?.kind === "slack") return () => verifySlack(ctx, key);
-      if (definition?.kind !== "http" || !isStripePreset(definition)) return;
-      return async () => {
-        for (const action of definition.actions) {
-          const balance = action.path === "/v1/balance";
-          const response = await ctx.externalApi(definition, action, key, balance ? {} : { limit: 1 });
-          const schema = balance ? z.object({ object: z.literal("balance"), available: z.array(z.unknown()) })
-            : z.object({ object: z.literal("list"), data: z.array(z.unknown()) });
-          if (!schema.safeParse(response).success) problem(502, "API_FORMAT");
-        }
-      };
+  function verification(c: Context) {
+    type Input = z.infer<typeof routes.newIntegration.input> | z.infer<typeof routes.changeIntegration.input>;
+    let account: string | null | undefined;
+    return {
+      get account() { return account; },
+      async prepare(s: Session, input: Input) {
+        if (!input.key && !input.secret && !input.definition) return;
+        const app = await scope(s, input.app);
+        const row = "revision" in input ? await current(s, app, id(c), input.revision) : undefined;
+        const definition = input.definition ?? row?.definition;
+        if (!definition) problem(400, "INVALID_REQUEST");
+        const key = await credential(ctx, s, app, input, definition, row);
+        const { url } = await resolveTarget(ctx, s.org, definition, s.db);
+        accepts(destination(definition, url), key);
+        return async () => { account = await verifyProvider(ctx, definition, key); };
+      },
     };
   }
 
-  function id(c: Context) {
-    const value = z.uuid().safeParse(param(c, "integration"));
+  function id(c: Context, field = "integration") {
+    const value = z.uuid().safeParse(param(c, field));
     if (!value.success) problem(400, "INVALID_REQUEST");
     return value.data;
   }
@@ -91,12 +92,31 @@ export function registerIntegrations(app: Hono, ctx: ServiceContext, deps: {
     authorize(app.role, "editor");
     return appConfig(ctx, s.db, app, s.browser && app.role === "owner");
   }));
-  app.post(routes.newIntegration.path, c => handle(c, routes.newIntegration.input, async (s, input) =>
-    create(ctx, s, await scope(s, input.app), input), verify(c)));
-  app.put(routes.changeIntegration.path, c => handle(c, routes.changeIntegration.input, async (s, input) => {
-    const app = await scope(s, input.app);
-    return change(ctx, s, app, await current(s, app, id(c), input.revision), input);
-  }, verify(c)));
+  app.post(routes.createSecret.path, c => handle(c, routes.createSecret.input, async (s, input) =>
+    createSecret(ctx, s, await scope(s, input.app), input.name, input.value)));
+  app.put(routes.rotateSecret.path, c => {
+    const update = rotation(ctx, param(c, "secret"));
+    return handle(c, routes.rotateSecret.input,
+      async (s, input) => update.apply(s, await scope(s, input.app), input),
+      async (s, input) => {
+        id(c, "secret");
+        return update.prepare(s, await scope(s, input.app), input);
+      });
+  });
+  app.delete(routes.removeSecret.path, c => handle(c, routes.removeSecret.input, async (s, input) =>
+    removeSecret(s, await scope(s, input.app), id(c, "secret"), input.revision)));
+  app.post(routes.newIntegration.path, c => {
+    const check = verification(c);
+    return handle(c, routes.newIntegration.input, async (s, input) =>
+      create(ctx, s, await scope(s, input.app), input, check.account ?? null), check.prepare);
+  });
+  app.put(routes.changeIntegration.path, c => {
+    const check = verification(c);
+    return handle(c, routes.changeIntegration.input, async (s, input) => {
+      const app = await scope(s, input.app);
+      return change(ctx, s, app, await current(s, app, id(c), input.revision), input, check.account);
+    }, check.prepare);
+  });
   app.delete(routes.removeIntegration.path, c => handle(c, routes.removeIntegration.input, async (s, input) => {
     const app = await scope(s, input.app);
     const row = await current(s, app, id(c), input.revision);
@@ -136,6 +156,7 @@ export function registerIntegrations(app: Hono, ctx: ServiceContext, deps: {
       where app_id=$1 and name=$2 and revision=$5`, [app.id, name, value, previewValue ?? null, revision])
       : s.db.query(`insert into milk.variables(app_id,name,value,preview_value)
         select $1,$2,$3,$4 where (select count(*) from milk.variables where app_id=$1)<64
+          and not exists(select from milk.secrets where app_id=$1 and name=$2)
         on conflict do nothing`, [app.id, name, value, previewValue ?? null]));
     if (!result.rowCount) problem(409, revision ? "CONFIG_CHANGED" : "VARIABLE_CONFLICT");
     return audit(s, app, "env.set", { name });
