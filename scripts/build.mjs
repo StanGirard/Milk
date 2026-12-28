@@ -60,6 +60,7 @@ if (existsSync("apps/control/index.html")) {
   const { build: viteBuild } = await import("vite");
   await viteBuild({
     root: "apps/control",
+    envDir: process.cwd(),
     plugins: [portalNotices, packed],
     build: { outDir: resolve("dist/web"), emptyOutDir: true },
   });

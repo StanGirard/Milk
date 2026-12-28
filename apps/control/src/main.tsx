@@ -1,4 +1,5 @@
 import "./policy.js";
+import { initAnalytics } from "./analytics.js";
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ChevronDown, KeyRound, LayoutGrid, LogOut, Plug, Ticket, Users } from "lucide-react";
@@ -289,3 +290,4 @@ function renderVisit() {
 
 if (entry === "/join" || entry === "/reset") window.addEventListener("hashchange", renderVisit);
 renderVisit();
+initAnalytics();

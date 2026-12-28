@@ -18,7 +18,10 @@ services:
       retries: 20
 
   milk:
-    build: .
+    build:
+      context: .
+      args:
+        VITE_POSTHOG_KEY: ${VITE_POSTHOG_KEY:-}
     restart: unless-stopped
     # The server drains requests for up to 10 seconds, then stops PostgREST.
     stop_grace_period: 20s
@@ -49,6 +52,7 @@ services:
       MILK_DOMAIN_TARGETS: ${MILK_DOMAIN_TARGETS:-}
       MILK_APP_DOMAIN: ${MILK_APP_DOMAIN:-}
       MILK_PREVIOUS_ORIGIN: ${MILK_PREVIOUS_ORIGIN:-}
+      STATS_TOKEN: ${STATS_TOKEN:-}
     ports:
       - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
 

@@ -17,6 +17,7 @@ const reviewed = new Map([
   ["Milk", "f962c016d902821dba1ef82df0db0b94168ae65b042b23235de029268a6b6eb9"],
   ["commander", "04512a63dce4d2d506ad612dc0bd7681ccf6e3655f7b6eaef7dfac8323d1ec0b"],
   ["lucide-react", "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57"],
+  ["posthog-js", "d3fb92ac01f0bef4078f89aac9f20f76da3383ad45becf6204abdf5495f43f8f"],
   ["react", react], ["react-dom", react], ["scheduler", react],
   ["three", "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc"],
   ["tar", "8a1af140fdfbf5afd3df27f7e662f989c5b963a300020dfafce42033cae9e004"],
