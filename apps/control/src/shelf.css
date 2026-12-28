@@ -2,8 +2,6 @@
 .library .count { background: var(--soft); color: var(--muted); font-size: 15px; letter-spacing: 0; padding: 6px 10px; border-radius: 999px; }
 .filters { margin-bottom: 24px; }
 .filters .layout button { padding: 8px 10px; }
-.search { display: flex; align-items: center; gap: 9px; width: min(33%, 276px); margin-left: auto; }
-.search input { border: none; height: 40px; background: none; flex: 1; min-width: 0; color: var(--ink); outline: none; padding: 0; font-size: 15px; }
 .search kbd { font-size: 12px; border-radius: 5px; border: 1px solid var(--line); padding: 1px 5px; }
 .search kbd svg { width: 12px; height: 12px; vertical-align: -2px; margin-right: 2px; }
 .matches { margin: -8px 0 16px; font-size: 14px; color: var(--muted); }

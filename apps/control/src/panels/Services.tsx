@@ -141,7 +141,8 @@ function Storage({ slug, close, saved, settings }: Setup & { settings?: StorageS
   );
 }
 
-function Status({ enabled, configured }: { enabled: boolean; configured: boolean }) {
+function Status({ enabled, configured, available }: { enabled: boolean; configured: boolean; available: boolean }) {
+  if (enabled && !available) return <span className="tag pending">À publier</span>;
   return <span className={enabled ? "tag live" : "tag"}>{enabled ? <><CheckCircle2 /> Activé</> : configured ? "En pause" : "À configurer"}</span>;
 }
 
@@ -192,7 +193,7 @@ export function Services({ app, drafted }: DraftProps) {
       <Failure error={action.error} />
       <div className="service-grid">
         <article className="sheet">
-          <div className="row"><span className="service-icon"><Mail /></span><Status {...email} /></div>
+          <div className="row"><span className="service-icon"><Mail /></span><Status {...email} available={email.declared && !!app.version} /></div>
           <h3>E-mails avec Resend</h3>
           <p>{email.settings ? <>{email.settings.name} · {email.settings.from}<small>{email.settings.recipients === "any" ? "Tous les destinataires" : "Membres de l’app uniquement"}</small></>
             : "Envoyez des notifications ou des rapports depuis votre domaine."}</p>
@@ -207,13 +208,14 @@ export function Services({ app, drafted }: DraftProps) {
           })}><Send /> M’envoyer un test</button>}
           <details open={!email.declared}>
             <summary>{email.declared ? "Exemple d’envoi" : "À déclarer dans milk.yaml"}</summary>
+            {!email.declared && <small>L’expéditeur et la déclaration sont séparés. Publiez une version qui demande l’envoi avant d’utiliser le SDK.</small>}
             {!email.declared && <DraftButton app={app} drafted={drafted} service="email" />}
             {!email.declared && <CopyLine label="la déclaration e-mail" value={"services:\n  email: true"} />}
             <CopyLine label="l’envoi" value={'const user = await milk.auth.getUser();\nawait milk.email.send({\n  to: user.email,\n  subject: "Votre rapport",\n  text: "Le rapport est prêt."\n});'} />
           </details>
         </article>
         <article className="sheet">
-          <div className="row"><span className="service-icon files"><Image /></span><Status {...storage} /></div>
+          <div className="row"><span className="service-icon files"><Image /></span><Status {...storage} available={!!storage.visibility && !!app.version} /></div>
           <h3>Images et fichiers</h3>
           <p>{storage.settings?.provider === "s3" ? "S3 · " + storage.settings.bucket : "Stockage privé Milk ou bucket compatible S3."}
             <small>5 Mio par fichier{storage.visibility && (storage.visibility === "team" ? " · partagé avec l’équipe" : " · personnel")}</small></p>
@@ -225,6 +227,7 @@ export function Services({ app, drafted }: DraftProps) {
           {controls("storage", storage)}
           <details open={!storage.visibility}>
             <summary>{storage.visibility ? "Exemple de galerie" : "À déclarer dans milk.yaml"}</summary>
+            {!storage.visibility && <small>Définissez qui peut voir les fichiers dans un brouillon, puis publiez-le.</small>}
             {!storage.visibility && <DraftButton app={app} drafted={drafted} service="storage" />}
             {!storage.visibility && <CopyLine label="la déclaration du stockage" value={"services:\n  storage:\n    visibility: personal"} />}
             <CopyLine label="l’ajout d’une image" value={"const photo = await milk.storage.upload(input.files[0]);\nimg.src = await milk.storage.image(photo.id);"} />

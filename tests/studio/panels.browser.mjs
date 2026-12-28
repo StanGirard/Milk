@@ -10,6 +10,9 @@ test("owner review, typed reads, empty tables, copy, access, conflicts, activati
   await shot("studio");
   await button("Données").click();
   await expect(page.getByText(/Personnelles/)).toBeVisible();
+  await expect(page).toHaveURL(/#donnees$/);
+  await page.reload();
+  await expect(button("Données")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("À relire")).toBeVisible();
   await page.getByText(/Exemple TypeScript/).click();
   await expect(page.getByText(/select\("id, texte"\)/)).toBeVisible();
@@ -95,7 +98,8 @@ test("each version shows the errors met in browsers, ready to hand to an agent",
 test("mobile editor, obsolete preview, admin reader and expired access", async (t) => {
   const { page, state, button, shot } = await fixture(t, true);
   state.app.role = "editor";
-  await page.goto("/studio/signal");
+  await page.goto("/studio/signal#acces");
+  await expect(button("Versions")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("Voir l’aperçu")).toBeVisible();
   await shot("studio");
   for (const name of ["Accès", "Journal", "Publier", "Restaurer"]) await expect(button(name)).toHaveCount(0);

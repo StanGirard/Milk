@@ -1,4 +1,5 @@
 import { useState } from "react";
+import "./services.css";
 import { CalendarClock, CircleCheck, CircleX, Pause, Play, Plus, Timer } from "lucide-react";
 import type { JobRun, JobStatus } from "../../../../packages/core/src/index.js";
 import { CopyLine, Failure, Loading } from "../ui.js";

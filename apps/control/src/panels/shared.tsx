@@ -32,17 +32,19 @@ export function Confirm({
   action,
   children,
   danger = false,
+  primary = false,
 }: {
   label: string;
   title: string;
   action: () => Promise<void>;
   children: ReactNode;
   danger?: boolean;
+  primary?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button className={danger ? "button danger" : "button"} onClick={() => setOpen(true)}>
+      <button className={danger ? "button danger" : primary ? "button primary" : "button"} onClick={() => setOpen(true)}>
         {label}
       </button>
       {open && (

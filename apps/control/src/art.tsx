@@ -1,3 +1,21 @@
+import { useState } from "react";
+import type { AppSummary } from "../../../packages/core/src/index.js";
+
+export function Poster({ app }: { app: AppSummary }) {
+  const [broken, setBroken] = useState(false);
+  if (!app.hasCover || broken) return <Cover slug={app.slug} />;
+  return (
+    <img
+      className="cover"
+      alt=""
+      loading="lazy"
+      decoding="async"
+      src={`/api/apps/${encodeURIComponent(app.slug)}/cover/${encodeURIComponent(app.revisionId)}`}
+      onError={() => setBroken(true)}
+    />
+  );
+}
+
 const series = (count: number) => Array.from({ length: count }, (_, i) => i);
 
 function Shop() {

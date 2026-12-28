@@ -6,7 +6,7 @@ talks to same-origin `/api` using session cookies.
 
 ## Feature boundary
 
-Replace `apps/control/src/features.tsx` with named component exports. The shell
+`apps/control/src/features.tsx` lazy loads the routes and warms them on navigation intent. The shell
 only renders panels for a signed-in user. Each receives `PanelProps` with
 `user: Actor` (id, name, email), `isAdmin: boolean`, `navigate(path: string): void`
 for root-relative portal paths and `refresh(): void` to reload the session
@@ -30,8 +30,7 @@ Pages under the shared header (`/`, `/tokens`, `/connections`, `/members` and
 `/studio/:slug`) change without reloading the document. `navigation.ts`
 intercepts ordinary clicks on same-origin links, so panels keep using plain
 `<a href>`. Each change moves focus to `#content` and updates the title. Back and
-Forward restore the scroll position and the shelf's search, both kept in
-`history.state`. The Player, sign-in and any change of organization still
+Forward restore the scroll position, search, draft and pin filters, and grid or list layout from `history.state`. Studio records the active section in the URL fragment. It checks access on each visit before rendering that section. The Player, sign-in and any change of organization still
 load a fresh document. Wrap those in `leave()` so the action stays pending
 until the document is replaced.
 
@@ -83,12 +82,7 @@ the member's rights changed, the navigation adapts.
 
 ## Connecting an agent
 
-`/tokens` shows copyable setup for the CLI, for Claude Code and for other MCP
-clients. The last two target `<origin>/mcp` with a CLI token as bearer, as
-described in [mcp.md](mcp.md). Before a token is created the commands contain
-`VOTRE_JETON`. A token created on this page is included in
-the copied text but stays masked on screen after its dialog closes. It exists
-only in component state: leaving the page, reloading or revoking it removes it.
+`/tokens` shows setup for the CLI, Codex, Claude Code and generic MCP clients. The CLI and Codex instructions keep the secret separate. Codex reads `MILK_TOKEN`. Claude Code and the generic configuration substitute a newly created token in the copied text for `VOTRE_JETON`. The token stays masked on screen after the dialog closes. Leaving the page, reloading or revoking it clears component state. The brief builder only uses the selected workflow and the text the user enters. See [mcp.md](mcp.md).
 Never write it to browser storage, `history.state` or a URL.
 
 ## Shared styles
@@ -100,7 +94,7 @@ Use the CSS variables `--paper` (page), `--surface` (raised controls),
 ring), `--radius` and `--gutter`. Colors follow system appearance.
 The shell provides `.button`, `.button.primary`, `.icon-button` and
 `.panel` (centered content with page gutters). Scope panel-specific styles
-locally. Use system fonts and French labels.
+locally. Use the shared typeface and French labels.
 
 ## Local verification
 

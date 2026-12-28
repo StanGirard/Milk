@@ -3,7 +3,11 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
-.service-grid { margin-top: 20px; align-items: start; }
+.service-grid { margin-top: 20px; align-items: start; gap: clamp(16px, 2vw, 26px); }
+.service-grid .sheet > p { min-height: 46px; font-size: 15px; }
+.service-grid .sheet > p small { margin-top: 4px; }
+.service-grid .sheet > details { border-top: 1px solid var(--line); padding-top: 10px; }
+.service-grid details > summary { font-weight: 580; }
 .service-grid .actions { justify-content: flex-start; }
 .service-grid .service-icon {
   display: grid;
@@ -75,7 +79,6 @@
   .service-form .service-choice { gap: 8px; }
   .service-choice button { padding: 10px; }
 }
-.workbench .sections { flex-wrap: wrap; row-gap: 0; }
 .job-card .row strong { display: flex; align-items: center; gap: 8px; }
 .job-card .actions { justify-content: flex-start; margin-top: 20px; }
 .jobs .studio-grid { margin-top: 24px; }
@@ -93,7 +96,7 @@
 .job-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 12px; align-items: end; }
 .job-field + .job-field { margin-top: 14px; }
 .job-field > label { gap: 4px; }
-.service-grid details > .button { margin-top: 16px; }
+.service-grid details > .button { margin-block: 6px; color: var(--accent); }
 @media (max-width: 550px) {
   .job-pair, .job-field { grid-template-columns: minmax(0,1fr); gap: 10px; }
 }

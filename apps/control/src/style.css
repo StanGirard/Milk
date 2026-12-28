@@ -145,6 +145,8 @@ summary { cursor: pointer; }
   padding: 0 10px 0 14px;
   color: var(--muted);
 }
+.search { display: flex; align-items: center; gap: 9px; width: min(33%, 276px); margin-left: auto; }
+.search input { border: none; height: 40px; background: none; flex: 1; min-width: 0; color: var(--ink); outline: none; padding: 0; font-size: 15px; }
 .search:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
 ::placeholder { color: var(--muted); opacity: .88; }
 .print { display: block; overflow: hidden; border-radius: var(--radius); position: relative; }

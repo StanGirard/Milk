@@ -1,6 +1,6 @@
 import "./panels.css";
 import { useState, type FormEvent } from "react";
-import { KeyRound, Plus, RefreshCw, Unplug } from "lucide-react";
+import { KeyRound, Plus, RefreshCw, Unplug, Cable, LockKeyhole } from "lucide-react";
 import { routes, type Connector, type Tool } from "../../../../packages/core/src/index.js";
 import type { PanelProps } from "../features.js";
 import { Dialog, Failure, Loading } from "../ui.js";
@@ -25,7 +25,7 @@ export function Connections({ isAdmin }: PanelProps) {
     retry();
   }
   return (
-    <section className="panel workbench">
+    <section className="panel workbench connectors">
       <div className="row heading">
         <h1>Connexions</h1>
         <div className="actions">
@@ -39,14 +39,13 @@ export function Connections({ isAdmin }: PanelProps) {
           )}
         </div>
       </div>
-      <p>
-        Chaque application utilise votre propre compte. Vos jetons restent sur le serveur. Seules les
-        opérations autorisées dans la version en ligne sont accessibles.
-      </p>
+      <p>Reliez vos comptes aux applications de l’équipe. Chaque membre gère ses connexions personnelles.</p>
+      <small className="trust"><LockKeyhole /> Vos jetons restent sur le serveur. Seules les opérations autorisées par l’application sont accessibles.</small>
       {notice && <p role="status">{notice}</p>}
       {!data && <Loading error={error} retry={retry} />}
       {data && !data.connectors.length && (
         <div className="notice">
+          <Cable />
           <h2>Aucun connecteur</h2>
           <p>{isAdmin
             ? "Importez un serveur MCP de confiance pour que vos applications puissent lire ses données."
@@ -68,8 +67,8 @@ export function Connections({ isAdmin }: PanelProps) {
                     <small>{connector.id}</small>
                   </div>
                 </div>
-                <span className={account ? "tag live" : "tag"}>
-                  {disabled ? "Désactivé" : account ? "Jeton enregistré" : "Non connecté"}
+                <span className={!disabled && !inactive && account ? "tag live" : "tag"}>
+                  {disabled ? "Désactivé" : inactive ? "À reconnecter" : account ? "Jeton enregistré" : "Non connecté"}
                 </span>
               </div>
               {(disabled || inactive) && (

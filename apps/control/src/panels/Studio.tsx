@@ -1,21 +1,22 @@
 import "./panels.css";
-import { useState } from "react";
-import { ArrowUpRight, Database, Globe, History, ListChecks, RefreshCw, Clock3, Blocks, Terminal, Users } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
+import { ArrowUpRight, Database, Globe, History, ListChecks, CircleCheck, FilePenLine, ShieldAlert, RefreshCw, Clock3, Blocks, Terminal, Users } from "lucide-react";
 import type { AppDetail, Diagnostic, Problem, RevisionSummary } from "../../../../packages/core/src/index.js";
 import type { StudioProps } from "../features.js";
-import { Cover } from "../art.js";
+import { Poster } from "../art.js";
 import { CopyLine, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
 import { Confirm, date } from "./shared.js";
 import { useOptions, useOrganization } from "../organizations.js";
 import { Guests } from "./Guests.js";
 import { Audience } from "./Audience.js";
-import { Domains } from "./Domains.js";
 import { Lifecycle, Takeover, Unavailable } from "./Lifecycle.js";
 import { DraftButton } from "./Draft.js";
-import { Jobs } from "./Jobs.js";
-import { Services } from "./Services.js";
-import { Data } from "./Data.js";
+
+const Domains = lazy(() => import("./Domains.js").then(m => ({ default: m.Domains })));
+const Services = lazy(() => import("./Services.js").then(m => ({ default: m.Services })));
+const Jobs = lazy(() => import("./Jobs.js").then(m => ({ default: m.Jobs })));
+const Data = lazy(() => import("./Data.js").then(m => ({ default: m.Data })));
 
 const roles = { owner: "Propriétaire", editor: "Éditeur", viewer: "Lecteur" };
 const services = {
@@ -25,21 +26,28 @@ const services = {
   error: "Indisponible",
 };
 const pages = [
-  ["Versions", History],
-  ["Données", Database],
-  ["Services", Blocks],
-  ["Tâches", Clock3],
-  ["Code", Terminal],
-  ["Accès", Users],
-  ["Journal", ListChecks],
-  ["Domaines", Globe],
+  ["Versions", History, "versions"],
+  ["Données", Database, "donnees"],
+  ["Services", Blocks, "services"],
+  ["Tâches", Clock3, "taches"],
+  ["Code", Terminal, "code"],
+  ["Accès", Users, "acces"],
+  ["Domaines", Globe, "domaines"],
+  ["Journal", ListChecks, "journal"],
 ] as const;
+type Page = (typeof pages)[number][0];
 
 export function Studio({ slug, user, isAdmin }: StudioProps) {
   const options = useOptions();
   const organization = useOrganization();
   const { data: app, error, retry } = useLoad((signal) => call("detail", { slug }, {}, signal));
-  const [page, setPage] = useState<string>("Versions");
+  const [selected, select] = useState<Page>(() =>
+    pages.find(([, , key]) => key === location.hash.slice(1))?.[0] ?? "Versions");
+  function setPage(next: Page) {
+    const hash = pages.find(([label]) => label === next)?.[2];
+    history.replaceState(history.state, "", location.pathname + (next === "Versions" ? "" : "#" + hash));
+    select(next);
+  }
   const [notice, setNotice] = useState("");
   function transferred(text: string) {
     setPage("Versions");
@@ -66,16 +74,22 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
       </section>
     );
   const owner = app.role === "owner";
+  const allowed = pages.filter(([label]) => {
+    if (label === "Domaines") return owner && options?.domains;
+    return owner || (label !== "Accès" && label !== "Journal");
+  });
+  const page = allowed.some(([label]) => label === selected) ? selected : "Versions";
+  const pending = app.revisions.filter(r => r.preview && r.baseVersion === app.version).length;
   function refresh(text: string) {
     setNotice(text);
     retry();
   }
   return (
-    <section className="panel workbench">
+    <section className="panel workbench studio-panel">
       <div className="row heading">
         <div className="app-identity">
           <div className="print">
-            <Cover slug={slug} />
+            <Poster key={app.revisionId} app={app} />
           </div>
           <div>
             <small>Studio · {roles[app.role]}</small>
@@ -92,45 +106,43 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
           </a>
         </div>
       </div>
-      <nav className="sections" aria-label="Studio">
-        {pages.map(([label, Icon]) =>
-          (label === "Domaines" && (!owner || !options?.domains)) ||
-          (!owner && (label === "Accès" || label === "Journal")) ? null : (
-            <button
-              key={label}
-              className={label === "Domaines" ? "domains-tab" : undefined}
-              aria-pressed={label === page}
-              onClick={() => {
-                setPage(label);
-                setNotice("");
-              }}
-            >
+      <div className="bench-layout">
+        <nav className="sections" aria-label="Studio">
+          {allowed.map(([label, Icon]) => (
+            <button key={label} aria-pressed={label === page} onClick={() => {
+              setPage(label);
+              setNotice("");
+            }}>
               <Icon />
               {label}
+              {label === "Versions" && pending > 0 && <span aria-hidden="true">{pending}</span>}
             </button>
-          ),
-        )}
-      </nav>
-      {notice && <p role="status">{notice}</p>}
-      {app.ownerDisabled && <Lifecycle app={app} transferred={transferred} />}
-      {page === "Versions" && <Versions app={app} refresh={refresh} />}
-      {page === "Données" && <Data app={app} />}
-      {page === "Services" && <Services app={app} drafted={transferred} />}
-      {page === "Tâches" && <Jobs app={app} drafted={transferred} />}
-      {page === "Code" && <Code app={app} />}
-      {owner && page === "Accès" && (
-        <>
-          <h2>Connexion avec Milk</h2>
-          <p>Une seule connexion suffit pour toutes vos applications. Le SDK fournit automatiquement
-            l’identité du membre connecté via <code>await milk.auth.getUser()</code>, sans second mot de passe.</p>
-          {app.version > 0 ? organization && <Audience slug={slug} /> : <p>Seuls les éditeurs peuvent vous aider à préparer la première publication. Les lecteurs pourront ensuite accéder à la version en ligne.</p>}
-          {app.version > 0 && <Guests slug={slug} configure={() => setPage("Services")} />}
-          <Access app={app} refresh={refresh} />
-          <Lifecycle app={app} owner={user.id} transferred={transferred} />
-        </>
-      )}
-      {owner && page === "Domaines" && options?.domains && <Domains slug={slug} />}
-      {owner && page === "Journal" && <Audit app={app} />}
+          ))}
+        </nav>
+        <div className="section-body">
+          {notice && <p role="status"><CircleCheck />{notice}</p>}
+          <Suspense fallback={<div className="loading" role="status">Chargement…</div>}>
+            {app.ownerDisabled && <Lifecycle app={app} transferred={transferred} />}
+            {page === "Versions" && <Versions app={app} refresh={refresh} />}
+            {page === "Données" && <Data app={app} />}
+            {page === "Services" && <Services app={app} drafted={transferred} />}
+            {page === "Tâches" && <Jobs app={app} drafted={transferred} />}
+            {page === "Code" && <Code app={app} />}
+            {owner && page === "Accès" && (
+              <>
+                <h2>Accès à l’application</h2>
+                <p>Les membres utilisent leur compte Milk. Une adresse invitée par e-mail ne donne accès qu’à cette application. Le SDK expose l’identité connectée avec <code>await milk.auth.getUser()</code>.</p>
+                {app.version > 0 ? organization && <Audience slug={slug} /> : <p>Seuls les éditeurs peuvent vous aider à préparer la première publication. Les lecteurs pourront ensuite accéder à la version en ligne.</p>}
+                {app.version > 0 && <Guests slug={slug} configure={() => setPage("Services")} />}
+                <Access app={app} refresh={refresh} />
+                <Lifecycle app={app} owner={user.id} transferred={transferred} />
+              </>
+            )}
+            {owner && page === "Domaines" && options?.domains && <Domains slug={slug} />}
+            {owner && page === "Journal" && <Audit app={app} />}
+          </Suspense>
+        </div>
+      </div>
     </section>
   );
 }
@@ -167,13 +179,13 @@ function Problems({ revisionId, all }: { revisionId: string; all?: Problem[] }) 
 
 function Checks({ items }: { items?: Diagnostic[] }) {
   if (!items) return null;
-  if (!items.length) return <p className="checks-passed">Analyse statique réussie</p>;
+  if (!items.length) return <p className="checks-passed"><CircleCheck />Analyse statique réussie</p>;
   const errors = items.filter(d => d.severity === "error").length;
   return (
-    <details className="problems build-checks" open={errors > 0}>
-      <summary>{errors ? "Publication bloquée" : "À vérifier"} · {items.length} {items.length > 1 ? "points" : "point"}</summary>
+    <details className="problems build-checks" data-blocking={errors > 0} open={errors > 0}>
+      <summary><ShieldAlert />{errors ? "Publication bloquée" : "À vérifier"} · {items.length} {items.length > 1 ? "points" : "point"}</summary>
       <p>Ces contrôles portent sur les fichiers déployés. Transmettez le rapport à votre agent.</p>
-      <CopyLine label="le diagnostic" value={items.map(d => d.file + ":" + d.line + " [" + d.code + "] " + d.message).join("\n")} />
+      <CopyLine label="le diagnostic" value={items.map(d => d.file + ":" + d.line + " [" + d.severity + " · " + d.code + "] " + d.message).join("\n")} />
     </details>
   );
 }
@@ -186,6 +198,8 @@ function Versions({ app, refresh }: ChangesProps) {
   const problems = data?.problems;
   const previews = app.revisions.filter((r) => r.preview);
   const history = app.revisions.filter((r) => !r.preview);
+  const pending = previews.filter(r => r.baseVersion === app.version);
+  const stale = previews.filter(r => r.baseVersion !== app.version);
   const preview = (revision: RevisionSummary) =>
     "/apps/" + encodeURIComponent(app.slug) + "/preview/" + encodeURIComponent(revision.id);
   function activate(revision: RevisionSummary) {
@@ -194,6 +208,7 @@ function Versions({ app, refresh }: ChangesProps) {
     const operation = revision.preview ? "promote" : "rollback";
     return (
       <Confirm
+        primary={revision.preview}
         label={revision.preview ? "Publier" : "Restaurer"}
         title={revision.preview ? "Publier cette révision ?" : "Restaurer cette révision ?"}
         action={async () => {
@@ -214,49 +229,51 @@ function Versions({ app, refresh }: ChangesProps) {
     );
   }
   return (
-    <div className="studio-grid">
+    <div className="studio-grid versions">
       <div>
-        <h2>
-          Aperçus <span className="count">{previews.length}</span>
-        </h2>
-        <p>
-          Base isolée. Connecteurs désactivés ou alimentés par des données fictives.{" "}
-          {app.role === "editor" && "Publication et restauration réservées au propriétaire."}
+        <h2>Brouillons <span className="count">{pending.length}</span></h2>
+        <p>Chaque aperçu a sa propre base de test. L’envoi d’e-mails est simulé.{" "}
+          {app.role === "editor" && "Seul le propriétaire peut publier ou restaurer une version."}
         </p>
-        {!previews.length && (
-          <div className="sheet">Aucun aperçu en attente. Retrouvez les commandes dans Code.</div>
+        {!pending.length && (
+          <div className="sheet no-preview">
+            <FilePenLine />
+            <strong>Aucun aperçu en attente</strong>
+            <p>Créez un brouillon ici ou utilisez <code>milk deploy --draft</code> dans votre projet.</p>
+          </div>
         )}
-        {previews.map((r) => {
-          const stale = r.baseVersion !== app.version;
+        {pending.map((r) => {
           return (
             <article className="sheet" key={r.id}>
               <div className="row flow">
                 <span className="tag pending">
-                  {stale ? "Obsolète" : !r.baseVersion ? "Brouillon" : "En attente"}{r.baseVersion > 0 && " · base v" + r.baseVersion}
+                  {!r.baseVersion ? "Brouillon" : "En attente"}{r.baseVersion > 0 && " · base v" + r.baseVersion}
                 </span>
                 <small>{date(r.createdAt)}</small>
               </div>
               <h3>
                 {r.authorName} · <code title={r.id}>{r.id.slice(0, 8)}</code>
               </h3>
-              <small>Modifications des données et des accès</small>
               <Diff revision={r} />
               <Checks items={diagnostics(r.id)} />
               <Problems revisionId={r.id} all={problems} />
-              {stale && (
-                <p>Repartez de la v{app.version} dans un nouveau dossier et reportez vos modifications.</p>
-              )}
-              {!stale && (
-                <div className="actions">
-                  <a className="button" href={preview(r)}>
-                    Voir l’aperçu <ArrowUpRight />
-                  </a>
-                  {activate(r)}
-                </div>
-              )}
+              <div className="actions">
+                <a className="button" href={preview(r)}>
+                  Voir l’aperçu <ArrowUpRight />
+                </a>
+                {activate(r)}
+              </div>
             </article>
           );
         })}
+        {stale.length > 0 && <details className="superseded">
+          <summary>Obsolète{stale.length > 1 ? "s" : ""} · {stale.length} brouillon{stale.length > 1 ? "s" : ""}</summary>
+          <p>La version en ligne a changé. Reprenez la v{app.version} dans un nouveau dossier avant de reporter vos modifications.</p>
+          {stale.map(r => <div key={r.id}>
+            <small>{r.authorName} · {date(r.createdAt)} · <code>{r.id.slice(0, 8)}</code></small>
+            <Diff revision={r} />
+          </div>)}
+        </details>}
         {history.length > 0 && <h2 className="subhead">Historique des publications</h2>}
         <ul className="records">
           {history.map((r) => (
@@ -279,7 +296,7 @@ function Versions({ app, refresh }: ChangesProps) {
           ))}
         </ul>
       </div>
-      <aside className="sheet">
+      <aside className="sheet release-summary">
         {app.version ? <span className="tag live">En ligne · v{app.version}</span> : <span className="tag pending">Aucune publication</span>}
         <h3>{app.name}</h3>
         <small>
@@ -287,6 +304,15 @@ function Versions({ app, refresh }: ChangesProps) {
         </small>
         {app.description && <p>{app.description}</p>}
         {app.version > 0 && <><Checks items={diagnostics(app.revisionId)} /><Problems revisionId={app.revisionId} all={problems} /></>}
+        <hr />
+        {report.error && <div className="report-error">
+          <small>Rapport d’analyse indisponible.</small>
+          <button type="button" className="text-link" onClick={report.retry}>Recharger l’analyse</button>
+        </div>}
+        <div className="summary-item"><Database />{app.database === "ready"
+          ? app.tables.length + (app.tables.length === 1 ? " table" : " tables")
+          : app.database === "disabled" ? "Base désactivée" : "Base indisponible"}</div>
+        {app.role === "owner" && <div className="summary-item"><Users />{app.members.length} accès direct{app.members.length > 1 ? "s" : ""}</div>}
         <hr />
         <strong>Connexions personnelles</strong>
         {!app.connections.length && <p>Aucun connecteur demandé.</p>}

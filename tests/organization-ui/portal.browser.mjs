@@ -287,6 +287,15 @@ for (const mobile of [false, true]) {
       type: "http", url: site + "/mcp", headers: { Authorization: "Bearer " + state.token },
     } } })).toBe(true);
     await shot("connect-agent");
+    await click("Codex");
+    expect(await copied("la commande Codex")).toBe("codex mcp add milk --url " + site + "/mcp --bearer-token-env-var MILK_TOKEN");
+    await page.getByLabel("Point de départ").selectOption("Rapports");
+    const prompt = await copied("la consigne complète");
+    expect(prompt).toContain("Resend");
+    expect(prompt).toContain("check_app");
+    expect(prompt).toContain("mode draft");
+    expect(prompt.includes(state.token)).toBe(false);
+    await shot("connect-codex");
     await click("CLI Milk");
     expect(await copied("la connexion de la CLI")).toBe("milk login " + site);
     await page.getByRole("link", { name: "Applications", exact: true }).click();

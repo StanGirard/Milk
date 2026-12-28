@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Command, FilePenLine, LayoutGrid, List, Pin, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { request, useAction, useResource } from "./api.js";
 import { warm } from "./features.js";
-import { Cover } from "./art.js";
+import { Poster } from "./art.js";
 import { navigate, useScrollRestoration } from "./navigation.js";
 import { useOrganization } from "./organizations.js";
 import { Starters } from "./starters.js";
@@ -73,21 +73,6 @@ function Guide() {
 
 const publicationDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" });
 const publicationTime = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "long" });
-
-function Poster({ app }: { app: AppSummary }) {
-  const [broken, setBroken] = useState(false);
-  if (!app.hasCover || broken) return <Cover slug={app.slug} />;
-  return (
-    <img
-      className="cover"
-      alt=""
-      loading="lazy"
-      decoding="async"
-      src={`/api/apps/${encodeURIComponent(app.slug)}/cover/${encodeURIComponent(app.revisionId)}`}
-      onError={() => setBroken(true)}
-    />
-  );
-}
 
 function openPath(app: AppSummary) {
   return "/apps/" + app.slug + (app.version ? "" : "/preview/" + encodeURIComponent(app.revisionId));

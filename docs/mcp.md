@@ -24,7 +24,7 @@ read -rs MILK_TOKEN && export MILK_TOKEN
 }
 ```
 
-**Codex** lit la variable indiquée par son nom.
+**Codex** lit la variable indiquée par son nom. La commande de [configuration MCP de Codex](https://developers.openai.com/codex/cli/reference/) utilise `--bearer-token-env-var` et ne contient aucune valeur secrète. Démarrez Codex dans le terminal qui porte la variable.
 
 ```sh
 codex mcp add milk --url https://milk.example.org/mcp --bearer-token-env-var MILK_TOKEN
@@ -36,9 +36,9 @@ Tout autre client doit accepter un serveur HTTP avec un en-tête `Authorization`
 
 > Avec Milk, crée une petite application pour suivre le matériel prêté par l’équipe : qui a emprunté quoi, depuis quand, rendu ou non. Publie-la et donne-moi le lien.
 
-L’agent lit d’abord le guide de construction fourni par le serveur. La première version est en ligne tout de suite, et **vous seul y avez accès**. Une modification crée ensuite un aperçu avec sa propre base de données. L’application en ligne ne change qu’après `publish_update`.
+L’agent lit d’abord le guide de construction fourni par le serveur. Par défaut, `create_app` crée une version privée et `update_app` prépare un aperçu avec sa propre base de test. Pour tester avant la toute première publication, indiquez `mode: "draft"` à la création. Utilisez `publish_update` pour mettre l’aperçu en ligne après vérification.
 
-Milk contrôle les fichiers, le schéma et les droits. Il n’exécute pas l’application : essayez les actions principales avant de la partager.
+Milk contrôle les fichiers, le schéma et les droits. Ouvrez l’aperçu pour essayer les actions principales avant de partager l’application.
 
 ## Outils
 
@@ -49,8 +49,9 @@ Milk contrôle les fichiers, le schéma et les droits. Il n’exécute pas l’a
 | `get_app` | Voir la version en ligne, les aperçus, les tables et les fichiers | lecteur |
 | `read_files` | Lire les sources de la version en ligne ou d’un aperçu en cours. Le propriétaire lit aussi les versions précédentes | éditeur |
 | `read_data` | Lire les lignes d’une table de l’application en ligne | éditeur |
-| `create_app` | Publier une application privée, depuis des fichiers ou un modèle | membre |
-| `update_app` | Préparer un aperçu | éditeur |
+| `check_app` | Analyser un projet sans l’enregistrer | membre |
+| `create_app` | Publier en privé ou créer un premier brouillon, depuis des fichiers ou un modèle | membre |
+| `update_app` | Préparer un aperçu ou publier avec une version attendue | éditeur pour le brouillon, propriétaire pour la publication |
 | `publish_update` | Mettre un aperçu en ligne | propriétaire |
 | `rollback_app` | Revenir à une version déjà publiée, sans toucher aux données | propriétaire |
 | `share_app` | Ouvrir à l’organisation, ou régler l’accès d’un membre | propriétaire |

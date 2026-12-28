@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronUp, LogOut, RefreshCw } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, LogOut, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { PortRequestSchema, ReadySchema, type PortResponse } from "../../../../packages/core/src/index.js";
 import type { PlayerProps } from "../features.js";
 import { useAction } from "../api.js";
@@ -17,7 +17,7 @@ function mount(
   slug: string,
   preview: string | undefined,
   userId: string,
-  named: (name: string) => void,
+  named: (name: string, editable: boolean) => void,
   status: (text: string) => void,
   fail: (error: PlayerError) => void,
   guest?: PlayerProps["guest"],
@@ -126,7 +126,7 @@ function mount(
 
     const label = preview === undefined ? "En ligne · v" + detail.version : "Connexions de test uniquement";
     frame.title = detail.name;
-    named(detail.name);
+    named(detail.name, detail.role !== "viewer");
     frame.addEventListener(
       "load",
       () => {
@@ -224,6 +224,7 @@ export function Player({ slug, previewRevisionId, user, refresh, guest }: Player
   const logout = useAction();
   const host = useRef<HTMLDivElement>(null);
   const [name, setName] = useState(slug);
+  const [editor, setEditor] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState<PlayerError>();
   const [open, setOpen] = useState(true);
@@ -231,19 +232,24 @@ export function Player({ slug, previewRevisionId, user, refresh, guest }: Player
   useLayoutEffect(() => {
     setError(undefined);
     setStatus("Chargement…");
-    return mount(host.current!, slug, previewRevisionId, user.id, setName, setStatus, setError, guest);
+    setEditor(false);
+    return mount(host.current!, slug, previewRevisionId, user.id, (title, editable) => {
+      setName(title);
+      setEditor(editable);
+    }, setStatus, setError, guest);
   }, [slug, previewRevisionId, user.id, attempt, guest]);
 
   return (
     <main className="milk-player">
       <title>{name + " · Milk"}</title>
-      <nav aria-label="Application">
+      <nav aria-label="Application" className={previewRevisionId !== undefined ? "preview" : undefined}>
         {guest ? <button className="guest-leave" disabled={logout.pending} onClick={() => logout.run(async () => {
           await call("guestLeave", { slug }, {});
           refresh();
         }, "La déconnexion a échoué.")}><LogOut /> Se déconnecter</button> : (
-          <a href="/"><ArrowLeft /> Milk</a>
+          <a className="back" href="/"><ArrowLeft /> Milk</a>
         )}
+        {open && !error && <strong className="player-title">{name}</strong>}
         {previewRevisionId !== undefined && (
           <strong className="preview-label">Aperçu{!open && " · Connexions de test"}</strong>
         )}
@@ -253,8 +259,13 @@ export function Player({ slug, previewRevisionId, user, refresh, guest }: Player
             {open && <span role="status">{error ? "Hors ligne" : status}</span>}
           </span>
         )}
+        {editor && open && !error && (
+          <a className="edit" href={"/studio/" + slug} aria-label={"Studio de " + name} title="Ouvrir Studio">
+            <SlidersHorizontal /><span>Studio</span>
+          </a>
+        )}
         {open && (
-          <button aria-label="Recharger" onClick={() => setAttempt((n) => n + 1)}>
+          <button title="Recharger" aria-label="Recharger" onClick={() => setAttempt((n) => n + 1)}>
             <RefreshCw />
           </button>
         )}
