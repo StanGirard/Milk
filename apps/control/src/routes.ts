@@ -15,3 +15,15 @@ export function appRoute(path: string): AppRoute | undefined {
     return;
   }
 }
+
+// Carry only the public demo selection through sign-in. A link can open
+// the form, but creating a project always requires an explicit submission.
+export function demoTemplate(search: string) {
+  const name = new URLSearchParams(search).get("modele");
+  if (name === "conges" || name === "dejeuner" || name === "stock" || name === "comptoir") return name;
+}
+
+export function demoQuery(search: string) {
+  const name = demoTemplate(search);
+  return name ? "?modele=" + name : "";
+}

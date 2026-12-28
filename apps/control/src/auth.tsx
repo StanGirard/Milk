@@ -1,4 +1,4 @@
-import { appRoute } from "./routes.js";
+import { appRoute, demoQuery } from "./routes.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight } from "lucide-react";
 import { leave, request, useAction } from "./api.js";
@@ -55,7 +55,7 @@ function AuthForm({ invitation, signedIn, expired, onSuccess }: AuthProps) {
   function toggle() {
     clearError();
     setAlternate(!alternate);
-    if (ownPage) history.pushState(null, "", alternate ? "/login" : "/register");
+    if (ownPage) history.pushState(null, "", (alternate ? "/login" : "/register") + demoQuery(location.search));
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

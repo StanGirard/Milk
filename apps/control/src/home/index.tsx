@@ -1,11 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, ArrowUpRight, ChartNoAxesCombined, Check, Copy, X, Clock, Database, Globe, Mail, Images, KeyRound, FileCheck2, GitBranch, Plug } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ArrowDown, ArrowLeftRight, Bike, CalendarDays, ChefHat, Menu, Play, PencilRuler, FileCode2, Check, Copy, X, Clock, Database, Globe, Mail, Images, KeyRound, FileCheck2, GitBranch, Plug } from "lucide-react";
 import { Brand } from "../ui.js";
 import { serve } from "./demos.js";
 import { Stage, useStudio } from "./stages.js";
 import "@fontsource-variable/bricolage-grotesque/wght.css";
 import "./home.css";
 
+const prairie = new URL("./prairie.avif", import.meta.url).href;
+const mobile = new URL("./prairie-mobile.avif", import.meta.url).href;
+const delivery = new URL("./tournee.avif", import.meta.url).href;
 const portal = new URL("./portal.webp", import.meta.url).href;
 const repository = "https://github.com/StanGirard/Milk";
 
@@ -14,39 +17,50 @@ function Start({ children = "Créer mon organisation" }: { children?: ReactNode 
 }
 
 function Command({ children }: { children: string }) {
-  const [copied, setCopied] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const copied = feedback === "Copié";
   useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2000);
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(""), copied ? 2000 : 6000);
     return () => clearTimeout(timer);
-  }, [copied]);
+  }, [copied, feedback]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(children);
+      setFeedback("Copié");
+    } catch {
+      setFeedback("Sélectionnez la commande pour la copier manuellement.");
+    }
+  }
   return (
     <div className="command">
       <code>{children}</code>
-      <button
-        aria-label={copied ? "Copié" : "Copier la commande"}
-        onClick={() => navigator.clipboard.writeText(children).then(() => setCopied(true), () => {})}
-      >
+      <button type="button" aria-label="Copier la commande" onClick={copy}>
         {copied ? <Check /> : <Copy />}
       </button>
+      <small role="status">{feedback}</small>
     </div>
   );
 }
 
 const included = [
+  [PencilRuler, "Éditeur visuel", "Modifiez un titre ou une couleur à la main. Le Studio permet aussi d’éditer les fichiers des modèles Milk."],
   [KeyRound, "Comptes et accès", "Un compte Milk pour l’équipe. Les invités reçoivent un lien qui ouvre uniquement l’application choisie."],
   [Database, "Données", "Chaque app a son espace PostgreSQL. Affichez les résultats en direct, par personne ou pour toute l’équipe."],
+  [ArrowLeftRight, "Entre applications", "Un tableau de bord peut recevoir le total des ventes d’une autre app, sans avoir accès au détail des commandes."],
   [Clock, "Tâches planifiées", "Enregistrez le total des commandes tous les matins ou mettez à jour une table pendant la nuit."],
   [Mail, "E-mails avec Resend", "Choisissez votre domaine d’envoi et votre expéditeur. La clé reste sur le serveur."],
   [Images, "Images et fichiers", "Rangez les fichiers dans Milk ou reliez votre bucket S3. Vous choisissez qui y a accès."],
   [Globe, "Sous-domaines", "Reliez un domaine à votre organisation, puis attribuez une adresse à chaque application."],
   [FileCheck2, "Contrôles du code", "Un script manquant ou une erreur de syntaxe peut bloquer la publication. L’agent reçoit le détail pour corriger."],
   [GitBranch, "Versions", "Essayez un brouillon avec des données à part, publiez-le ou rétablissez une version précédente."],
-  [Plug, "Connexions MCP", "Reliez les outils de l’équipe avec le compte de la personne qui les utilise."],
+  [Plug, "Stripe et Slack", "Relevez le solde d’un compte Stripe ou préparez un bilan à partager sur le canal Slack de l’équipe."],
+  [FileCode2, "Connexions MCP", "Reliez les outils de l’équipe avec le compte de la personne qui les utilise."],
 ] as const;
 
 function TryDashboard() {
   const [open, setOpen] = useState(false);
+  const launch = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   useLayoutEffect(() => {
@@ -54,148 +68,177 @@ function TryDashboard() {
     const element = dialog.current!;
     const stop = serve(frame.current!, "comptoir");
     element.showModal();
-    return () => { stop(); element.close(); };
+    return () => { stop(); element.close(); launch.current?.focus({ preventScroll: true }); };
   }, [open]);
   return <>
-    <button className="try" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-      <ChartNoAxesCombined />Essayer le tableau de bord
+    <button ref={launch} className="try" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <Play fill="currentColor" /> Essayer la démo
     </button>
     {open && <dialog ref={dialog} className="dashboard-demo" aria-label="Comptoir, démonstration"
       onCancel={event => { event.preventDefault(); setOpen(false); }}>
       <div>
         <span>Comptoir <small>Vos essais s’effacent à la fermeture.</small></span>
-        <button type="button" aria-label="Fermer la démonstration" onClick={() => setOpen(false)}><X /></button>
+        <a href="/register?modele=comptoir">Utiliser ce modèle <ArrowRight /></a>
+        <button type="button" autoFocus aria-label="Fermer la démonstration" onClick={() => setOpen(false)}><X /></button>
       </div>
       <iframe ref={frame} title="Tableau de bord des ventes" src="/demo/comptoir/index.html" sandbox="allow-scripts" referrerPolicy="no-referrer" />
     </dialog>}
   </>;
 }
 
-// A little bit of the dairy's landscape under the first working app.
-function Pasture() {
+function Header() {
+  const [open, setOpen] = useState(false);
+  const menu = useRef<HTMLButtonElement>(null);
   return (
-    <svg className="pasture" aria-hidden="true" viewBox="0 0 1600 183" preserveAspectRatio="none">
-      <path fill="#d5e7ee" d="M0 64l40-21 54 28L208 4l82 62 34-21 145 79 70-22 119 42 91-50 47 28 111-47 71 52 50-30 70 27 72-61 36 22 107-78 133 84 54-45 100 19v118H0z" />
-      <path fill="#fffdf3" d="M142 43l66-39 51 39-39-15-13 12-10-12-27 21 3-13zm1104 12 67-48 83 52-56-20 1 11-27-19-9 13-9-6-13 12-1-12z" />
-      <path fill="#b3d4c7" d="M0 78Q166 22 446 120T932 142T1326 78T1600 110v73H0z" />
-      <path fill="#87b989" d="M0 116Q208 66 508 157T1120 138T1600 98v85H0z" />
-      <path fill="#548d62" d="M0 121Q114 100 319 159L462 183H0zM966 183Q1444 159 1600 113v70z" />
-      <g transform="translate(102,74)">
-        <path d="M0 20 18 2 38 20v17H0z" fill="#fff7df" />
-        <path d="M38 20h40v17H38z" fill="#f3d09f" />
-        <path d="M18 0h44l21 21H36z" fill="#b75232" />
-        <path d="M2 21 18 2l19 18" fill="none" stroke="#743628" strokeWidth="4" />
-        <path fill="#65443a" d="M12 24h10v13H12zm33 1h6v7h-6zm14 0h6v7h-6z" />
-      </g>
-      <g fill="#396e5c">{[[42, 122, 1], [66, 116, .77], [211, 121, .6], [232, 127, 1.1], [1467, 147, .8], [1510, 138, 1.25], [1543, 135, 1]].map(([x,y,s]) =>
-        <path key={x} transform={`translate(${x},${y}) scale(${s})`} d="M-3 0v-8h-13l9-15h-6l9-16h-5l9-18 9 18H4l9 16H7l9 15H3v8z" />
-      )}</g>
-    </svg>
+    <header onKeyDown={event => {
+      if (event.key === "Escape" && open) { setOpen(false); menu.current?.focus(); }
+    }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
+      <Brand href="/" />
+      <button className="menu-toggle" aria-controls="milk-links" aria-expanded={open} ref={menu}
+        aria-label={open ? "Fermer le menu" : "Ouvrir le menu"} onClick={() => setOpen(!open)}>
+        {open ? <X /> : <Menu />}
+      </button>
+      <nav id="milk-links" data-open={open} aria-label="Découvrir Milk" onClick={() => setOpen(false)}>
+        <a href="#exemples">Exemples</a>
+        <a href="#brancher">Mode d’emploi</a>
+        <a href="#services">Services</a>
+        <a href={repository}>GitHub <ArrowUpRight /></a>
+      </nav>
+      <a className="login" href="/login">Se connecter <ArrowUpRight /></a>
+    </header>
   );
 }
 
-// Browser bars take the colour of the page behind them.
+function Hero() {
+  return (
+    <section className="print-hero" aria-labelledby="headline">
+      <picture>
+        <source media="(max-width: 719px)" srcSet={mobile} />
+        {/* The picture is built offscreen by Suspense. Start it once, at commit. */}
+        <img src={prairie} loading="lazy" width="1774" height="887" fetchPriority="high"
+          alt="Une petite laiterie en forme de brique de lait fabrique des applications dans les Alpes." />
+      </picture>
+      <div className="intro">
+        <h1 id="headline" tabIndex={-1}>Une brique.<br />Mille outils<span>.</span></h1>
+        <p>Créez vos applications internes avec un agent IA ou adaptez un modèle à la main. Milk les relie et les partage avec votre équipe.</p>
+        <div className="choices"><Start /><TryDashboard /></div>
+      </div>
+      <a className="down" href="#exemples" aria-label="Découvrir les exemples"><ArrowDown /></a>
+    </section>
+  );
+}
+
+const examples = [
+  { demo: "conges", name: "Congés", Icon: CalendarDays, color: "sky",
+    said: "Fais-nous un planning des congés.", title: "Qui part en vacances ?",
+    body: "Posez un jour de congé. Tout le monde voit qui sera là, chacun garde la main sur ses propres dates." },
+  { demo: "dejeuner", name: "Déjeuner du jeudi", Icon: ChefHat, color: "rose",
+    said: "On vote pour le resto du jeudi, une voix par personne.", title: "On mange où jeudi ?",
+    body: "Proposez une adresse et votez pour votre préférée. Le jeudi suivant, les votes repartent de zéro et les adresses restent." },
+  { demo: "stock", name: "Stock de l’atelier", Icon: Bike, color: "mint",
+    said: "Compte les pièces de l’atelier vélo et signale ce qui manque.", title: "Il reste de l’huile ?",
+    body: "Prenez une pièce en rayon. Le stock s’ajuste et la liste des pièces à commander se met à jour." },
+] as const;
+
+function Examples() {
+  const { root, studio, scene } = useStudio();
+  const deck = useRef<HTMLDivElement>(null);
+  const [selected, select] = useState(0);
+  return (
+    <section className="tasting" id="exemples" tabIndex={-1} aria-label="Applications à essayer" ref={root} data-scene={scene}>
+      <nav aria-label="Choisir une application">
+        {examples.map(({ name, Icon, demo }, i) => <button key={demo} aria-pressed={i === selected}
+          aria-controls={"example-" + demo} onClick={() => {
+            const row = deck.current!;
+            row.scrollTo({ left: i * row.clientWidth, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+          }}>
+          <Icon /><span>{name.split(" ")[0]}<span>{name.slice(name.split(" ")[0].length)}</span></span>
+        </button>)}
+      </nav>
+      <div className="examples" ref={deck} onScroll={event => {
+        const { scrollLeft, clientWidth } = event.currentTarget;
+        select(Math.max(0, Math.min(examples.length - 1, Math.round(scrollLeft / clientWidth))));
+      }}>
+        {examples.map(({ demo, color, name, title, said, body }, i) => (
+          <section className={"demo " + color} id={"example-" + demo} inert={i !== selected} key={demo} aria-label={name}>
+            <div className="words">
+              <span className="imprint"><i aria-hidden="true" /> À essayer ici</span>
+              <h2>{title}</h2>
+              <p>{body}</p>
+              <a className="use-model" href={"/register?modele=" + demo}>Créer mon {demo === "conges" ? "planning" : demo === "dejeuner" ? "sondage" : "inventaire"} <ArrowRight /></a>
+            </div>
+            <Stage index={i} demo={demo} name={name} said={said} scene={scene} studio={studio} />
+          </section>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// Browser bars match the paper at the top of the poster.
 function useSkyBars() {
   useEffect(() => {
     const bars = [...document.querySelectorAll<HTMLMetaElement>("meta[name=theme-color]")];
     const colors = bars.map(bar => bar.content);
-    for (const bar of bars) bar.content = "#b5d5f5";
+    for (const bar of bars) bar.content = "#fff6e2";
     return () => bars.forEach((bar, i) => { bar.content = colors[i]!; });
   }, []);
 }
 
 export default function Home() {
   useSkyBars();
-  const { root, studio, scene } = useStudio();
   return (
     <div className="home">
-      <title>Milk · La brique de base de vos outils internes</title>
-      <a className="skip" href="#brancher">Aller au contenu</a>
-      <header>
-        <Brand href="/" />
-        <nav aria-label="Découvrir Milk">
-          <a href="#exemples">Exemples</a>
-          <a href="#brancher">Mode d’emploi</a>
-          <a href="#services">Services</a>
-          <a href={repository}>GitHub <ArrowUpRight /></a>
-        </nav>
-        <a className="login" href="/login">Se connecter</a>
-      </header>
+      <title>Milk · Vos applications internes, faites maison</title>
+      <a className="skip" href="#headline">Aller au contenu</a>
+      <Header />
       <main>
-        <div ref={root} data-scene={scene}>
-          <section className="demo sky">
-            <Pasture />
-            <div className="words">
-              <h1>La brique de base de vos <span>outils internes.</span></h1>
-              <p>Un calendrier de congés, un suivi de stock ou un tableau de bord. Décrivez votre idée à votre agent, testez l’app dans Milk et partagez-la avec votre équipe.</p>
-              <div className="choices"><Start /><TryDashboard /></div>
-            </div>
-            <Stage index={0} demo="conges" name="Congés" said="Fais-nous un planning des congés."
-              scene={scene} studio={studio} />
-          </section>
-          <section className="demo rose" id="exemples">
-            <div className="words">
-              <span className="eyebrow">Vote d’équipe</span>
-              <h2>Le déjeuner du jeudi</h2>
-              <p>Chacun propose une adresse et vote. Le jeudi suivant, les votes repartent de zéro et les adresses
-                restent.</p>
-            </div>
-            <Stage index={1} demo="dejeuner" name="Déjeuner du jeudi" said="On vote pour le resto du jeudi, une voix par personne."
-              scene={scene} studio={studio} />
-          </section>
-          <section className="demo mint">
-            <div className="words">
-              <span className="eyebrow">Inventaire partagé</span>
-              <h2>Le stock de l’atelier</h2>
-              <p>Un clic quand on prend une pièce. L’application garde qui a pris quoi et montre ce qu’il faut
-                commander.</p>
-            </div>
-            <Stage index={2} demo="stock" name="Stock de l’atelier" said="Compte les pièces de l’atelier vélo et signale ce qui manque."
-              scene={scene} studio={studio} />
-          </section>
-        </div>
+        <Hero />
+        <Examples />
 
         <section className="begin" id="brancher" tabIndex={-1}>
-          <h2>La vôtre commence par une phrase.</h2>
-          <ol>
-            <li>
-              <h3>Branchez votre agent</h3>
-              <p>Créez votre organisation, puis un jeton. Cette commande ajoute Milk à Claude Code. Tout agent
-                compatible MCP convient.</p>
-              <Command>{`claude mcp add --transport http milk ${location.origin}/mcp --header "Authorization: Bearer VOTRE_JETON"`}</Command>
-            </li>
-            <li>
-              <h3>Dites ce qu’il vous faut</h3>
-              <p>Demandez un brouillon à votre agent, par exemple un suivi des ventes avec un bilan à 8 h.
-                Milk vérifie son code. Vous essayez l’application avant de la publier.</p>
-            </li>
-            <li>
-              <h3>Ouvrez-la à l’équipe</h3>
-              <p>Choisissez qui y a accès. L’adresse reste la même à chaque nouvelle version.</p>
-              <Start />
-            </li>
-          </ol>
+          <div className="recipe">
+            <span className="imprint"><i aria-hidden="true" /> Mode d’emploi</span>
+            <h2>La vôtre commence par une phrase.</h2>
+            <ol>
+              <li>
+                <h3>Choisissez votre point de départ</h3>
+                <p>Créez votre organisation et ouvrez un modèle. Pour partir de zéro, connectez votre agent par MCP. Voici la commande pour Claude Code.</p>
+                <Command>{`claude mcp add --transport http milk ${location.origin}/mcp --header "Authorization: Bearer VOTRE_JETON"`}</Command>
+              </li>
+              <li>
+                <h3>Essayez un brouillon</h3>
+                <p>Demandez un suivi des ventes à votre agent ou modifiez le modèle dans le Studio. Vos essais utilisent des données à part.</p>
+              </li>
+              <li>
+                <h3>Ouvrez l’app à votre équipe</h3>
+                <p>Choisissez qui peut l’utiliser. L’adresse reste la même à chaque nouvelle version.</p>
+              </li>
+            </ol>
+          </div>
           <figure>
+            <div className="awning" aria-hidden="true" />
             <img src={portal} width="1888" height="992" loading="lazy"
-              alt="Les trois modèles Congés, Déjeuner du jeudi et Stock de l’atelier dans Mes applications." />
-            <figcaption>Le portail de votre équipe. Les trois applications de cette page y sont proposées comme modèles.</figcaption>
+              alt="Le portail Mes applications avec les modèles Congés, Déjeuner du jeudi et Stock de l’atelier." />
+            <figcaption>Toutes les applications de l’équipe au même endroit.</figcaption>
           </figure>
         </section>
 
-        <section className="included" id="services">
-          <h2>Déjà dans la brique</h2>
+        <section className="included" id="services" tabIndex={-1}>
+          <span className="imprint"><i aria-hidden="true" /> Services</span>
+          <h2>Déjà dans la brique.</h2>
           <dl>{included.map(([Icon, name, text]) => <div key={name}><dt><Icon />{name}</dt><dd>{text}</dd></div>)}</dl>
         </section>
 
         <section className="host">
-          <div>
-            <h2>Chez nous ou chez vous</h2>
-            <p>Milk est open source, sous licence MIT. Installé sur votre serveur, il fait exactement la même chose
-              qu’ici.</p>
-          </div>
-          <div className="links">
-            <a href={repository + "/blob/main/docs/quickstart.md#héberger-milk"}>Installer Milk <ArrowUpRight /></a>
-            <a href={repository}>Lire le code <ArrowUpRight /></a>
+          <img src={delivery} width="1983" height="793" alt="" loading="lazy" />
+          <div className="last">
+            <h2>Chez nous<br />ou chez vous.</h2>
+            <p>Utilisez Milk ici ou installez-le sur votre serveur. Le code est ouvert sous licence MIT.</p>
+            <div className="links">
+              <Start />
+              <a href={repository + "/blob/main/docs/quickstart.md#héberger-milk"}>Installer Milk <ArrowUpRight /></a>
+            </div>
           </div>
         </section>
       </main>

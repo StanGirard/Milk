@@ -155,3 +155,52 @@ test("expected API methods keep a proposed Slack notification tied to the select
   assert.equal(check("POST")[0]?.code, "API_METHOD");
   assert.deepEqual(check("SLACK"), []);
 });
+
+test("cross-app checks validate fixed recipes, schedules, interactive fields and stable keys", () => {
+  const config = { source: "other", operation: "op", contract: "194e5859-0327-4e31-bdc8-a22f7b02f268" };
+  const manifest: Manifest = { app: "acme", frontend: "dist", services: {
+    imports: {
+      send: { ...config, type: "insert", interactive: true, scheduled: false, fields: { count: "number" } },
+      count: { ...config, type: "metric", interactive: true, scheduled: false },
+      background: { ...config, type: "metric", interactive: false, scheduled: true },
+    },
+    exports: {
+      bad: { table: "history", type: "insert", fields: ["amount"] },
+      good: { table: "history", type: "metric", aggregate: "sum", column: "amount" },
+    },
+    jobs: { wrong: { cron: "0 0 * * *", action: { type: "app_snapshot", app: "count", table: "history", column: "amount" } } },
+  } };
+  const assets = { "index.html": Buffer.from(`<script src="/sdk.js"></script><script type="module">
+milk.apps.call("count");
+milk.apps.call("send", { count }, { idempotencyKey: submission });
+milk.apps.call("send", fields, options);
+milk.apps.call("other");
+milk.apps.call("background");
+milk.apps.call("send", { count: 4 });
+milk.apps.call("send", { count: true }, { idempotencyKey: submission });
+milk.apps.call("send", {}, { idempotencyKey: submission });
+milk.apps.call("count", { table: "other" });
+milk.apps.call("send", { count: 1 }, { idempotencyKey: "" });
+milk.apps.call("send", fields);
+</script>`).toString("base64") };
+  const issues = analyze({ manifest, assets }, { tables: { history: { visibility: "report", columns: { amount: "number" } } } });
+  assert.deepEqual(issues.map(({ line, code }) => [line, code]), [
+    [1, "INVALID_EXPORT"], [1, "INVALID_JOB"], [5, "UNDECLARED_APP"],
+    ...[6, 7, 8, 9, 10, 11, 12].map(line => [line, "APP_INPUT"]),
+  ]);
+  assert.ok(issues.every(issue => issue.severity === "error"));
+});
+
+
+test("a Milk trend checks its numeric binding at the HTML line, without evaluating any app code", () => {
+  const script = '<script src="/sdk.js"></script>\n';
+  const tag = '<milk-trend table="orders" column="total" label="Ventes" format="cents" points="7"></milk-trend>';
+  assert.deepEqual(inspect(script + tag), []);
+  assert.equal(inspect(tag)[0].code, "MISSING_SDK");
+  for (const invalid of [tag.replace("total", "missing"), tag.replace("orders", "clients"),
+    tag.replace("cents", "unknown"), tag.replace("7", "91"), tag.replace("total", "id")]) {
+    const findings = inspect(script + invalid);
+    assert.deepEqual(findings.map(d => [d.severity, d.code, d.line]), [["error", "INVALID_TREND", 2]]);
+    assert.deepEqual(inspect("<template>" + invalid + "</template>"), []);
+  }
+});

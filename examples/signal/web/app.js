@@ -148,5 +148,11 @@ get("retry").onclick = () => sync();
 range(24);
 ranges.forEach((button) => (button.disabled = false));
 document.querySelector(".monitor").inert = false;
-new ResizeObserver(plot).observe(chart);
+// Drawing the SVG can change the chart's height. Only a new width needs a redraw.
+let width = chart.clientWidth;
+new ResizeObserver(() => {
+  if (!chart.clientWidth || chart.clientWidth === width) return;
+  width = chart.clientWidth;
+  requestAnimationFrame(plot);
+}).observe(chart);
 sync();

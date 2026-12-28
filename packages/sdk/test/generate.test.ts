@@ -9,6 +9,7 @@ import { generateClient } from "../src/generate.js";
 test("generated client compiles standalone and rejects each invalid usage", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "milk-sdk-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const remote = { source: "other-project", operation: "exposed", contract: "a0b370f0-befe-4408-9085-f45a1c750dca" };
   const source = generateClient(
     {
       history: { visibility: "report", columns: { minor: "number", currency: "text" } },
@@ -33,7 +34,14 @@ test("generated client compiles standalone and rejects each invalid usage", (t) 
       offline: { allow: ["crispy_find_tenders"] },
     },
     ["solde", "avertir", "slack_alerte", "stripe_solde", "stripe_virements"],
+    undefined,
+    {
+      paid: { ...remote, type: "metric", interactive: true, scheduled: false },
+      nightly: { ...remote, type: "metric", interactive: false, scheduled: true },
+      new_order: { ...remote, type: "insert", interactive: true, scheduled: false, fields: { name: "text", units: "number", paid: "boolean" } },
+    },
   );
+  for (const id of Object.values(remote)) assert.ok(!source.includes(id));
   writeFileSync(join(dir, "client.ts"), source);
   const valid = `import milk, { milk as named, type Row, type Values } from "./client.js";
 const notes = named.from("notes");
@@ -47,6 +55,16 @@ async function report() {
   await history.increment("minor", 2, { id: "x" });
   // @ts-expect-error report rows are never application inputs
   const forbidden: Values<"history"> = { currency: "eur" };
+  const total: number = (await milk.apps.call("paid")).value;
+  const receipt: string = (await milk.apps.call("new_order", { name: "test", units: 2, paid: true }, { idempotencyKey: "a" })).id;
+  // @ts-expect-error a scheduled-only operation is not callable by the browser
+  await milk.apps.call("nightly");
+  // @ts-expect-error wrong field type
+  await milk.apps.call("new_order", { name: "test", units: "many", paid: true }, { idempotencyKey: "a" });
+  // @ts-expect-error commands require idempotency
+  await milk.apps.call("new_order", { name: "test", units: 2, paid: true });
+  // @ts-expect-error a metric does not return a row identifier
+  (await milk.apps.call("paid")).id;
   const title: string | null = await milk.env.get("SITE_TITLE");
   const balance = await milk.api.call("solde");
   await milk.api.call("avertir", { text: title });

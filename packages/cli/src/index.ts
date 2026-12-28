@@ -9,10 +9,10 @@ import { guide } from "./guide.js";
 import { init } from "./init.js";
 import { types } from "./project.js";
 import { destroy, transfer } from "./lifecycle.js";
-import { access, actionTypes, activate, check, checkout, create, deploy, integrations, link, listApps, status, templates, whoami } from "./workflow.js";
+import { access, actionTypes, activate, check, checkout, create, deploy, exchanges, integrations, link, listApps, status, templates, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
-const cli = new Command().name("milk").version("1.4.0").description("Author and publish private Milk apps")
+const cli = new Command().name("milk").version("1.5.0").description("Author and publish private Milk apps")
   .option("--json", "print one JSON object, also for errors").exitOverride()
   .configureOutput({ writeErr: () => {} }).configureHelp({ showGlobalOptions: true })
   .addHelpText("after", `
@@ -44,6 +44,8 @@ cli.command("link <origin>").description("Choose the server a new project will b
   .action(origin => run(link(origin)));
 cli.command("whoami").description("Show the signed-in user and the organization pinned to this token")
   .action(() => run(whoami()));
+cli.command("exchanges").description("List operations offered to the current project for services.imports")
+  .action(() => run(exchanges()));
 cli.command("integrations").description("List your organization's reusable API actions, their methods and accepted fields")
   .action(() => run(integrations()));
 cli.command("apps").description("List apps available to this token in the current organization")
@@ -65,7 +67,7 @@ cli.command("transfer <slug> <email>").description("Hand an app over to another 
 cli.command("delete <slug>").description("Permanently delete an app, its history and all its data")
   .option("--yes", "confirm the permanent deletion")
   .action((slug, options) => run(destroy(slug, !!options.yes)));
-cli.command("types").description("Generate milk/client.ts, the typed SDK module, from tables, API actions and connections")
+cli.command("types").description("Generate milk/client.ts, the typed SDK module, from tables, shared app operations, API actions and connections")
   .option("--connected", "use public parameter definitions from this app's Milk server")
   .action(async options => run(types(options.connected ? await actionTypes() : undefined)));
 cli.command("check").description("Check local files and report blocking errors before publication")

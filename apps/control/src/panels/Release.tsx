@@ -1,14 +1,19 @@
 import { useState } from "react";
-import { ArrowUpRight, CircleCheck, CircleDashed, Clock3, Eye, ShieldAlert, Users } from "lucide-react";
+import { ArrowLeftRight, ArrowUpRight, CircleCheck, CircleDashed, Clock3, Eye, ShieldAlert, Users } from "lucide-react";
 import type { AppDetail, Diagnostic, Problem, RevisionReview, RevisionSummary } from "../../../../packages/core/src/index.js";
 import { CopyLine, Dialog, Failure, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
+import { describe, modes } from "./exchanges/shared.js";
 import { date, useMutation } from "./shared.js";
 
 type Action = RevisionReview["actions"][number];
 const access = {
   missing: "Connexion à ajouter dans Variables", denied: "Autorisation requise", paused: "Connexion en pause",
   changed: "Action modifiée · créez un nouveau brouillon", ready: "Accès accordé", simulated: "Simulation locale",
+};
+const imported = {
+  ready: "Accès accordé", simulated: "Simulation locale",
+  missing: "Accès à demander à l’application source", changed: "Autorisation à revoir dans Échanges",
 };
 const jobs = {
   start: "À activer après publication", restart: "À réactiver après publication",
@@ -53,6 +58,19 @@ export function ReviewSummary({ report, admin }: SummaryProps) {
         <small>Vérifiez le parcours dans l’aperçu. Les appels externes y sont simulés.</small></div></li>}
       {blocked && !codeValid && <li><ShieldAlert className="danger" />Corrigez les erreurs de l’analyse statique.</li>}
       {actions.map(a => <ActionRow key={a.name} action={a} admin={admin} />)}
+      {report.exchanges?.map(({ name, definition, status, fixture }) => <li key={"import-" + name}>
+        {status === "ready" || status === "simulated" ? <ArrowLeftRight /> : <ShieldAlert className="danger" />}
+        <div><strong>{name}</strong> · {imported[status]}
+          <small>{definition.type === "metric" ? "Indicateur" : "Envoi de données"} · {definition.operation} · {modes(definition)}</small>
+          {definition.type === "insert" && <small>Champs transmis · {Object.keys(definition.fields).join(", ")}</small>}
+          {fixture !== "ready" && <small>{fixture === "missing" ? "Exemple absent" : "Exemple invalide"} · ajoutez une réponse de test dans Échanges.</small>}
+        </div>
+      </li>)}
+      {Object.entries(report.exports ?? {}).map(([name, operation]) => <li key={"export-" + name}>
+        <ArrowLeftRight /><div><strong>{name}</strong> · {operation.type === "metric" ? "Indicateur à partager" : "Réception de données"}
+          <small>{describe(operation)}</small>
+          <small>Autorisez chaque application dans Échanges. Modifier l’opération retire les accès existants.</small></div>
+      </li>)}
       {(["email", "storage"] as const).map(key => report[key] === "off" ? null :
         <li key={key}>{report[key] === "ready" ? <CircleCheck /> : <CircleDashed />}
           <div>{key === "email" ? "Resend" : "Stockage"} · {service[report[key]]}</div></li>)}
@@ -61,6 +79,7 @@ export function ReviewSummary({ report, admin }: SummaryProps) {
           {after?.action.type === "stripe_balance" && <small>
             Solde Stripe · {after.action.currency.toUpperCase()} via {after.action.api} · montant dans {after.action.amountColumn}
           </small>}
+          {after?.action.type === "app_snapshot" && <small>Indicateur partagé · {after.action.app} dans {after.action.column}</small>}
           {after && <small>{after.cron} · {after.timezone ?? "UTC"} · {after.action.table}</small>}
           {status === "restart" && before && after && <details>
             <summary>Comparer la tâche</summary>

@@ -1,4 +1,9 @@
 import { z } from "zod";
+import { metricFormats } from "./trends.js";
+import { SchemaChangeSchema } from "./schema-change.js";
+import {
+  AppAliasSchema, AppExchangeCatalogSchema, AppExchangeReviewSchema, AppExportsSchema, AppExportSchema, AppImportSchema, GrantExchangeSchema,
+} from "./exchanges.js";
 import { jsonObject, record } from "./records.js";
 import { connectionAlias, connectorId, DatabaseSchemaSchema, JobSchema, FilesSchema, identifier, ManifestSchema, SlugSchema, validateFiles, toolName } from "./project.js";
 import {
@@ -114,6 +119,8 @@ export const RevisionReviewSchema = z.strictObject({
   preview: z.strictObject({ openedAt: time.nullable(), readyAt: time.nullable(), usedAt: time.nullable() }),
   otherDrafts: version, organization: z.boolean(), audience: version,
   email: z.enum(["off", "ready", "disabled"]), storage: z.enum(["off", "ready", "disabled"]),
+  exchanges: z.array(AppExchangeReviewSchema).optional(),
+  exports: AppExportsSchema.optional(),
   actions: z.array(z.strictObject({
     name: ApiNameSchema, label: z.string().optional(), contract: ActionSignatureSchema.optional(),
     status: z.enum(["missing", "denied", "paused", "changed", "ready", "simulated"]),
@@ -261,8 +268,30 @@ export const routes = {
   schema: route("GET", "/api/apps/:slug/schema", empty, z.strictObject({
     revisionId: id, version, schema: DatabaseSchemaSchema.nullable(),
   })),
+  editor: route("GET", "/api/apps/:slug/editor/:revisionId", empty, CheckoutSchema.extend({
+    editable: z.array(z.string()), direct: z.boolean(),
+  })),
+  exchanges: route("GET", "/api/apps/:slug/exchanges", empty, AppExchangeCatalogSchema),
+  exchangeLayout: route("GET", "/api/apps/:slug/exchange-layout/:revisionId", empty, z.strictObject({
+    direct: z.boolean(), cards: z.array(z.strictObject({
+      name: AppAliasSchema, label: z.string().max(80), format: z.enum(metricFormats).optional(),
+    })),
+  })),
+  grantExchange: route("PUT", "/api/apps/:slug/exchanges", GrantExchangeSchema, OkSchema),
+  editDraft: route("POST", "/api/apps/:slug/edits", z.strictObject({
+    revisionId: id.max(128), version, files: FilesSchema.refine(files =>
+      Object.keys(files).length > 0 && validateFiles(files, "source")),
+  }), DeployResultSchema),
   createDraft: route("POST", "/api/apps/:slug/drafts", z.strictObject({
     revisionId: id.max(128), version, email: z.literal(true).optional(),
+    schemaChange: SchemaChangeSchema.optional(),
+    exportAction: z.strictObject({ name: AppAliasSchema, definition: AppExportSchema.nullable() }).optional(),
+    importAction: z.strictObject({
+      name: AppAliasSchema, definition: AppImportSchema.nullable(),
+      card: z.string().trim().min(1).max(80).regex(/^[^\x00-\x1f\x7f]+$/).nullable().optional(),
+      format: z.enum(metricFormats).optional(),
+      sample: z.union([z.strictObject({ value: z.number() }), z.strictObject({ id: id.max(128) })]).optional(),
+    }).refine(op => !op.format || (typeof op.card === "string" && op.definition?.type === "metric")).optional(),
     storage: z.strictObject({ visibility: z.enum(["personal", "team"]) }).optional(),
     api: ApiNameSchema.optional(), job: z.strictObject({ name: identifier, definition: JobSchema.nullable() }).optional(),
   }), DeployResultSchema),

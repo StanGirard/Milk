@@ -1,4 +1,4 @@
-// Node only. The CLI and the server predict and validate the same dates.
+// Studio, the CLI and the server predict and validate the same dates.
 // Croner never registers a timer, PostgreSQL owns the durable schedule.
 import { Cron } from "croner";
 import type { DatabaseSchema, Job } from "./project.js";
@@ -35,6 +35,10 @@ export function jobIssue(job: Job, database?: DatabaseSchema) {
   if (!columns || !database) return "Choose a declared team or report table as the target.";
   const report = database.tables[action.table].visibility === "report";
   if (report && action.type === "update") return "Reports are append-only. Insert a new observation instead.";
+  if (action.type === "app_snapshot") {
+    if (!report || columns[action.column] !== "number") return "Choose a numeric column in a report table for the shared metric.";
+    return;
+  }
   if (action.type === "stripe_balance") {
     if (!report) return "Select a new table with visibility: report to keep Stripe snapshots read-only and internal.";
     if (columns[action.amountColumn] !== "number" || columns[action.currencyColumn] !== "text") {

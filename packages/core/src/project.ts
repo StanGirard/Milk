@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AppAliasSchema, AppExportsSchema, AppImportsSchema } from "./exchanges.js";
 import { ApiNameSchema, ApiNamesSchema } from "./integrations.js";
 import { jsonValue, record } from "./records.js";
 
@@ -30,6 +31,7 @@ export const JobSchema = z.strictObject({
   cron: z.string().trim().min(1).max(128), timezone: z.string().trim().min(1).max(100).optional(),
   action: z.discriminatedUnion("type", [
     z.strictObject({ type: z.literal("insert"), table: identifier, values }),
+    z.strictObject({ type: z.literal("app_snapshot"), app: AppAliasSchema, table: identifier, column: identifier }),
     z.strictObject({
       type: z.literal("stripe_balance"), api: ApiNameSchema, table: identifier,
       currency: z.string().regex(/^[a-z]{3}$/), amountColumn: identifier, currencyColumn: identifier,
@@ -49,6 +51,8 @@ export const ManifestSchema = z.strictObject({
     jobs: record(identifier, JobSchema).refine(map => Object.keys(map).length <= 12 &&
       !Object.hasOwn(map, "constructor") && !Object.hasOwn(map, "prototype")).optional(),
     api: ApiNamesSchema.optional(),
+    exports: AppExportsSchema.optional(),
+    imports: AppImportsSchema.optional(),
     email: z.literal(true).optional(),
     storage: z.strictObject({ visibility: z.enum(["personal", "team"]) }).optional(),
     database: z.strictObject({ schema: path, seed: path.optional() }).optional(),

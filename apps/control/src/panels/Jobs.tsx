@@ -1,20 +1,21 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import "./services.css";
 import { CalendarClock, CircleCheck, CircleX, Pause, Play, Plus, Timer } from "lucide-react";
 import type { JobRun, JobStatus } from "../../../../packages/core/src/index.js";
 import { CopyLine, Failure, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
 import { type DraftProps, workingId } from "./Draft.js";
-import { JobEditor } from "./JobEditor.js";
 import { Confirm, date, useMutation } from "./shared.js";
+
+const JobEditor = lazy(() => import("./JobEditor.js").then(m => ({ default: m.JobEditor })));
 
 function result(run: JobRun) {
   if (run.error === "TOO_MANY_ROWS") return "Plus de 1 000 lignes ciblées. Affinez le filtre.";
   if (run.error === "JOB_TIMEOUT") return "Délai dépassé. Vérifiez le volume et les verrous.";
-  if (run.error === "JOB_ACCESS") return "Accès modifié. Vérifiez la connexion Stripe dans Variables.";
+  if (run.error === "JOB_ACCESS") return "Accès modifié. Vérifiez la source dans Variables ou Échanges.";
   if (run.error === "JOB_CURRENCY") return "Solde indisponible pour cette devise. Dernier relevé conservé.";
   if (run.error === "JOB_RATE_LIMIT") return "Quota atteint. Réessayez plus tard.";
-  if (run.error === "JOB_PROVIDER") return "Stripe indisponible. Dernier relevé conservé.";
+  if (run.error === "JOB_PROVIDER") return "Source indisponible. Dernier relevé conservé.";
   if (run.error) return "Échec de l’écriture. Vérifiez le schéma.";
   return run.rows + (run.rows === 1 ? " ligne" : " lignes");
 }
@@ -53,7 +54,7 @@ export function Jobs(props: DraftProps) {
             <CalendarClock />
             <h3>Un point chaque matin</h3>
             <p>Enregistrez par exemple le nombre de commandes à 8 h pour afficher son évolution dans un tableau de bord.</p>
-            {app.database !== "ready" && <p>Commencez par déclarer une base de données et une table d’équipe dans votre projet.</p>}
+            {app.database !== "ready" && <p>Commencez par <a className="text-link" href="#donnees">créer une table</a> d’équipe ou de relevés.</p>}
             <details><summary>Exemple à ajouter dans milk.yaml</summary><CopyLine label="la tâche" value={sample} /></details>
           </div>}
           {jobs.map(job => {
@@ -64,8 +65,10 @@ export function Jobs(props: DraftProps) {
                 <strong><Timer /> {name}</strong>
                 <span className={enabled ? "tag live" : "tag"}>{enabled ? "Active" : !version || preview ? "Brouillon" : "En pause"}</span>
               </div>
-              <p>{action.type === "stripe_balance" ? <>Solde Stripe · {action.currency.toUpperCase()} via <code>{action.api}</code> vers </> :
+              <p>{action.type === "app_snapshot" ? <>Indicateur partagé · <code>{action.app}</code> vers </> :
+                action.type === "stripe_balance" ? <>Solde Stripe · {action.currency.toUpperCase()} via <code>{action.api}</code> vers </> :
                 action.type === "insert" ? "Ajout dans " : "Mise à jour de "}<code>{action.table}</code>
+                {action.type === "app_snapshot" && <code>.{action.column}</code>}
                 <small><code>{cron}</code> · {timezone ?? "UTC"}</small></p>
               {job.nextRun && <p>Prochaine exécution · {date(job.nextRun)} <small>Heure de votre appareil</small></p>}
               <details><summary>Voir l’action</summary>
@@ -82,9 +85,13 @@ export function Jobs(props: DraftProps) {
                     const run = await call("runJob", params, { version });
                     setNotice(name + " · " + result(run));
                     retry();
-                  }}>{action.type === "stripe_balance" && <p>Milk va lire le solde disponible en {action.currency.toUpperCase()} via <code>{action.api}</code>.</p>}<p>Cette action modifiera la table <code>{action.table}</code> de la version en ligne. L’horaire de la prochaine exécution sera conservé.</p></Confirm>
+                  }}>
+                    {action.type === "app_snapshot" && <p>Milk va lire l’indicateur partagé <code>{action.app}</code> et enregistrer sa valeur dans <code>{action.column}</code>.</p>}
+                    {action.type === "stripe_balance" && <p>Milk va lire le solde disponible en {action.currency.toUpperCase()} via <code>{action.api}</code>.</p>}
+                    <p>Cette action modifiera la table <code>{action.table}</code> de la version en ligne. L’horaire de la prochaine exécution sera conservé.</p>
+                  </Confirm>
                 </>}
-                <button className="button" onClick={() => setEdit(job)}>Modifier la fréquence</button>
+                <button className="button" onClick={() => setEdit(job)}>Modifier la tâche</button>
                 <Confirm label="Retirer" title="Retirer la tâche ?" action={async () => {
                   const { revisionId } = await call("createDraft", { slug }, { revisionId: workingId(app), version, job: { name, definition: null } });
                   props.drafted("Brouillon créé. La tâche sera retirée à la publication.", revisionId);
@@ -106,7 +113,9 @@ export function Jobs(props: DraftProps) {
           </li>)}</ol>
         </aside>
       </div>
-      {edit && <JobEditor {...props} current={edit === "create" ? undefined : edit} close={() => setEdit(undefined)} />}
+      {edit && <Suspense fallback={<div role="status">Ouverture de la tâche…</div>}>
+        <JobEditor {...props} current={edit === "create" ? undefined : edit} close={() => setEdit(undefined)} />
+      </Suspense>}
     </div>
   );
 }

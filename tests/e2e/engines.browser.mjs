@@ -27,12 +27,16 @@ test("signup, sign-in and writes work in " + engines.join(" and "), async t => {
       const password = random();
       const slug = "notes-" + engine;
 
-      await page.goto("/register");
+      await page.goto("/register?modele=conges");
       await page.getByLabel("Nom de l’organisation").fill("Studio " + engine);
       await page.getByLabel("Pseudo").fill("lou_42");
       await page.locator("[name=email]").fill(email);
       await page.locator("[name=password]").fill(password);
       await button("Créer mon organisation").click();
+      // A template picked from the front page opens its form without creating a project.
+      await expect(page.getByLabel("Adresse de l’application")).toHaveValue(/^conges-/);
+      await expect(page).toHaveURL(origin + "/");
+      await button("Retour").click();
       await expect(page.getByRole("heading", { name: "Partir d’un modèle" })).toBeVisible();
 
       await page.getByRole("button", { name: /^Signal/ }).click();
@@ -47,7 +51,7 @@ test("signup, sign-in and writes work in " + engines.join(" and "), async t => {
       // The real server applies its content policy to the front page.
       await page.addInitScript(() => addEventListener("securitypolicyviolation", event => { (window.blocked ??= []).push(event.violatedDirective + " " + event.blockedURI); }));
       await page.goto("/");
-      await expect(page.getByRole("heading", { name: "La brique de base de vos outils internes." })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Une brique. Mille outils." })).toBeVisible();
       await expect(page.locator("[data-scene=ready], [data-scene=flat]")).toBeVisible({ timeout: 30000 });
       // Its apps run in the same sandbox and policy as published ones.
       await page.locator("[data-demo=stock] .pane").evaluate(pane => pane.scrollIntoView({ block: "center" }));

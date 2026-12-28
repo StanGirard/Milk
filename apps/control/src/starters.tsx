@@ -1,6 +1,7 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUpRight, Bot, Terminal } from "lucide-react";
 import type { Input } from "../../../packages/core/src/index.js";
+import { demoTemplate } from "./routes.js";
 import { Cover } from "./art.js";
 import { useOrganization } from "./organizations.js";
 import "./starters.css";
@@ -48,7 +49,10 @@ export function Starters({ onBusy, children }: {
   onBusy: (busy: boolean) => void; children: React.ReactNode;
 }) {
   const [describe, setDescribe] = useState(false);
-  const [template, setTemplate] = useState<Template>();
+  const [template, setTemplate] = useState<Template | undefined>(() => demoTemplate(location.search));
+  useEffect(() => {
+    if (demoTemplate(location.search)) history.replaceState(history.state, "", "/");
+  }, []);
   const guide = useRef<HTMLHeadingElement>(null);
   const org = useOrganization();
   if (!org) return children;

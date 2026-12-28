@@ -7,6 +7,7 @@ import { warm } from "./features.js";
 import { Poster } from "./art.js";
 import { navigate, useScrollRestoration } from "./navigation.js";
 import { useOrganization } from "./organizations.js";
+import { demoTemplate } from "./routes.js";
 import { Starters } from "./starters.js";
 import type { AppSummary } from "../../../packages/core/src/index.js";
 import { CopyLine, Dialog, Failure, Loading } from "./ui.js";
@@ -171,7 +172,7 @@ export function Shelf() {
   const setQuery = (query: string) => setFilters((filters) => ({ ...filters, query }));
   const setGroup = (group: Filters["group"]) => setFilters(filters => ({ ...filters, group }));
   const setList = (list: boolean) => setFilters(filters => ({ ...filters, list }));
-  const [guide, setGuide] = useState(false);
+  const [guide, setGuide] = useState(() => !!demoTemplate(location.search));
   const [publishing, setPublishing] = useState(false);
   const search = useRef<HTMLInputElement>(null);
 

@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { expect } from "@playwright/test";
+import { setupStudio } from "./studio-fixture.js";
+import { AppExchangeCatalogSchema } from "../../packages/core/src/index.js";
+
+test("share two operations, try them on a private draft, publish the cards and revoke a single permission", async t => {
+  const { page, button, modal, shot, post, desktop, mobile, save, review } = await setupStudio(t);
+  const target = await post("starters", { template: "signal", slug: "equipe", mode: "draft" });
+  await post("starters", { template: "comptoir", slug: "caisse", mode: "publish" });
+  const catalog = async (slug: string) => {
+    const response = await page.request.get("/api/apps/" + slug + "/exchanges");
+    assert.equal(response.status(), 200);
+    return AppExchangeCatalogSchema.parse(await response.json());
+  };
+  const draft = (slug: string, id: string) => "/studio/" + slug + "?revision=" + id;
+  const item = (name: string) => page.locator(".exchange-item").filter({ hasText: name });
+  async function publish(id: string) {
+    await page.getByRole("link", { name: "Vérifier et publier" }).click();
+    await page.locator('article[data-focused="true"]').getByRole("button", { name: "Publier", exact: true }).click();
+    const confirmation = modal.getByRole("button", { name: "Publier", exact: true });
+    await expect(confirmation).toBeEnabled();
+    await shot("review-" + (page.url().includes("/equipe") ? "imports" : "exports"));
+    const result = page.waitForResponse(r => r.url().endsWith("/revisions/" + id + "/promote"));
+    await confirmation.click();
+    assert.equal((await result).status(), 200);
+    await expect(modal).toHaveCount(0);
+    await expect(page.getByText(/Version \d+ en ligne\./)).toBeVisible();
+  }
+  await page.goto("/studio/caisse#echanges");
+  await button("Nouvelle opération").click();
+  await modal.getByLabel("Nom de l’opération").fill("total_ventes");
+  await modal.getByLabel("Table à partager").selectOption("ventes");
+  await modal.getByLabel("Calcul").selectOption("sum");
+  await modal.getByLabel("Colonne de calcul").selectOption("centimes");
+  await button("Ajouter un filtre").click();
+  await modal.getByLabel("Filtre 1", { exact: true }).selectOption("canal");
+  await modal.getByLabel("Valeur du filtre 1").fill("Boutique");
+  await shot("exchange-setup");
+  await page.setViewportSize(mobile);
+  await shot("exchange-setup-mobile");
+  await save("caisse");
+  await expect(button("Autoriser une app")).toHaveCount(0);
+  await button("Nouvelle opération").click();
+  await modal.getByLabel("Nom de l’opération").fill("vente");
+  await modal.getByLabel("Table à partager").selectOption("ventes");
+  await modal.getByLabel("Opération proposée").selectOption("insert");
+  for (const field of ["centimes", "libelle", "canal", "jour"]) await modal.getByLabel(field).check();
+  const version = await save("caisse");
+  await page.setViewportSize(desktop);
+  await publish(version);
+  await button("Échanges").click();
+  for (const name of ["total_ventes", "vente"]) {
+    const source = page.locator(".exchange-item").filter({ has: page.getByText(name, { exact: true }) });
+    await source.getByRole("button", { name: "Autoriser une app" }).click();
+    if (name === "total_ventes") {
+      const { project } = await catalog("equipe");
+      await modal.getByLabel("Application à autoriser").selectOption(project.id);
+      await modal.getByLabel("Dans les tâches planifiées").check();
+      await shot("exchange-authorize");
+    } else {
+      await modal.getByLabel("Application à autoriser").selectOption("pair");
+      const { project } = await catalog("equipe");
+      await modal.getByRole("textbox", { name: /Code d’application/ }).fill("milk:" + encodeURIComponent(project.id) + ":" + encodeURIComponent(project.ownerId));
+      await expect(modal.getByLabel("Dans les tâches planifiées")).toHaveCount(0);
+    }
+    await modal.getByRole("button", { name: "Autoriser l’application" }).click();
+    await expect(source.getByRole("button", { name: "Révoquer" })).toBeVisible();
+  }
+  await shot("exchange-published");
+  await page.setViewportSize(mobile);
+  await shot("exchange-published-mobile");
+  await page.goto(draft("equipe", target.revisionId) + "#echanges");
+  const use = (name: string) => page.locator(".exchange-row").filter({ has: page.getByText(name, { exact: true }) })
+    .getByRole("button", { name: "Utiliser" });
+  await expect(use("total_ventes")).toBeVisible();
+  await shot("exchange-offers-mobile");
+  await page.setViewportSize(desktop);
+  await shot("exchange-offers");
+  await use("total_ventes").click();
+  await modal.getByLabel("Nom dans cette application").fill("ventes_magasin");
+  await modal.getByLabel("Dans les tâches planifiées").check();
+  await modal.getByLabel("Titre dans l’application").fill("Ventes · Boutique");
+  await modal.getByLabel("Format de la valeur").selectOption("cents");
+  await modal.getByLabel("Valeur d’exemple").fill("85");
+  await shot("exchange-indicator");
+  await save("equipe");
+  await use("vente").click();
+  await modal.getByLabel("Titre dans l’application").fill("Inscrire une vente");
+  await page.setViewportSize(mobile);
+  await shot("exchange-insert-mobile");
+  const withCards = await save("equipe");
+  await button("Planifier un relevé").click();
+  await modal.getByLabel("Fréquence").selectOption("daily");
+  await modal.getByLabel("Heure d’exécution").fill("07:35");
+  await modal.getByLabel("Fuseau horaire").fill("Europe/Paris");
+  const table = modal.getByLabel("Nouvelle table de relevés");
+  await table.fill("observations");
+  await modal.getByRole("button", { name: "Créer le brouillon" }).click();
+  await expect(modal.getByText(/Cette table existe déjà/)).toBeVisible();
+  await table.fill("historique_ventes");
+  await shot("exchange-schedule-mobile");
+  const targetDraft = await save("equipe");
+  const check = await review(targetDraft, "equipe");
+  assert.deepEqual((await review(withCards, "equipe")).jobs, []);
+  assert.deepEqual(check.schema?.tables.historique_ventes, { visibility: "report", columns: { valeur: "number" } });
+  assert.deepEqual(check.jobs[0].after, {
+    cron: "35 7 * * *", timezone: "Europe/Paris",
+    action: { type: "app_snapshot", table: "historique_ventes", app: "ventes_magasin", column: "valeur" },
+  });
+  await expect(page.getByRole("link", { name: "Voir les tâches" })).toBeVisible();
+  assert.deepEqual(check.diagnostics, []);
+  assert.equal(check.canPublish, true);
+  await expect(button("Configurer")).toHaveCount(2);
+  await shot("exchange-links-mobile");
+  await page.setViewportSize(desktop);
+  await shot("exchange-links");
+  const frame = page.frameLocator("iframe");
+  const total = frame.locator('milk-exchange[name="ventes_magasin"]');
+  const submit = frame.locator('milk-exchange[name="vente"]');
+  async function send() {
+    await submit.getByLabel("Libelle").fill("Vente exemple");
+    await submit.getByLabel("Jour").fill("2026-01-02");
+    await submit.getByLabel("Canal").fill("Boutique");
+    await submit.getByLabel("Centimes").fill("720");
+    await submit.getByRole("button", { name: "Envoyer" }).click();
+  }
+  await page.goto("/apps/equipe/preview/" + targetDraft);
+  await expect(total.locator("strong")).toHaveText(/0,85\s*€/);
+  await expect(total.getByRole("status")).toHaveText("Valeur d’exemple");
+  await send();
+  await expect(submit.getByRole("status")).toContainText("Envoi simulé");
+  assert.deepEqual((await catalog("caisse")).events, []);
+  await shot("exchange-draft");
+  await page.goto(draft("equipe", targetDraft) + "#echanges");
+  await publish(targetDraft);
+  await page.goto("/apps/equipe");
+  await expect(total.locator("strong")).toHaveText(/0,00\s*€/);
+  await send();
+  await expect(submit.getByRole("status")).toContainText("Envoi confirmé");
+  await total.getByRole("button", { name: "Actualiser" }).click();
+  await expect(total.locator("strong")).toHaveText(/7,20\s*€/);
+  await total.scrollIntoViewIfNeeded();
+  await shot("exchange-cards");
+  await page.setViewportSize(mobile);
+  await submit.scrollIntoViewIfNeeded();
+  await shot("exchange-cards-mobile");
+  await page.setViewportSize(desktop);
+  await page.goto("/studio/equipe#taches");
+  await expect(button("Activer")).toBeVisible();
+  await button("Exécuter maintenant").click();
+  await modal.getByRole("button", { name: "Exécuter maintenant" }).click();
+  await expect(page.getByText("releve_ventes_magasin · 1 ligne", { exact: true })).toBeVisible();
+  const snapshots = await (await page.request.get("/api/apps/equipe/data/historique_ventes")).json();
+  assert.equal(snapshots.rows.length, 1);
+  assert.equal(snapshots.rows[0].valeur, 720);
+  await button("Activer").click();
+  await expect(page.getByText(/Prochaine exécution/)).toBeVisible();
+  await shot("exchange-scheduled");
+  await page.goto("/studio/caisse#echanges");
+  await button("Activité").click();
+  await expect(page.getByText(/Appel reçu de \/equipe/)).toHaveCount(4);
+  await shot("exchange-events");
+  await button("Partager").click();
+  await item("total_ventes").getByRole("button", { name: "Révoquer" }).click();
+  await modal.getByRole("button", { name: "Révoquer" }).click();
+  await expect(button("Révoquer")).toHaveCount(1);
+  await page.goto("/studio/equipe#taches");
+  await expect(button("Activer")).toBeVisible();
+  await expect(page.getByText(/Prochaine exécution/)).toHaveCount(0);
+  await page.goto("/apps/equipe");
+  await expect(total.getByRole("status")).toContainText("Échange indisponible");
+  const entries = await catalog("equipe");
+  assert.deepEqual(entries.offers.map(o => o.definition.operation), ["vente"]);
+  const data = await (await page.request.get("/api/apps/caisse/data/ventes")).json();
+  assert.equal(data.rows.length, 1);
+  assert.equal(data.rows[0].centimes, 720);
+});

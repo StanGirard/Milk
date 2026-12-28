@@ -5,6 +5,8 @@ import {
   type PortRequest, type SecretRef, type ServiceOverview,
 } from "../../../../packages/core/src/index.js";
 import { body, param, requireBrowser } from "../auth/http.js";
+import { registerExchanges } from "../exchanges/routes.js";
+import { callApp } from "../exchanges/runtime.js";
 import { registerJobs } from "../jobs/index.js";
 import { registerGuests } from "../guests/index.js";
 import { expireGuests } from "../guests/session.js";
@@ -32,7 +34,7 @@ type Dependencies = {
   pool: Pool; publicOrigin: string; secret: string;
   requireActor(c: Context): Promise<Actor>;
 } & Partial<Pick<ServiceContext, "resend" | "objects" | "externalApi" | "mcp" | "simulation">>;
-export type ServiceRequest = Extract<PortRequest, { op: "services.status" | "env.get" | "api.call" | "email.send" | `storage.${string}` }>;
+export type ServiceRequest = Extract<PortRequest, { op: "services.status" | "env.get" | "api.call" | "apps.call" | "email.send" | `storage.${string}` }>;
 export type ServiceHandler = (scope: Scope, manifest: Manifest, request: ServiceRequest) => Promise<unknown>;
 
 export function serviceContext(deps: Omit<Dependencies, "publicOrigin" | "requireActor">): ServiceContext {
@@ -68,6 +70,7 @@ export async function overview(client: PoolClient, app: Access, privateSettings:
 export function registerServices(app: Hono, deps: Dependencies): ServiceHandler {
   const ctx = serviceContext(deps);
   registerIntegrations(app, ctx, deps);
+  registerExchanges(app, ctx, deps);
   registerJobs(app, deps, ctx);
   registerGuests(app, ctx, deps);
   registerSenders(app, ctx, deps);
@@ -233,6 +236,7 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
   return async (scope, manifest, request) => {
     if (request.op === "env.get") return readVariable(ctx, scope, request.args.name);
     if (request.op === "api.call") return apiCall(ctx, scope, manifest, request.args);
+    if (request.op === "apps.call") return callApp(ctx, scope, manifest, request.args);
     if (request.op === "services.status") {
       const environment = scope.environment;
       const files = manifest.services?.storage?.visibility ?? "off";

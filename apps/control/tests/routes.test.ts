@@ -1,6 +1,6 @@
 import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";
-import { appRoute } from "../src/routes.js";
+import { appRoute, demoQuery } from "../src/routes.js";
 
 test("Studio and live Player links resolve to distinct panels", () => {
   deepEqual(appRoute("/studio/point-du-matin"), { panel: "studio", slug: "point-du-matin" });
@@ -26,4 +26,11 @@ test("invalid previews and slugs never open the live app", () => {
     "/apps/" + "a".repeat(64),
   ])
     equal(appRoute(path), undefined);
+});
+
+test("public examples carry a known model, never a return URL or another query parameter", () => {
+  equal(demoQuery("?modele=stock&other=value"), "?modele=stock");
+  equal(demoQuery("?modele=//example.test"), "");
+  equal(demoQuery("?modele=unknown"), "");
+  equal(demoQuery(""), "");
 });

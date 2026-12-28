@@ -72,12 +72,20 @@ After `npm run build`, the following subset also runs inside the built suite.
 
 ```sh
 node --import tsx --test --test-concurrency=2 tests/e2e/loading.browser.mjs tests/e2e/comptoir.browser.mjs tests/e2e/services.browser.ts
+node --import tsx --test --test-concurrency=2 tests/e2e/editor.browser.ts tests/e2e/backend-editor.browser.ts tests/e2e/exchanges.browser.ts
 ```
 
 - The loading budget uses cold Chromium contexts for sign-in and the
   library, then reloads the populated library to verify immutable scripts.
 - Comptoir exercises two live sessions, aggregate totals, stale edits,
   filtering from the chart, version zero and the first publication.
+- The editor starts on a chosen draft, changes a title, palette and source,
+  checks undo, edits a chart, and verifies the isolated preview against real
+  rows in the draft. The static canvas never executes application scripts.
+- The backend editor adds tables and columns, simulates a filtered aggregate
+  and updates an existing task. Exchanges links two separate apps, tries
+  both operations on a draft, publishes, writes one sale, snapshots its
+  total, then revokes just the metric and verifies the task is paused.
 - Services uses local DNS and Resend substitutes, a real PostgreSQL server
   and the sandboxed SDK. It tests team senders, key selection, guest entry
   and revocation, provider receipts, file access, jobs and DNS forms.

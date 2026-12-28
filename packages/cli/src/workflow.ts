@@ -85,6 +85,13 @@ export async function actionTypes() {
   return actions.filter(action => names.includes(action.name));
 }
 
+export async function exchanges() {
+  const { slug, origin } = project(manifestFrom().app);
+  const { project: target, offers, exports } = await request(origin, "exchanges", {}, slug);
+  return { origin, project: target, offers, exports,
+    next: "Copy a definition under services.imports with a local alias. Use a $apps sample in milk/fixtures.json. Only owners can grant access in Studio → Échanges." };
+}
+
 export async function integrations() {
   const origin = currentOrigin();
   const { actions, providers } = await request(origin, "integrations", {});
@@ -241,6 +248,10 @@ export function unlink(origin: string, slug: string) {
   return true;
 }
 
+function needsAccess(manifest: ReturnType<typeof manifestFrom>) {
+  return !!manifest.services?.api?.length || Object.keys(manifest.services?.imports ?? {}).length > 0;
+}
+
 // CI and agents can evaluate an entire build locally without linking an app,
 // writing an artifact, opening a browser, or sending credentials.
 export function check(options: { strict?: boolean; source?: string[] }) {
@@ -249,8 +260,8 @@ export function check(options: { strict?: boolean; source?: string[] }) {
   const strict = !!options.strict;
   const assets = Object.values(payload.assets);
   const report = {
-    slug: payload.manifest.app, codeValid: !errors, canPublish: !errors && !payload.manifest.services?.api?.length,
-    access: payload.manifest.services?.api?.length ? "unknown" : "not_required", preview: "not_run", strict,
+    slug: payload.manifest.app, codeValid: !errors, canPublish: !errors && !needsAccess(payload.manifest),
+    access: needsAccess(payload.manifest) ? "unknown" : "not_required", preview: "not_run", strict,
     assetCount: assets.length, assetBytes: assets.reduce((n, file) => n + Buffer.byteLength(file, "base64"), 0),
     diagnostics, warnings, ...(skippedBinaryAssets.length && { skippedBinaryAssets }),
   };
@@ -279,8 +290,8 @@ export async function deploy(options: DeployOptions) {
     const artifact = options.artifact ? ".milk/artifact.json" : undefined;
     if (artifact) save(artifact, JSON.stringify(payload));
     const codeValid = !blockers(diagnostics);
-    return { dryRun: true, slug, codeValid, canPublish: codeValid && !payload.manifest.services?.api?.length,
-      access: payload.manifest.services?.api?.length ? "unknown" : "not_required", preview: "not_run", artifact, ...notice, notIncluded, source: Object.keys(payload.source), assets: Object.keys(payload.assets) };
+    return { dryRun: true, slug, codeValid, canPublish: codeValid && !needsAccess(payload.manifest),
+      access: needsAccess(payload.manifest) ? "unknown" : "not_required", preview: "not_run", artifact, ...notice, notIncluded, source: Object.keys(payload.source), assets: Object.keys(payload.assets) };
   }
   const link = project(slug);
   const preview = !!(options.draft || options.preview);

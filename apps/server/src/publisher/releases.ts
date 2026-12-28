@@ -1,6 +1,7 @@
 import { cover } from "./cover.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { activateExchanges, jobContract, recipe } from "../exchanges/contracts.js";
 import { contracts, recorded, remember, type Contracts } from "../integrations/contracts.js";
 import type { ServiceContext } from "../services/common.js";
 import type { PoolClient } from "pg";
@@ -38,6 +39,13 @@ function permissions(manifest: Manifest, db?: DatabaseSchema) {
   for (const [name, job] of Object.entries(manifest.services?.jobs ?? {})) {
     items.add("job " + name + " " + job.cron + " " + (job.timezone ?? "UTC") + " " + job.action.type + " " + job.action.table);
   }
+  for (const [name, operation] of Object.entries(manifest.services?.exports ?? {})) {
+    items.add("export " + name + " " + operation.type + " " + operation.table);
+  }
+  for (const [name, operation] of Object.entries(manifest.services?.imports ?? {})) {
+    items.add("import " + name + " " + operation.type + " " + operation.operation +
+      (operation.interactive ? " interactive" : "") + (operation.scheduled ? " scheduled" : ""));
+  }
   for (const name of manifest.services?.api ?? []) items.add("api " + name);
   if (manifest.services?.email) items.add("email send");
   if (manifest.services?.storage) items.add("storage " + manifest.services.storage.visibility);
@@ -65,8 +73,18 @@ export function changes(previous: Project | undefined, manifest: Manifest, db?: 
   }
   const modified = Object.entries(manifest.services?.jobs ?? {}).flatMap(([name, job]) => {
     const old = previous?.manifest.services?.jobs?.[name];
-    return old && !isDeepStrictEqual(old, job) ? ["~ job " + name + " reactivation required"] : [];
+    const binding = jobContract(job, manifest.services?.imports);
+    return old && (!isDeepStrictEqual(old, job) || jobContract(old, previous?.manifest.services?.imports) !== binding)
+      ? ["~ job " + name + " reactivation required"] : [];
   });
+  for (const [name, operation] of Object.entries(manifest.services?.exports ?? {})) {
+    const old = previous?.manifest.services?.exports?.[name];
+    if (old && !isDeepStrictEqual(recipe(old), recipe(operation))) modified.push("~ export " + name + " grants revoked");
+  }
+  for (const [name, operation] of Object.entries(manifest.services?.imports ?? {})) {
+    const old = previous?.manifest.services?.imports?.[name];
+    if (old && old.contract !== operation.contract) modified.push("~ import " + name + " contract changed");
+  }
   return [
     ...modified.sort(),
     ...removed.sort().map(item => "- " + item),
@@ -98,7 +116,8 @@ async function checkContracts(ctx: Context, appId: string, project: Project & { 
 }
 
 async function publish(ctx: Context, action: Action, appId: string, release: DeployResult,
-                       db: ReturnType<typeof database>, digest: string, manifest: Manifest, known: Contracts) {
+                       db: ReturnType<typeof database>, digest: string, manifest: Manifest, known: Contracts,
+                       shares: boolean) {
   const { client, actor } = ctx;
   const { revisionId, version, preview } = release;
   // A declaration is a request. Only an explicit grant on this app ID
@@ -112,6 +131,9 @@ async function publish(ctx: Context, action: Action, appId: string, release: Dep
     const missing = required.filter(name => !known.get(name)?.enabled || !rows.some(row => row.name === name));
     if (missing.length) fail(409, "API_NOT_CONNECTED", "Missing API access for " + missing.join(", ") +
       ". Save a draft, then authorize the actions in " + ctx.publicOrigin + "/studio/" + manifest.app + "#variables");
+  }
+  if (!preview && !ctx.simulatedApis && (manifest.services?.imports || shares)) {
+    await activateExchanges(client, appId, manifest, db?.schema);
   }
   await remember(client, appId, revisionId, known);
   if (db) {
@@ -129,7 +151,7 @@ async function publish(ctx: Context, action: Action, appId: string, release: Dep
     }
   }
   if (!preview) {
-    await install(client, appId, manifest.services?.jobs);
+    await install(client, appId, manifest.services?.jobs, manifest.services?.imports);
     // Every open draft becomes stale on activation. Its simulated files have
     // no production counterpart, including on the very first promotion.
     await client.query(`update milk.environments e set retired_at=now() from milk.revisions r
@@ -198,7 +220,8 @@ export async function deploy(ctx: Context, archive: ReturnType<typeof validateAr
   [revisionId, appId, actor, base, manifest, source, assets, JSON.stringify(diff), JSON.stringify(diagnostics), hasCover, db?.schema ?? null]);
   const release = result(ctx.publicOrigin, slug, revisionId, preview ? base : base + 1, preview, diff);
   if (input.mode) release.diagnostics = diagnostics;
-  await publish(ctx, preview ? "preview" : "deploy", appId, release, db, digest, manifest, checked.known);
+  await publish(ctx, preview ? "preview" : "deploy", appId, release, db, digest, manifest, checked.known,
+    !!previous?.manifest.services?.exports);
   if (input.version !== undefined && (!preview || !base)) await point(client, appId, revisionId, manifest, preview);
   return release;
 }
@@ -212,11 +235,14 @@ async function revisionForOwner({ client, actor, organizationId }: Context, revi
   return app;
 }
 
-type Candidate = Project & Pick<StoredRevision, "assets" | "changes" | "baseVersion"> & { activated: boolean; diagnostics: Diagnostic[] | null };
+type Candidate = Project & Pick<StoredRevision, "assets" | "changes" | "baseVersion"> & {
+  activated: boolean; shares: boolean; diagnostics: Diagnostic[] | null;
+};
 
 async function candidate(client: PoolClient, app: Access, id: string) {
   const { rows: [revision] } = await client.query<Candidate>(`select manifest,source,assets,changes,diagnostics,
-    base_version as "baseVersion", exists(select from milk.activations where app_id=$1 and revision_id=$2)
+    base_version as "baseVersion", exists(select from milk.app_exchanges where source_id=$1) as shares,
+    exists(select from milk.activations where app_id=$1 and revision_id=$2)
     as activated from milk.revisions where app_id=$1 and id=$2 and not exists(select from milk.dismissals where revision_id=$2)`, [app.id, id]);
   if (!revision) hidden();
   return revision;
@@ -239,12 +265,14 @@ export async function activate(ctx: Context, action: "promote" | "rollback", id:
   const { manifest, source } = revision;
   const db = database(manifest, source);
   const checked = await checkContracts(ctx, app.id, revision, revision.diagnostics ?? analyze(revision, db?.schema), id);
-  if (action === "promote" || manifest.services?.api?.length) requireWorkingBuild(checked.diagnostics);
+  if (action === "promote" || manifest.services?.api?.length || manifest.services?.imports || manifest.services?.exports) {
+    requireWorkingBuild(checked.diagnostics);
+  }
   const diff = action === "rollback"
     ? changes(await live(client, app), manifest, db?.schema)
     : revision.changes;
   const release = result(publicOrigin, app.slug, id, version + 1, false, diff);
-  const published = await publish(ctx, action, app.id, release, db, archiveHash(revision), manifest, checked.known);
+  const published = await publish(ctx, action, app.id, release, db, archiveHash(revision), manifest, checked.known, revision.shares);
   await point(client, app.id, id, manifest, false);
   return published;
 }

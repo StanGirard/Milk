@@ -351,3 +351,28 @@ test("public environment and API calls validate arguments and convey only names 
   await assert.rejects(milk.api.call("bad", { n: Number.NaN }), { code: "INVALID_VALUE" });
   assert.equal(responses.length, 0);
 });
+
+test("inter-app reads and submissions preserve a sanitized receipt, never arbitrary responses", async t => {
+  const { client, parent } = setup(t);
+  const calls: unknown[] = [];
+  const replies: unknown[] = [
+    { value: 0, simulated: true }, { id: "ticket-2", simulated: false },
+    { value: Infinity, simulated: false }, { id: "row", name: "extra", simulated: true }, { value: 9 },
+  ];
+  parent.onmessage = ({ data: { id, op, args } }) => {
+    calls.push({ op, args });
+    parent.postMessage({ id, ok: true, data: replies.shift() });
+  };
+  await assert.rejects(client.apps.call("not-an-alias"), { code: "APP_INPUT" });
+  await assert.rejects(client.apps.call("submit", {}, { idempotencyKey: "" }), { code: "APP_INPUT" });
+  await assert.rejects(client.apps.call("submit", { amount: NaN }), { code: "INVALID_VALUE" });
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await client.apps.call("total"), { value: 0, simulated: true });
+  assert.deepEqual(await client.apps.call("submit", { amount: 5 }, { idempotencyKey: "cart/2" }),
+    { id: "ticket-2", simulated: false });
+  assert.deepEqual(calls, [
+    { op: "apps.call", args: { name: "total", input: {} } },
+    { op: "apps.call", args: { name: "submit", input: { amount: 5 }, idempotencyKey: "cart/2" } },
+  ]);
+  for (let i = 0; i < 3; i++) await assert.rejects(client.apps.call("total"), { code: "INVALID_RESPONSE" });
+});

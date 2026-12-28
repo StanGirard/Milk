@@ -1,0 +1,79 @@
+.exchanges { container: exchanges / inline-size; overflow-wrap: anywhere; }
+.exchange-head, .exchange-row, .exchange-help, .exchange-next, .exchanges .exchange-notice {
+  display:flex;
+  align-items:center;
+  gap:14px;
+}
+.exchange-head, .exchange-row, .exchange-next { justify-content:space-between; flex-wrap:wrap; }
+.exchanges .exchange-head h2, .exchanges .sheet h3 { margin:0; }
+.exchanges .exchange-head + p { max-width:68ch; margin-top:5px; }
+.exchanges .sheet .exchange-head { gap:12px; }
+.exchanges .sheet > h3 { margin-bottom:8px; }
+.exchanges .switcher { margin-bottom:22px; max-width:100%; }
+.exchanges .switcher button { min-height:38px; }
+.exchange-stack { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; }
+.exchange-row { padding-block:15px; }
+.exchange-row > div:first-of-type, .exchange-help > div { flex:1 1 190px; min-width:0; }
+.exchange-row > svg, .exchange-help > svg, .exchange-empty > svg {
+  background:var(--accent-soft); color:var(--accent); height:42px; width:42px; border-radius:14px; padding:10px; flex:none;
+}
+.exchange-row.access > svg { color:var(--success); background:var(--success-soft); }
+.exchange-row .actions { margin:0; }
+.exchange-item, .exchange-row + .exchange-row { border-top:1px solid var(--line); }
+.exchange-item { margin-top:18px; }
+.exchange-item .access { border-top:1px dashed var(--line); margin-top:14px; }
+.exchange-item .access:last-child, .sheet > .exchange-row:last-child { padding-bottom:0; }
+.exchanges .sheet .exchange-row small, .exchange-summary span { display:block; line-height:1.55; margin:4px 0 0; color:var(--muted); font-size:14px; }
+.exchanges .exchange-item > small { display:block; margin-top:12px; }
+.exchanges .exchange-item > p { margin:12px 0 0; font-size:14px; }
+.exchanges .exchange-item .actions { gap:8px; flex-wrap:wrap; }
+.exchanges .exchange-item details { margin-top:12px; }
+.exchanges .exchange-item summary { display:inline-flex; min-height:42px; align-items:center; gap:7px; color:var(--accent); cursor:pointer; font-weight:600; font-size:14px; }
+.exchanges .exchange-item summary svg { width:17px; }
+.exchanges .exchange-item summary:hover { text-decoration:underline; }
+.exchange-empty {
+  display:grid; justify-items:center; gap:9px; text-align:center;
+  padding:34px clamp(4px,4vw,36px) 25px; margin-top:20px; border-top:1px solid var(--line);
+}
+.exchange-empty > svg { width:58px; height:58px; padding:15px; border-radius:21px; margin-bottom:8px; }
+.exchange-empty strong { font-size:19px; letter-spacing:-.03em; }
+.exchange-empty span { font-size:15px; color:var(--muted); max-width:48ch; }
+.exchange-empty a { margin-top:12px; }
+.exchange-help { padding:18px; align-items:flex-start; font-size:15px; }
+.exchanges .exchange-help p { margin:4px 0 0; max-width:70ch; font-size:14px; }
+.exchanges .exchange-help .copy { max-width:470px; }
+.exchange-next, .exchanges .exchange-notice, .exchange-source, .exchange-warning, .exchange-summary {
+  border-radius:12px; font-size:14px; padding:13px 15px; background:var(--soft); margin:0 0 18px;
+}
+.exchanges .exchange-notice { color:var(--success); background:var(--success-soft); font-weight:600; }
+.exchange-next { background:var(--accent-soft); color:var(--accent-deep); font-weight:600; gap:6px; }
+.exchange-next a { min-height:32px; display:inline-flex; align-items:center; gap:4px; }
+.exchange-next svg { width:16px; }
+.exchanges .exchange-warning { color:var(--warning); background:var(--warning-soft); }
+.exchange-summary { margin:0; }
+.exchange-form input, .exchange-form select { min-width:0; max-width:100%; }
+.exchange-form .exchange-options { padding:0; display:grid; min-width:0; margin:0; gap:9px; border:none; }
+.exchange-options legend { margin-bottom:9px; font-weight:650; font-size:15px; }
+.exchange-options label:has(select) { display:grid; }
+.exchange-options label:not(.exchange-input):not(:has(select)), .exchange-filter label { display:flex; gap:10px; align-items:center; padding:10px 12px; min-height:44px; background:var(--soft); border-radius:10px; cursor:pointer; }
+.exchange-options input[type=checkbox], .exchange-filter input[type=checkbox] { flex:none; margin:0; }
+.exchange-form small { color:var(--muted); font-weight:450; line-height:1.5; font-size:13px; }
+.exchange-form p.exchange-source { font-size:14px; }
+.exchange-filter { display:grid; gap:8px; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; align-items:center; }
+.exchange-filter label { grid-column:1/-1; background:transparent; min-height:30px; padding:0; }
+@container exchanges (max-width: 550px) {
+  .exchange-head { gap:6px; }
+  .exchange-head > h2 { flex:1; }
+  .exchange-head > .button, .exchange-row > button { width:100%; }
+  .exchange-help { padding:10px 0; }
+  .exchange-empty { padding-block:22px 10px; }
+  .exchange-row { gap:10px; }
+  .exchange-row > div:first-of-type { flex-basis:60%; }
+  .exchange-row > svg, .exchange-help > svg { height:35px; width:35px; padding:8px; border-radius:11px; }
+  .exchanges .switcher { display:flex; margin-bottom:16px; }
+  .exchanges .switcher button { padding:8px 3px; flex:1; min-height:44px; font-size:14px; }
+  .exchange-item .actions > .button { flex:1 1 115px; }
+  .exchange-item .actions > .button.schedule, .exchange-item > .actions > .button.primary { flex-basis:100%; order:-1; }
+  .exchange-item .access .actions { flex:1 1 100%; }
+  .exchange-next { flex-direction:column; align-items:flex-start; }
+}

@@ -409,6 +409,9 @@ test("Control Center browser contract", async (t) => {
   await expect(page.frameLocator("iframe").locator("body")).toHaveText("Aperçu Signal");
   await expect(page.getByText("Données fictives")).toBeVisible();
   await expect(page.getByText("Connexions de test uniquement")).toBeVisible();
+  await expect(link("Modifier l’application")).toHaveAttribute("href", "/studio/signal?revision=r-1#editeur");
+  await expect(link("Studio de Signal")).toHaveAttribute("href", "/studio/signal?revision=r-1");
+  await screenshot("player-preview-mobile");
 
   await page.goto(invite);
   await expect(button("Se déconnecter")).toBeVisible();

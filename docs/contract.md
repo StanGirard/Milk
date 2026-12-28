@@ -98,7 +98,12 @@ Never return stored token hashes or encrypted credentials.
 |deploy|POST /deploy|DeployInput|DeployResult|
 |starter|POST /starters|{template,slug,mode?,balanceAction?,slackAction?}|DeployResult|
 |schema|GET /apps/:slug/schema|{}|{revisionId,version,schema:DatabaseSchema or null}|
-|createDraft|POST /apps/:slug/drafts|{revisionId,version,email?,storage?,api?,job?}|DeployResult|
+|editor|GET /apps/:slug/editor/:revisionId|{}|Checkout plus {direct,editable}|
+|editDraft|POST /apps/:slug/edits|{revisionId,version,files}|DeployResult|
+|exchanges|GET /apps/:slug/exchanges|{}|AppExchangeCatalog|
+|grantExchange|PUT /apps/:slug/exchanges|{revisionId,version,operation,target,interactive,scheduled,revision?}|Ok|
+|exchangeLayout|GET /apps/:slug/exchange-layout/:revisionId|{}|{direct,cards:[{name,label,format?}]}|
+|createDraft|POST /apps/:slug/drafts|{revisionId,version,email?,storage?,api?,job?,schemaChange?,exportAction?,importAction?}|DeployResult|
 |guests|GET /apps/:slug/guests|{}|{ready,guests:Guest[]}|
 |addGuest|POST /apps/:slug/guests|{name,email}|Ok|
 |revokeGuest|DELETE /apps/:slug/guests/:guest|{}|Ok|
@@ -278,7 +283,8 @@ the default if necessary. Published revisions cannot be discarded.
 
 Manifest mirrors milk.yaml with app (lowercase hyphenated slug), frontend,
 optional name, description, design, services.database {schema,seed?},
-services.email (true), services.storage {visibility}, services.api (distinct action names), services.jobs and
+services.email (true), services.storage {visibility}, services.api (distinct action names), services.imports and services.exports,
+services.jobs and
 connections record of alias to {connector:'name@1',identity:'viewer',allow:string[]}.
 DatabaseSchema {tables:{[name]:{visibility:'personal'|'team'|'report',columns:
 {[name]:'text'|'number'|'boolean'|'json'}}}}. Generated id, user_id,
@@ -300,6 +306,67 @@ createDraft copies the current release or a current-base preview into an
 isolated draft. Optional email (true), storage ({visibility}), api (action name) and job
 ({name,definition}, null definition removes a task) update milk.yaml in
 the copied sources. The same analysis and promotion rules apply.
+
+## Manual editing in Studio
+
+The editor, editDraft and exchangeLayout operations require a same-origin
+browser session and at least editor access. The revision is the active version
+or an open draft based on it. Version zero supports its own draft history.
+Editor returns the checkout plus a list of editable paths and a direct flag.
+Direct means the editable frontend index and served index are identical.
+Only matching text files in this frontend can be changed alongside their
+served copies. Configuration files include milk.yaml, the declared schema,
+seed, design and milk/fixtures.json. Compiled apps retain their built assets.
+The patch is a nonempty source map of base64 replacement files. The archive
+bounds and credential checks still apply. The server verifies the immutable
+base and the version when committing. The slug and frontend stay fixed.
+A save with invalid JS creates a draft with diagnostics. Publishing it fails.
+
+A directly served page can use the SDK's milk-trend element to read a numeric
+column (table, column) in descending creation order. It reads a server page
+of 2 to 90 rows, respecting the current viewer's scope. Optional attributes
+are label, points, tone and format. The analyzer checks static declarations
+and returns INVALID_TREND for invalid settings or a missing numeric column.
+
+In createDraft, schemaChange accepts {type:"createTable",table,visibility,
+columns,examples?} or {type:"addColumns",table,columns}. Added columns are
+nullable. Examples are synthetic. New draft data comes from the declared
+seed. No edits to preview rows are copied into another draft or production.
+
+## Shared operations between applications
+
+See the [Studio and SDK walkthrough](echanges.md). Keys below use local
+lowercase identifiers. Each side declares at most 32 operations.
+
+- An export defines a fixed {type:"metric",table,aggregate,column?,where?}
+  for a team or report table, or {type:"insert",table,fields} for a team
+  table. Count takes no column. Sum, avg, min and max need a numeric column.
+  Optional equality filters use at most 16 scalar columns. Inserts require
+  1–24 distinct text, number or boolean fields. Personal rows are excluded.
+- GET exchanges returns {project,revisionId,version,projects,exports,grants,
+  offers,events}. Exports reflect the live revision. Each offer includes a
+  project {id,ownerId,slug,name,ownerName} and an import definition. Only an
+  owner in the browser sees target choices, grants and recent activity.
+  The source owner uses PUT with the published revision and version, operation
+  and target {id,ownerId} in the same organization. Each grant returns its own
+  revision, required to edit it. Both modes false revokes it. A transfer,
+  deletion, changed recipe or full revocation invalidates the old contract.
+- In the consuming project, services.imports maps each local alias to
+  {source,operation,contract,interactive,scheduled,type,fields?}. Source is
+  an immutable project ID. The contract binds one grant. Commands include
+  field types and must be interactive only. Imports may request fewer modes.
+  Activation, including rollback, revalidates every import. No implicit grant
+  follows from publishing either side. Each call checks its own mode again.
+- createDraft accepts exportAction or importAction {name,definition}, with
+  null for removal. A consumer may supply sample {value:number} or {id:string}
+  for its $apps fixtures. For direct HTML with the SDK, a card title adds a
+  generated module at the end of main or body. For a metric, optional format
+  accepts number, eur, cents or percent. It changes only the display. Set
+  card to null to remove the block. exchangeLayout lists cards without returning
+  source. Personalized card code is never overwritten automatically.
+- RevisionReview includes optional exports and exchanges. Each import has
+  name, definition, status (ready, missing, changed or simulated) and fixture
+  (ready, missing or invalid). An example alone confers no live access.
 
 ## Sharing a sender or a bucket
 
@@ -423,7 +490,13 @@ JobRun records the version, name, trigger, timestamps, duration, affected row
 count and public error code. The owner activates jobs on the current live
 version. Changed definitions and transfers pause them.
 
-The only external job action is {type:"stripe_balance",api,currency,table,
+A shared metric may be sampled with {type:"app_snapshot",app,table,column}.
+Use a services.imports alias with scheduled access. Each success appends one
+value in a numeric report column. It never uses the browser or a generic
+provider. The schedule is tied to the grant and pauses on loss or replacement
+of that grant. A failed call does not insert a value.
+
+The only external provider job action is {type:"stripe_balance",api,currency,table,
 amountColumn,currencyColumn}. The API must be a declared and approved
 Stripe balance GET. The table must be a report. A successful response must
 contain exactly one available amount for the requested three-letter lowercase
@@ -558,6 +631,13 @@ PortRequest {id:string,op,args} is discriminated by op.
   caller reads through the normal scoped SDK. Personal cursors are per actor.
 - env.get takes {name} and returns a public string or null. Development and
   previews use the separate preview value or the $env fixture.
+- apps.call takes {name,input,idempotencyKey?}. A metric takes {} and returns
+  {value,simulated}. An insert takes the exact declared fields and a stable
+  idempotency key (1–128 ASCII letters, digits or underscore, dot, slash,
+  colon or hyphen) and returns {id,simulated}. Repeating the same command and
+  key on the same contract returns the prior receipt. Changed input conflicts.
+  Only internal app members can call it in production. Preview and development
+  consult $apps in milk/fixtures.json. No outgoing request is made there.
 - api.call takes {name,input,method?} and returns JSON. With an optional
   third argument to the SDK such as `{ method: "SLACK" }`, Milk requires that
   method on the configured action (GET, POST, MCP or SLACK) before dispatch.

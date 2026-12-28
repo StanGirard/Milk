@@ -144,7 +144,7 @@ export function compose(config: Config, pool: Pool, data: PortalData, resolver?:
     }
     // Publisher counts actual bytes while decoding the stream. Do not buffer
     // an unauthenticated chunked upload before its actor check.
-    if (c.req.path === routes.deploy.path) {
+    if (c.req.path === routes.deploy.path || /^\/api\/apps\/[^/]+\/edits$/.test(c.req.path)) {
       if (Number(c.req.header("Content-Length")) > MAX_DEPLOY_BYTES) return tooLarge();
       return next();
     }

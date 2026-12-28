@@ -65,6 +65,9 @@ async function run(client: PoolClient, task: Task, trigger: JobRun["trigger"], n
       : reason instanceof RangeError && reason.message === "TOO_MANY_ROWS" ? "TOO_MANY_ROWS"
       : code === "57014" || code === "55P03" ? "JOB_TIMEOUT" : "JOB_FAILED";
   }
+  if (error === "JOB_ACCESS" && job.action.type === "app_snapshot") {
+    await client.query("update milk.jobs set enabled=false,next_run=null where app_id=$1 and name=$2", [appId, name]);
+  }
   const { rows } = await client.query<Row>(`insert into milk.job_runs
       (app_id,name,version,trigger,scheduled_at,started_at,duration_ms,affected,error)
       values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning ${fields}`,
@@ -78,7 +81,7 @@ async function run(client: PoolClient, task: Task, trigger: JobRun["trigger"], n
 // occurrence, release all database locks for the GET, then recheck and commit.
 // A provider context selects the independent external queue. A slow provider
 // must never delay local updates or the preview reaper.
-export async function runDue(pool: Pool, ctx?: ServiceContext): Promise<JobRun | undefined> {
+export async function runDue(pool: Pool, ctx?: ServiceContext, simulation = false): Promise<JobRun | undefined> {
   if (ctx?.simulation) return;
   const pending = await new MetadataStore(pool).transaction<JobRun | Claim | undefined>(async client => {
     const { rows: [task] } = await client.query<Task & { now: Date }>(`
@@ -88,20 +91,21 @@ export async function runDue(pool: Pool, ctx?: ServiceContext): Promise<JobRun |
       where j.enabled and j.next_run<=now() and not w.disabled and a.version>0
         and (j.claim_until is null or j.claim_until<=now())
         and (j.definition#>>'{action,type}'='stripe_balance')=$1::boolean
+        and (not $2::boolean or j.definition#>>'{action,type}'<>'app_snapshot')
       order by j.next_run,j.app_id,j.name limit 1
-      for update of a,j skip locked for share of w skip locked`, [!!ctx]);
+      for no key update of a skip locked for update of j skip locked for share of w skip locked`, [!!ctx, simulation]);
     if (task) return await begin(client, task, "schedule", task.now);
   });
   return pending && "token" in pending ? finish(ctx!, pending) : pending;
 }
 
 export function startJobs(ctx: ServiceContext) {
-  const local = startWorker(ctx.pool);
+  const local = startWorker(ctx.pool, undefined, ctx.simulation);
   const external = ctx.simulation ? null : startWorker(ctx.pool, ctx);
   return async () => { await Promise.all([local(), external?.()]); };
 }
 
-function startWorker(pool: Pool, ctx?: ServiceContext) {
+function startWorker(pool: Pool, ctx?: ServiceContext, simulation = false) {
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   let active: Promise<void>;
@@ -109,7 +113,7 @@ function startWorker(pool: Pool, ctx?: ServiceContext) {
     let delay = 10000;
     try {
       for (let i = 0; i < 12 && !stopped; i++) {
-        if (!await runDue(pool, ctx)) break;
+        if (!await runDue(pool, ctx, simulation)) break;
         if (i === 11) delay = 100;
       }
     } catch {

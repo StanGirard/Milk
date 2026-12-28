@@ -4,7 +4,9 @@ Pour créer ou modifier une application sans dossier local, [connectez votre age
 
 Ouvrez le dossier contenant `milk.yaml` avec votre outil habituel. Pour reprendre une application publiée, utilisez les commandes de **Studio → Code** dans un dossier neuf. Inspectez les sources avant de les exécuter. La [connexion CLI](quickstart.md#publier-et-partager) se fait dans votre terminal. Gardez jetons et données privées hors de la conversation.
 
-Avec la CLI 1.3, vérifiez l’organisation cible avec `milk whoami --json` et retrouvez ses applications accessibles avec `milk apps --json`. Le jeton garde la même organisation quand vous changez d’équipe dans le navigateur. Pour partir d’un exemple, `milk create signal mon-journal --json` publie immédiatement une copie privée et renvoie la commande de récupération des sources. Pour travailler uniquement en local, utilisez `milk init`.
+Avec la CLI 1.5, vérifiez l’organisation cible avec `milk whoami --json` et retrouvez ses applications accessibles avec `milk apps --json`. Le jeton garde la même organisation quand vous changez d’équipe dans le navigateur. Pour partir d’un exemple, `milk create signal mon-journal --json` publie immédiatement une copie privée et renvoie la commande de récupération des sources. Pour travailler uniquement en local, utilisez `milk init`.
+
+Pour exploiter un chiffre publié par une autre application, ouvrez le dossier du projet destinataire. `milk exchanges --json` liste les opérations proposées à ce projet. Les propriétaires peuvent autoriser les usages dans **Studio → Échanges**. Retrouvez [le parcours complet](echanges.md) et les exemples isolés pour les brouillons.
 
 ## Préparer un tableau de bord à valider
 

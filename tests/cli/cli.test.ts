@@ -90,6 +90,15 @@ test("installed milk CLI against the HTTP contract", async t => {
         })),
       });
     }
+    if (req.url === "/api/apps/shared-metrics/exchanges") {
+      return send({ version: 1, revisionId: "sample", project: {
+        id: "target", slug: "shared-metrics", name: "Metrics", ownerId: "a1", ownerName: "Author",
+      }, exports: {}, grants: [], projects: [], events: [], offers: [{
+        project: { id: "source", slug: "source", name: "Sales", ownerId: "a2", ownerName: "Manager" },
+        definition: { source: "source", operation: "revenue", contract: "a359838f-96d1-4273-8816-6bffb16e5935",
+          type: "metric", interactive: true, scheduled: true },
+      }] });
+    }
     if (req.url === "/api/apps/custom-types/config") {
       return send({ variables: [], actions: [{
         name: "alerter", method: "SLACK", fields: ["text"], required: ["text"], types: { text: "string" },
@@ -216,7 +225,7 @@ test("installed milk CLI against the HTTP contract", async t => {
   });
 
   await t.test("named init isolates a new app and configures a public shadcn consumer", async () => {
-    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.4.0");
+    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.5.0");
     const parent = join(root, "parent");
     mkdirSync(parent);
     writeFileSync(join(parent, "milk.yaml"), "unrelated");
@@ -315,6 +324,32 @@ test("installed milk CLI against the HTTP contract", async t => {
     assert.ok(clean.assetBytes > 0);
     assert.deepEqual(clean.diagnostics, []);
     assert.deepEqual(readdirSync(folder).sort(), ["milk.yaml", "web"]);
+  });
+
+  await t.test("discover a shared operation and generate typed calls, keeping offline access unknown", async () => {
+    const dir = join(root, "shared-metrics");
+    const manifest = { app: "shared-metrics", frontend: "web" };
+    const vars = { MILK_ORIGIN: origin };
+    mkdirSync(join(dir, "web"), { recursive: true });
+    writeFileSync(join(dir, "milk.yaml"), JSON.stringify(manifest));
+    const { offers } = await run(dir, ["exchanges"], { vars });
+    assert.equal(offers[0].definition.operation, "revenue");
+    writeFileSync(join(dir, "milk.yaml"), JSON.stringify({ ...manifest, services: { imports: { sales: offers[0].definition } } }));
+    const html = '<script src="/sdk.js"></script><script type=module>await milk.apps.call("sales")</script>';
+    writeFileSync(join(dir, "web/index.html"), html);
+    await run(dir, ["types"]);
+    const code = read(join(dir, "milk/client.ts"));
+    assert.match(code, /call\(name: "sales"/);
+    assert.ok(!code.includes(offers[0].definition.contract));
+    for (const command of [["check", "--strict"], ["deploy", "--dry-run"]]) {
+      const result = await run(dir, command, { vars });
+      assert.equal(result.codeValid, true);
+      assert.equal(result.canPublish, false);
+      assert.equal(result.access, "unknown");
+    }
+    writeFileSync(join(dir, "web/index.html"), html.replace("sales", "unshared"));
+    const invalid = await run(dir, ["check"], { vars, error: "CHECKS_FAILED" });
+    assert.equal(invalid.diagnostics[0].code, "UNDECLARED_APP");
   });
 
   await t.test("connected types use the declared action inputs without connection settings", async () => {

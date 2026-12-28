@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 import { dropDatabase, dropStalePreviews } from "../data/drop.js";
+import { withdraw } from "../exchanges/contracts.js";
 import { access, activeMembers, authorize, hidden, locate, standsIn, type App } from "./catalog.js";
 import { fail } from "./errors.js";
 
@@ -29,6 +30,7 @@ export async function transfer(client: PoolClient, app: App, actor: string, targ
     where app_id=$1 and ciphertext is not null`, [app.id]);
   await client.query("delete from milk.app_guests where app_id=$1", [app.id]);
   await client.query("delete from milk.api_grants where app_id=$1", [app.id]);
+  await withdraw(client, app.id, "all");
   await client.query("delete from milk.service_grants where app_id=$1", [app.id]);
   await client.query("delete from milk.integrations where app_id=$1", [app.id]);
   await client.query("delete from milk.secrets where app_id=$1", [app.id]);
@@ -56,6 +58,7 @@ export async function remove(client: PoolClient, app: App, actor: string) {
   for (const table of ["app_domains", "favorites", "app_members", "activations", "revisions"]) {
     await client.query(`delete from milk.${table} where app_id=$1`, [app.id]);
   }
+  await withdraw(client, app.id, "all");
   await client.query("delete from milk.apps where id=$1", [app.id]);
   await record(client, app, actor, "app.delete", { slug: app.slug, version: app.version, ownerId: app.owner_id });
 }

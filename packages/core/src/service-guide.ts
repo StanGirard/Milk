@@ -2,6 +2,9 @@
 export const serviceGuide = `## Large tables and live dashboards
 
 - Page on the server with \`await milk.from("orders").select().order("day").range(0, 49)\` (inclusive).
+- To display a recent numeric series, use
+  \`<milk-trend table="reports" column="amount" label="Sales" format="cents" points="30"></milk-trend>\`.
+  This reads the latest 2–90 visible rows by creation time. Use format number, eur, cents or percent.
 - Ask the database for totals and grouped trends, without loading every row. For example
   \`await milk.from("orders").aggregate({ n: "count", total: { op: "sum", column: "amount" } }, { groupBy: "day" })\`
   returns rows with group, n and total. Optional window is {column, from, to} with an exclusive upper bound.
@@ -30,6 +33,34 @@ export const serviceGuide = `## Large tables and live dashboards
   \`{"$env":{"SITE_TITLE":"Example"},"$api":{"stripe_solde":{"available":[]}}}\`.
   Calls never contact providers there. A missing simulated response raises PREVIEW_DENIED.
   Production requires app-specific approval before release. Guest links cannot call APIs.
+
+## Exchanges between Milk apps
+
+In the source, publish only the needed operations in milk.yaml.
+
+\`\`\`yaml
+services:
+  exports:
+    sales: {type: metric, aggregate: sum, table: sales, column: amount}
+    submit: {type: insert, table: requests, fields: [label, units]}
+\`\`\`
+
+Use a team table, or a report for metrics only. A published definition grants no access.
+In Studio → Échanges the source owner authorizes a target project in the same organization.
+Run \`milk exchanges --json\` in the target checkout or list_exchanges via MCP. Copy an offered definition
+under \`services.imports\` with a local alias. You may narrow the approved modes.
+Never guess contract IDs. The target owner reviews and publishes the consuming release.
+
+- Interactive metric: \`const {value, simulated} = await milk.apps.call("sales")\`.
+- Interactive command: \`await milk.apps.call("submit", {label, units}, {idempotencyKey: requestId})\`.
+  Create an unpredictable request ID once per intentional submission. Reuse it for retries
+  of that submission only. No raw rows or remote table names are passed at runtime.
+- For development and previews, use synthetic responses in milk/fixtures.json, e.g.
+  \`{"$apps":{"sales":{"value":15},"submit":{"id":"example"}}}\`. Never claim a simulated write was sent.
+- For approved scheduled reads only, use a job action
+  \`{ type: app_snapshot, app: sales, table: history, column: amount }\`.
+  The destination must be a numeric report column. Recheck access after revocation or transfer.
+  Guest links cannot call other apps.
 
 ## Resend, files and scheduled jobs
 

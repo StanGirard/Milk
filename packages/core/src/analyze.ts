@@ -4,12 +4,14 @@ import { posix } from "node:path";
 import { parse, type AnyNode, type CallExpression, type Node } from "acorn";
 import { ancestor } from "acorn-walk";
 import { Parser } from "htmlparser2";
+import { parseTrend } from "./trends.js";
 import type { DeployInput, Diagnostic } from "./api.js";
 import { dynamic, inputIssue, standardAction } from "./actions.js";
 import { sensitiveVariable, type ActionSignature } from "./integrations.js";
 import { VariableNameSchema } from "./secrets.js";
 import { importMap } from "./import-map.js";
 import { moduleIndex } from "./modules.js";
+import { appInputIssue, appJobIssue, exportIssue } from "./exchanges.js";
 import { jobIssue } from "./schedules.js";
 import type { DatabaseSchema } from "./project.js";
 
@@ -80,8 +82,12 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
           item.file === frontend + at.file && item.message === message)) return;
     list.push({ code, message, severity, file: (frontend + at.file).slice(0, 300), line: at.line });
   }
+  for (const [name, operation] of Object.entries(manifest.services?.exports ?? {})) {
+    const issue = exportIssue(operation, schema);
+    if (issue) errors.push({ file: "milk.yaml", line: 1, severity: "error", code: "INVALID_EXPORT", message: name + " · " + issue });
+  }
   for (const [name, job] of Object.entries(manifest.services?.jobs ?? {})) {
-    let issue = jobIssue(job, schema);
+    let issue = jobIssue(job, schema) ?? appJobIssue(job, manifest.services?.imports);
     const { action } = job;
     if (!issue && action.type === "stripe_balance") {
       const known = signatures?.get(action.api) ?? standardAction(action.api);
@@ -158,6 +164,15 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
       if (name === "template" || name === "noscript") ignored++;
       if (ignored) return;
       const at = { file: entry.file, line: lineAt(html.startIndex) };
+      if (name === "milk-trend") {
+        usesSdk ??= at;
+        const spec = parseTrend(attrs);
+        if (!spec) {
+          report(at, "INVALID_TREND", "Set table and column on <milk-trend>. Use 2–90 points and a supported format and tone.", "error");
+        } else if (!schema || !Object.hasOwn(schema.tables, spec.table) || schema.tables[spec.table].columns[spec.column] !== "number") {
+          report(at, "INVALID_TREND", "Choose a declared numeric column for <milk-trend>. Check " + spec.table + "." + spec.column + ".", "error");
+        }
+      }
       if (name === "form" && ("onsubmit" in attrs || attrs.action)) blockedForm(at);
       if (name === "a" && attrs.href && !attrs.href.startsWith("#")) {
         if ("download" in attrs) report(at, "BLOCKED_DOWNLOAD", "Downloads are blocked. Offer a text area for copying data.");
@@ -225,13 +240,40 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     if (target.object.type === "MemberExpression" && milk(target.object.object)) {
       const capability = property(target.object);
       const available = capability === "services" ? ["status"] : capability === "auth" ? ["getUser"] : capability === "email" ? ["send"]
-        : capability === "env" ? ["get"] : capability === "api" ? ["call"]
+        : capability === "env" ? ["get"] : capability === "api" || capability === "apps" ? ["call"]
         : capability === "storage" ? ["upload", "list", "download", "image", "remove"] : undefined;
       if (available) {
         usesSdk ??= at;
         if (method && !available.includes(method)) report(at, "SDK_METHOD", "Available methods on milk." + capability + ": " + available.join(", ") + ".");
       }
       const key = literal(call.arguments[0]);
+      if (capability === "apps" && method === "call") {
+        const [alias, input, options] = call.arguments;
+        const links = manifest.services?.imports;
+        const action = key && links && Object.hasOwn(links, key) ? links[key] : undefined;
+        if (!action) {
+          if (!alias || alias.type === "Literal" || !Object.keys(links ?? {}).length) {
+            report(at, "UNDECLARED_APP", "Choose an offered operation with milk exchanges --json and declare its local alias in services.imports.", "error");
+          }
+        } else if (input?.type === "Literal" || input?.type === "ArrayExpression" ||
+            options?.type === "Literal" || options?.type === "ArrayExpression" || call.arguments.length > 3) {
+          report(at, "APP_INPUT", "Pass a fields object and, for commands, { idempotencyKey } as the third argument.", "error");
+        } else {
+          const entries = fields(input).map(([field, value]) => [field, value.type === "Literal" ? value.value :
+            value.type === "ObjectExpression" ? {} : value.type === "ArrayExpression" ? [] : dynamic]);
+          const complete = !input || (input.type === "ObjectExpression" && entries.length === input.properties.length);
+          const props = fields(options);
+          const id = props.find(([name]) => name === "idempotencyKey")?.[1];
+          const uncertain = options && (options.type !== "ObjectExpression" || props.length < options.properties.length);
+          const idempotencyKey = id?.type === "Literal" ? id.value : id || uncertain ? dynamic : undefined;
+          const issue = props.some(([name]) => name !== "idempotencyKey") ||
+              (options?.type === "ObjectExpression" && action.type === "metric") ||
+              (options?.type === "ObjectExpression" && !props.length && !uncertain)
+            ? "Only commands take options. Pass { idempotencyKey } and keep it stable across retries."
+            : appInputIssue(action, Object.fromEntries(entries), idempotencyKey, complete);
+          if (issue) report(at, "APP_INPUT", issue, "error");
+        }
+      }
       if (capability === "api" && method === "call" && key !== undefined && !manifest.services?.api?.includes(key)) {
         report(at, "UNDECLARED_API", "Add this action to services.api in milk.yaml. Find names with milk integrations --json and request access from an admin.", "error");
       }

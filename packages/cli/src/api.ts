@@ -125,6 +125,11 @@ function reason(error: unknown) {
 
 function advice(origin: string, operation: Endpoint, status: number, code: unknown) {
   switch (code) {
+    case "APP_NOT_CONNECTED":
+    case "APP_CONTRACT_CHANGED": return "Run milk exchanges --json in this project. Ask the source owner for access in Studio → Échanges, then update services.imports with the approved definition and publish a new draft.";
+    case "INVALID_EXPORT": return "Run milk check --json and compare services.exports with the database schema. Use a shared table and declared scalar columns.";
+    case "APP_FIXTURE_INVALID":
+    case "APP_FIXTURE_MISSING": return "Add a synthetic response per alias to $apps in milk/fixtures.json. Metrics use {value: 42}, commands use {id: 'demo'}.";
     case "API_NOT_CONNECTED": return "Run milk deploy --draft --json to keep a preview. Compare services.api with milk status --json and ask an admin to approve the app in " + origin + "/connections#api. The app owner can also connect an app-specific key in Studio.";
     case "CHECKS_FAILED": return "This revision contains blocking issues. See milk status --json or Studio for file names, lines and fixes.";
     case "SLUG_TAKEN": return "Choose another app address in milk.yaml, or check out your existing app.";
@@ -149,7 +154,7 @@ function advice(origin: string, operation: Endpoint, status: number, code: unkno
 }
 
 type Endpoint = "detail" | "me" | "deploy" | "checkout" | "checkoutDraft" | "promote" | "rollback" |
-  "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp" | "problems" | "checks" | "review" | "services" | "jobs" | "integrations" | "appConfig";
+  "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp" | "problems" | "checks" | "review" | "services" | "jobs" | "integrations" | "appConfig" | "exchanges";
 export async function request<K extends Endpoint>(
   origin: string, operation: K, input: Input<K>, id: string | { slug: string; revisionId: string } = "", token = tokenFor(origin),
 ): Promise<Output<K>> {

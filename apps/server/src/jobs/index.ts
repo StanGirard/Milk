@@ -35,7 +35,9 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
     const slug = param(c, "slug");
     return store.transaction(async client => {
       if (!(await activeMembers(client, org, [id])).has(id)) fail(403, "FORBIDDEN", "Inactive member");
-      const app = await access(client, id, org, slug, write);
+      // A manual snapshot uses the same lock as the worker. A reciprocal
+      // snapshot may pin this app as its source while a release still waits.
+      const app = await access(client, id, org, slug, write && "noKey");
       authorize(app.role, write ? "owner" : "editor");
       const result = await work(client, app);
       if (write) await client.query("insert into milk.audit(app_id,actor_id,action,details) values ($1,$2,$3,$4)",
@@ -56,8 +58,16 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
     const name = param(c, "job");
     return c.json(await scoped(c, true, async (client, app) => {
       const current = await task(client, app, version, name);
-      if (enabled && ctx.simulation && current.definition.action.type === "stripe_balance") {
-        fail(403, "LOCAL_ONLY", "Background Stripe reads require a published installation.");
+      if (enabled && ctx.simulation && ["stripe_balance", "app_snapshot"].includes(current.definition.action.type)) {
+        fail(403, "LOCAL_ONLY", "Connected reads require a published installation.");
+      }
+      if (enabled && current.definition.action.type === "app_snapshot") {
+        const grant = await client.query(`select from milk.jobs j
+          join milk.app_exchanges g on g.id=j.exchange_id and g.target_id=j.app_id
+          join milk.apps s on s.id=g.source_id
+          join milk.workspace_members w on w.organization_id=g.organization_id and w.user_id=s.owner_id
+          where j.app_id=$1 and j.name=$2 and g.scheduled and not w.disabled for share of g,w`, [app.id, name]);
+        if (!grant.rowCount) fail(409, "APP_NOT_CONNECTED", "Request access to this metric before enabling the job.");
       }
       const next = enabled ? schedule(current.definition).nextRun() : null;
       if (enabled && !next) fail(409, "INVALID_JOB", "No upcoming run");
@@ -71,8 +81,8 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
     const name = param(c, "job");
     const pending = await scoped(c, true, async (client, app) => {
       const current = await task(client, app, version, name);
-      if (ctx.simulation && current.definition.action.type === "stripe_balance") {
-        fail(403, "LOCAL_ONLY", "Background Stripe reads require a published installation.");
+      if (ctx.simulation && ["stripe_balance", "app_snapshot"].includes(current.definition.action.type)) {
+        fail(403, "LOCAL_ONLY", "Connected reads require a published installation.");
       }
       return await begin(client, current, "manual", new Date());
     });
