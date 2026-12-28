@@ -9,7 +9,7 @@ import { guide } from "./guide.js";
 import { init } from "./init.js";
 import { types } from "./project.js";
 import { destroy, transfer } from "./lifecycle.js";
-import { access, activate, checkout, create, deploy, link, listApps, status, templates, whoami } from "./workflow.js";
+import { access, activate, check, checkout, create, deploy, link, listApps, status, templates, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
 const cli = new Command().name("milk").version("1.3.0").description("Author and publish private Milk apps")
@@ -17,6 +17,7 @@ const cli = new Command().name("milk").version("1.3.0").description("Author and 
   .configureOutput({ writeErr: () => {} }).configureHelp({ showGlobalOptions: true })
   .addHelpText("after", `
 New app      milk init mon-app, cd mon-app, edit web/, milk dev
+Check        milk check --json, or milk check --strict --json in CI
 Publish      milk deploy --dry-run --json, then milk deploy --json (needs milk login)
 Draft        milk deploy --draft --json, test the URL, then milk promote <revisionId>
 Update       milk checkout <url>, edit, milk deploy --preview --json or milk deploy --publish --json
@@ -60,6 +61,14 @@ cli.command("delete <slug>").description("Permanently delete an app, its history
   .action((slug, options) => run(destroy(slug, !!options.yes)));
 cli.command("types").description("Generate milk/client.ts, the typed SDK module, from tables and connections")
   .action(() => run(types()));
+cli.command("check").description("Check local files and report blocking errors before publication")
+  .option("--strict", "also fail on warnings and skipped binary assets")
+  .option("--source <path...>", "replace the default choice of editable source files")
+  .action(options => {
+    const report = check(options);
+    if ("error" in report) process.exitCode = 1;
+    return run(report);
+  });
 cli.command("deploy").description("Publish a new private app, save a draft or explicitly release a new version")
   .option("--draft", "save an isolated draft, even before the first publication")
   .option("--publish", "publish the local version now (owner only)")

@@ -5,6 +5,7 @@ import { parse, type AnyNode, type CallExpression, type Node } from "acorn";
 import { simple } from "acorn-walk";
 import { Parser } from "htmlparser2";
 import type { DeployInput, Diagnostic } from "./api.js";
+import { moduleIndex } from "./modules.js";
 import { jobIssue } from "./schedules.js";
 import type { DatabaseSchema } from "./project.js";
 
@@ -23,6 +24,31 @@ function milk(node: AnyNode) {
     && ["window", "globalThis"].includes(node.object.name);
 }
 
+function fields(node?: AnyNode): [string, AnyNode][] {
+  if (node?.type !== "ObjectExpression") return [];
+  return node.properties.flatMap(field => {
+    if (field.type !== "Property" || field.computed) return [];
+    const key = field.key.type === "Identifier" ? field.key.name : literal(field.key);
+    return key ? [[key, field.value] as [string, AnyNode]] : [];
+  });
+}
+
+const tableMethods = ["select", "insert", "update", "delete", "aggregate", "increment", "subscribe"];
+const queryMethods = ["select", "order", "eq", "range", "limit", "single", "maybeSingle", "then"];
+function query(node: AnyNode) {
+  const calls = [];
+  let cursor = node;
+  while (calls.length < 24 && cursor.type === "CallExpression" && cursor.callee.type === "MemberExpression") {
+    const method = property(cursor.callee);
+    if (!method) return;
+    if (method === "from" && milk(cursor.callee.object)) {
+      return { table: literal(cursor.arguments[0]), methods: calls.reverse() };
+    }
+    calls.push(method);
+    cursor = cursor.callee.object;
+  }
+}
+
 export function blockers(findings: Diagnostic[]) {
   return findings.filter(item => item.severity === "error")
     .slice(0, 5).map(({ file, line, code, message }) => file + ":" + line + " [" + code + "] " + message).join("\n");
@@ -34,6 +60,7 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
   const warnings: Diagnostic[] = [];
   const seen = new Set<string>();
   const queue: Script[] = [];
+  const modules = moduleIndex();
   let budget = 3 * 1024 * 1024;
   let sdk = false;
   let usesSdk: Location | undefined;
@@ -91,6 +118,7 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
       seen.add(id);
       queue.push({ file, type, line: 1 });
     }
+    return file;
   }
 
   function blockedForm(at: Location) {
@@ -156,9 +184,22 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
         report(at, "BLOCKED_DIALOG", "Use an in-page dialog. Browser dialogs and printing are unavailable in the player.");
       }
     }
+    const owner = target.object;
+    if (owner.type === "MemberExpression" && owner.object.type === "MemberExpression" &&
+        property(owner.object) === "connections" && milk(owner.object.object)) {
+      const alias = property(owner);
+      if (alias && method && !(Object.hasOwn(manifest.connections ?? {}, alias) && manifest.connections?.[alias].allow.includes(method))) {
+        report(at, "UNDECLARED_TOOL", "Check the connection alias and include this tool in its allow list in milk.yaml.");
+      }
+    }
     if (target.object.type === "MemberExpression" && milk(target.object.object)) {
       const capability = property(target.object);
-      if (capability === "email" || capability === "storage" || capability === "auth") usesSdk ??= at;
+      const available = capability === "auth" ? ["getUser"] : capability === "email" ? ["send"]
+        : capability === "storage" ? ["upload", "list", "download", "image", "remove"] : undefined;
+      if (available) {
+        usesSdk ??= at;
+        if (method && !available.includes(method)) report(at, "SDK_METHOD", "Available methods on milk." + capability + ": " + available.join(", ") + ".");
+      }
       if ((capability === "email" || capability === "storage") && !manifest.services?.[capability]) {
         const declaration = capability === "email" ? "email: true" : "storage: { visibility: personal }";
         report(at, "UNDECLARED_SERVICE", "Add " + declaration + " under services in milk.yaml. Enable it in Studio before using it in production.");
@@ -173,29 +214,60 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
         }
       }
     }
-    if (!method || !["select", "order", "eq", "insert", "update", "increment"].includes(method)) return;
-    let parent = target.object;
-    for (let depth = 0; depth < 16 && parent.type === "CallExpression" && parent.callee.type === "MemberExpression"; depth++) {
-      if (property(parent.callee) === "from" && milk(parent.callee.object)) {
-        const table = literal(parent.arguments[0]);
-        if (!schema || !table || !Object.hasOwn(schema.tables, table)) return;
-        const first = call.arguments[0];
-        const writes = method === "insert" || method === "update";
-        const keys = writes
-          ? first?.type === "ObjectExpression" ? first.properties.flatMap(field => {
-            if (field.type !== "Property" || field.computed) return [];
-            return [field.key.type === "Identifier" ? field.key.name : literal(field.key)];
-          }) : []
-          : literal(first)?.split(",").map(key => key.trim()) ?? [];
-        for (const key of keys) {
-          if (!key || key === "*" || (!writes && ["id", "created_at", "user_id"].includes(key))) continue;
-          if (!Object.hasOwn(schema.tables[table].columns, key)) {
-            report(at, "UNKNOWN_COLUMN", "Check " + table + "." + key.slice(0, 64) + " against the schema. Never write generated columns.");
-          }
-        }
-        return;
+    if (!method) return;
+    const chain = query(target.object);
+    if (!chain) return;
+    const { table, methods } = chain;
+    const first = call.arguments[0];
+    const action = methods[0];
+    if (methods.length === 0 && !tableMethods.includes(method)) {
+      report(at, "SDK_METHOD", "Start a table call with " + tableMethods.join(", ") + ". Use select().eq(column, value) to filter.");
+    } else if (action && tableMethods.includes(action) && !["single", "maybeSingle", "subscribe", "then"].some(name => methods.includes(name))
+        && !queryMethods.includes(method)) {
+      report(at, "SDK_METHOD", "Use eq(column, value) for filters, order(column) for sorting, or range(first, last) for paging. See milk guide.");
+    }
+    if (method === "range") {
+      const last = call.arguments[1];
+      if (first?.type === "Literal" && last?.type === "Literal" && (typeof first.value !== "number" || typeof last.value !== "number" ||
+          !Number.isInteger(first.value) || !Number.isInteger(last.value) || first.value < 0 || first.value > 10000000 ||
+          last.value < first.value || last.value - first.value >= 1000)) {
+        report(at, "INVALID_RANGE", "Use zero-based inclusive page bounds, up to 1,000 rows. The first page is range(0, 999).");
       }
-      parent = parent.callee.object;
+    }
+    if ((method === "limit" && methods.includes("range")) || (method === "range" && methods.includes("limit"))) {
+      report(at, "INVALID_RANGE", "Use range(first, last) or limit(count) separately.");
+    }
+    if (!schema || !table || !Object.hasOwn(schema.tables, table)) return;
+    const columns = schema.tables[table].columns;
+    function column(key?: string, mode: "write" | "number" | "read" = "read") {
+      if (!key || key === "*" || (mode === "read" && ["id", "created_at", "user_id"].includes(key))) return;
+      if (!Object.hasOwn(columns, key)) {
+        report(at, "UNKNOWN_COLUMN", "Check " + table + "." + key.slice(0, 64) + " against the schema. Never write generated columns.");
+      } else if (mode === "number" && columns[key] !== "number") {
+        report(at, "NUMBER_REQUIRED", "Choose a numeric column for this operation. " + table + "." + key + " has type " + columns[key] + ".");
+      }
+    }
+    if (method === "insert" || method === "update") {
+      const rows = first?.type === "ArrayExpression" ? first.elements.slice(0, 100) : [first];
+      for (const row of rows) for (const [key, value] of fields(row ?? undefined)) {
+        column(key, "write");
+        if (value.type !== "Literal" || value.value === null || !Object.hasOwn(columns, key)) continue;
+        const expected = columns[key] === "text" ? "string" : columns[key];
+        if (expected !== "json" && typeof value.value !== expected) {
+          report(at, "COLUMN_TYPE", "Use a " + expected + " value for " + table + "." + key + ".");
+        }
+      }
+    } else if (method === "aggregate") {
+      for (const [, metric] of fields(first)) {
+        for (const [key, value] of fields(metric)) if (key === "column") column(literal(value), "number");
+      }
+      for (const [key, value] of fields(call.arguments[1])) {
+        if (key === "groupBy") column(literal(value));
+        if (key === "window") for (const [field, arg] of fields(value)) if (field === "column") column(literal(arg));
+      }
+    } else if (method === "increment") column(literal(first), "number");
+    else if (method === "select" || method === "eq" || method === "order") {
+      for (const key of literal(first)?.split(",") ?? []) column(key.trim());
     }
   }
 
@@ -207,17 +279,22 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
       continue;
     }
     const where = (node: Node) => ({ file: script.file, line: script.line - 1 + (node.loc?.start.line ?? 1) });
-    function module(node: Node, path: AnyNode | null | undefined) {
-      const url = path && literal(path);
-      if (url) asset(where(node), url, "module", true);
-    }
     try {
       const tree = parse(source, { ecmaVersion: "latest", sourceType: script.type, locations: true });
+      if (script.type === "module") {
+        modules.record(tree, script.inline === undefined ? script.file : undefined, where,
+          (node, path) => asset(where(node), path, "module", true));
+      }
       simple(tree, {
-        ImportDeclaration(node) { module(node, node.source); },
-        ExportNamedDeclaration(node) { module(node, node.source); },
-        ExportAllDeclaration(node) { module(node, node.source); },
         CallExpression(node) { inspectCall(node, where(node)); },
+        AwaitExpression(node) {
+          const methods = query(node.argument)?.methods;
+          if (!methods) return;
+          if (!methods.length) report(where(node), "MISSING_QUERY", "Call select() to load rows after milk.from(table).");
+          else if (["delete", "update"].includes(methods[0]) && !methods.includes("eq")) {
+            report(where(node), "MISSING_FILTER", "Milk rejects unfiltered writes. Add .eq(\"id\", row.id) before awaiting this query.");
+          }
+        },
         AssignmentExpression(node) {
           if (property(node.left) === "onsubmit") blockedForm(where(node));
         },
@@ -254,6 +331,7 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
       } else report(script, "ANALYSIS_LIMIT", "Script too complex to analyze. Test it in a preview.");
     }
   }
+  if (!importMap) modules.check((at, message) => report(at, "MISSING_EXPORT", message, "error"));
   if (!sdk && (usesSdk || manifest.services?.database || manifest.services?.email || manifest.services?.storage || manifest.connections)) {
     report(usesSdk ?? entry, "MISSING_SDK", 'Load <script src="/sdk.js"></script> first in <head>.');
   }

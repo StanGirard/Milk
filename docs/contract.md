@@ -222,7 +222,10 @@ its version atomically. Only a draft can contain static errors. Mode responses
 include diagnostics, also available through checks for the current version
 and up to 49 recent proposals. Diagnostic is {file,line,code,severity,message},
 where severity is error or warning. The authoring API returns CHECKS_FAILED
-with locations for a blocked publication. Preview leaves version unchanged. Promote only current-base
+with locations for a blocked publication. Checks parse reachable scripts,
+verify static imports and known exports, and warn about unsupported SDK
+calls, data types, filters and sandbox features. They do not execute app
+code. Preview leaves version unchanged. Promote only current-base
 preview. Rollback only to previous live history. Both append activation,
 advance version and move pointer atomically, never mutate revision files,
 restore stale grants or drop data. Check policy and schema compatibility.

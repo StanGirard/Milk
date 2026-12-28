@@ -15,7 +15,8 @@ version of these notes, \`milk <command> --help\` describes a command.
 3. After changing tables or connections, run \`milk types\`. It writes the typed module milk/client.ts.
 4. \`milk dev --json\` starts the app locally with Docker. Rerun it after each change, then reload the page.
    Never print the password in \`passwordFile\`. A test script may read the file and fill the login form.
-5. \`milk deploy --dry-run --json\` checks the project offline. Fix every entry in \`warnings\` and review
+5. Run \`milk check --json\` offline and fix diagnostics. Add \`--strict\` to fail on warnings too.
+   With \`milk deploy --dry-run --json\`, review the actual file lists, including
    \`source\`, \`assets\`, \`excluded\` and \`notIncluded\`.
 6. Use \`milk deploy --draft --json\` to save a first draft or an update. The owner promotes
    a reviewed draft with \`milk promote <revision>\`. For an explicitly requested immediate release

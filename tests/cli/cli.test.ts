@@ -280,6 +280,33 @@ test("installed milk CLI against the HTTP contract", async t => {
     assert.match((await run(site, ["deploy", "--dry-run"], { error: "MISSING_FRONTEND" })).error.message, /npm run build/);
   });
 
+  await t.test("check runs offline, retains structured failures, and can fail CI on warnings", async () => {
+    const folder = join(root, "local-check");
+    const page = join(folder, "web/index.html");
+    const vars = { MILK_ORIGIN: "https://offline.invalid" };
+    mkdirSync(join(folder, "web"), { recursive: true });
+    writeFileSync(join(folder, "milk.yaml"), "app: local-check\nfrontend: web\n");
+    writeFileSync(page, '<script type=module>import {chart} from "./chart.js"</script>');
+    writeFileSync(join(folder, "web/chart.js"), "export const graph = 1");
+    const failure = await run(folder, ["check"], { vars, error: "CHECKS_FAILED" });
+    assert.equal(failure.canPublish, false);
+    assert.equal(failure.diagnostics[0].code, "MISSING_EXPORT");
+    assert.equal((await run(folder, ["deploy", "--dry-run"], { vars })).canPublish, false);
+    writeFileSync(join(folder, "web/chart.js"), "export const chart = 1;");
+    writeFileSync(page, '<script type=module>import {chart} from "./chart.js"; localStorage.clear()</script>');
+    assert.equal((await run(folder, ["check"], { vars })).canPublish, true);
+    const warning = await run(folder, ["check", "--strict"], { vars, error: "CHECKS_FAILED" });
+    assert.equal(warning.diagnostics[0].code, "BROWSER_STORAGE");
+    assert.equal(warning.canPublish, true);
+    writeFileSync(page, "<h1>Bonjour</h1>");
+    const clean = await run(folder, ["check", "--strict"], { vars });
+    assert.equal(clean.canPublish, true);
+    assert.equal(clean.assetCount, 2);
+    assert.ok(clean.assetBytes > 0);
+    assert.deepEqual(clean.diagnostics, []);
+    assert.deepEqual(readdirSync(folder).sort(), ["milk.yaml", "web"]);
+  });
+
   await t.test("default selection roundtrips every unmodified pilot", async () => {
     for (const slug of ["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin", "comptoir"]) {
       const original = resolve("examples", slug);

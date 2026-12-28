@@ -60,3 +60,47 @@ test("warns about sandbox-incompatible controls at authoring time without flaggi
   assert.equal(blockers(items), "");
   assert.deepEqual(inspect('<button type=button>Save</button><script>button.onclick = () => form.reportValidity() && save()</script>'), []);
 });
+
+test("catches mismatched imports and re-exports with accurate positions, without guessing at star exports", () => {
+  const entry = '<script type=module>\nimport { value as v } from "./public.js";\nimport main, {\n  button\n} from "./ui.js";</script>';
+  const items = inspect(entry, {
+    "public.js": 'export { missing as value } from "./ui.js";',
+    "ui.js": "export const total = 3;",
+  });
+  assert.deepEqual(items.map(item => [item.file, item.line, item.code]), [
+    ["dist/index.html", 3, "MISSING_EXPORT"], ["dist/index.html", 4, "MISSING_EXPORT"],
+    ["dist/public.js", 1, "MISSING_EXPORT"],
+  ]);
+  assert.match(blockers(items), /default export/);
+  assert.match(blockers(items), /named export "button"/);
+  assert.deepEqual(inspect(entry, {
+    "public.js": 'export * from "./ui.js";',
+    "ui.js": 'export default class {}\nexport const { named: [button], value = 2 } = obj;',
+  }), []);
+  assert.deepEqual(inspect(entry, {
+    "public.js": 'export * as value from "./ui.js";',
+    "ui.js": "export function button() {} export {button as default};",
+  }), []);
+  assert.deepEqual(inspect('<script type="module">import x from "./via.js";</script>', {
+    "via.js": 'export * from "./inner.js"', "inner.js": 'export default 1',
+  }).map(item => item.code), ["MISSING_EXPORT"]);
+});
+
+test("explains unsupported calls and invalid analytics, writes and permissions to the author", () => {
+  const findings = inspect('<script src="/sdk.js"></script><script type=module>\n' +
+    'await milk.from("orders").delete();\n' +
+    'await milk.from("orders");\n' +
+    'await milk.from("orders").insert([{total:"42"}]);\n' +
+    'await milk.from("orders").select().range(0,1000);\n' +
+    'await milk.from("orders").select().filter("total",42);\n' +
+    'await milk.from("orders").aggregate({sum:{op:"sum",column:"value"}},{groupBy:"month"});\n' +
+    'await milk.auth.login();\n' +
+    'await milk.connections.photos.list();\n' +
+    'await milk.from("orders").update({total: 15}).eq("id","abc").single();\n' +
+    'const pending = milk.from("orders").delete(); await pending.eq("id","abc");</script>');
+  assert.deepEqual(findings.map(d => [d.line, d.code]), [
+    [2, "MISSING_FILTER"], [3, "MISSING_QUERY"], [4, "COLUMN_TYPE"], [5, "INVALID_RANGE"],
+    [6, "SDK_METHOD"], [7, "UNKNOWN_COLUMN"], [7, "UNKNOWN_COLUMN"], [8, "SDK_METHOD"], [9, "UNDECLARED_TOOL"],
+  ]);
+  assert.equal(blockers(findings), "");
+});

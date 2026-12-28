@@ -50,6 +50,7 @@ milk dev
 
 ```sh
 milk login http://localhost:3000
+milk check --json
 milk deploy --dry-run --json
 milk deploy --json
 ```

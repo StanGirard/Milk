@@ -197,6 +197,26 @@ export function unlink(origin: string, slug: string) {
   return true;
 }
 
+// CI and agents can evaluate an entire build locally without linking an app,
+// writing an artifact, opening a browser, or sending credentials.
+export function check(options: { strict?: boolean; source?: string[] }) {
+  const { payload, diagnostics, warnings, skippedBinaryAssets } = snapshot(options.source);
+  const errors = blockers(diagnostics);
+  const strict = !!options.strict;
+  const assets = Object.values(payload.assets);
+  const report = {
+    slug: payload.manifest.app, canPublish: !errors, strict,
+    assetCount: assets.length, assetBytes: assets.reduce((n, file) => n + Buffer.byteLength(file, "base64"), 0),
+    diagnostics, warnings, ...(skippedBinaryAssets.length && { skippedBinaryAssets }),
+  };
+  if (errors || (strict && (diagnostics.length || warnings.length || skippedBinaryAssets.length))) {
+    return { ...report, error: {
+      code: "CHECKS_FAILED", message: errors || "Review warnings and skipped files before releasing in strict mode.",
+    } };
+  }
+  return report;
+}
+
 type DeployOptions = { preview?: boolean; draft?: boolean; publish?: boolean; dryRun?: boolean; artifact?: boolean; source?: string[] };
 export async function deploy(options: DeployOptions) {
   if (options.artifact && !options.dryRun) fail("USAGE", "Use --artifact with --dry-run.");
@@ -213,7 +233,7 @@ export async function deploy(options: DeployOptions) {
   if (options.dryRun) {
     const artifact = options.artifact ? ".milk/artifact.json" : undefined;
     if (artifact) save(artifact, JSON.stringify(payload));
-    return { dryRun: true, slug, artifact, ...notice, notIncluded, source: Object.keys(payload.source), assets: Object.keys(payload.assets) };
+    return { dryRun: true, slug, canPublish: !blockers(diagnostics), artifact, ...notice, notIncluded, source: Object.keys(payload.source), assets: Object.keys(payload.assets) };
   }
   const link = project(slug);
   const preview = !!(options.draft || options.preview);

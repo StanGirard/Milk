@@ -22,7 +22,8 @@ deploy creates a private app. Open the returned `url` as a signed-in member.
 | --- | --- |
 | Rules for building an app, for you or your agent | `milk guide` |
 | Try an app locally, without an account | `milk dev` |
-| Check a project offline | `milk deploy --dry-run --json` |
+| Check for release blockers offline | `milk check --json` (add `--strict` in CI) |
+| Review the files to publish | `milk deploy --dry-run --json` |
 | See what is live, what is proposed, every revision ID and the errors people met | `milk status --json` |
 | Options of a command | `milk deploy --help` |
 
@@ -369,11 +370,19 @@ modification incompatible. Le raccourci `milk deploy` reste limité à la
 première publication. `--preview` conserve sa signification pour les projets
 déjà liés.
 
+Utilisez `milk check --json` après la compilation. Cette commande locale renvoie
+`canPublish`, la liste des diagnostics et le volume des fichiers du site.
+Elle quitte avec le code 1 si la publication est bloquée. Pour la CI,
+`milk check --strict --json` échoue aussi en cas d’avertissement ou de
+fichier binaire exclu des sources. Le champ `canPublish` conserve le verdict
+des contrôles bloquants du serveur. Aucun fichier n’est écrit.
+
 `milk deploy --dry-run --json` renvoie `diagnostics` sans contacter le
 serveur. Le champ `severity` distingue les erreurs bloquantes des
 avertissements. L’analyse suit les scripts de la page et leurs imports
 statiques sans exécuter le code. Elle signale notamment une erreur de
-syntaxe, un module absent, un appel à une table inconnue ou un fichier
+syntaxe, un module ou un export manquant, une mutation sans filtre,
+un appel à une table inconnue ou un fichier
 bloqué par le lecteur. Les bundles de plus de 1 Mio et le code au-delà du
 budget total de 3 Mio donnent un avertissement. Les chargements dynamiques,
 les interactions et les effets à plusieurs se testent dans le navigateur.
