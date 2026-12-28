@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { DatabaseSchema, Job, JobStatus } from "../../../../packages/core/src/index.js";
 import { Dialog, Failure, Loading } from "../ui.js";
-import { useLoad } from "./api.js";
+import { call, useLoad } from "./api.js";
 import { schema } from "./Data.js";
 import { makeDraft, Source, type DraftProps } from "./Draft.js";
 import { useMutation } from "./shared.js";
@@ -82,15 +82,58 @@ function read(form: FormData, field: string, type: Column) {
   return type === "number" ? Number(value) : type === "boolean" ? value === "true" : value;
 }
 
-function Action({ table, tables }: { table: string; tables: Tables }) {
+function BalanceFields({ slug, columns }: { slug: string; columns: Tables[string]["columns"] }) {
+  const { data, error, retry } = useLoad(async signal => {
+    const config = await call("appConfig", { slug }, {}, signal);
+    return config.actions.filter(a => a.method === "GET" && a.response === "balance" && a.enabled);
+  });
+  const targets = (kind: Column) => Object.keys(columns).filter(key => columns[key] === kind);
+  const numbers = targets("number");
+  const text = targets("text");
+  if (!numbers.length || !text.length) return <p role="status">Choisissez une table avec une colonne numérique pour le montant et une colonne texte pour la devise.</p>;
+  if (!data) return <Loading error={error} retry={retry} />;
+  if (!data.length) return <p role="status">Dans Variables, ajoutez Stripe et choisissez « Consulter le solde ». Vous pourrez ensuite planifier ce relevé.</p>;
+  return <fieldset className="job-fields">
+    <legend>Solde disponible</legend>
+    <div className="job-pair">
+      <label>Compte Stripe
+        <select name="api" required>
+          {data.map(a => <option value={a.name} key={a.name}>
+            {a.label} · {a.name}{a.authorized ? "" : " · Accès à demander"}
+          </option>)}
+        </select>
+      </label>
+      <label>Devise du relevé
+        <input name="currency" defaultValue="EUR" required pattern="[a-zA-Z]{3}" maxLength={3}
+          autoCapitalize="characters" spellCheck={false} title="Trois lettres, par exemple EUR" />
+      </label>
+    </div>
+    <div className="job-pair">
+      <label>Colonne du montant
+        <select name="amountColumn" required defaultValue={numbers.find(n => n === "minor" || n === "centimes")}>{options(numbers)}</select>
+      </label>
+      <label>Colonne de la devise
+        <select name="currencyColumn" required defaultValue={text.find(n => n === "currency" || n === "devise")}>{options(text)}</select>
+      </label>
+    </div>
+    <small>Milk déclare cette lecture dans le brouillon. Une fois la tâche activée, chaque relevé ajoute une ligne datée avec le montant dans l’unité Stripe (centimes pour l’euro). Sans réponse ou sans cette devise, aucune ligne ne sera créée.</small>
+  </fieldset>;
+}
+
+function Action({ slug, table, tables }: { slug: string; table: string; tables: Tables }) {
   const [filter, setFilter] = useState("");
-  const [update, setUpdate] = useState(false);
+  const [operation, setOperation] = useState("insert");
+  const update = operation === "update";
   const columns = tables[table].columns;
+  const report = tables[table].visibility === "report";
+  const sources = report ? tables : Object.fromEntries(Object.entries(tables).filter(([, t]) => t.visibility === "team"));
   return <>
     <div className="job-pair">
       <label>Action
-        <select name="action" value={update ? "update" : "insert"} onChange={e => setUpdate(e.target.value === "update")}>
-          <option value="insert">Ajouter une ligne</option><option value="update">Mettre à jour</option>
+        <select name="action" value={operation} onChange={e => setOperation(e.target.value)}>
+          <option value="insert">Ajouter une ligne</option>
+          {report ? <option value="stripe_balance">Relever le solde Stripe</option> :
+            <option value="update">Mettre à jour</option>}
         </select>
       </label>
       {update && <label>Si la colonne
@@ -100,15 +143,19 @@ function Action({ table, tables }: { table: string; tables: Tables }) {
       </label>}
     </div>
     {update && filter && <label>Est égale à <Value key={filter} field="equals" type={columns[filter]} label="Valeur du filtre" /></label>}
-    <fieldset className="job-fields">
+    {operation === "stripe_balance" ? <BalanceFields slug={slug} columns={columns} /> : <fieldset className="job-fields">
       <legend>Colonnes à remplir</legend>
-      {Object.entries(columns).map(([name, type]) => <Field key={name} name={name} type={type} tables={tables} />)}
-    </fieldset>
+      {Object.entries(columns).map(([name, type]) => <Field key={name} name={name} type={type} tables={sources} />)}
+    </fieldset>}
   </>;
 }
 
 function build(form: FormData, table: string, tables: Tables): Job["action"] {
-  const values: Job["action"]["values"] = {};
+  if (get(form, "action") === "stripe_balance") return {
+    type: "stripe_balance", table, api: get(form, "api"), currency: get(form, "currency").toLowerCase(),
+    amountColumn: get(form, "amountColumn"), currencyColumn: get(form, "currencyColumn"),
+  };
+  const values: Extract<Job["action"], { type: "insert" }>["values"] = {};
   const columns = tables[table].columns;
   for (const [name, type] of Object.entries(columns)) {
     const method = get(form, "method_" + name);
@@ -127,22 +174,25 @@ function build(form: FormData, table: string, tables: Tables): Job["action"] {
 export function JobEditor({ app, drafted, current, close }: Props) {
   const load = useLoad(async signal => {
     const tables = await schema(app, signal);
-    return Object.fromEntries(Object.entries(tables).filter(([, t]) => t.visibility === "team"));
+    return Object.fromEntries(Object.entries(tables).filter(([, t]) => t.visibility !== "personal"));
   });
   const { busy, run, error } = useMutation();
   const [table, setTable] = useState(current?.definition.action.table ?? "");
   const [hint, setHint] = useState("");
   return <Dialog title={current ? "Modifier la fréquence" : "Nouvelle tâche"} close={close} busy={busy}>
     {!load.data ? <Loading error={load.error} retry={load.retry} /> :
-    !Object.keys(load.data).length ? <p>Pour planifier une écriture, ajoutez une table partagée dans votre schéma.</p> :
+    !Object.keys(load.data).length ? <p>Ajoutez une table d’équipe ou une table de relevés dans le schéma pour planifier une écriture.</p> :
     <form className="job-form" onSubmit={event => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
       const action = current?.definition.action ?? build(form, table, load.data!);
-      if (!Object.keys(action.values).length) return setHint("Choisissez au moins une colonne à remplir.");
+      if (action.type === "stripe_balance") {
+        if (!action.api || !action.amountColumn || !action.currencyColumn) return setHint("Sélectionnez un compte et les deux colonnes du relevé.");
+      } else if (!Object.keys(action.values).length) return setHint("Choisissez au moins une colonne à remplir.");
       setHint("");
       void run(async () => {
         await makeDraft({ app, drafted }, form, {
+          ...(action.type === "stripe_balance" && { api: action.api }),
           job: { name: get(form, "name"), definition: {
             cron: get(form, "preset") || get(form, "cron"), timezone: get(form, "timezone"), action,
           } },
@@ -159,11 +209,14 @@ export function JobEditor({ app, drafted, current, close }: Props) {
       {current ? <small>L’action sur {table} sera conservée.</small> : <>
         <label>Table de destination
           <select name="table" required value={table} onChange={e => setTable(e.target.value)}>
-            <option value="">Choisir une table partagée…</option>
-            {options(Object.keys(load.data).filter(k => Object.keys(load.data![k].columns).length))}
+            <option value="">Choisir une table…</option>
+            {Object.entries(load.data).filter(([, t]) => Object.keys(t.columns).length).map(([key, t]) =>
+              <option key={key} value={key}>{key}{t.visibility === "report" && " · Relevés"}</option>)}
           </select>
         </label>
-        {table && <Action key={table} table={table} tables={load.data} />}
+        {!Object.values(load.data).some(t => t.visibility === "report") &&
+          <small>Pour conserver un solde Stripe en lecture seule, déclarez une table avec <code>visibility: report</code>, un montant numérique et une devise texte.</small>}
+        {table && <Action key={table} slug={app.slug} table={table} tables={load.data} />}
       </>}
       <small>La tâche sera ajoutée à un brouillon. Une fois la version publiée, activez-la dans Tâches.</small>
       <Failure error={hint || error} />

@@ -18,6 +18,32 @@ export function Poster({ app }: { app: AppSummary }) {
 
 const series = (count: number) => Array.from({ length: count }, (_, i) => i);
 
+function Treasury() {
+  return (
+    <>
+      <rect width="480" height="300" fill="#d2eee3" />
+      <circle cx="383" cy="72" r="44" fill="#f3b443" />
+      <path d="M0 214 126 116l116 61L374 93l106 37v170H0" fill="#8bd3b2" />
+      <path d="M0 245 126 191l107 38 138-63 109 36v98H0" fill="#47ac8a" />
+      <g transform="translate(82 62) rotate(-8 140 92)">
+        <rect x="4" y="12" width="298" height="182" rx="18" fill="#063e38" />
+        <rect width="298" height="182" rx="18" fill="#fbf8dc" />
+        <rect x="17" y="17" width="264" height="148" rx="10" stroke="#77b39c" strokeWidth="3" fill="none" />
+        <g fill="#095746">
+          {series(5).map(i => <rect key={i} x={46 + 43 * i} y={[112, 90, 100, 64, 42][i]} width="29"
+            height={[28, 50, 40, 76, 98][i]} rx="4" />)}
+        </g>
+      </g>
+      <g transform="translate(346 218) rotate(12)">
+        <circle cy="6" r="49" fill="#bd7118" />
+        <circle r="49" fill="#ffca59" />
+        <circle r="40" fill="none" stroke="#df952c" strokeWidth="3" />
+        <path d="M16-21a24 24 0 1 0 0 42M-26-6H6M-26 6H2" fill="none" stroke="#965215" strokeWidth="7" strokeLinecap="round" />
+      </g>
+    </>
+  );
+}
+
 function Shop() {
   return (
     <>
@@ -266,6 +292,8 @@ export function Cover({ slug: address }: { slug: string }) {
     <svg className="cover" aria-hidden="true" viewBox="0 0 480 300">
       {slug === "comptoir" ? (
         <Shop />
+      ) : slug === "tresorerie" ? (
+        <Treasury />
       ) : slug === "conges" ? (
         <Leave />
       ) : slug === "dejeuner" ? (

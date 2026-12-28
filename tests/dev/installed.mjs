@@ -124,7 +124,7 @@ exit 1
   assert.deepEqual(readdirSync(join(cwd, "dist")).sort(), ["local.mjs", "registry", "sdk.js", "starters", "sync.mjs", "web"]);
   const starters = join(cwd, "dist/starters");
   assert.deepEqual(readdirSync(starters).sort(), [
-    "comptoir.json", "conges.json", "dejeuner.json", "pistes.json", "point-du-matin.json", "signal.json", "stock.json",
+    "comptoir.json", "conges.json", "dejeuner.json", "pistes.json", "point-du-matin.json", "signal.json", "stock.json", "tresorerie.json",
   ]);
   for (const template of readdirSync(starters)) {
     const source = JSON.parse(readFileSync(join(starters, template), "utf8"));

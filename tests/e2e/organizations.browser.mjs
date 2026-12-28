@@ -86,6 +86,17 @@ test("organization signup, real starters, private checkout, sharing and a cross-
   const services = dir => parse(readFileSync(join(root, dir, "milk.yaml"), "utf8")).services;
   assert.equal(services("first").email, undefined);
   assert.equal(services("latest").email, true);
+  const report = cli(root, token, "create", "tresorerie", "solde", "--balance-action", "stripe_eur", "--slack-action", "alerte");
+  assert.equal(report.preview, true);
+  assert.equal(report.version, 0);
+  cli(root, token, "checkout", report.url);
+  assert.deepEqual(services("solde").api, ["stripe_eur", "alerte"]);
+  assert.equal(services("solde").jobs.matin.action.api, "stripe_eur");
+  assert.match(readFileSync(join(root, "solde/web/delivery.js"), "utf8"), /milk\.api\.call\("alerte"/);
+  const basic = await api(owner, "starters", { template: "tresorerie", slug: "euro" });
+  assert.equal(basic.preview, true);
+  await api(owner, "starters", { template: "tresorerie", slug: "euro-live", mode: "publish" }, 409);
+  await api(owner, "starters", { template: "stock", slug: "bad", balanceAction: "x" }, 400);
   // A slug that is also a YAML scalar must stay a string on checkout.
   assert.equal(cli(root, token, "create", "signal", "true").slug, "true");
   cli(root, token, "checkout", origin + "/apps/true");

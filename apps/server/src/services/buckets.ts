@@ -8,6 +8,7 @@ import { body, param } from "../auth/http.js";
 import { endpoint } from "../connections/network.js";
 import { location, namedPair } from "../secrets/values.js";
 import { open, problem, reference, type Binding, type ServiceContext, type Stored } from "./common.js";
+import { listResources, permitted, setAccess } from "./sharing.js";
 import { teamResource, type TeamDependencies } from "./team.js";
 
 const purpose = "s3:team";
@@ -27,9 +28,9 @@ export async function verifyBucket(ctx: ServiceContext, settings: S3Settings, ke
   }
 }
 
-export async function findBucket(db: PoolClient, org: string, id: string, lock = false) {
-  const { rows: [row] } = await db.query<Row>(`select id,settings,ciphertext,secret_id from milk.team_buckets
-    where organization_id=$1 and id=$2` + (lock ? " for share nowait" : ""), [org, id]).catch(error => {
+export async function findBucket(db: PoolClient, org: string, id: string, appId?: string, lock = false) {
+  const { rows: [row] } = await db.query<Row>(`select id,settings,ciphertext,secret_id from milk.team_buckets t
+    where organization_id=$1 and id=$2 and ($3::text is null or ${permitted("bucket", "$3")})` + (lock ? " for share nowait" : ""), [org, id, appId ?? null]).catch(error => {
     if (error.code === "55P03") problem(409, "CONFIG_CHANGED");
     throw error;
   });
@@ -49,7 +50,7 @@ export async function storageKeys(ctx: ServiceContext, db: PoolClient, app: Bind
   const ref = await open(ctx, app, "storage", config, BucketRefSchema);
   if (ref.bucketId !== bucketId) problem(503, "DISCONNECTED");
   const org = app.organization_id;
-  const row = await findBucket(db, org, bucketId);
+  const row = await findBucket(db, org, bucketId, app.id);
   const context = JSON.stringify(row.settings);
   if (context !== JSON.stringify(identity)) problem(503, "DISCONNECTED");
   try {
@@ -80,13 +81,21 @@ export function registerBuckets(app: Hono, ctx: ServiceContext, deps: TeamDepend
     ctx.vault.seal(bucketId, secretId ? purpose + ":ref" : purpose, JSON.stringify(S3SettingsSchema.parse(settings)),
       secretId ?? Buffer.from(JSON.stringify(keys)).toString("base64url"), org);
 
-  app.get(routes.buckets.path, c => handle(c, false, ({ org, run }) => run(async (db, admin) => {
-    const { rows } = await db.query<{ id: string; settings: S3Settings; uses: number }>(`
-      select id,settings,case when $2::boolean then (select count(*)::int from milk.app_services s
-        where s.service='storage' and s.ciphertext is not null and s.settings->>'bucketId'=t.id::text) end as uses
-      from milk.team_buckets t where organization_id=$1 order by settings->>'bucket'`, [org, admin]);
-    return { buckets: rows.map(row => ({ ...S3SettingsSchema.parse(row.settings), bucketId: row.id, ...(admin && { uses: row.uses }) })) };
+  app.get(routes.buckets.path, c => handle(c, false, ({ org, actor, run }) => run(async (db, admin) => {
+    const { projects, items } = await listResources(c, db, "bucket", org, actor, admin);
+    return routes.buckets.output.parse({ projects, buckets: items.map(row => ({
+      ...S3SettingsSchema.parse(row.settings), bucketId: row.id, ...row.details,
+    })) });
   })));
+
+  app.put(routes.grantBucket.path, c => handle(c, true, async ({ org, actor, run }) => {
+    const bucketId = id(c);
+    const { allowed, revision } = await body(c, routes.grantBucket.input);
+    return run(async db => {
+      await setAccess(db, "bucket", org, bucketId, allowed, revision);
+      return audit(db, actor, org, bucketId, "access");
+    });
+  }));
 
   app.post(routes.addBucket.path, c => handle(c, true, async ({ org, actor, run }) => {
     await run(async () => {});
@@ -106,6 +115,7 @@ export function registerBuckets(app: Hono, ctx: ServiceContext, deps: TeamDepend
         select $1,$2,$3,$4,$5 where (select count(*) from milk.team_buckets where organization_id=$2)<20
         on conflict do nothing`, [bucketId, org, settings, encrypted, secret?.id ?? null]);
       if (!added.rowCount) problem(409, "BUCKET_CONFLICT");
+      if (input.allowed) await setAccess(db, "bucket", org, bucketId, input.allowed);
       return audit(db, actor, org, bucketId, "add");
     });
   }));

@@ -25,6 +25,7 @@ export async function analytics(client: PoolClient, scope: Resolved, input: DbQu
 
   let sql: string;
   if (action === "increment" && increment) {
+    if (scope.schema.tables[table].visibility === "report") throw new DataError(403, "READ_ONLY_REPORT", "Only a job can append to a report");
     const { id, column, by, min, max } = increment;
     if (fields[column] !== "number" || (min !== undefined && max !== undefined && max < min)) invalid();
     const selected = columns === undefined || columns.trim() === "*" ? Object.keys(readable) : columns.split(",").map(key => key.trim());

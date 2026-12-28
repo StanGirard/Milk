@@ -5,6 +5,7 @@ import {
   EmailConfigSchema, ResendKeySchema, SenderRefSchema, routes, type EmailConfig,
 } from "../../../../packages/core/src/index.js";
 import { body, param } from "../auth/http.js";
+import { listResources, permitted, setAccess } from "./sharing.js";
 import { teamResource, type TeamDependencies } from "./team.js";
 import { location, namedKey, resendTarget } from "../secrets/values.js";
 import { expireGuests } from "../guests/session.js";
@@ -22,9 +23,9 @@ export async function verifySender(ctx: ServiceContext, key: string, from: strin
 
 // A team key exists in exactly one place. A linked app holds only a sealed
 // reference, so removing or rotating the key applies to every app.
-async function find(db: PoolClient, org: string, id: string, lock = false) {
-  const { rows: [row] } = await db.query<Row>(`select id,settings,ciphertext,secret_id from milk.team_senders where
-    organization_id=$1 and id=$2` + (lock ? " for share nowait" : ""), [org, id]).catch(error => {
+async function find(db: PoolClient, org: string, id: string, appId?: string, lock = false) {
+  const { rows: [row] } = await db.query<Row>(`select id,settings,ciphertext,secret_id from milk.team_senders t
+    where organization_id=$1 and id=$2 and ($3::text is null or ${permitted("sender", "$3")})` + (lock ? " for share nowait" : ""), [org, id, appId ?? null]).catch(error => {
     // Deletion locks the sender first and the apps second. Never wait here
     // while holding the app lock if the sender is already being removed.
     if (error.code === "55P03") problem(409, "CONFIG_CHANGED");
@@ -35,7 +36,7 @@ async function find(db: PoolClient, org: string, id: string, lock = false) {
 }
 
 export async function linkSender(ctx: ServiceContext, db: PoolClient, binding: Binding, senderId: string) {
-  const { settings } = await find(db, binding.organization_id, senderId, true);
+  const { settings } = await find(db, binding.organization_id, senderId, binding.id, true);
   const config = { ...settings, senderId };
   const encrypted = await seal(ctx, binding, "email", config, { senderId });
   if (config.recipients === "members") await expireGuests(db, binding.id);
@@ -53,7 +54,7 @@ export async function sendingKey(ctx: ServiceContext, db: PoolClient, binding: B
   const ref = await open(ctx, binding, "email", config, SenderRefSchema);
   if (ref.senderId !== senderId) problem(503, "DISCONNECTED");
   const org = binding.organization_id;
-  const { settings, ciphertext, secret_id } = await find(db, org, senderId);
+  const { settings, ciphertext, secret_id } = await find(db, org, senderId, binding.id);
   const { from, name, recipients } = config.settings;
   if (settings.from !== from || settings.name !== name || settings.recipients !== recipients) problem(503, "DISCONNECTED");
   try {
@@ -84,17 +85,21 @@ export function registerSenders(app: Hono, ctx: ServiceContext, deps: TeamDepend
   const encrypt = (org: string, id: string, sender: EmailConfig, key: string, secretId?: string) =>
     ctx.vault.seal(id, secretId ? purpose + ":ref" : purpose, JSON.stringify(identity.parse(sender)), secretId ?? key, org);
 
-  app.get(routes.senders.path, c => handle(c, false, ({ org, run }) => run(async (db, admin) => {
-    const { rows } = await db.query<{ id: string; settings: unknown; uses: number; attempts: number }>(`select id,settings,
-      case when $2::boolean then (select count(*)::int from milk.app_services s
-        where s.service='email' and s.ciphertext is not null and s.settings->>'senderId'=t.id::text) end as uses,
-      case when $2::boolean then (select coalesce(sum(attempts),0)::int from milk.mail_events e
-        where e.sender_id=t.id and e.created_at>=now()-interval '24 hours') end as attempts
-      from milk.team_senders t where organization_id=$1 order by settings->>'from'`, [org, admin]);
-    return routes.senders.output.parse({ senders: rows.map(row => ({
-      ...identity.parse(row.settings), senderId: row.id, ...(admin && { uses: row.uses, attempts: row.attempts }),
+  app.get(routes.senders.path, c => handle(c, false, ({ org, actor, run }) => run(async (db, admin) => {
+    const { projects, items } = await listResources(c, db, "sender", org, actor, admin);
+    return routes.senders.output.parse({ projects, senders: items.map(row => ({
+      ...identity.parse(row.settings), senderId: row.id, ...row.details, ...(admin && { attempts: row.attempts }),
     })) });
   })));
+
+  app.put(routes.grantSender.path, c => handle(c, true, async ({ org, actor, run }) => {
+    const senderId = id(c);
+    const { allowed, revision } = await body(c, routes.grantSender.input);
+    return run(async db => {
+      await setAccess(db, "sender", org, senderId, allowed, revision);
+      return audit(db, actor, org, senderId, "access");
+    });
+  }));
 
   app.post(routes.senderDomains.path, c => handle(c, true, async ({ org, run }) => {
     await run(async () => {});
@@ -120,6 +125,7 @@ export function registerSenders(app: Hono, ctx: ServiceContext, deps: TeamDepend
         select $1,$2,$3,$4,$5 where (select count(*) from milk.team_senders where organization_id=$2)<20
         on conflict do nothing`, [senderId, org, settings, encrypted, secret?.id ?? null]);
       if (!added.rowCount) problem(409, "SENDER_CONFLICT");
+      if (input.allowed) await setAccess(db, "sender", org, senderId, input.allowed);
       return audit(db, actor, org, senderId, "add");
     });
   }));

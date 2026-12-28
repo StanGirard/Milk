@@ -3,25 +3,28 @@ import { Cloud, HardDrive, KeyRound, LockKeyhole, Plus } from "lucide-react";
 import type { Output, StorageSettings } from "../../../../packages/core/src/index.js";
 import { Dialog, Failure, Loading } from "../ui.js";
 import type { SecretRef } from "../../../../packages/core/src/index.js";
+import { EditAccess, ProjectPicker, scopeText } from "./ProjectAccess.js";
+import type { Input, ResourceProject } from "../../../../packages/core/src/index.js";
 import { SecretPicker } from "./Secrets.js";
 import { call, useLoad } from "./api.js";
 import { localDemo } from "./local.js";
 import { Confirm, useMutation } from "./shared.js";
 import "./services.css";
 
-type Setup = { slug?: string; close(): void; saved(text: string): void };
+type Setup = { projects?: ResourceProject[]; slug?: string; close(): void; saved(text: string): void };
 type Bucket = Output<"buckets">["buckets"][number];
 const value = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
 
-export function Storage({ slug, close, saved, settings, remoteOnly = false, rotation }: Setup &
+export function Storage({ slug, close, saved, settings, projects = [], remoteOnly = false, rotation }: Setup &
   { settings?: StorageSettings; remoteOnly?: boolean; rotation?: Bucket }) {
   const { busy, error, run } = useMutation();
+  const [allowed, change] = useState<Input<"grantBucket">["allowed"]>([]);
   const [secret, choose] = useState<SecretRef>();
   const [remote, setRemote] = useState(!slug || remoteOnly || settings?.provider === "s3");
   const previous = settings?.provider === "s3" ? settings : undefined;
   const [choice, setChoice] = useState(previous ? previous.bucketId ?? "key" : undefined);
   const team = useLoad<Output<"buckets">>(signal =>
-    slug && !localDemo ? call("buckets", {}, {}, signal) : Promise.resolve({ buckets: [] }));
+    slug && !localDemo ? call("buckets", {}, { app: slug }, signal) : Promise.resolve({ buckets: [] }));
   const buckets = team.data?.buckets ?? [];
   const selected = choice ? buckets.find(b => b.bucketId === choice) : buckets[0];
   const title = rotation ? "Remplacer les clés S3" : !slug ? "Partager un bucket S3" : "Stockage des fichiers";
@@ -44,8 +47,8 @@ export function Storage({ slug, close, saved, settings, remoteOnly = false, rota
             await call("rotateBucket", { bucket: rotation.bucketId }, keys);
             saved("Clés remplacées pour toutes les applications liées.");
           } else {
-            await call("addBucket", {}, privateBucket);
-            saved("Bucket vérifié et disponible pour l’organisation.");
+            await call("addBucket", {}, { ...privateBucket, allowed });
+            saved(allowed?.length === 0 ? "Bucket vérifié et enregistré sans accès." : "Bucket vérifié et disponible pour les projets autorisés.");
           }
         });
       }}>
@@ -88,12 +91,12 @@ export function Storage({ slug, close, saved, settings, remoteOnly = false, rota
             <label>Secret access key <input name="secretAccessKey" required type="password" autoComplete="new-password" maxLength={1024} /></label>
             </SecretPicker>
             <small className="secret-hint"><LockKeyhole /> Clés chiffrées. Les objets restent dans votre bucket après suppression de l’app.</small>
-            {!slug && <small>Chaque propriétaire de l’organisation pourra utiliser ce bucket pour son application, dans un dossier isolé.</small>}
+            {!slug && !rotation && <ProjectPicker projects={projects} allowed={allowed} change={change} />}
           </>}
         </> : <p>Les fichiers restent privés dans la base Milk, avec les droits de votre application. Aucune clé à fournir.</p>}
         <Failure error={error} />
         <button className="button primary" disabled={busy || (remote && !team.data && !team.error)}>{busy ? "Vérification…" :
-          rotation ? "Remplacer les clés" : !slug ? "Vérifier et partager" : !remote ? "Activer le stockage Milk" :
+          rotation ? "Remplacer les clés" : !slug ? "Vérifier et enregistrer" : !remote ? "Activer le stockage Milk" :
           selected ? "Utiliser ce bucket" : "Tester et connecter"}</button>
       </form>
     </Dialog>
@@ -101,7 +104,7 @@ export function Storage({ slug, close, saved, settings, remoteOnly = false, rota
 }
 
 export function TeamBuckets({ admin }: { admin: boolean }) {
-  const { data, error, retry } = useLoad(signal => call("buckets", {}, {}, signal), { keep: true });
+  const { data, error, retry } = useLoad(signal => call("buckets", {}, admin ? { manage: "1" } : {}, signal), { keep: true });
   const [dialog, open] = useState<"new" | Bucket>();
   const [notice, setNotice] = useState("");
   const saved = (text: string) => { setNotice(text); open(undefined); retry(); };
@@ -112,14 +115,17 @@ export function TeamBuckets({ admin }: { admin: boolean }) {
         <span className="connector-symbol"><Cloud /></span>
         <div><h2 id="team-buckets-heading">Stockage S3</h2><small>Un dossier isolé par application</small></div>
       </div>
-      {admin && <button className="button" onClick={() => open("new")}><Plus /> Ajouter un bucket</button>}
+      {admin && <button className="button" disabled={!data?.projects} onClick={() => open("new")}><Plus /> Ajouter un bucket</button>}
     </div>
     {!data && <Loading error={error} retry={retry} />}
     {notice && <p role="status">{notice}</p>}
     {data?.buckets.map(bucket => <div key={bucket.bucketId} className="team-sender row flow">
       <div><strong>{bucket.bucket}</strong><small>{bucket.endpoint} · {bucket.region}</small>
+        {bucket.access && <small>{scopeText(bucket.access)}</small>}
         {admin && <small>{bucket.uses} app{bucket.uses === 1 ? "" : "s"}</small>}</div>
       {admin && <div className="actions">
+        {bucket.access && data.projects && <EditAccess key={bucket.access.revision} access={bucket.access} projects={data.projects}
+          title={bucket.bucket} resource={{ bucket: bucket.bucketId }} saved={saved} />}
         <button className="button" onClick={() => open(bucket)}><KeyRound /> Remplacer les clés</button>
         <Confirm title="Retirer ce bucket ?" label="Retirer" danger action={async () => {
           await call("deleteBucket", { bucket: bucket.bucketId }, {});
@@ -128,6 +134,6 @@ export function TeamBuckets({ admin }: { admin: boolean }) {
           Reconnectez le même bucket pour les retrouver.</p></Confirm>
       </div>}
     </div>)}
-    {dialog && <Storage rotation={dialog === "new" ? undefined : dialog} saved={saved} close={() => open(undefined)} />}
+    {dialog && <Storage projects={data?.projects} rotation={dialog === "new" ? undefined : dialog} saved={saved} close={() => open(undefined)} />}
   </section>;
 }

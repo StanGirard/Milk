@@ -5,6 +5,7 @@ import {
   type PortRequest, type SecretRef, type ServiceOverview,
 } from "../../../../packages/core/src/index.js";
 import { body, param, requireBrowser } from "../auth/http.js";
+import { registerJobs } from "../jobs/index.js";
 import { registerGuests } from "../guests/index.js";
 import { expireGuests } from "../guests/session.js";
 import { externalApi } from "../integrations/http.js";
@@ -34,7 +35,7 @@ type Dependencies = {
 export type ServiceRequest = Extract<PortRequest, { op: "services.status" | "env.get" | "api.call" | "email.send" | `storage.${string}` }>;
 export type ServiceHandler = (scope: Scope, manifest: Manifest, request: ServiceRequest) => Promise<unknown>;
 
-export function serviceContext(deps: Dependencies): ServiceContext {
+export function serviceContext(deps: Omit<Dependencies, "publicOrigin" | "requireActor">): ServiceContext {
   return { pool: deps.pool, vault: vault(deps.secret), resend: deps.resend ?? resend(), objects: deps.objects ?? s3(),
     externalApi: deps.externalApi ?? externalApi(), mcp: deps.mcp, simulation: deps.simulation };
 }
@@ -67,6 +68,7 @@ export async function overview(client: PoolClient, app: Access, privateSettings:
 export function registerServices(app: Hono, deps: Dependencies): ServiceHandler {
   const ctx = serviceContext(deps);
   registerIntegrations(app, ctx, deps);
+  registerJobs(app, deps, ctx);
   registerGuests(app, ctx, deps);
   registerSenders(app, ctx, deps);
   registerBuckets(app, ctx, deps);
@@ -199,7 +201,7 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
     return after.run(async (client, a) => {
       if (initial.id !== a.id || initial.owner_id !== a.owner_id) problem(409, "CONFIG_CHANGED");
       const settings = input.provider === "team" ? {
-        ...(await findBucket(client, a.organization_id, input.bucketId, true)).settings, bucketId: input.bucketId,
+        ...(await findBucket(client, a.organization_id, input.bucketId, a.id, true)).settings, bucketId: input.bucketId,
       } : privateBucket ?? { provider: "milk" as const };
       if (input.provider === "team") encrypted = await seal(ctx, a, "storage", settings, { bucketId: input.bucketId });
       const previous = (await stored(client, a.id, "storage"))?.settings;

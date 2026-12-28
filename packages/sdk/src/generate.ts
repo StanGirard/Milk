@@ -4,7 +4,7 @@ import { standardAction } from "../../core/src/actions.js";
 function argumentsFor(name: string, contracts?: readonly ActionSignature[]) {
   const descriptor = contracts ? contracts.find(item => item.name === name) : standardAction(name);
   const target = "name: " + JSON.stringify(name);
-  if (!descriptor) return "[" + target + ", input?: Record<string, Json>]";
+  if (!descriptor) return "[" + target + ', input?: Record<string, Json>, options?: { method: "GET" | "POST" | "MCP" | "SLACK" }]';
   const required = new Set(descriptor.required ?? []);
   const fields = [...new Set([...descriptor.fields, ...required])].map(field => {
     const kind = descriptor.types && Object.hasOwn(descriptor.types, field) ? descriptor.types[field] : undefined;
@@ -15,7 +15,8 @@ function argumentsFor(name: string, contracts?: readonly ActionSignature[]) {
   });
   const input = fields.length ? "{ " + fields.join("; ") + " }" + (descriptor.additional ? " & Record<string, Json>" : "")
     : descriptor.additional ? "Record<string, Json>" : "Record<string, never>";
-  return "[" + target + (required.size ? ", input: " : ", input?: ") + input + "]";
+  return "[" + target + (required.size ? ", input: " : ", input?: ") + input +
+    ", options?: { method: " + JSON.stringify(descriptor.method) + " }]";
 }
 
 const columnTypes = {
@@ -27,7 +28,7 @@ const columnTypes = {
 
 type Tables = Record<
   string,
-  { columns: Record<string, keyof typeof columnTypes> }
+  { columns: Record<string, keyof typeof columnTypes>; visibility?: string }
 >;
 type Connections = Record<
   string,
@@ -54,6 +55,7 @@ export function generateClient(
   actions: readonly string[] = [],
   contracts?: readonly ActionSignature[],
 ): string {
+  const reports = Object.keys(tables).filter(name => tables[name].visibility === "report");
   const rows = Object.entries(tables).map(([name, table]) => {
     const columns = Object.entries(table.columns).map(
       ([column, type]) =>
@@ -88,7 +90,8 @@ type Metadata = { id: string; user_id: string; created_at: string };
 /** A complete row, as read. Every declared column can be null. */
 export type Row<T extends keyof Fields> = Metadata & Fields[T];
 /** Values for insert() or update(). Milk fills id, user_id and created_at. */
-export type Values<T extends keyof Fields> = Write<Fields[T]>;
+export type Values<T extends keyof Fields> = T extends Report ? never : Write<Fields[T]>;
+type Report = ${reports.map(name => JSON.stringify(name)).join(" | ") || "never"};
 type Write<F> = Partial<F> & { [K in keyof F]: Pick<F, K> }[keyof F];
 // Check every member of a sparse batch, including variables with metadata.
 type WriteKeys<V> = V extends readonly (infer Item)[] ? WriteKeys<Item> : keyof V;
@@ -193,7 +196,9 @@ export interface MilkClient {
     remove(id: string): Promise<void>;
   };
   auth: { getUser(): Promise<{ id: string; name: string; email: string }> };
-  from<T extends keyof Fields>(table: T): Table<Row<T>, Fields[T]>;
+  from<T extends keyof Fields>(table: T): T extends Report
+    ? Pick<Table<Row<T>, Fields[T]>, "select" | "aggregate" | "subscribe">
+    : Table<Row<T>, Fields[T]>;
   connections: Connections;
 }
 

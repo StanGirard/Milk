@@ -86,6 +86,20 @@ the user acts. [Comptoir](../examples/comptoir/web/report.js) shows how
 to preview a fixed set of totals, send it on an explicit click and reuse
 the same idempotency key on retry.
 
+## Project access to shared services
+
+In **Connexions**, create a sender or bucket and select the projects whose
+owners may use it. A new selection starts empty. **Tous les projets** includes
+future projects. Existing organization-wide resources keep this setting.
+A project owner connects the authorized resource in **Studio → Services**.
+
+Use **Accès des projets** to review linked projects and make changes.
+Removing a linked project immediately disconnects the service, including
+the guest sessions that rely on a removed sender. S3 objects stay in the
+original bucket. Restoring access lets the owner reconnect explicitly.
+Transferring ownership clears project-specific grants. Previously dispatched
+requests can still complete.
+
 ## Resend
 
 Declare `email: true` under `services`. Choose an existing team sender or use a
@@ -93,8 +107,8 @@ separate Resend API key in **Studio → Services**.
 
 **Team senders.** In **Connexions → Expéditeurs Resend**, an administrator
 can set up to 20 addresses for the organization. Choose a sending domain,
-local part, display name and recipient policy. Any app owner in this
-organization can select the address. They cannot change its identity,
+local part, display name and recipient policy. Owners of authorized
+projects can select the address. They cannot change its identity,
 broaden its audience or read the key. A team sender defaults to app members
 only. Allow all addresses explicitly to enable external recipients and
 guest sign-in links. Every linked app shares a limit of 500 attempts per
@@ -243,8 +257,8 @@ services:
 ```
 
 Here metrics has day (text), total and orders (numbers). Orders has amount
-(number), paid (boolean) and checked_at (text). Use only declared team
-tables. Jobs have a dedicated actor named `job/<name>`. Values may be scalars,
+(number), paid (boolean) and checked_at (text). Use declared team
+tables for editable data. Use report tables for internal, append-only data. Jobs have a dedicated actor named `job/<name>`. Values may be scalars,
 a UTC timestamp (`now`), a local ISO date (`today`) or an aggregate.
 Count rows with `count`. Use a numeric column for `sum`, `avg`, `min` or
 `max`. Empty sets give zero. Equality filters are combined with AND and are
@@ -253,13 +267,69 @@ mandatory on updates. Milk rolls back changes exceeding 1,000 affected rows.
 Up to 12 jobs use numeric, five-field [Croner](https://github.com/Hexagon/croner)
 expressions with lists, ranges and steps, plus an IANA zone (UTC by default).
 The server checks for due jobs every ten seconds. Multiple replicas share
-a PostgreSQL queue. Claiming a run, writing the data, recording the outcome
-and advancing the schedule are transactional. An interruption leaves the job
+a PostgreSQL queue. A local task claims the run, writes its data, records the
+outcome and advances the schedule in one transaction. An interruption leaves the job
 eligible for retry. Downtime produces a single catch-up run for the latest
 missed occurrence. Failed actions roll back to a savepoint and advance to the
 next scheduled time. Studio shows the last 40 runs out of 200 retained per app.
 A definition change, removal and later restoration, or ownership transfer
 requires a new opt-in. A frontend-only release preserves the existing clock.
+
+## Daily Stripe snapshot
+
+Choose a saved balance read in **Studio → Tâches → Nouvelle tâche**.
+Select a report table, **Relever le solde Stripe**, a currency and the two
+destination columns. The Studio includes the action in the proposed draft.
+Select the verified account deliberately. Everyone with internal access to
+the app can read historical rows. Guests cannot access these tables.
+
+Create a new table in `milk/schema.yaml`.
+
+```yaml
+tables:
+  balances:
+    visibility: report
+    columns: { minor: number, currency: text }
+```
+
+Include the declaration and job in `milk.yaml`. Substitute the approved
+action name if the organization chose a different prefix.
+
+```yaml
+services:
+  database: { schema: milk/schema.yaml }
+  api: [stripe_solde]
+  jobs:
+    morning:
+      cron: "0 8 * * *"
+      timezone: Europe/Paris
+      action:
+        type: stripe_balance
+        api: stripe_solde
+        currency: eur
+        table: balances
+        amountColumn: minor
+        currencyColumn: currency
+```
+
+Review and publish. **Exécuter maintenant** performs a real read on the
+live installation even while the schedule is paused. Check the currency,
+integer amount and creation time, then choose **Activer**. The first
+scheduled read uses the next occurrence in the selected time zone.
+
+The task reads the [available Stripe balance](https://docs.stripe.com/api/balance/balance_retrieve).
+Store the integer as returned. Display it using the currency's
+[minor unit](https://docs.stripe.com/currencies#zero-decimal). Do not combine
+currencies. Preserve the latest successful value and timestamp on errors.
+Missing and duplicate currency entries are failures. An explicit zero or a
+negative available amount is valid.
+
+Milk reserves a slot for 60 seconds and releases the database connection
+before the GET. If the worker stops, another worker can retry after expiry.
+Only the current worker can append. Revoking the grant during a request
+prevents the result from being stored. The job cannot send notifications or
+run arbitrary URLs. The local CLI and draft previews never make these reads.
+Report seeds apply to preview data only.
 
 ## Verification
 

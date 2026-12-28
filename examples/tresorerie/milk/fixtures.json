@@ -1,0 +1,12 @@
+{
+  "$api": {
+    "stripe_solde": {
+      "available": [
+        {
+          "amount": 4821750,
+          "currency": "eur"
+        }
+      ]
+    }
+  }
+}

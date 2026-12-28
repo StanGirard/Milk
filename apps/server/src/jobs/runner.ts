@@ -3,6 +3,8 @@ import { JobRunSchema, JobSchema, type Job, type JobRun } from "../../../../pack
 import { schedule } from "../../../../packages/core/src/schedules.js";
 import { MetadataStore } from "../base/index.js";
 import { reapPreviews } from "../data/drop.js";
+import { ServiceError, type ServiceContext } from "../services/common.js";
+import { collect, failure, reserve, type Claim, type Reading } from "./claims.js";
 import { execute } from "./execute.js";
 
 export type Task = { app_id: string; version: number; name: string; definition: Job; next_run: Date | null };
@@ -19,10 +21,21 @@ export async function history(client: PoolClient, appId: string) {
   return rows.map(entry);
 }
 
-export async function run(client: PoolClient, task: Task, trigger: JobRun["trigger"], now: Date) {
+export function begin(client: PoolClient, task: Task, trigger: JobRun["trigger"], now: Date) {
+  return task.definition.action.type === "stripe_balance" ?
+    reserve(client, task, trigger, now) : run(client, task, trigger, now);
+}
+
+export async function finish(ctx: ServiceContext, pending: Claim | JobRun) {
+  if (!("token" in pending)) return pending;
+  return collect(ctx, pending, (client, reading) =>
+    run(client, pending.task, pending.trigger, pending.now, reading, pending.started));
+}
+
+async function run(client: PoolClient, task: Task, trigger: JobRun["trigger"], now: Date,
+  reading?: Reading, started = performance.now()) {
   const { app_id: appId, version, name } = task;
   const job = JobSchema.parse(task.definition);
-  const started = performance.now();
   let date = now;
   if (trigger === "schedule") {
     const clock = schedule(job);
@@ -37,16 +50,19 @@ export async function run(client: PoolClient, task: Task, trigger: JobRun["trigg
       [appId, name, next]);
   }
   let affected = 0;
-  let error: string | null = null;
+  let error: string | null = reading && "error" in reading ? reading.error : null;
   await client.query("savepoint job_action");
   try {
     await client.query("set local statement_timeout='5s'; set local lock_timeout='1500ms'");
-    affected = await execute(client, appId, name, job, date);
+    const sample = reading && "value" in reading ? reading.value : undefined;
+    if (sample) await sample.recheck(client);
+    if (!error) affected = await execute(client, appId, name, job, date, sample?.amount);
     await client.query("release savepoint job_action");
   } catch (reason) {
     await client.query("rollback to savepoint job_action");
     const code = reason instanceof Error && "code" in reason ? reason.code : undefined;
-    error = reason instanceof RangeError && reason.message === "TOO_MANY_ROWS" ? "TOO_MANY_ROWS"
+    error = reason instanceof ServiceError ? failure(reason)
+      : reason instanceof RangeError && reason.message === "TOO_MANY_ROWS" ? "TOO_MANY_ROWS"
       : code === "57014" || code === "55P03" ? "JOB_TIMEOUT" : "JOB_FAILED";
   }
   const { rows } = await client.query<Row>(`insert into milk.job_runs
@@ -58,22 +74,34 @@ export async function run(client: PoolClient, task: Task, trigger: JobRun["trigg
   return entry(rows[0]);
 }
 
-// Claim and perform a single occurrence in one PostgreSQL transaction. An
-// interrupted run rolls back its changes and clock, another worker can retry.
-export async function runDue(pool: Pool): Promise<JobRun | undefined> {
-  return new MetadataStore(pool).transaction(async client => {
+// Database-only jobs need one transaction. External snapshots reserve the
+// occurrence, release all database locks for the GET, then recheck and commit.
+// A provider context selects the independent external queue. A slow provider
+// must never delay local updates or the preview reaper.
+export async function runDue(pool: Pool, ctx?: ServiceContext): Promise<JobRun | undefined> {
+  if (ctx?.simulation) return;
+  const pending = await new MetadataStore(pool).transaction<JobRun | Claim | undefined>(async client => {
     const { rows: [task] } = await client.query<Task & { now: Date }>(`
       select j.app_id,j.name,j.definition,j.next_run,a.version,now() as now
       from milk.jobs j join milk.apps a on a.id=j.app_id
       join milk.workspace_members w on w.organization_id=a.organization_id and w.user_id=a.owner_id
       where j.enabled and j.next_run<=now() and not w.disabled and a.version>0
+        and (j.claim_until is null or j.claim_until<=now())
+        and (j.definition#>>'{action,type}'='stripe_balance')=$1::boolean
       order by j.next_run,j.app_id,j.name limit 1
-      for update of a,j skip locked for share of w skip locked`);
-    if (task) return run(client, task, "schedule", task.now);
+      for update of a,j skip locked for share of w skip locked`, [!!ctx]);
+    if (task) return await begin(client, task, "schedule", task.now);
   });
+  return pending && "token" in pending ? finish(ctx!, pending) : pending;
 }
 
-export function startJobs(pool: Pool) {
+export function startJobs(ctx: ServiceContext) {
+  const local = startWorker(ctx.pool);
+  const external = ctx.simulation ? null : startWorker(ctx.pool, ctx);
+  return async () => { await Promise.all([local(), external?.()]); };
+}
+
+function startWorker(pool: Pool, ctx?: ServiceContext) {
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   let active: Promise<void>;
@@ -81,13 +109,13 @@ export function startJobs(pool: Pool) {
     let delay = 10000;
     try {
       for (let i = 0; i < 12 && !stopped; i++) {
-        if (!await runDue(pool)) break;
+        if (!await runDue(pool, ctx)) break;
         if (i === 11) delay = 100;
       }
     } catch {
       console.error("Milk could not process scheduled jobs. Retrying.");
     }
-    if (!stopped && delay !== 100) {
+    if (!ctx && !stopped && delay !== 100) {
       try { await reapPreviews(pool); }
       catch { console.error("Milk could not remove a retired preview. Retrying."); }
     }

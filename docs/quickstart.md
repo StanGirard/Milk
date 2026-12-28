@@ -20,6 +20,15 @@ Ouvrez le lien privé à usage unique dans les 24 heures. Utilisez l’adresse i
 
 Pour ouvrir Comptoir à des invités, lisez les [conditions d’accès par e-mail](services.md#guest-access) avant d’autoriser les envois externes. Le domaine d’expédition Resend et [l’adresse web de l’application](domains.md) se règlent séparément.
 
+## Suivre le solde Stripe sans terminal
+
+1. Dans **Mes applications**, choisissez **Trésorerie**. Indiquez une adresse et choisissez la lecture de solde. Vous pouvez aussi ouvrir le brouillon avant d’avoir connecté Stripe. Gardez **Copie manuelle** pour le bilan ou sélectionnez une opération Slack disponible.
+2. Essayez la courbe et le bilan de démonstration. Les données sont fictives. Ouvrez **Studio → Variables** pour connecter Stripe au projet ou faites approuver sa lecture du solde dans **Connexions**. Vérifiez le compte marchand et, pour Slack, le canal de destination.
+3. Publiez le brouillon. Dans **Studio → Tâches**, exécutez **matin** une fois, contrôlez le solde disponible en euros et activez le relevé de 8 h à Paris. Les relevés sont réservés aux membres internes ayant accès au projet.
+4. Si le relevé manque, le tableau conserve la date et le dernier solde connu. Consultez le journal dans **Tâches**. Avant de partager, relisez le bilan et vérifiez sa date. Si Slack ne confirme pas l’envoi, vérifiez le canal avant de recommencer.
+
+Pour réserver un expéditeur Resend ou un bucket S3 à cette application, choisissez **Connexions → Accès des projets → Sur sélection**. Cochez le projet et enregistrez. Son propriétaire pourra ensuite le relier dans **Studio → Services**.
+
 ## Créer un projet
 
 Installez Node.js 22.x dès 22.22 ou 24.x, avec npm et un répertoire global accessible en écriture. Remplacez partout `https://milk.example.org` par l’origine de votre serveur de confiance, sans chemin ni barre finale. Pour le serveur installé avec [le guide d’hébergement](#héberger-milk) sur votre machine, utilisez `http://localhost:3000`. Le portail de développement utilise son propre port.

@@ -11,6 +11,10 @@ import { Confirm, date, useMutation } from "./shared.js";
 function result(run: JobRun) {
   if (run.error === "TOO_MANY_ROWS") return "Plus de 1 000 lignes ciblées. Affinez le filtre.";
   if (run.error === "JOB_TIMEOUT") return "Délai dépassé. Vérifiez le volume et les verrous.";
+  if (run.error === "JOB_ACCESS") return "Accès modifié. Vérifiez la connexion Stripe dans Variables.";
+  if (run.error === "JOB_CURRENCY") return "Solde indisponible pour cette devise. Dernier relevé conservé.";
+  if (run.error === "JOB_RATE_LIMIT") return "Quota atteint. Réessayez plus tard.";
+  if (run.error === "JOB_PROVIDER") return "Stripe indisponible. Dernier relevé conservé.";
   if (run.error) return "Échec de l’écriture. Vérifiez le schéma.";
   return run.rows + (run.rows === 1 ? " ligne" : " lignes");
 }
@@ -60,7 +64,8 @@ export function Jobs(props: DraftProps) {
                 <strong><Timer /> {name}</strong>
                 <span className={enabled ? "tag live" : "tag"}>{enabled ? "Active" : !version || preview ? "Brouillon" : "En pause"}</span>
               </div>
-              <p>{action.type === "insert" ? "Ajout dans " : "Mise à jour de "}<code>{action.table}</code>
+              <p>{action.type === "stripe_balance" ? <>Solde Stripe · {action.currency.toUpperCase()} via <code>{action.api}</code> vers </> :
+                action.type === "insert" ? "Ajout dans " : "Mise à jour de "}<code>{action.table}</code>
                 <small><code>{cron}</code> · {timezone ?? "UTC"}</small></p>
               {job.nextRun && <p>Prochaine exécution · {date(job.nextRun)} <small>Heure de votre appareil</small></p>}
               <details><summary>Voir l’action</summary>
@@ -77,7 +82,7 @@ export function Jobs(props: DraftProps) {
                     const run = await call("runJob", params, { version });
                     setNotice(name + " · " + result(run));
                     retry();
-                  }}><p>Cette action modifiera la table <code>{action.table}</code> de la version en ligne. L’horaire de la prochaine exécution sera conservé.</p></Confirm>
+                  }}>{action.type === "stripe_balance" && <p>Milk va lire le solde disponible en {action.currency.toUpperCase()} via <code>{action.api}</code>.</p>}<p>Cette action modifiera la table <code>{action.table}</code> de la version en ligne. L’horaire de la prochaine exécution sera conservé.</p></Confirm>
                 </>}
                 <button className="button" onClick={() => setEdit(job)}>Modifier la fréquence</button>
                 <Confirm label="Retirer" title="Retirer la tâche ?" action={async () => {

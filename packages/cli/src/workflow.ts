@@ -165,8 +165,13 @@ export async function access(mode?: string) {
 
 export const templates = routes.starter.input.shape.template.options;
 
-export async function create(template: string, slug: string, draft = false) {
-  const parsed = routes.starter.input.safeParse({ template, slug, ...(draft && { mode: "draft" }) });
+export async function create(template: string, slug: string, draft = false,
+  names: { balanceAction?: string; slackAction?: string } = {}) {
+  if (template === "tresorerie") draft = true;
+  else if (names.balanceAction !== undefined || names.slackAction !== undefined) {
+    fail("INVALID_STARTER", "The action options are for the tresorerie template.");
+  }
+  const parsed = routes.starter.input.safeParse({ template, slug, ...names, ...(draft && { mode: "draft" }) });
   if (!parsed.success) fail("INVALID_STARTER", `Expected milk create <template> <slug> with one of ${templates.join(", ")}, then a slug such as mon-app.`);
   const origin = currentOrigin();
   const result = await request(origin, "starter", parsed.data);

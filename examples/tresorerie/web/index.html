@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trésorerie · Solde Stripe</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="modulepreload" href="./balance.js">
+  <link rel="modulepreload" href="./chart.js">
+  <script src="/sdk.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 42 42" width="44" height="44" aria-hidden="true">
+          <rect x="1" y="1" width="40" height="40" rx="13" fill="#103f36"/>
+          <path d="M11 28v-8m10 8V13m10 15V17" stroke="#dcf4bb" stroke-width="5.5" stroke-linecap="round"/>
+        </svg>
+        <h1>Trésorerie</h1>
+      </div>
+      <span id="preview" hidden>Exemple fictif</span>
+      <button id="prepare" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15 20 4M10 4h10v10M5 8H4v12h12v-1"/></svg>
+        Préparer le bilan
+      </button>
+    </header>
+    <aside id="notice" role="status" hidden><span></span><button id="retry">Réessayer</button></aside>
+    <section class="summary" aria-label="Dernier relevé" aria-live="polite">
+      <svg class="morning" viewBox="0 0 620 280" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+        <defs>
+          <pattern id="stripes" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+            <path d="M0 0v5" stroke="#bce9ad" opacity=".55" stroke-width="1.7"/>
+          </pattern>
+          <linearGradient id="sky">
+            <stop stop-color="#103f36"/><stop offset="1" stop-color="#246453"/>
+          </linearGradient>
+          <linearGradient id="sun" x1="0" x2="0" y2="1">
+            <stop stop-color="#ffe2a3"/><stop offset="1" stop-color="#ffac55"/>
+          </linearGradient>
+        </defs>
+        <path fill="url(#sky)" d="M0 0h620v280H0z"/>
+        <circle cx="426" cy="130" r="77" fill="url(#sun)"/>
+        <g fill="none" stroke="#fddc98" stroke-width="1" opacity=".52">
+          <circle cx="426" cy="130" r="87"/><circle cx="426" cy="130" r="94"/>
+          <path d="M299 125h76m-31 6h66m63-35h85m-68-5h49"/>
+        </g>
+        <path fill="#488b6f" d="M95 250Q283 117 425 164T620 163V280H95"/>
+        <path fill="#78af81" d="M158 270Q256 209 355 200Q475 193 620 112V280H158"/>
+        <path fill="url(#stripes)" d="M162 273Q259 211 355 204Q475 197 620 116V280H162"/>
+        <path fill="#153f34" d="M258 280Q394 173 622 179V280"/>
+        <g fill="none" stroke="#abd9a1" opacity=".75" stroke-width="1.25">
+          <path d="M276 280Q400 181 620 185M296 280Q407 190 620 191M316 280Q414 199 620 197M336 280Q421 208 620 203M356 280Q428 217 620 209M376 280Q435 226 620 215M396 280Q442 235 620 221M416 280Q449 244 620 227M436 280Q456 253 620 233M456 280Q463 262 620 239M476 280Q470 271 620 245M496 280Q477 280 620 251"/>
+        </g>
+        <g fill="#093a30">
+          <path d="M512 179q-13-31 0-73 16 42 0 73zm21-5q-11-18 0-54 16 36 0 54zm42-14q-10-25 0-68 17 43 0 68z"/>
+          <path d="M510 168h4v15h-4zm21-2h4v11h-4zm42-18h4v14h-4z"/>
+        </g>
+        <path d="m460 177 15-15 17 15v15h-32" fill="#ffe1a3"/>
+        <path d="m475 162 12 15v15h15v-15l-12-15" fill="#d97845"/>
+        <path d="M468 191v-10h7v10" fill="#153f34"/>
+        <path fill="#377d5e" d="M-50 215Q134 158 450 280H-50"/>
+        <path fill="url(#stripes)" d="M-50 219Q134 162 445 280H-50"/>
+        <path fill="#175441" d="M55 280Q182 207 313 213Q462 212 636 277V290H55"/>
+        <path fill="none" stroke="#82b681" stroke-width="1.4" d="M55 280Q182 207 313 213Q462 212 636 277M92 280Q219 207 365 222Q467 232 603 281M138 280Q253 215 389 233Q472 243 558 280M183 280Q293 222 408 244Q472 256 512 280M225 280Q324 231 426 257Q458 266 472 280M274 280Q356 245 428 280M330 280Q359 268 390 280"/>
+      </svg>
+      <div class="numbers">
+        <h2>Solde disponible <span>Stripe · EUR</span></h2>
+        <strong id="amount">—</strong>
+        <div class="changes" hidden>
+          <div><small>Sur un jour</small><span id="day"></span></div>
+          <div><small>Sur sept jours</small><span id="week"></span></div>
+        </div>
+        <p id="status">Lecture des relevés…</p>
+      </div>
+    </section>
+    <div id="empty" hidden>
+      <h2>En attente du premier relevé</h2>
+      <p>Le propriétaire peut lancer « matin » dans Studio → Tâches puis activer l’horaire de 8 h, heure de Paris.</p>
+    </div>
+    <div id="details" hidden>
+      <section class="panel evolution">
+        <div class="title">
+          <h2>Évolution du solde</h2>
+          <div class="periods" role="group" aria-label="Période">
+            <button data-range="7" aria-pressed="false">7 j</button>
+            <button data-range="30" aria-pressed="true">30 j</button>
+            <button data-range="90" aria-pressed="false">90 j</button>
+          </div>
+        </div>
+        <p id="date-range"></p>
+        <div class="plot">
+          <svg id="chart" aria-hidden="true"></svg>
+          <output id="cursor" hidden></output>
+          <input type="range" id="explore" aria-label="Explorer les relevés" min="0" max="29" value="29">
+        </div>
+        <p id="caption"></p>
+      </section>
+      <section class="panel history">
+        <div class="title">
+          <h2>Derniers relevés</h2>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 1 6M3 5v6h6M12 6v6l4 2"/></svg>
+        </div>
+        <ol id="rows"></ol>
+        <div class="pages" hidden>
+          <button id="newer" aria-label="Relevés plus récents">←</button>
+          <small id="position"></small>
+          <button id="older" aria-label="Relevés plus anciens">→</button>
+        </div>
+      </section>
+    </div>
+    <footer><span>Solde disponible Stripe · EUR</span><span>Relevé quotidien à 8 h · Paris</span></footer>
+  </main>
+  <dialog aria-labelledby="share-title">
+    <div class="title"><h2 id="share-title">Bilan du matin</h2><button id="close" aria-label="Fermer">×</button></div>
+    <p id="instructions"></p>
+    <textarea id="message" aria-label="Bilan à partager" readonly rows="6"></textarea>
+    <p id="feedback" role="status"></p>
+    <div class="controls"><button id="copy">Copier le bilan</button><button id="send" hidden>Envoyer sur Slack</button></div>
+  </dialog>
+</body>
+</html>

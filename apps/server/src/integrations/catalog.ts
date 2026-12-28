@@ -7,6 +7,7 @@ import {
 } from "../../../../packages/core/src/index.js";
 import type { Access } from "../publisher/catalog.js";
 import type { ServiceContext } from "../services/common.js";
+import { visible } from "../services/sharing.js";
 import { secretList } from "../secrets/values.js";
 import type { Binding } from "./binding.js";
 
@@ -80,8 +81,8 @@ async function management(db: PoolClient, rows: Row[]): Promise<IntegrationInfo[
 export async function catalog(ctx: ServiceContext, db: PoolClient, org: string, admin: boolean, actor?: string) {
   const { rows, actions } = await list(ctx, db, org);
   const { rows: [totals] } = await db.query<{ resend: number; s3: number }>(`
-    select (select count(*)::int from milk.team_senders where organization_id=$1) as resend,
-      (select count(*)::int from milk.team_buckets where organization_id=$1) as s3`, [org]);
+    select (select count(*)::int from milk.team_senders t where organization_id=$1 and ($2 or ${visible("sender", "$3")})) as resend,
+      (select count(*)::int from milk.team_buckets t where organization_id=$1 and ($2 or ${visible("bucket", "$3")})) as s3`, [org, admin, actor ?? null]);
   const result: ApiCatalog = {
     actions: actions.map(({ source, authorized, ...action }) => action),
     providers: (Object.keys(providers) as ProviderId[]).map(id => ({

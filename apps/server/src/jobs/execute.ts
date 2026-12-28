@@ -13,7 +13,7 @@ function today(date: Date, zone = "UTC") {
 
 // The only operations are an insert or a filtered update. Names are checked
 // against the active revision, quoted, and never taken from an HTTP route.
-function statement(namespace: string, schema: DatabaseSchema, job: Job, date: Date) {
+function statement(namespace: string, schema: DatabaseSchema, job: Job, date: Date, balance?: number) {
   const values: unknown[] = [];
   const path = (table: string) => ident(namespace) + "." + ident(table);
   function bind(table: string, column: string, value: unknown) {
@@ -25,7 +25,11 @@ function statement(namespace: string, schema: DatabaseSchema, job: Job, date: Da
     return filters ? " where " + Object.entries(filters).map(([field, value]) =>
       ident(field) + " is not distinct from " + bind(table, field, value)).join(" and ") : "";
   }
-  const action = job.action;
+  const source = job.action;
+  if (source.type === "stripe_balance" && !Number.isSafeInteger(balance)) throw new Error("Missing balance");
+  const action: Exclude<Job["action"], { type: "stripe_balance" }> = source.type === "stripe_balance"
+    ? { type: "insert", table: source.table, values: { [source.amountColumn]: balance!, [source.currencyColumn]: source.currency } }
+    : source;
   const { table } = action;
   const columns = Object.keys(action.values).map(ident);
   const fields = Object.entries(action.values).map(([column, input]) => {
@@ -45,6 +49,9 @@ function statement(namespace: string, schema: DatabaseSchema, job: Job, date: Da
 // privileges to the app role for each write, including column grants and RLS.
 export async function install(client: PoolClient, appId: string, jobs: NonNullable<Manifest["services"]>["jobs"] = {}) {
   const list = Object.entries(jobs);
+  // A GET begun under the old revision can no longer commit. The next
+  // worker can retry the same slot immediately on the new revision.
+  await client.query("update milk.jobs set claim=null,claim_until=null where app_id=$1 and claim is not null", [appId]);
   await client.query("delete from milk.jobs where app_id=$1 and not (name=any($2::text[]))", [appId, Object.keys(jobs)]);
   for (const [name, job] of list) {
     // Preserve the clock across frontend-only releases. Changing even a filter
@@ -55,7 +62,7 @@ export async function install(client: PoolClient, appId: string, jobs: NonNullab
   }
 }
 
-export async function execute(client: PoolClient, appId: string, name: string, job: Job, date: Date) {
+export async function execute(client: PoolClient, appId: string, name: string, job: Job, date: Date, balance?: number) {
   const { rows: [db] } = await client.query(`select e.schema_name,e.role_name,e.definition,
     r.db_schema, case when r.db_schema is null then r.source ->> (r.manifest #>> '{services,database,schema}') end as file
     from milk.apps a join milk.revisions r on r.app_id=a.id and r.id=a.revision_id
@@ -67,8 +74,8 @@ export async function execute(client: PoolClient, appId: string, name: string, j
   const schema = db.db_schema ? definition(db.db_schema) : revisionSchema(db.file);
   extendsSchema(schema, definition(db.definition));
   if (jobIssue(job, schema)) throw new Error("Invalid job");
-  const command = statement(db.schema_name, schema, job, date);
-  await client.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: "job/" + name })]);
+  const command = statement(db.schema_name, schema, job, date, balance);
+  await client.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: "job/" + name, milk_job: true })]);
   await client.query("set local role " + ident(db.role_name));
   const result = await client.query(command);
   await client.query("set local role none");

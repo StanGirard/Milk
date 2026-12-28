@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiNamesSchema } from "./integrations.js";
+import { ApiNameSchema, ApiNamesSchema } from "./integrations.js";
 import { jsonValue, record } from "./records.js";
 
 export const SlugSchema = z.string().max(63).regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/);
@@ -30,6 +30,10 @@ export const JobSchema = z.strictObject({
   cron: z.string().trim().min(1).max(128), timezone: z.string().trim().min(1).max(100).optional(),
   action: z.discriminatedUnion("type", [
     z.strictObject({ type: z.literal("insert"), table: identifier, values }),
+    z.strictObject({
+      type: z.literal("stripe_balance"), api: ApiNameSchema, table: identifier,
+      currency: z.string().regex(/^[a-z]{3}$/), amountColumn: identifier, currencyColumn: identifier,
+    }),
     z.strictObject({ type: z.literal("update"), table: identifier, values, where: conditions }),
   ]),
 });
@@ -60,7 +64,7 @@ export type Manifest = z.infer<typeof ManifestSchema>;
 const column = identifier.refine((key) => !["id", "user_id", "created_at"].includes(key));
 export const DatabaseSchemaSchema = z.strictObject({
   tables: record(identifier, z.strictObject({
-    visibility: z.enum(["personal", "team"]),
+    visibility: z.enum(["personal", "team", "report"]),
     columns: record(column, z.enum(["text", "number", "boolean", "json"])),
   })),
 });

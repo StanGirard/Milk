@@ -213,14 +213,18 @@ const definitions = [
       name: z.string().min(1).max(120).optional().describe("Title shown to the team. Ignored when you send milk.yaml"),
       description: z.string().max(500).optional().describe("Ignored when you send milk.yaml"), files: files.min(1).optional(),
       template: routes.starter.input.shape.template.optional()
-        .describe("comptoir: live sales dashboard with charts, a journal and optional daily totals. "
+        .describe("tresorerie: draft-only available EUR balance with a daily Stripe snapshot and optional manual Slack report. "
+          + "comptoir: live sales dashboard with charts, a journal and optional daily totals. "
           + "conges: team leave calendar. dejeuner: weekly vote for a lunch place. stock: parts inventory with movements. "
           + "pistes: visual comparison and votes. signal: chart dashboard with shared notes. point-du-matin: deadline brief"),
+      balanceAction: routes.starter.input.shape.balanceAction.describe("tresorerie only. Stripe balance action from list_integrations, default stripe_solde."),
+      slackAction: routes.starter.input.shape.slackAction.describe("tresorerie only. Optional Slack action for a reviewed message. Omit for copy only."),
     }),
-    async run({ api, origin, token }, { slug, name, description, files, template, mode }) {
+    async run({ api, origin, token }, { slug, name, description, files, template, mode, balanceAction, slackAction }) {
+      if (!template && (balanceAction || slackAction)) refuse("INVALID_INPUT", "Use an action name with the tresorerie template");
       if (!files === !template) refuse("INVALID_INPUT", "Send either files or a template");
       const result = template
-        ? await api("starter", { template, slug, mode })
+        ? await api("starter", { template, slug, mode, balanceAction, slackAction })
         : await api("deploy", { ...initial(slug, files!, token, name, description), mode });
       return { ...result, access: "private", studio: origin + "/studio/" + slug + "?revision=" + result.revisionId,
         next: result.preview ? "Review diagnostics and try the isolated draft. Use update_app to fix issues, then publish_update once approved."

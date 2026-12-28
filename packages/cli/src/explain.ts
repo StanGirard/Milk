@@ -107,7 +107,7 @@ function explainIssue(issue: Issue, value: unknown, file: string) {
   if (extra) return name + " in " + file + " has an unknown key " + extra + ". A table takes visibility and columns only.";
   if (field === "visibility") {
     return name + " in " + file + (found === undefined ? " needs a visibility" : " has visibility " + quote(found)) +
-      ". Use personal (each member only sees their own rows) or team (every member of the app reads and edits all rows).";
+      ". Use personal (each member only sees their own rows), team (every member reads and edits all rows) or report (internal members read, jobs append).";
   }
   if (field !== "columns") return name + " in " + file + " must be a mapping. Example: " + example;
   if (column === undefined) return name + " in " + file + " needs columns, such as columns: { titre: text, fait: boolean }.";

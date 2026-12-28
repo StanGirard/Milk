@@ -216,7 +216,7 @@ test("installed milk CLI against the HTTP contract", async t => {
   });
 
   await t.test("named init isolates a new app and configures a public shadcn consumer", async () => {
-    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.3.0");
+    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.4.0");
     const parent = join(root, "parent");
     mkdirSync(parent);
     writeFileSync(join(parent, "milk.yaml"), "unrelated");
@@ -328,7 +328,7 @@ test("installed milk CLI against the HTTP contract", async t => {
   });
 
   await t.test("default selection roundtrips every unmodified pilot", async () => {
-    for (const slug of ["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin", "comptoir"]) {
+    for (const slug of ["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin", "comptoir", "tresorerie"]) {
       const original = resolve("examples", slug);
       const work = join(root, "work-" + slug);
       cpSync(original, work, { recursive: true });

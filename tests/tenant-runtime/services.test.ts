@@ -422,3 +422,113 @@ test("named sender and S3 credentials resolve by reference in both scopes and a 
     await member("secrets/" + id, "DELETE", { app: "gallery", revision });
   }
 });
+
+test("project grants restrict native services, reject stale changes and preserve objects across a disconnect", async t => {
+  const objects = new Map<string, Buffer>();
+  let sent = 0;
+  const { owner, invite, pool } = await fixture(t, {
+    resend: {
+      async domains() { return { restricted: false, domains: [{ name: "demo.example", verified: true }] }; },
+      async send() { sent++; },
+    },
+    objects: async (_settings, _keys, prefix, file, method, content) => {
+      const key = prefix + "/" + file;
+      if (method === "PUT") objects.set(key, content!);
+      if (method === "GET") return objects.get(key)!;
+      if (method === "DELETE") objects.delete(key);
+      return Buffer.alloc(0);
+    },
+  });
+  const admin = owner.request;
+  const first = await invite("first");
+  const second = await invite("second");
+  const author = first.request;
+  const { revisionId } = await author("deploy", "POST", bundle());
+  await author("deploy", "POST", bundle("personal", "other"));
+  await second.request("deploy", "POST", bundle("personal", "separate"));
+  const projects = (await admin("senders?manage=1")).projects;
+  assert.equal(projects.length, 3);
+  const target = (slug: string) => {
+    const { id, ownerId } = projects.find((p: { slug: string }) => p.slug === slug);
+    return { id, ownerId };
+  };
+  const gallery = target("gallery");
+  const other = target("other");
+  const allowed = [gallery];
+  const initial = { ...sender, recipients: "any", key: "re_" + random(), allowed };
+  await admin("senders", "POST", { ...initial, allowed: [gallery, gallery] }, 400);
+  await admin("senders", "POST", { ...initial, allowed: [{ ...gallery, ownerId: second.id }] }, 409);
+  await admin("senders", "POST", initial);
+  const s3 = { provider: "s3", endpoint: "https://objects.example", bucket: "photos",
+    region: "auto", accessKeyId: random(), secretAccessKey: random() };
+  await admin("buckets", "POST", { ...s3, allowed });
+  const { senderId } = (await admin("senders")).senders[0];
+  const { bucketId } = (await admin("buckets")).buckets[0];
+  const storage = { provider: "team", bucketId };
+  const load = async (group: string) => (await admin(group + "?manage=1"))[group][0].access;
+  for (const [group, id, service, config] of [
+    ["senders", senderId, "email", { senderId }], ["buckets", bucketId, "storage", storage],
+  ] as const) {
+    await author(group + "?manage=1", "GET", undefined, 403);
+    await author(group + "?app=separate", "GET", undefined, 404);
+    await author(group + "?app=gallery&manage=1", "GET", undefined, 400);
+    assert.deepEqual((await second.request(group))[group], []);
+    assert.deepEqual((await author(group + "?app=other"))[group], []);
+    const list = await author(group + "?app=gallery");
+    assert.equal(list.projects, undefined);
+    assert.equal(list[group].length, 1);
+    assert.equal(list[group][0].access, undefined);
+    await author("apps/other/" + service, "PUT", config, 404);
+    const route = group + "/" + id + "/access";
+    const original = await load(group);
+    assert.deepEqual(original.allowed, [gallery.id]);
+    assert.deepEqual(original.linked, []);
+    const change = { revision: original.revision, allowed: null };
+    await author(route, "PUT", change, 403);
+    await author(path + service, "PUT", config);
+    await admin(route, "PUT", change, 409);
+    const { revision, linked } = await load(group);
+    assert.deepEqual(linked, [gallery.id]);
+    await admin(route, "PUT", { revision, allowed: [gallery, other] });
+    await admin(route, "PUT", { revision, allowed: null }, 409);
+    await author("apps/other/" + service, "PUT", config);
+  }
+  const runtime = (op: string, args: object) => author(path + "runtime", "POST", call(revisionId, op, args));
+  await author(path + "email/test", "POST", {});
+  assert.equal(sent, 1);
+  const { id } = (await runtime("storage.upload", image)).data;
+  assert.equal((await author(path + "guests")).ready, true);
+  const restrict = async (group: string, id: string, selected: typeof allowed | null) =>
+    admin(group + "/" + id + "/access", "PUT", { revision: (await load(group)).revision, allowed: selected });
+  await restrict("senders", senderId, [other]);
+  await restrict("buckets", bucketId, [other]);
+  assert.equal((await author(path + "guests")).ready, false);
+  assert.equal((await runtime("email.send", mail)).error.code, "SERVICE_DISABLED");
+  assert.equal(sent, 1);
+  assert.equal((await runtime("storage.get", { id })).ok, false);
+  assert.equal(objects.size, 1);
+  const intact = await author("apps/other/services");
+  assert.equal(intact.email.enabled, true);
+  assert.equal(intact.storage.enabled, true);
+  await author("apps/other/email/test", "POST", {});
+  assert.equal(sent, 2);
+  await restrict("buckets", bucketId, []);
+  assert.equal((await author("apps/other/services")).storage.enabled, false);
+  assert.deepEqual((await author("buckets")).buckets, []);
+  await restrict("buckets", bucketId, null);
+  assert.equal((await author(path + "services")).storage.enabled, false);
+  await author(path + "storage", "PUT", storage);
+  assert.deepEqual((await runtime("storage.get", { id })).data.base64, image.base64);
+  await restrict("buckets", bucketId, allowed);
+  await restrict("senders", senderId, allowed);
+  await author(path + "transfer", "POST", { userId: second.id });
+  await second.request(path + "storage", "PUT", storage, 404);
+  await second.request(path + "email", "PUT", { senderId }, 404);
+  await admin("buckets/" + bucketId + "/access", "PUT",
+    { revision: (await load("buckets")).revision, allowed }, 409);
+  await restrict("senders", senderId, [other]);
+  await author("apps/other", "DELETE", { confirm: "other" });
+  await author("deploy", "POST", bundle("personal", "other"));
+  await author("apps/other/email", "PUT", { senderId }, 404);
+  assert.equal((await pool.query("select from milk.service_grants")).rowCount, 0);
+});

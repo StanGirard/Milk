@@ -31,7 +31,14 @@ async function addTables(client: PoolClient, namespace: string, role: string,
     const path = ident(namespace) + "." + ident(name);
     const old = previous.tables[name];
     if (!old) {
-      const visible = table.visibility === "team" ? subject + " IS NOT NULL" : "user_id = " + subject;
+      const visible = table.visibility === "personal" ? "user_id = " + subject : subject + " IS NOT NULL";
+      const policy = table.visibility === "report"
+        ? `CREATE POLICY members ON ${path} FOR SELECT TO ${ident(role)}
+             USING (left(${subject}, 6) <> 'guest_');
+           CREATE POLICY snapshots ON ${path} FOR INSERT TO ${ident(role)}
+             WITH CHECK (current_setting('request.jwt.claims', true)::jsonb->>'milk_job' = 'true'
+               AND ${subject} like 'job/%');`
+        : `CREATE POLICY members ON ${path} TO ${ident(role)} USING (${visible}) WITH CHECK (${visible});`;
       await client.query(`
         CREATE TABLE ${path} (
           id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -40,8 +47,7 @@ async function addTables(client: PoolClient, namespace: string, role: string,
         );
         REVOKE ALL ON ${path} FROM PUBLIC;
         ALTER TABLE ${path} ENABLE ROW LEVEL SECURITY;
-        CREATE POLICY members ON ${path} TO ${ident(role)}
-          USING (${visible}) WITH CHECK (${visible});
+        ${policy}
       `);
     }
     const additions = Object.entries(table.columns).filter(([key]) => !old?.columns[key]);
@@ -58,8 +64,12 @@ async function applyGrants(client: PoolClient, namespace: string, role: string, 
   await client.query(`REVOKE ALL ON ALL TABLES IN SCHEMA ${ident(namespace)} FROM ${ident(role)}`);
   for (const [name, table] of Object.entries(schema.tables)) {
     const columns = Object.keys(table.columns).map(ident).join(", ");
-    const privileges = ["SELECT (id, user_id, created_at)", "DELETE"];
-    if (columns) privileges.push(`SELECT (${columns}), INSERT (${columns}), UPDATE (${columns})`);
+    const privileges = ["SELECT (id, user_id, created_at)"];
+    if (columns) privileges.push(`SELECT (${columns}), INSERT (${columns})`);
+    if (table.visibility !== "report") {
+      privileges.push("DELETE");
+      if (columns) privileges.push(`UPDATE (${columns})`);
+    }
     await client.query(`GRANT ${privileges.join(", ")}
       ON ${ident(namespace)}.${ident(name)} TO ${ident(role)}`);
   }

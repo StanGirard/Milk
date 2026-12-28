@@ -96,7 +96,7 @@ Never return stored token hashes or encrypted credentials.
 |deleteApp|DELETE /apps/:slug|{confirm:slug}|Ok|
 |transfer|POST /apps/:slug/transfer|{userId}|Ok|
 |deploy|POST /deploy|DeployInput|DeployResult|
-|starter|POST /starters|{template,slug,mode?}|DeployResult|
+|starter|POST /starters|{template,slug,mode?,balanceAction?,slackAction?}|DeployResult|
 |schema|GET /apps/:slug/schema|{}|{revisionId,version,schema:DatabaseSchema or null}|
 |createDraft|POST /apps/:slug/drafts|{revisionId,version,email?,storage?,api?,job?}|DeployResult|
 |guests|GET /apps/:slug/guests|{}|{ready,guests:Guest[]}|
@@ -117,13 +117,15 @@ Never return stored token hashes or encrypted credentials.
 |appConfig|GET /apps/:slug/config|{}|AppConfig|
 |setVariable|PUT /apps/:slug/variables/:name|{value,previewValue?,revision?}|Ok|
 |removeVariable|DELETE /apps/:slug/variables/:name|{revision}|Ok|
-|buckets|GET /buckets|{}|{buckets:TeamBucket[]}|
-|addBucket|POST /buckets|{provider:"s3",endpoint,region,bucket,(accessKeyId,secretAccessKey) or secret}|Ok|
+|buckets|GET /buckets|app? or manage=1 (query)|{buckets:TeamBucket[],projects?:ResourceProject[]}|
+|grantBucket|PUT /buckets/:bucket/access|{revision,allowed}|Ok|
+|addBucket|POST /buckets|{allowed?,provider:"s3",endpoint,region,bucket,(accessKeyId,secretAccessKey) or secret}|Ok|
 |rotateBucket|PUT /buckets/:bucket|{accessKeyId,secretAccessKey} or {secret}|Ok|
 |deleteBucket|DELETE /buckets/:bucket|{}|Ok|
-|senders|GET /senders|{}|{senders:TeamSender[]}|
+|senders|GET /senders|app? or manage=1 (query)|{senders:TeamSender[],projects?:ResourceProject[]}|
+|grantSender|PUT /senders/:sender/access|{revision,allowed}|Ok|
 |senderDomains|POST /senders/domains|{key} or {secret}|{restricted,domains:{name,verified}[]}|
-|addSender|POST /senders|{key or secret,from,name?,recipients}|Ok|
+|addSender|POST /senders|{allowed?,key or secret,from,name?,recipients}|Ok|
 |rotateSender|PUT /senders/:sender|{key} or {secret}|Ok|
 |deleteSender|DELETE /senders/:sender|{}|Ok|
 |services|GET /apps/:slug/services|{}|ServiceOverview|
@@ -278,9 +280,15 @@ Manifest mirrors milk.yaml with app (lowercase hyphenated slug), frontend,
 optional name, description, design, services.database {schema,seed?},
 services.email (true), services.storage {visibility}, services.api (distinct action names), services.jobs and
 connections record of alias to {connector:'name@1',identity:'viewer',allow:string[]}.
-DatabaseSchema {tables:{[name]:{visibility:'personal'|'team',columns:
+DatabaseSchema {tables:{[name]:{visibility:'personal'|'team'|'report',columns:
 {[name]:'text'|'number'|'boolean'|'json'}}}}. Generated id, user_id,
 created_at are reserved. Seed maps table names to arrays of JSON rows.
+A report is internal to the app's organization members. Guests cannot read,
+aggregate or watch report rows. Apps can select, aggregate and subscribe.
+Only activated or manually run jobs can append production report rows.
+PostgreSQL also enforces this policy. No runtime role can update or delete
+report rows. Report fixtures are for isolated previews. Visibility is
+immutable, including across rollback.
 
 The schema endpoint returns only the active database definition to editors.
 For the data inspector, use limit (1–500) with optional offset, sort and
@@ -292,6 +300,30 @@ createDraft copies the current release or a current-base preview into an
 isolated draft. Optional email (true), storage ({visibility}), api (action name) and job
 ({name,definition}, null definition removes a task) update milk.yaml in
 the copied sources. The same analysis and promotion rules apply.
+
+## Sharing a sender or a bucket
+
+Only a browser with an active membership can list these resources. With
+`?app=slug`, the owner sees resources authorized for that project. Without
+parameters, administrators see the whole organization. Other members see
+unrestricted resources and those available to a project they own.
+
+Only administrators can use `?manage=1`. Its response also includes projects
+with id, slug, name, ownerId and ownerName. Each resource includes access
+with a revision, allowed (app IDs or null), and linked (app IDs). A null
+allowed value covers current and future projects. An empty list grants none.
+Writes take null or a list of distinct {id,ownerId} pairs. Older create
+requests with no allowed field retain the previous organization-wide
+behavior. The Studio sends an explicit selection. An access update requires
+the revision seen by the administrator. Changes to the linked list, owner
+of a selected project, or resource configuration invalidate stale decisions.
+
+Authorization permits a fresh link. It never reconnects a previously
+disconnected project. Revocation disconnects affected projects immediately.
+The email service invalidates guest links and sessions. S3 retains file
+metadata and the original bucket destination. Already submitted external
+requests cannot be recalled. Transfer clears explicit grants for that app.
+Deletion also removes its grants, including when a slug is reused.
 
 ## Guest access
 
@@ -381,14 +413,33 @@ activation, declaration and usage, plus public settings for the owner browser.
 Preview sends are simulated, and preview files never enter the live bucket.
 
 services.jobs maps up to twelve identifiers to {cron,timezone?,action}.
-Use five fields and an IANA zone (UTC by default). An action has type insert or
-update, a team table, a nonempty values map, and for updates a mandatory where
-map of scalar equality filters. Values may also be {clock: today|now} or
+Use five fields and an IANA zone (UTC by default). Local actions take type
+insert or update, a team table, a nonempty values map, and for updates a
+mandatory where map of scalar equality filters. Inserts can also target a
+report. Only report targets can aggregate another report. Values may also be {clock: today|now} or
 {aggregate: count|sum|min|max|avg,from,column?,where?}. Only count omits
 column. JobStatus includes name, definition, enabled and nextRun (UTC or null).
 JobRun records the version, name, trigger, timestamps, duration, affected row
 count and public error code. The owner activates jobs on the current live
 version. Changed definitions and transfers pause them.
+
+The only external job action is {type:"stripe_balance",api,currency,table,
+amountColumn,currencyColumn}. The API must be a declared and approved
+Stripe balance GET. The table must be a report. A successful response must
+contain exactly one available amount for the requested three-letter lowercase
+currency. Store the integer in minor units in a number column and the
+currency code in a text column. The generated created_at is the observation
+time. Missing or ambiguous amounts produce JOB_CURRENCY. Other failures
+include JOB_ACCESS, JOB_PROVIDER and JOB_RATE_LIMIT. No failed read inserts
+a row. A concurrent manual request during a reservation returns JOB_BUSY.
+
+The jobs row holds a nullable claim and claim_until. A 60-second lease
+reserves the occurrence without moving next_run. The GET runs outside any
+database transaction. The completion transaction checks the lease, owner,
+active app revision, schedule, action grant, enabled integration and
+credential revision before writing. A pause invalidates in-flight work
+even after a rapid resume. Approving a separate project has no effect. Publication, ownership change or a toggle cancels the lease.
+An expired worker cannot commit, even if its replacement has already finished.
 
 ## MCP
 
@@ -415,7 +466,11 @@ to the canonical player, which checks access. Owner-managed organization
 access grants the viewer role. A viewer can use in-app actions, including
 authorized writes. An app starts private, including when created from a
 bundled starter (`comptoir`, `conges`, `dejeuner`, `stock`, `pistes`, `signal` or
-`point-du-matin`). An unavailable address returns HTTP 409 with `SLUG_TAKEN`.
+`point-du-matin`, plus `tresorerie` for a draft). The treasury starter only
+accepts draft mode and defaults to it. Its optional balanceAction replaces
+`stripe_solde`. An explicit slackAction adds a reviewed manual send to that
+action. Both parameters are public API names, never URLs or keys. Other
+templates reject these parameters. An unavailable address returns HTTP 409 with `SLUG_TAKEN`.
 
 ## Storage
 
@@ -464,7 +519,9 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
 - dismissals(app_id,revision_id,discarded_at). The open_previews view
   excludes activated, stale and discarded drafts.
 - team_senders and team_buckets each store id, organization_id, settings,
-  ciphertext, created_at and updated_at.
+  ciphertext, all_apps, created_at and updated_at.
+- service_grants(organization_id,app_id,sender_id?,bucket_id?) references
+  one resource and one app in the same organization.
 - user_connections(user_id,connector,ciphertext,updated_at,organization_id)
   PK (organization_id,user_id,connector).
   Ciphertext is a text envelope including encryption parameters.
@@ -501,7 +558,10 @@ PortRequest {id:string,op,args} is discriminated by op.
   caller reads through the normal scoped SDK. Personal cursors are per actor.
 - env.get takes {name} and returns a public string or null. Development and
   previews use the separate preview value or the $env fixture.
-- api.call takes {name,input} and returns JSON. Inputs are limited to 32 KiB.
+- api.call takes {name,input,method?} and returns JSON. With an optional
+  third argument to the SDK such as `{ method: "SLACK" }`, Milk requires that
+  method on the configured action (GET, POST, MCP or SLACK) before dispatch.
+  It cannot change the approved method. Inputs are limited to 32 KiB.
   Live calls require active, authenticated app members. Guest sessions and
   bearer tokens cannot invoke them. Preview and development use $api in
   milk/fixtures.json. No provider request, secret or live fallback is allowed.

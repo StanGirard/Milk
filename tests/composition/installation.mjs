@@ -35,7 +35,7 @@ export async function installation(t, { signup = false } = {}) {
   });
   const bin = spawnSync("pg_config", ["--bindir"], { encoding: "utf8" }).stdout?.trim();
   const env = { PATH: [bin, process.env.PATH].filter(Boolean).join(":"), HOME: root };
-  const pg = { ...env, PGHOST: root, PGPORT: await freePort(), PGUSER: "postgres", PGDATABASE: "postgres",
+  const pg = { ...env, PGHOST: root, PGUSER: "postgres", PGDATABASE: "postgres",
     MILK_DB_PASSWORD: random() };
   function run(file, ...args) {
     const result = spawnSync(file, args, { env: pg, stdio: "ignore" });
@@ -44,6 +44,7 @@ export async function installation(t, { signup = false } = {}) {
   const cluster = join(root, "db");
   run("initdb", "-D", cluster, "-U", "postgres", "-A", "trust", "--auth-host=scram-sha-256",
     "--no-locale", "-E", "UTF8");
+  pg.PGPORT = await freePort();
   run("pg_ctl", "-D", cluster, "-l", join(root, "postgres.log"), "-o",
     `-h 127.0.0.1 -k .. -p ${pg.PGPORT}`, "-w", "start");
   running = true;

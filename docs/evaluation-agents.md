@@ -36,6 +36,8 @@ Cette demande fait intervenir une seule application, deux fournisseurs et trois 
 
 ## Parcours à essayer
 
+Pour essayer directement le cas des experts, choisir **Trésorerie** ou exécuter `milk create tresorerie treso --json`. Le modèle demande une lecture de solde Stripe. Le partage Slack est facultatif. En production, la base reste vide jusqu’au premier relevé. Le brouillon ne déclenche aucun appel financier.
+
 1. Dans Applications, choisir **Décrire mon application**. Sélectionner une action réellement disponible et copier la consigne. Si aucune connexion n’existe, l’administrateur peut en configurer une dans **Connexions**, ou le propriétaire dans **Studio → Variables**.
 2. Préparer un brouillon avec `create_app` ou `milk deploy --draft --json`. Utiliser son identifiant pour `get_app`, `read_files` et `read_data`. Tester une écriture dans la base d’aperçu puis vérifier qu’elle reste isolée.
 3. Vérifier le bilan. Une action Slack attend `text`. Une réponse fictive ne rend pas une entrée invalide acceptable. Si l’accès manque, utiliser le lien d’examen. Vérifier le projet, le canal ou l’opération et les membres concernés avant de cocher la permission.
@@ -50,22 +52,24 @@ Avec Node 22.22+ ou 24, PostgreSQL natif et les dépendances décrites dans le g
 npm ci
 npm run check
 npm run build
-node --import tsx --test tests/e2e/integrations.browser.ts tests/e2e/services.browser.ts
-node --import tsx --test tests/tenant-runtime/{integrations,problems,jobs}.test.ts
+node --import tsx --test tests/e2e/{integrations,services,treasury}.browser.ts
+node --test examples/tresorerie/balance.test.mjs
+npx --no-install playwright test examples/tresorerie/browser.spec.mjs
+node --import tsx --test tests/tenant-runtime/{integrations,problems,jobs,snapshots,services}.test.ts
 node --import tsx --test packages/sdk/test/{generate,transport}.test.ts
 ```
 
 - **Création, autorisation et publication**. Le navigateur installe Stripe au niveau de l’organisation, Slack au niveau du projet, et deux valeurs de titre distinctes. Il constate le blocage, ouvre le dialogue ciblé sans permission précochée, approuve, revient à la révision et publie. Les réponses et envois des fournisseurs sont synthétiques.
 - **Concurrence et corrections**. Les tests de révision couvrent deux propositions concurrentes, la recréation à la même adresse, l’abandon d’un brouillon et la révocation. Les tests de problèmes séparent aperçu, publication et restauration. Le nettoyage conserve la base en ligne, les révisions et les brouillons actifs.
 - **Tableaux de bord**. Le test du transport annule cent abonnements en attente de connexion et cent lectures déjà envoyées. Les types générés refusent les écritures sans filtre, le regroupement de valeurs JSON et un appel Slack mal formé. Le test navigateur vérifie que le titre de la section Variables commence avant 270 px sur un écran de 360 × 800.
-- **Tâches**. Les tests du planificateur couvrent le changement d’heure, la concurrence, le plafonnement des écritures et le maintien de la pause après une modification significative.
+- **Tâches**. Les tests du planificateur couvrent le changement d’heure, la concurrence, le plafonnement des écritures et le maintien de la pause après une modification significative. Pour Stripe, ils couvrent aussi la devise absente ou ambiguë, le retrait du droit en cours de lecture, la reprise après expiration et l’abandon d’une ancienne réponse après publication. Les lectures externes et les tâches locales ont chacune leur file.
 
 ## Limites à garder visibles
 
 - Les contrôles statiques et les réponses simulées ne garantissent pas la disponibilité du fournisseur, la délivrabilité d’un e-mail ou le bon fonctionnement de tous les parcours. Pour la première utilisation réelle, tester avec un destinataire et un compte maîtrisés.
-- Une connexion API partagée a des autorisations par action et par projet. Les ressources natives Resend et S3 d’équipe suivent leur propre politique de rattachement. Pour une ressource réservée à un seul projet, choisir le périmètre du projet.
+- Les autorisations d’une API se règlent par action. Celles de Resend et S3 se règlent par expéditeur ou par bucket dans **Connexions → Accès des projets**. Les ressources existantes restent disponibles pour toute l’organisation tant qu’un administrateur ne restreint pas leur usage. Un retrait ne peut pas annuler un envoi déjà transmis.
 - Le rôle « Utilisateur » donne accès aux fonctionnalités de l’app. Une vraie lecture seule devrait être imposée par le serveur pour toutes les écritures et les actions externes. Le code d’une page ne constitue pas un contrôle d’autorisation métier.
-- Les tâches locales manipulent les tables d’équipe. La collecte externe exige aussi une réservation du créneau hors transaction réseau, une seconde vérification de l’autorisation puis une écriture unique. Garder la confirmation humaine des envois Slack tant que la destination ne permet pas de dédupliquer une reprise.
+- Le relevé Stripe conserve le montant disponible dans une seule devise, en unités mineures. Un solde bancaire global demanderait d’autres sources. Un échec laisse la date et le montant précédents intacts. Les messages Slack restent déclenchés par une personne, car une interruption après l’envoi ne permet pas toujours de savoir si le message est arrivé.
 
 ## Comment mesurer l’usage réel
 

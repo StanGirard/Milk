@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { getRequestListener } from "@hono/node-server";
 import { Pool } from "pg";
+import { serviceContext } from "./services/index.js";
 import { startJobs } from "./jobs/runner.js";
 import { migrate } from "./base/index.js";
 import { compose } from "./composition/app.js";
@@ -41,7 +42,7 @@ async function main() {
     server.listen(port);
     await once(server, "listening");
     phase = "job runner";
-    stopJobs = startJobs(pool);
+    stopJobs = startJobs(serviceContext({ pool, secret }));
     console.info("Milk ready");
     if (!stopped.signal.aborted) await once(stopped.signal, "abort");
   } finally {

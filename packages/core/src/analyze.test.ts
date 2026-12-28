@@ -130,3 +130,28 @@ test("import maps preserve checks for unaliased modules, mapped packages and sco
     '<script type=module src="nested/main.js"></script>', { ...files, "nested/main.js": 'import { missing } from "dep"' }), []);
   assert.match(blockers(inspect('<script type=importmap>[</script>')), /INVALID_IMPORT_MAP/);
 });
+
+test("report tables block known browser mutations and keep reads available", () => {
+  const manifest: Manifest = { app: "acme", frontend: "dist/" };
+  const schema = { tables: { history: { visibility: "report", columns: { minor: "number" } } } } as const;
+  const scan = (operation: string) => {
+    const source = '<script src="/sdk.js"></script><script>milk.from("history").' + operation + '</script>';
+    return analyze({ assets: { "index.html": Buffer.from(source).toString("base64") }, manifest }, schema);
+  };
+  for (const write of ['update({ minor: 2 }).eq("minor", 1)', 'insert({ minor: 2 })',
+    'delete().eq("minor", 1)', 'increment("minor", 2, { id: "x" })']) {
+    assert.match(blockers(scan(write)), /READ_ONLY_REPORT/);
+  }
+  assert.equal(blockers(scan("select()")), "");
+});
+
+test("expected API methods keep a proposed Slack notification tied to the selected provider", () => {
+  const script = '<script src="/sdk.js"></script><script>milk.api.call("alerts", {text: "Bilan"}, {method:"SLACK"})</script>';
+  const files = { "index.html": Buffer.from(script).toString("base64") };
+  const manifest: Manifest = { app: "acme", frontend: "web", services: { api: ["alerts"] } };
+  const check = (method: "SLACK" | "POST") => analyze({ manifest, assets: files }, undefined, [
+    { name: "alerts", method, fields: ["text"] },
+  ]);
+  assert.equal(check("POST")[0]?.code, "API_METHOD");
+  assert.deepEqual(check("SLACK"), []);
+});

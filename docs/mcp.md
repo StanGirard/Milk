@@ -81,6 +81,13 @@ l’administrateur. Une approbation autorise le projet pour cette action.
 Vérifiez aussi les réponses de test dans `milk/fixtures.json`. Les
 horodatages d’ouverture, de chargement du SDK et d’appel réussi indiquent
 un usage de l’aperçu. Vérifiez le parcours métier avant de publier.
+Pour un tableau Stripe, appeler `list_integrations`, puis `create_app` avec
+`{"slug":"treso","template":"tresorerie","balanceAction":"stripe_solde"}`.
+Ajouter `slackAction` uniquement si un partage Slack est souhaité. Employer
+le nom d’une action Slack disponible. La création impose un brouillon.
+Faire approuver chaque accès avant de publier, puis demander au propriétaire
+d’activer **matin** dans Studio. Le relevé est automatique, l’envoi reste manuel.
+
 `create_app` utilise désormais `mode: "draft"` par défaut. La version 0 n’a aucune activation et
 aucune base de production. Corrigez un brouillon avec `update_app`, vérifiez
 le lien et consultez `get_app` pour voir les contrôles et les erreurs du

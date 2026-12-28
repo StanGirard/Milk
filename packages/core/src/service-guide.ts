@@ -64,6 +64,14 @@ Use insert, or update with a required where map of equality filters. Values supp
 a clock (now for ISO UTC, today for the local day), count, sum, min, max or avg. The owner
 activates new or changed jobs in Studio → Tâches. Avoid personal rows and secrets in jobs.
 
+For internal snapshots use a new table with visibility: report. Only jobs can append.
+Members select, aggregate and subscribe. Guests cannot read reports.
+For an approved Stripe balance read declare its name in services.api and use this job
+action with number and text columns respectively. Only one currency is recorded.
+\`{ type: stripe_balance, api: stripe_solde, currency: eur, table: balances, amountColumn: minor, currencyColumn: currency }\`
+Keep the original integer in minor units. Display the last successful created_at.
+Never infer zero from an empty response. Slack messages require an explicit user action.
+
 \`\`\`js
 const { environment, email, storage } = await milk.services.status();
 // Hide sending if email === "off". Label "simulated" explicitly in previews.

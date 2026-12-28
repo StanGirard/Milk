@@ -1,4 +1,4 @@
-# Sept applications Milk en français
+# Huit applications Milk en français
 
 Chaque dossier contient un projet autonome. Depuis le dossier choisi, lancez
 `milk dev` pour l’essayer avec le SDK local. Le manifeste pointe sur `web/`,
@@ -40,6 +40,21 @@ Dans `examples/stock`, **−** et **+** changent la quantité de la pièce dans
 s’est servie entre-temps, l’application relit la quantité et recommence. Chaque
 geste ajoute une ligne datée dans `movements`, pour savoir qui a pris quoi. Sous
 le minimum, les cases vides indiquent combien commander.
+
+## Trésorerie
+
+Dans **Mes applications**, choisir **Trésorerie**. Le modèle démarre avec un
+brouillon, même en ligne de commande avec `milk create tresorerie treso`.
+Les montants de l’aperçu sont fictifs. L’activation de la version publiée
+demande une lecture Stripe autorisée. La base réelle commence vide.
+
+Exécuter la tâche **matin** puis activer l’horaire de 8 h, heure de Paris.
+Le graphique utilise la dernière observation de chaque jour et laisse les
+jours absents vides. Si le relevé attendu manque, le dernier montant conserve
+sa date. Le bouton **Préparer le bilan** permet de copier le texte. Si une
+action Slack a été choisie à la création, il permet aussi de vérifier les
+chiffres et de confirmer chaque envoi. En cas de résultat incertain, vérifier
+le canal avant de recommencer. Voir [le guide du modèle](../examples/tresorerie/DESIGN.md).
 
 ## Comptoir
 
