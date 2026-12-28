@@ -436,8 +436,9 @@ a row. A concurrent manual request during a reservation returns JOB_BUSY.
 The jobs row holds a nullable claim and claim_until. A 60-second lease
 reserves the occurrence without moving next_run. The GET runs outside any
 database transaction. The completion transaction checks the lease, owner,
-active revision, schedule, grant, integration and secret revision before
-writing. Publication, ownership change or a toggle cancels the lease.
+active app revision, schedule, action grant, enabled integration and
+credential revision before writing. A pause invalidates in-flight work
+even after a rapid resume. Approving a separate project has no effect. Publication, ownership change or a toggle cancels the lease.
 An expired worker cannot commit, even if its replacement has already finished.
 
 ## MCP

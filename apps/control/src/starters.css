@@ -100,4 +100,5 @@ dialog:has(.starter-form) { width: min(570px, 100% - 28px); }
 }
 
 .starter-form label, .starter-form select { min-width: 0; max-width: 100%; }
-.starter-form select:disabled { opacity: 1; background: var(--soft); color: var(--muted); }
+.starter-form select { padding-block: 0; cursor: pointer; }
+.starter-form select:disabled { opacity: 1; cursor: default; background: var(--soft); color: var(--muted); }

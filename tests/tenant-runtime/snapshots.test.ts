@@ -26,7 +26,7 @@ const path = "apps/finance/jobs";
 const job = path + "/morning";
 
 test("the scheduler snapshots the approved Stripe currency once per occurrence and keeps the last good value", async t => {
-  const key = "rk_test_" + random();
+  let key = "rk_test_" + random();
   let called = 0;
   let beforeReply = async () => {};
   let data: unknown = { object: "balance", available: [{ amount: 5, currency: "usd" }, { amount: -372, currency: "eur" }] };
@@ -57,12 +57,12 @@ test("the scheduler snapshots the approved Stripe currency once per occurrence a
     assert.match(invalid.error.message, /INVALID_JOB/);
   }
   const draft = await proposal(bundle());
-  const grant = async (allow: string[]) => {
+  const grant = async (allow: string[], slug = "finance") => {
     const { management }: ApiCatalog = await admin("integrations");
     assert.ok(management);
     const service = management.integrations[0];
-    const app = management.apps.find(a => a.slug === "finance")!;
-    await admin("integrations/" + service.id + "/apps/finance", "PUT", { appId: app.id, revision: service.revision, allow });
+    const app = management.apps.find(a => a.slug === slug)!;
+    await admin("integrations/" + service.id + "/apps/" + slug, "PUT", { appId: app.id, revision: service.revision, allow });
   };
   await grant([action.api]);
   const promote = (revisionId: string, version: number) => author("revisions/" + revisionId + "/promote", "POST", { version });
@@ -122,7 +122,7 @@ test("the scheduler snapshots the approved Stripe currency once per occurrence a
 
   // The provider can be slow. The owner and administrator must still be able
   // to pause the job or withdraw the grant while it is in flight.
-  data = { available: [{ amount: 0, currency: "eur" }] };
+  data = { object: "balance", available: [{ amount: 0, currency: "eur" }] };
   beforeReply = async () => {
     const busy = await author(job + "/run", "POST", { version: 1 }, 409);
     assert.equal(busy.error.code, "JOB_BUSY");
@@ -165,6 +165,29 @@ test("the scheduler snapshots the approved Stripe currency once per occurrence a
   beforeReply = async () => {};
   assert.equal((await tick())?.version, 2);
   assert.equal((await list()).length, 5);
+  // The integration edit revision covers all projects. The receipt only
+  // depends on this project's permission, service state and credential.
+  await author("deploy", "POST", project("another"));
+  beforeReply = async () => { await grant([action.api], "another"); };
+  const again = (): Promise<JobRun> => author(job + "/run", "POST", { version: 2 });
+  assert.equal((await again()).rows, 1, "an unrelated grant does not cancel the reading");
+  const change = async (input: object) => {
+    const { management }: ApiCatalog = await admin("integrations");
+    const { id, revision } = management!.integrations[0];
+    await admin("integrations/" + id, "PUT", { revision, ...input });
+  };
+  beforeReply = async () => {
+    beforeReply = async () => {};
+    key = "rk_test_" + random();
+    await change({ key });
+  };
+  assert.equal((await again()).error, "JOB_ACCESS");
+  beforeReply = async () => {
+    await change({ enabled: false });
+    await change({ enabled: true });
+  };
+  assert.equal((await again()).error, "JOB_ACCESS");
+  assert.equal((await list()).length, 6);
   assert.ok(!JSON.stringify(await author(path)).includes(key));
 });
 

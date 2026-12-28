@@ -153,7 +153,9 @@ async function connected(ctx: ServiceContext, scope: Scope, call: ApiCall, balan
   try { checkPayload(call.input, key); } catch { problem(400, "API_INPUT"); }
   const recheck = async (client?: PoolClient) => {
     const current = await authorized(client ?? ctx.pool, scope, call.name, !!client);
-    if ((balanceOnly && current.revision !== binding.revision) || current.id !== binding.id || current.grant !== binding.grant || current.key_version !== binding.key_version ||
+    // Editing another project's access bumps the shared form revision.
+    // The operation depends on the selected grant and credential only.
+    if (current.id !== binding.id || current.grant !== binding.grant || current.key_version !== binding.key_version ||
         current.owner_id !== binding.owner_id || current.ciphertext !== binding.ciphertext) {
       problem(409, "CONFIG_CHANGED");
     }

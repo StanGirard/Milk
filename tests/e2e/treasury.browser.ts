@@ -84,7 +84,13 @@ test("the treasury starter refreshes after a closed-browser run and posts only t
   await page.getByLabel("Adresse de l’application").fill("tresorerie");
   await expect(page.getByLabel(/Relevé Stripe/)).toHaveValue("solde_europe");
   await page.getByLabel("Partager le bilan").selectOption("partager_bilan");
+  await page.setViewportSize({ width: 360, height: 800 });
+  const targets = await page.locator(".starter-form select").evaluateAll(items =>
+    items.map(item => item.getBoundingClientRect().height));
+  assert.equal(targets.length, 2);
+  assert.ok(targets.every(height => height >= 44));
   await shot("finance-setup");
+  await page.setViewportSize({ width: 1360, height: 900 });
   const created = page.waitForResponse(response => response.url().endsWith("/api/starters"));
   await page.getByRole("button", { name: "Créer le brouillon" }).click();
   const response = await created;

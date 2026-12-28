@@ -109,6 +109,30 @@ test("single-use Resend guest links sign into one live app and revocation also i
   await admin(path + "services", "PATCH", { service: "email", enabled: false });
   await admin(path + "services", "PATCH", { service: "email", enabled: true });
   assert.equal((await request(path + "guest/enter", "POST", { ticket: pending })).status, 401);
+  // Removing the project from a team sender invalidates an active session,
+  // even if the owner later connects the exact same profile.
+  await admin("senders", "POST", { key: "re_" + random(), from: "shared@demo.example", recipients: "any" });
+  const { senderId } = (await admin("senders")).senders[0];
+  await admin(path + "email", "PUT", { senderId });
+  const fresh = { name: "Sam", email: "sam@customer.example" };
+  await admin(path + "guests", "POST", fresh);
+  await link(fresh.email);
+  const guestTicket = messages.at(-1)!.text.match(/ticket=([\w-]{43})/)![1];
+  const entered = await request(path + "guest/enter", "POST", { ticket: guestTicket });
+  assert.equal(entered.status, 200);
+  const guestCookie = entered.headers.get("set-cookie")!.split(";")[0];
+  const session = async () => (await (await request(path + "guest", "GET", undefined, guestCookie)).json()).session;
+  assert.equal((await session()).user.name, fresh.name);
+  const access = async (allowed: [] | null) => {
+    const { revision } = (await admin("senders?manage=1")).senders[0].access;
+    await admin("senders/" + senderId + "/access", "PUT", { revision, allowed });
+  };
+  await access([]);
+  assert.equal(await session(), null);
+  await access(null);
+  await admin(path + "email", "PUT", { senderId });
+  assert.equal((await admin(path + "guests")).ready, true);
+  assert.equal(await session(), null);
   await admin(path + "transfer", "POST", { userId: editor.id });
   assert.deepEqual((await editor.request(path + "guests")).guests, []);
 });

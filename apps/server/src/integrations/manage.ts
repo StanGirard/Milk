@@ -117,6 +117,11 @@ export async function change(ctx: ServiceContext, s: Session, app: App | null, r
     if (app) await allow(s, app, id, definition.actions.map(a => a.name));
   }
   const enabled = input.enabled ?? row.enabled;
+  if (row.enabled && !enabled) {
+    // A rapid pause and resume must invalidate calls that started before the
+    // pause, while preserving the explicit choices for future calls.
+    await s.db.query("update milk.api_grants set revision=gen_random_uuid() where integration_id=$1", [id]);
+  }
   await s.db.query(`update milk.integrations set definition=$2,ciphertext=$3,enabled=$4,secret_id=$5,account_id=$6,
     revision=gen_random_uuid(),updated_at=now() where id=$1`, [id, definition, ciphertext, enabled, secret, account]);
   return audit(s, app, "api.update", { id, enabled, changed, switched, rotated: !!input.key || !!input.secret });
