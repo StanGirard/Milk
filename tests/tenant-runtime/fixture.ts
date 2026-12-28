@@ -7,6 +7,8 @@ import { mount } from "../../apps/server/src/connections/routes.js";
 import { provisionDatabase } from "../../apps/server/src/data/index.js";
 import { registerMcp } from "../../apps/server/src/mcp/index.js";
 import { registerPublisher } from "../../apps/server/src/publisher/index.js";
+import type { ServiceContext } from "../../apps/server/src/services/common.js";
+import { registerServices } from "../../apps/server/src/services/index.js";
 import { registerRuntime } from "../../apps/server/src/runtime/index.js";
 import { provider } from "../connections/provider.js";
 import { cluster } from "../data/cluster.js";
@@ -36,7 +38,7 @@ export function project(app: string) {
 export const query = { table: "notes", action: "select" } as const;
 export const lookup = { alias: "directory", tool: "lookup", input: { q: "sample" } };
 
-export async function fixture(t: TestContext) {
+export async function fixture(t: TestContext, providers: Partial<Pick<ServiceContext, "resend" | "objects">> = {}) {
   const { owner: pool, api } = await cluster(t);
   const { open, state } = await provider(t);
   const app = new Hono();
@@ -48,7 +50,8 @@ export async function fixture(t: TestContext) {
   const connections = mount(app, deps, open);
   registerPublisher(app, { ...deps, provisionDatabase, connectionStatus: connections.status });
   registerMcp(app, deps);
-  registerRuntime(app, { ...deps, connections, query: api.query });
+  const services = registerServices(app, { ...deps, ...providers });
+  registerRuntime(app, { ...deps, connections, services, query: api.query });
 
   function session(cookie: string) {
     return async (path: string, method = "GET", body?: object, expected = 200) => {

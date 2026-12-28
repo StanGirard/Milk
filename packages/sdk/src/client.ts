@@ -6,6 +6,7 @@ import {
   type QueryArgs,
   type Transport,
 } from "./transport.js";
+import { services } from "./services.js";
 import { filterValue, toolInput, writable } from "./values.js";
 
 type Row = Record<string, unknown>;
@@ -175,6 +176,7 @@ export function createClient(transport: Transport) {
     }
   }
   return {
+    ...services(transport),
     auth: {
       async getUser() {
         const user = await transport.request("auth.user", {});

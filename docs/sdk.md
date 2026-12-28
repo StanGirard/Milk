@@ -13,6 +13,10 @@ of the page.
 <script type="module" src="./app.js"></script>
 ```
 
+See [app services](services.md) for private files, images, S3, Resend
+and scheduled writes. The owner manages provider settings in Studio. The
+SDK uses the current app, revision and viewer for every call.
+
 ## Form controls
 
 The Milk player blocks form submission before `onSubmit` or `preventDefault()` can run.

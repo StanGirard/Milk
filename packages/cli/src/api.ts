@@ -147,7 +147,7 @@ function advice(origin: string, operation: Endpoint, status: number, code: unkno
 }
 
 type Endpoint = "detail" | "me" | "deploy" | "checkout" | "promote" | "rollback" |
-  "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp" | "problems" | "checks";
+  "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp" | "problems" | "checks" | "services" | "jobs";
 export async function request<K extends Endpoint>(
   origin: string, operation: K, input: Input<K>, id = "", token = tokenFor(origin),
 ): Promise<Output<K>> {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isPortJson, portData, portInput, portJsonError, portValues } from "./records.js";
+import { FileIdSchema, ListFilesSchema, SendEmailSchema, UploadSchema } from "./services.js";
 import { connectionAlias, identifier, toolName } from "./project.js";
 
 export const ReadySchema = z.strictObject({ type: z.literal("milk:ready"), v: z.literal(1) });
@@ -36,6 +37,11 @@ export const PortRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({ id, op: z.literal("auth.user"), args: z.strictObject({}) }),
   z.strictObject({ id, op: z.literal("db.query"), args: DbQuerySchema }),
   z.strictObject({ id, op: z.literal("connections.call"), args: ConnectionCallSchema }),
+  z.strictObject({ id, op: z.literal("email.send"), args: SendEmailSchema }),
+  z.strictObject({ id, op: z.literal("storage.upload"), args: UploadSchema }),
+  z.strictObject({ id, op: z.literal("storage.list"), args: ListFilesSchema }),
+  z.strictObject({ id, op: z.literal("storage.get"), args: FileIdSchema }),
+  z.strictObject({ id, op: z.literal("storage.remove"), args: FileIdSchema }),
   z.strictObject({ id, op: z.literal("app.report"), args: ProblemReportSchema }),
 ]);
 export type PortRequest = z.infer<typeof PortRequestSchema>;

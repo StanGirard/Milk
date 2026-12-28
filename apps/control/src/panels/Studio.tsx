@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUpRight, Database, Globe, History, ListChecks, RefreshCw, Terminal, Users } from "lucide-react";
+import { ArrowUpRight, Database, Globe, History, ListChecks, RefreshCw, Clock3, Blocks, Terminal, Users } from "lucide-react";
 import type { AppDetail, Diagnostic, Problem, RevisionSummary } from "../../../../packages/core/src/index.js";
 import type { StudioProps } from "../features.js";
 import { Cover } from "../art.js";
@@ -10,6 +10,9 @@ import { useOptions, useOrganization } from "../organizations.js";
 import { Audience } from "./Audience.js";
 import { Domains } from "./Domains.js";
 import { Lifecycle, Takeover, Unavailable } from "./Lifecycle.js";
+import { DraftButton } from "./Draft.js";
+import { Jobs } from "./Jobs.js";
+import { Services } from "./Services.js";
 import { Data } from "./Data.js";
 
 const roles = { owner: "Propriétaire", editor: "Éditeur", viewer: "Lecteur" };
@@ -22,6 +25,8 @@ const services = {
 const pages = [
   ["Versions", History],
   ["Données", Database],
+  ["Services", Blocks],
+  ["Tâches", Clock3],
   ["Code", Terminal],
   ["Accès", Users],
   ["Journal", ListChecks],
@@ -79,6 +84,7 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
           <button className="icon-button" aria-label="Actualiser" onClick={() => refresh("")}>
             <RefreshCw />
           </button>
+          <DraftButton app={app} drafted={transferred} />
           <a className="button primary" href={live}>
             {app.version ? "Ouvrir la v" + app.version : "Ouvrir le brouillon"} <ArrowUpRight />
           </a>
@@ -107,6 +113,8 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
       {app.ownerDisabled && <Lifecycle app={app} transferred={transferred} />}
       {page === "Versions" && <Versions app={app} refresh={refresh} />}
       {page === "Données" && <Data app={app} />}
+      {page === "Services" && <Services app={app} drafted={transferred} />}
+      {page === "Tâches" && <Jobs app={app} drafted={transferred} />}
       {page === "Code" && <Code app={app} />}
       {owner && page === "Accès" && (
         <>
@@ -381,6 +389,13 @@ const events: Record<string, string> = {
   "member.grant": "Accès donné",
   "member.remove": "Accès retiré",
   "audience.update": "Accès de l’organisation modifié",
+  "email.put": "Expéditeur Resend modifié",
+  "email.delete": "Resend déconnecté",
+  "storage.put": "Stockage configuré",
+  "storage.delete": "Stockage déconnecté",
+  "job.toggle": "Planification modifiée",
+  "job.run": "Exécution manuelle",
+  "service.toggle.patch": "Activation d’un service modifiée",
   "owner.transfer": "Propriété transférée",
 };
 

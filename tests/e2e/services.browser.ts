@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdir } from "node:fs/promises";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { test } from "node:test";
+import { getRequestListener } from "@hono/node-server";
+import { chromium, expect } from "@playwright/test";
+import { compose } from "../../apps/server/src/composition/app.js";
+import { configuration } from "../../apps/server/src/composition/config.js";
+import { cluster } from "../data/cluster.js";
+import { project, random } from "../tenant-runtime/fixture.js";
+
+const encode = (input: unknown) => Buffer.from(typeof input === "string" ? input : JSON.stringify(input)).toString("base64");
+
+test("Studio connects providers and a wildcard domain, clones a version, schedules data and serves a real SDK", async t => {
+  const { owner: pool, api, databaseUrl } = await cluster(t);
+  const server = createServer().listen(0, "127.0.0.1");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  await once(server, "listening");
+  const info = server.address();
+  assert.ok(info && typeof info === "object");
+  const origin = "http://localhost:" + info.port;
+  const bootstrap = random();
+  const key = "re_" + random();
+  const deliveries: string[] = [];
+  const config = configuration({ PUBLIC_ORIGIN: origin, MILK_SECRET: random(), MILK_BOOTSTRAP_TOKEN: bootstrap,
+    DATABASE_URL: databaseUrl, PORT: String(info.port) });
+  process.env.MILK_DOMAINS_ENABLED = "true";
+  process.env.MILK_DOMAIN_TARGET = "ingress.example.org";
+  const app = compose(config, pool, api, {
+    async resolveTxt() { return [[(await pool.query("select challenge from milk.domain_zones")).rows[0].challenge]]; },
+    async resolveCname() { return ["ingress.example.org"]; },
+  }, {
+    resend: {
+      async domains(input) {
+        assert.equal(input, key);
+        return { restricted: false, domains: [{ name: "unverified.example.org", verified: false }, { name: "example.org", verified: true }] };
+      },
+      async send(input, _id, from, mail) {
+        assert.equal(input, key);
+        assert.equal(from, "Rapports <bonjour@example.org>");
+        deliveries.push(mail.to);
+      },
+    },
+  });
+  server.on("request", getRequestListener(app.fetch));
+  const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"] });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ baseURL: origin, viewport: { width: 1360, height: 900 }, locale: "fr-FR", timezoneId: "Europe/Paris" });
+  page.setDefaultTimeout(7500);
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  const shot = async (name: string) => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (!process.env.CONTROL_SCREENSHOTS) return;
+    await mkdir(process.env.CONTROL_SCREENSHOTS, { recursive: true, mode: 0o700 });
+    await page.screenshot({ path: join(process.env.CONTROL_SCREENSHOTS, name + ".png"), animations: "disabled", fullPage: true });
+  };
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const modal = page.getByRole("dialog");
+  async function post(path: string, data: object) {
+    const response = await page.request.post(origin + "/api/" + path, { data, headers: { origin } });
+    assert.equal(response.status(), 200, path);
+    return response.json();
+  }
+  await post("join", { token: bootstrap, name: "Camille", email: "camille@example.org", password: random() });
+  const manifest = { app: "studio", name: "Rapports", frontend: "web", services: { database: { schema: "schema.yaml" } } };
+  const png = project("studio").assets["milk-cover.png"];
+  const html = `<!doctype html><meta charset="utf-8"><script src="/sdk.js"></script><main>Chargement</main>
+    <script type="module">
+    try {
+      const me = await milk.auth.getUser();
+      const email = await milk.email.send({to:me.email,subject:"Rapport",text:"Bonjour"});
+      const bytes = Uint8Array.from(atob("${png}"), c=>c.charCodeAt(0));
+      const photo = await milk.storage.upload(new Blob([bytes],{type:"image/png"}),"exemple.png");
+      const image = new Image();
+      image.src = await milk.storage.image(photo.id);
+      await image.decode();
+      const list = await milk.storage.list();
+      document.querySelector("main").textContent = (email.simulated?"Simulation":"Envoyé")+" · "+list.length+" image";
+    } catch (e) { document.querySelector("main").textContent = "Erreur "+e.code; }
+    </script>`;
+  await post("deploy", { manifest, source: {
+    "milk.yaml": encode("# Garder cette ligne\n" + JSON.stringify(manifest)),
+    "schema.yaml": encode({ tables: { history: { visibility: "team", columns: { day: "text" } } } }),
+    "web/index.html": encode(html),
+  }, assets: { "index.html": encode(html) } });
+  await page.goto("/studio/studio");
+  await button("Services").click();
+  await button("Configurer Resend").click();
+  await modal.getByLabel("Clé API Resend").fill(key);
+  await button("Vérifier la clé").click();
+  await expect(modal.getByRole("combobox", { name: "Domaine", exact: true })).toHaveValue("example.org");
+  await modal.getByLabel("Nom affiché").fill("Rapports");
+  await button("Enregistrer et activer").click();
+  await button("M’envoyer un test").click();
+  await expect(page.getByText(/Resend a accepté/)).toBeVisible();
+  assert.deepEqual(deliveries, ["camille@example.org"]);
+  const declare = async (name: string, existing = false) => {
+    await button(name).click();
+    if (existing) await modal.getByLabel("Partir de").selectOption({ index: 1 });
+    await button("Créer le brouillon").click();
+    await expect(page.getByText(/Brouillon .* créé/)).toBeVisible();
+  };
+  await declare("Ajouter l’envoi à un brouillon");
+  await button("Services").click();
+  await button("Configurer le stockage").click();
+  await button("Activer le stockage Milk").click();
+  await expect(page.getByText("Stockage Milk activé.")).toBeVisible();
+  await shot("services");
+  await declare("Ajouter le stockage à un brouillon", true);
+  await button("Tâches").click();
+  await button("Nouvelle tâche").click();
+  await modal.getByLabel("Partir de").selectOption({ index: 1 });
+  await modal.getByLabel("Nom de la tâche").fill("nouveau_jour");
+  await modal.getByLabel("Table de destination").selectOption("history");
+  await modal.getByLabel("Source de day").selectOption("today");
+  await shot("job-editor");
+  await button("Créer le brouillon").click();
+  await expect(page.getByText(/Brouillon .* créé/)).toBeVisible();
+  const version = page.locator("article").filter({ hasText: "job nouveau_jour" });
+  await expect(version).toHaveCount(1);
+  const path = await version.getByRole("link", { name: /Voir l’aperçu/ }).getAttribute("href");
+  assert.ok(path);
+  await page.goto(path);
+  await expect(page.frameLocator("iframe").locator("main")).toHaveText("Simulation · 1 image");
+  assert.equal(deliveries.length, 1);
+  await page.goto("/studio/studio");
+  await version.getByRole("button", { name: "Publier" }).click();
+  await modal.getByRole("button", { name: "Publier", exact: true }).click();
+  await expect(page.getByText("Version 2 en ligne.")).toBeVisible();
+  const checkout = await (await page.request.get("/api/apps/studio/checkout")).json();
+  assert.match(Buffer.from(checkout.source["milk.yaml"], "base64").toString(), /Garder cette ligne/);
+  assert.ok(!JSON.stringify(checkout).includes(key));
+  await button("Tâches").click();
+  await button("Activer").click();
+  await expect(page.getByText(/Prochaine exécution/)).toBeVisible();
+  await button("Exécuter maintenant").click();
+  await modal.getByRole("button", { name: "Exécuter maintenant" }).click();
+  await expect(page.getByText("nouveau_jour · 1 ligne", { exact: true })).toBeVisible();
+  await shot("tasks");
+  await button("Données").click();
+  await expect(page.locator("table tbody")).toContainText("job/nouveau_jour");
+  await button("Domaines").click();
+  await page.getByLabel("Domaine racine ou zone dédiée").fill("outils.example.org");
+  await button("Connecter le domaine").click();
+  await button("Vérifier le domaine").click();
+  await page.getByLabel("Nom de l’application").fill("rapport");
+  await button("Attribuer").click();
+  await expect(page.getByText("Adresse attribuée · rapport.outils.example.org")).toBeVisible();
+  await shot("domains");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await shot("domains-mobile");
+  await button("Services").click();
+  await expect(button("Modifier Resend")).toBeVisible();
+  await shot("services-mobile");
+  await page.goto("/apps/studio");
+  await expect(page.frameLocator("iframe").locator("main")).toHaveText("Envoyé · 1 image");
+  assert.equal(deliveries.length, 2);
+  assert.deepEqual(errors, []);
+});

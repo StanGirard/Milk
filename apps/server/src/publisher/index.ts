@@ -3,7 +3,9 @@ import type { Context, Hono } from "hono";
 import type { Pool, PoolClient } from "pg";
 import { MAX_DEPLOY_BYTES, routes, type Actor } from "../../../../packages/core/src/index.js";
 import { MetadataStore, type ProvisionDatabase } from "../base/index.js";
+import { registerJobs } from "../jobs/index.js";
 import { organization } from "../runtime/organization.js";
+import { activeSchema, baseForDraft, prepareDraft } from "./drafts.js";
 import { audience } from "./audience.js";
 import { validateArchive } from "./archive.js";
 import { fail } from "./errors.js";
@@ -56,6 +58,7 @@ function parameter(c: Context, name: string) {
 }
 
 export function registerPublisher(app: Hono, deps: PublisherDependencies) {
+  registerJobs(app, deps);
   const store = new MetadataStore(deps.pool);
   function run<T>(c: Context, actor: string, work: (client: PoolClient, organizationId: string) => Promise<T>, admin = false) {
     const organizationId = organization(c);
@@ -91,13 +94,14 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
     const { id } = await deps.requireAdmin(c);
     return c.json(await run(c, id, inventory, true));
   });
-  for (const operation of ["detail", "checkout", "audit"] as const) {
+  for (const operation of ["detail", "checkout", "audit", "schema"] as const) {
     app.get(routes[operation].path, async c => {
       const { id } = await deps.requireActor(c);
       const slug = parameter(c, "slug");
       c.header("Cache-Control", "private, no-store");
       const data = await run(c, id, async (client, org) => {
         const scope = await access(client, id, org, slug);
+        if (operation === "schema") return activeSchema(client, scope);
         if (operation === "audit") return audit(client, scope);
         if (operation === "checkout") return checkout(client, scope);
         return detail(client, scope, id, deps.connectionStatus);
@@ -156,6 +160,21 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
         where app_id=$1 and diagnostics is not null and (id=$2 or base_version=$3)
         order by (id=$2) desc, created_at desc limit 50`, [scope.id, scope.revision_id, scope.version]);
       return routes.checks.output.parse({ checks: rows });
+    }));
+  });
+  app.post(routes.createDraft.path, async c => {
+    const { id } = await deps.requireActor(c);
+    const parsed = routes.createDraft.input.safeParse(await body(c, 64 * 1024));
+    if (!parsed.success) fail(400, "INVALID_INPUT", "Check draft parameters");
+    const slug = parameter(c, "slug");
+    const base = await run(c, id, async (client, org) =>
+      baseForDraft(client, await access(client, id, org, slug), parsed.data));
+    const archive = validateArchive(prepareDraft(base, parsed.data));
+    const diagnostics = analyze(archive.input, archive.db?.schema);
+    return c.json(await run(c, id, async (client, organizationId) => {
+      const current = await access(client, id, organizationId, slug, true);
+      if (base.appId !== current.id || archive.input.manifest.app !== slug) fail(409, "VERSION_CONFLICT", "Refresh this app");
+      return deploy({ ...deps, actor: id, organizationId, client }, archive, diagnostics);
     }));
   });
   for (const action of ["starter", "deploy"] as const) {

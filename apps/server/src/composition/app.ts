@@ -13,6 +13,8 @@ import type { DomainResolver } from "../domains/dns.js";
 import { registerIdentity } from "../identity/index.js";
 import { registerMcp } from "../mcp/index.js";
 import { registerPublisher } from "../publisher/index.js";
+import type { ServiceContext } from "../services/common.js";
+import { registerServices } from "../services/index.js";
 import { registerRuntime } from "../runtime/index.js";
 import { mime, missingPage } from "../runtime/static.js";
 import type { Config } from "./config.js";
@@ -57,7 +59,8 @@ function portalPath(path: string) {
     /^\/(?:login|register|members|tokens|connections)\/?$/.test(path) || path === "/";
 }
 
-export function compose(config: Config, pool: Pool, data: DataService, resolver?: DomainResolver) {
+export function compose(config: Config, pool: Pool, data: DataService, resolver?: DomainResolver,
+  providers: Partial<Pick<ServiceContext, "resend" | "objects">> = {}) {
   const { publicOrigin, secret, bootstrapToken, crispyUrl } = config;
   const host = new URL(publicOrigin).host;
   const { options, previousHost, target, targets, appDomain } = settings(process.env, publicOrigin);
@@ -160,6 +163,7 @@ export function compose(config: Config, pool: Pool, data: DataService, resolver?
   });
   registerMcp(app, { pool, publicOrigin, requireActor });
   registerGallery(app);
-  registerRuntime(app, { pool, publicOrigin, secret, requireActor, query: data.query, connections });
+  const services = registerServices(app, { pool, publicOrigin, secret, requireActor, ...providers });
+  registerRuntime(app, { pool, publicOrigin, secret, requireActor, query: data.query, connections, services });
   return app;
 }

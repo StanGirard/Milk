@@ -13,6 +13,8 @@ Un lundi, vous publiez un tableau de suivi. Le mardi, une collègue récupère l
 - **Publier** · Une commande envoie le site et ses sources. Chaque version se prévisualise, s’active et s’annule.
 - **Partager** · Vous seul voyez la première version. Vous ouvrez ensuite l’accès à des membres ou à toute l’organisation.
 - **Enregistrer** · Des tables PostgreSQL personnelles ou d’équipe, accessibles depuis le navigateur avec le [SDK](docs/sdk.md).
+- **Activer des services** · [Resend, fichiers, images, bucket S3 et tâches planifiées](docs/services.md) depuis le Studio de chaque app.
+- **Personnaliser les adresses** · Reliez une [zone DNS](docs/domains.md) à l’organisation, puis attribuez ses sous-domaines aux apps.
 - **Reprendre** · Un éditeur récupère le code, le modifie avec son propre agent et propose une nouvelle version.
 
 Milk héberge des fichiers statiques. Le serveur n’exécute ni agent de programmation ni code serveur fourni par les applications.

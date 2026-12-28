@@ -18,6 +18,22 @@ export const connectorId = z.string().regex(/^[a-z][a-z0-9_-]*@[1-9]\d*$/);
 export const FilesSchema = record(path, z.base64());
 export type Files = z.infer<typeof FilesSchema>;
 
+const scalar = z.union([z.string().max(2048).regex(/^[^\0]*$/), z.number(), z.boolean(), z.null()]);
+const conditions = record(identifier, scalar).refine(v => Object.keys(v).length > 0 && Object.keys(v).length <= 16);
+const value = z.union([scalar, z.strictObject({ clock: z.enum(["now", "today"]) }), z.strictObject({
+  aggregate: z.enum(["count", "sum", "avg", "min", "max"]), from: identifier,
+  column: identifier.optional(), where: conditions.optional(),
+})]);
+const values = record(identifier, value).refine(v => Object.keys(v).length > 0 && Object.keys(v).length <= 24);
+export const JobSchema = z.strictObject({
+  cron: z.string().trim().min(1).max(128), timezone: z.string().trim().min(1).max(100).optional(),
+  action: z.discriminatedUnion("type", [
+    z.strictObject({ type: z.literal("insert"), table: identifier, values }),
+    z.strictObject({ type: z.literal("update"), table: identifier, values, where: conditions }),
+  ]),
+});
+export type Job = z.infer<typeof JobSchema>;
+
 export const ManifestSchema = z.strictObject({
   app: SlugSchema,
   name: z.string().min(1).optional(),
@@ -25,6 +41,10 @@ export const ManifestSchema = z.strictObject({
   frontend: directory,
   design: path.optional(),
   services: z.strictObject({
+    jobs: record(identifier, JobSchema).refine(map => Object.keys(map).length <= 12 &&
+      !Object.hasOwn(map, "constructor") && !Object.hasOwn(map, "prototype")).optional(),
+    email: z.literal(true).optional(),
+    storage: z.strictObject({ visibility: z.enum(["personal", "team"]) }).optional(),
     database: z.strictObject({ schema: path, seed: path.optional() }).optional(),
   }).optional(),
   connections: record(connectionAlias, z.strictObject({

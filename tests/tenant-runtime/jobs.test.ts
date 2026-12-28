@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { runDue } from "../../apps/server/src/jobs/runner.js";
+import { schedule } from "../../packages/core/src/schedules.js";
+import { project, fixture } from "./fixture.js";
+
+const encode = (input: unknown) => Buffer.from(JSON.stringify(input)).toString("base64");
+const sales = { table: "orders", action: "insert", values: [
+  { amount: 12, paid: true }, { amount: 4, paid: false }, { amount: 11, paid: true },
+] };
+const schema = { tables: {
+  orders: { visibility: "team", columns: { amount: "number", paid: "boolean", day: "text" } },
+  stats: { visibility: "team", columns: { orders: "number", total: "number", date: "text" } },
+  secret: { visibility: "personal", columns: { total: "number" } },
+} };
+function bundle(cron = "0 8 * * *", from = "orders") {
+  const input = project("sales");
+  const jobs = {
+    totals: { cron, timezone: "Europe/Paris", action: { type: "insert", table: "stats", values: {
+      date: { clock: "today" }, orders: { aggregate: "count", from },
+      total: { aggregate: "sum", column: "amount", from, where: { paid: true } },
+    } } },
+    update: { cron: "*/15 * * * *", action: { type: "update", table: "orders", where: { paid: true },
+      values: { day: { clock: "now" } } } },
+  };
+  const manifest = { ...input.manifest, services: { ...input.manifest.services, jobs } };
+  return { ...input, manifest, source: { ...input.source, "milk.yaml": encode(manifest), "schema.yaml": encode(schema) } };
+}
+
+test("five-field cron follows local mornings across the daylight saving change", () => {
+  const next = schedule({ cron: "0 8 * * *", timezone: "Europe/Paris" });
+  assert.equal(next.nextRun(new Date("2026-03-27T12:00Z"))!.toISOString(), "2026-03-28T07:00:00.000Z");
+  assert.equal(next.nextRun(new Date("2026-03-28T12:00Z"))!.toISOString(), "2026-03-29T06:00:00.000Z");
+  assert.throws(() => schedule({ cron: "22 * * * * *" }));
+  assert.throws(() => schedule({ cron: "30 7 * * *", timezone: "Unknown/Zone" }));
+});
+
+test("jobs stay paused until approved, snapshot an active schema once and preserve state only across compatible releases", async t => {
+  const { owner, invite, pool } = await fixture(t);
+  const admin = owner.request;
+  const editor = await invite("editor");
+  const paths = "apps/sales/jobs";
+  const task = paths + "/totals";
+  const invalid = await admin("deploy", "POST", bundle("0 33 * * *"), 400);
+  assert.match(invalid.error.message, /INVALID_JOB/);
+  const personal = await admin("deploy", "POST", bundle("0 8 * * *", "secret"), 400);
+  assert.match(personal.error.message, /team/);
+  const draft = await admin("deploy", "POST", { ...bundle(), mode: "draft" });
+  assert.equal((await admin(paths)).jobs.length, 2);
+  assert.equal((await pool.query("select from milk.jobs")).rowCount, 0);
+  await admin(task + "/run", "POST", { version: 0 }, 409);
+  await admin("revisions/" + draft.revisionId + "/promote", "POST", { version: 0 });
+  await admin("apps/sales/members/" + editor.id, "PUT", { role: "editor" });
+  const initial = await editor.request(paths);
+  assert.equal(initial.jobs[0].enabled, false);
+  await editor.request(task, "PATCH", { version: 1, enabled: true }, 403);
+  const query = async (args: object) => {
+    const response = await admin("apps/sales/runtime", "POST", {
+      revisionId: draft.revisionId, request: { id: "data", op: "db.query", args },
+    });
+    assert.equal(response.ok, true, response.error?.code);
+    return response.data;
+  };
+  await query(sales);
+  const manual = await admin(task + "/run", "POST", { version: 1 });
+  assert.equal(manual.error, null);
+  assert.equal(manual.rows, 1);
+  assert.equal(manual.trigger, "manual");
+  const [stats] = await query({ action: "select", table: "stats" });
+  assert.equal(stats.total, 23);
+  assert.equal(stats.orders, 3);
+  assert.equal(stats.user_id, "job/totals");
+  assert.match(stats.date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal((await admin(paths + "/update/run", "POST", { version: 1 })).rows, 2);
+  const orders = await query({ action: "select", table: "orders" });
+  assert.ok(orders.every((item: { day: string; paid: boolean }) => !!item.day === item.paid));
+  await admin(task, "PATCH", { version: 1, enabled: true });
+  assert.ok((await admin(paths)).jobs[0].nextRun);
+  await pool.query("update milk.jobs set next_run=now()-interval '4 days' where name='totals'");
+  const results = await Promise.all([runDue(pool), runDue(pool), runDue(pool)]);
+  const runs = results.filter(r => r !== undefined);
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].trigger, "schedule");
+  assert.equal(runs[0].rows, 1);
+  assert.equal(await runDue(pool), undefined);
+  assert.equal((await query({ action: "select", table: "stats" })).length, 2);
+  const after = await admin(paths);
+  assert.equal(after.runs.length, 3);
+  await admin("deploy", "POST", { ...bundle(), version: 1, mode: "publish" });
+  assert.equal((await admin(paths)).jobs[0].nextRun, after.jobs[0].nextRun);
+  await admin(task + "/run", "POST", { version: 1 }, 409);
+  const change = await admin("deploy", "POST", { ...bundle("15 7 * * *"), version: 2, mode: "draft" });
+  assert.equal((await admin(paths)).jobs[0].enabled, true);
+  await admin("revisions/" + change.revisionId + "/promote", "POST", { version: 2 });
+  assert.equal((await admin(paths)).jobs[0].enabled, false);
+  await admin(task, "PATCH", { version: 3, enabled: true });
+  await admin("apps/sales/transfer", "POST", { userId: editor.id });
+  assert.equal((await editor.request(paths)).jobs[0].enabled, false);
+  await editor.request("apps/sales", "DELETE", { confirm: "sales" });
+  assert.equal((await pool.query("select from milk.job_runs")).rowCount, 0);
+});
+
+test("an over-large scheduled update rolls back and records a bounded failure", async t => {
+  const { owner, pool } = await fixture(t);
+  const admin = owner.request;
+  await admin("deploy", "POST", bundle());
+  const { rows: [db] } = await pool.query("select schema_name from milk.environments where environment='production'");
+  const table = db.schema_name + ".orders";
+  await pool.query("insert into " + table + " (user_id,paid) select 'demo', true from generate_series(1,1001)");
+  const result = await admin("apps/sales/jobs/update/run", "POST", { version: 1 });
+  assert.equal(result.error, "TOO_MANY_ROWS");
+  assert.equal(result.rows, 0);
+  assert.equal((await pool.query("select from " + table + " where day is not null")).rowCount, 0);
+  assert.deepEqual((await admin("apps/sales/jobs")).runs, [result]);
+});

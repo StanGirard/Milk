@@ -17,8 +17,10 @@
     "acorn": "^8.19.2",
     "acorn-walk": "^8.3.5",
     "ajv": "^8.21.0",
+    "aws4": "^1.13.2",
     "better-auth": "^1.7.32",
     "commander": "^14.0.3",
+    "croner": "^11.2.1",
     "hono": "^5.0.6",
     "htmlparser2": "^12.0.0",
     "jose": "^6.3.1",
@@ -33,6 +35,7 @@
   "devDependencies": {
     "@fontsource-variable/bricolage-grotesque": "^6.0.1",
     "@playwright/test": "^1.66.1",
+    "@types/aws4": "^1.11.6",
     "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",

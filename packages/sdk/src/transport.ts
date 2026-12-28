@@ -14,6 +14,11 @@ type Operations = {
   "auth.user": Record<string, never>;
   "db.query": QueryArgs;
   "connections.call": { alias: string; tool: string; input: JsonObject };
+  "email.send": { to: string; subject: string; text: string; idempotencyKey?: string };
+  "storage.upload": { name: string; type: string; base64: string };
+  "storage.list": { before?: string; limit?: number };
+  "storage.get": { id: string };
+  "storage.remove": { id: string };
   "app.report": { message: string; file?: string; line?: number };
 };
 

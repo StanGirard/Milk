@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { jsonObject, record } from "./records.js";
-import { connectionAlias, connectorId, FilesSchema, identifier, ManifestSchema, SlugSchema, validateFiles, toolName } from "./project.js";
+import { connectionAlias, connectorId, DatabaseSchemaSchema, JobSchema, FilesSchema, identifier, ManifestSchema, SlugSchema, validateFiles, toolName } from "./project.js";
+import {
+  ConfigureEmailSchema, ConfigureStorageSchema, MailDomainsSchema, ReceiptSchema, ResendKeySchema,
+  ServiceOverviewSchema, serviceSwitch,
+} from "./services.js";
 import { PortRequestSchema, PortResponseSchema } from "./port.js";
 import {
   AudienceSchema, MembershipsSchema, OrganizationNameSchema, OrganizationSchema, PortalOptionsSchema,
@@ -130,6 +134,14 @@ export const GoogleReturnSchema = z.string().refine(path => path === "/" || path
   (path.startsWith("/apps/") && SlugSchema.safeParse(path.slice(6).replace(/\/$/, "")).success));
 const issued = z.strictObject({ token: id, expiresAt: time });
 const change = z.strictObject({ version });
+export const JobRunSchema = z.strictObject({
+  id, name: identifier, version, trigger: z.enum(["manual", "schedule"]), scheduledAt: time,
+  startedAt: time, durationMs: z.int().nonnegative(), rows: z.int().nonnegative(), error: z.string().nullable(),
+});
+export type JobRun = z.infer<typeof JobRunSchema>;
+export const JobStatusSchema = z.strictObject({ name: identifier, definition: JobSchema,
+  enabled: z.boolean(), nextRun: time.nullable() });
+export type JobStatus = z.infer<typeof JobStatusSchema>;
 const discovery = z.strictObject({
   url: z.url({ protocol: /^https$/ }).refine((url) => {
     const parsed = URL.parse(url);
@@ -213,6 +225,27 @@ export const routes = {
   starter: route("POST", "/api/starters", z.strictObject({
     template: z.enum(["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin"]), slug: SlugSchema, mode: mode.optional(),
   }), DeployResultSchema),
+  schema: route("GET", "/api/apps/:slug/schema", empty, z.strictObject({
+    revisionId: id, version, schema: DatabaseSchemaSchema.nullable(),
+  })),
+  createDraft: route("POST", "/api/apps/:slug/drafts", z.strictObject({
+    revisionId: id.max(128), version, email: z.literal(true).optional(),
+    storage: z.strictObject({ visibility: z.enum(["personal", "team"]) }).optional(),
+    job: z.strictObject({ name: identifier, definition: JobSchema.nullable() }).optional(),
+  }), DeployResultSchema),
+  services: route("GET", "/api/apps/:slug/services", empty, ServiceOverviewSchema),
+  toggleService: route("PATCH", "/api/apps/:slug/services", serviceSwitch, OkSchema),
+  mailDomains: route("POST", "/api/apps/:slug/email/domains", ResendKeySchema, MailDomainsSchema),
+  configureEmail: route("PUT", "/api/apps/:slug/email", ConfigureEmailSchema, OkSchema),
+  testEmail: route("POST", "/api/apps/:slug/email/test", empty, ReceiptSchema),
+  forgetEmail: route("DELETE", "/api/apps/:slug/email", empty, OkSchema),
+  configureStorage: route("PUT", "/api/apps/:slug/storage", ConfigureStorageSchema, OkSchema),
+  forgetStorage: route("DELETE", "/api/apps/:slug/storage", empty, OkSchema),
+  jobs: route("GET", "/api/apps/:slug/jobs", empty, z.strictObject({
+    jobs: z.array(JobStatusSchema), runs: z.array(JobRunSchema),
+  })),
+  toggleJob: route("PATCH", "/api/apps/:slug/jobs/:job", change.extend({ enabled: z.boolean() }), OkSchema),
+  runJob: route("POST", "/api/apps/:slug/jobs/:job/run", change, JobRunSchema),
   checks: route("GET", "/api/apps/:slug/checks", empty, z.strictObject({
     checks: z.array(z.strictObject({ revisionId: id, diagnostics })),
   })),

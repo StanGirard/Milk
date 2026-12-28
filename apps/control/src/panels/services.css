@@ -1,0 +1,99 @@
+.service-grid, .service-choice, .bucket-input {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.service-grid { margin-top: 20px; align-items: start; }
+.service-grid .actions { justify-content: flex-start; }
+.service-grid .service-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: #e5eeff;
+  color: #2951a4;
+}
+.service-icon.files { background: #fdebd4; color: #924313; }
+.service-icon .lucide { height: 24px; width: 24px; }
+.service-usage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-block: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.service-usage progress { width: 100%; height: 6px; accent-color: var(--accent, #00786a); }
+.service-grid details, .service-grid .service-test { margin-top: 18px; }
+.service-grid .service-test, .secret-hint, .sender-card, .provider-meta .text-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.service-grid .service-test { font-size: 14px; }
+.service-grid summary { color: var(--ink); }
+.service-grid .copy { align-items: flex-start; }
+.service-grid .copy code { font-size: 13px; }
+.service-form { min-width: 0; }
+.service-form .provider-meta { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; font-size: 14px; }
+.service-form .provider-meta .lucide { width: 15px; }
+.sender-input { display: grid; grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr); gap: 8px; align-items: end; }
+.sender-input > span { padding-bottom: 10px; }
+.sender-input select, .service-form input, .service-choice button { width: 100%; min-width: 0; }
+.service-form label { min-width: 0; }
+.sender-card {
+  background: var(--soft);
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+.service-choice button {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+  font-weight: 600;
+}
+.service-choice button[aria-pressed=true] {
+  border-color: var(--accent, var(--ink));
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1px var(--accent, var(--ink));
+}
+.service-choice small { font-weight: 400; }
+@media (max-width: 850px) {
+  .service-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 420px) {
+  .sender-input { grid-template-columns: minmax(0,1fr); }
+  .sender-input > span { display: none; }
+  .service-form .service-choice { gap: 8px; }
+  .service-choice button { padding: 10px; }
+}
+.workbench .sections { flex-wrap: wrap; row-gap: 0; }
+.job-card .row strong { display: flex; align-items: center; gap: 8px; }
+.job-card .actions { justify-content: flex-start; margin-top: 20px; }
+.jobs .studio-grid { margin-top: 24px; }
+.jobs-intro > .lucide { width: 36px; height: 36px; color: var(--accent, #00786a); }
+.job-history ol { margin: 0; padding: 0; max-height: 60vh; overflow-y: auto; }
+.job-history li { display: flex; gap: 10px; align-items: flex-start; padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--line); font-size: 14px; }
+.job-history li > svg { margin-top: 2px; }
+.job-history li > svg:not(.danger) { color: var(--accent, #00786a); }
+.job-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.jobs dialog { width: min(585px, 100% - 28px); }
+.job-form :is(label, input, select, fieldset) { min-width: 0; }
+.job-form input, .job-form select { width: 100%; }
+.job-fields { border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin: 0; }
+.job-fields legend { font-weight: 600; padding-inline: 5px; }
+.job-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 12px; align-items: end; }
+.job-field + .job-field { margin-top: 14px; }
+.job-field > label { gap: 4px; }
+.service-grid details > .button { margin-top: 16px; }
+@media (max-width: 550px) {
+  .job-pair, .job-field { grid-template-columns: minmax(0,1fr); gap: 10px; }
+}

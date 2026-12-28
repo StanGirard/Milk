@@ -1,0 +1,161 @@
+# App services
+
+A manifest describes what the app uses. **Studio → Services** connects the
+providers for this app. An owner signs in through the browser to configure
+them. The server encrypts the keys with the installation secret and binds
+them to the organization, app, owner and settings. Keep the installation
+secret in a separate backup. Transferring an app disconnects the previous
+owner’s keys and pauses schedules.
+
+Creating a draft from Studio reuses the active sources and built files.
+Choose a current preview as the starting point to combine multiple changes
+before publication. Adding a service updates `milk.yaml`. The app still needs
+to call the SDK where the service is useful. Every draft gets its own database
+and file area. No mail is delivered and no schedules run from a preview.
+Publishing drops test files and leaves production data intact.
+
+## Resend
+
+Declare `email: true` under `services`. In Studio, add a Resend API key,
+choose a verified sending domain and enter the local part and display name.
+A [sending-only key](https://resend.com/docs/dashboard/api-keys/permissions)
+limits permissions. Enter the domain manually with this type of key and
+use **M’envoyer un test** to check the sender. A full key lets Studio
+[list verified domains](https://resend.com/docs/api-reference/domains/list-domains).
+The key is never part of a deployment, agent response or browser SDK call.
+
+```js
+const user = await milk.auth.getUser();
+const receipt = await milk.email.send({
+  to: user.email,
+  subject: "Votre rapport",
+  text: "Le rapport est disponible dans Milk.",
+  idempotencyKey: "reports/" + report.id,
+});
+status.textContent = receipt.simulated ? "Envoi simulé" : "Envoi accepté";
+```
+
+The owner test goes to the owner's Milk address. Normal sends default in Studio
+to active app members. **Toute adresse** allows every app member to initiate
+external delivery. Review the code and access list before selecting it.
+Resend acceptance does not guarantee delivery. Milk supports a single recipient,
+a plain-text body of up to 30,000 characters, and 10 attempts per minute per
+member and 500 per app in a rolling day. Requests over the limit return
+`EMAIL_QUOTA`. Resend may have additional limits.
+
+Reuse one key per logical message per actor. Repeating an accepted request
+returns the same receipt. Changing its contents returns `IDEMPOTENCY_CONFLICT`.
+For a pending request, wait at least 30 seconds. On retry the provider receives
+the same [idempotency key](https://resend.com/docs/dashboard/emails/idempotency-keys).
+Milk refuses to retry a failed or uncertain send after 23 hours. Check the
+provider log before initiating a fresh send. Milk stores timestamps, status
+and digests, with no plaintext message or recipient in the event table.
+
+## Files and images
+
+```yaml
+services:
+  storage:
+    visibility: personal
+```
+
+Set `visibility` to `team` to share new files with all app members. Existing
+files keep their original visibility. A release only sees its own visibility
+class. The owner can remove any team file. Only the uploader can access or
+remove a personal file.
+
+```js
+const file = await milk.storage.upload(input.files[0]);
+photo.src = await milk.storage.image(file.id);
+const first = await milk.storage.list({ limit: 20 });
+const next = first.length === 20
+  ? await milk.storage.list({ limit: 20, before: first.at(-1).id })
+  : [];
+const blob = await milk.storage.download(file.id);
+await milk.storage.remove(file.id);
+```
+
+Methods reject with a MilkError. Store the file ID and fetch images only when
+visible. The SDK returns an image data URL that the sandbox can display.
+Metadata contains id, name, size in bytes, MIME type and createdAt. Lists return
+the newest files first, 30 by default and up to 100. Upload a File or a Blob
+with a second name argument. Supported MIME types cover JPEG, PNG, GIF, WebP,
+AVIF, PDF, plain text, CSV, JSON and generic binary data. Files must be nonempty
+and at most 5 MiB. Treat all downloaded data as user content.
+
+Choose integrated storage (64 MiB in PostgreSQL) or a private S3-compatible
+bucket (1 GiB per app). Milk caps the number of files at 5,000 and reserves
+20 MiB across an app's previews. Use a public HTTPS endpoint on port 443
+that supports path-style addressing, for example
+`https://s3.eu-west-3.amazonaws.com`. Enter the bucket name separately,
+the provider's signing region, an access key ID and the secret access key.
+Grant GetObject, PutObject and DeleteObject for the app's prefix. Milk writes,
+reads and deletes a random 32-byte probe when connecting the bucket. Objects
+use `milk/<app-id>/<file-id>` and the browser never receives an S3 credential.
+
+Switching to S3 keeps earlier integrated files readable and routes new uploads
+to S3. Reconnect the same endpoint and bucket to rotate credentials. Milk
+blocks switching away from a bucket while files still reference it.
+Disconnecting removes the keys. Removing the app deletes Milk's metadata and
+integrated files. S3 objects remain in the customer bucket. Apply the bucket's
+own retention and backup policies, including any previous object versions.
+
+## Scheduled jobs
+
+In **Studio → Tâches**, choose **Nouvelle tâche**, a schedule, the target team
+table and values. Publish the draft and activate the schedule. The manual
+button writes to production even while a job is paused. It preserves the
+next scheduled time. An agent can include the same definition in `milk.yaml`.
+
+```yaml
+services:
+  database:
+    schema: milk/schema.yaml
+  jobs:
+    daily:
+      cron: "0 8 * * *"
+      timezone: Europe/Paris
+      action:
+        type: insert
+        table: metrics
+        values:
+          day: { clock: today }
+          total: { aggregate: sum, from: orders, column: amount, where: { paid: true } }
+          orders: { aggregate: count, from: orders }
+    refresh:
+      cron: "0 9 * * 1-5"
+      action:
+        type: update
+        table: orders
+        where: { paid: true }
+        values:
+          checked_at: { clock: now }
+```
+
+Here metrics has day (text), total and orders (numbers). Orders has amount
+(number), paid (boolean) and checked_at (text). Use only declared team
+tables. Jobs have a dedicated actor named `job/<name>`. Values may be scalars,
+a UTC timestamp (`now`), a local ISO date (`today`) or an aggregate.
+Count rows with `count`. Use a numeric column for `sum`, `avg`, `min` or
+`max`. Empty sets give zero. Equality filters are combined with AND and are
+mandatory on updates. Milk rolls back changes exceeding 1,000 affected rows.
+
+Up to 12 jobs use numeric, five-field [Croner](https://github.com/Hexagon/croner)
+expressions with lists, ranges and steps, plus an IANA zone (UTC by default).
+The server checks for due jobs every ten seconds. Multiple replicas share
+a PostgreSQL queue. Claiming a run, writing the data, recording the outcome
+and advancing the schedule are transactional. An interruption leaves the job
+eligible for retry. Downtime produces a single catch-up run for the latest
+missed occurrence. Failed actions roll back to a savepoint and advance to the
+next scheduled time. Studio shows the last 40 runs out of 200 retained per app.
+A definition change, removal and later restoration, or ownership transfer
+requires a new opt-in. A frontend-only release preserves the existing clock.
+
+## Verification
+
+Run `node --import tsx --test tests/tenant-runtime/{services,jobs}.test.ts`.
+After a build, `node --import tsx --test tests/e2e/services.browser.ts` covers
+the Studio forms, drafts, DNS, player, live data and simulated delivery.
+`node --import tsx --test tests/tenant-runtime/s3.integration.mjs` separately
+checks signed requests against disposable MinIO in Docker. Set
+`MILK_TEST_MINIO_IMAGE` to a local image ID to avoid a pull.

@@ -1,0 +1,76 @@
+import { z } from "zod";
+import { MAX_FILE_BYTES } from "./project.js";
+
+const key = z.string().regex(/^re_[a-zA-Z0-9_-]{8,250}$/);
+const address = z.email().max(254).toLowerCase();
+const sender = z.string().trim().min(1).max(64).regex(/^[\p{L}\p{N}\p{M} ._’'-]+$/u);
+export const EmailConfigSchema = z.strictObject({
+  from: address, name: sender.optional(), recipients: z.enum(["members", "any"]),
+});
+export type EmailConfig = z.infer<typeof EmailConfigSchema>;
+export const ResendKeySchema = z.strictObject({ key: key.optional() });
+export const ConfigureEmailSchema = EmailConfigSchema.extend({ key: key.optional() });
+export const MailDomainsSchema = z.strictObject({
+  restricted: z.boolean(), domains: z.array(z.strictObject({ name: z.string(), verified: z.boolean() })),
+});
+export const SendEmailSchema = z.strictObject({
+  to: address, subject: z.string().trim().min(1).max(200).regex(/^[^\x00-\x1f\x7f]+$/),
+  text: z.string().trim().min(1).max(30000).regex(/^[^\x00]+$/),
+  idempotencyKey: z.string().regex(/^[\w./:-]{1,128}$/).optional(),
+});
+export type SendEmail = z.infer<typeof SendEmailSchema>;
+export const ReceiptSchema = z.strictObject({ id: z.string(), simulated: z.boolean() });
+
+const bucket = z.string().min(3).max(63).regex(/^[a-z0-9][a-z0-9.-]*[a-z0-9]$/)
+  .refine(value => !value.includes("..") && !/^\d+\.\d+\.\d+\.\d+$/.test(value));
+export const S3SettingsSchema = z.strictObject({
+  provider: z.literal("s3"),
+  endpoint: z.url({ protocol: /^https$/ }).max(400).refine(value => {
+    const url = URL.parse(value);
+    return !!url && url.origin === value && url.protocol === "https:" && !url.port;
+  }),
+  region: z.string().regex(/^[a-z0-9-]{1,63}$/), bucket,
+});
+export const S3KeysSchema = z.strictObject({
+  accessKeyId: z.string().regex(/^[A-Za-z0-9_~-]{3,256}$/),
+  secretAccessKey: z.string().regex(/^[!-~]{8,1024}$/),
+});
+export type S3Settings = z.infer<typeof S3SettingsSchema>;
+export type S3Keys = z.infer<typeof S3KeysSchema>;
+const local = z.strictObject({ provider: z.literal("milk") });
+export const StorageSettingsSchema = z.discriminatedUnion("provider", [local, S3SettingsSchema]);
+export type StorageSettings = z.infer<typeof StorageSettingsSchema>;
+export const ConfigureStorageSchema = z.discriminatedUnion("provider", [
+  local, S3SettingsSchema.extend({ ...S3KeysSchema.shape }),
+]);
+export const serviceSwitch = z.strictObject({ service: z.enum(["email", "storage"]), enabled: z.boolean() });
+export const ServiceOverviewSchema = z.strictObject({
+  email: z.strictObject({
+    declared: z.boolean(), enabled: z.boolean(), configured: z.boolean(), sent: z.int().nonnegative(),
+    failed: z.int().nonnegative(), settings: EmailConfigSchema.optional(),
+  }),
+  storage: z.strictObject({
+    visibility: z.enum(["personal", "team"]).optional(), enabled: z.boolean(), configured: z.boolean(),
+    settings: StorageSettingsSchema.optional(), files: z.int().nonnegative(), bytes: z.int().nonnegative(), limit: z.int().positive(),
+  }),
+});
+export type ServiceOverview = z.infer<typeof ServiceOverviewSchema>;
+
+export const FileNameSchema = z.string().trim().min(1).max(180).regex(/^[^\\/\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]+$/)
+  .refine(value => value !== "." && value !== "..");
+export const FileTypeSchema = z.enum([
+  "image/jpeg", "image/png", "image/webp", "image/gif", "image/avif",
+  "application/pdf", "text/plain", "text/csv", "application/json", "application/octet-stream",
+]);
+export const UploadSchema = z.strictObject({
+  name: FileNameSchema, type: FileTypeSchema,
+  base64: z.base64().min(4).max(4 * Math.ceil(MAX_FILE_BYTES / 3)),
+});
+export const ListFilesSchema = z.strictObject({
+  before: z.uuid().optional(), limit: z.int().min(1).max(100).optional(),
+});
+export const FileIdSchema = z.strictObject({ id: z.uuid() });
+export const StoredFileSchema = FileIdSchema.extend({
+  name: FileNameSchema, type: FileTypeSchema, size: z.int().positive().max(MAX_FILE_BYTES), createdAt: z.iso.datetime(),
+});
+export type StoredFile = z.infer<typeof StoredFileSchema>;

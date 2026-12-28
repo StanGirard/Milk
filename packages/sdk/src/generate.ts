@@ -118,7 +118,19 @@ type Table<R, F> = {
   delete(): Filtered<R>;
 };
 
+export type StoredFile = { id: string; name: string; type: string; size: number; createdAt: string };
+export type Email = { to: string; subject: string; text: string; idempotencyKey?: string };
 export interface MilkClient {
+  /** In a preview, this returns a simulated receipt without contacting Resend. */
+  email: { send(message: Email): Promise<{ id: string; simulated: boolean }> };
+  storage: {
+    upload(file: File | Blob, name?: string): Promise<StoredFile>;
+    list(options?: { before?: string; limit?: number }): Promise<StoredFile[]>;
+    download(id: string): Promise<Blob>;
+    /** A data URL for img.src. Store the file id, never the data URL. */
+    image(id: string): Promise<string>;
+    remove(id: string): Promise<void>;
+  };
   auth: { getUser(): Promise<{ id: string; name: string; email: string }> };
   from<T extends keyof Fields>(table: T): Table<Row<T>, Fields[T]>;
   connections: Connections;

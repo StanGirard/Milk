@@ -1,3 +1,4 @@
+import { serviceGuide } from "../../../../packages/core/src/service-guide.js";
 import { reservedNames } from "../data/validation.js";
 
 export const instructions = `Milk publishes small internal web apps for a team: dashboards, trackers, votes, internal tools. \
@@ -80,6 +81,7 @@ as ISO text. Every column can be null. A query that matches more than 1,000 rows
 \`error.code === "TOO_MANY_ROWS"\`, even with a \`limit\`, and there is no pagination. If a table can grow
 that far, add a column to filter on, such as a month.
 
+${serviceGuide}
 ## What the frame blocks
 
 - Every remote resource: no CDN, web fonts, remote images, analytics or calls to other APIs. Put

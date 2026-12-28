@@ -1,27 +1,14 @@
 import { useState } from "react";
 import { LockKeyhole, Users } from "lucide-react";
-import { DatabaseSchemaSchema, type AppDetail } from "../../../../packages/core/src/index.js";
+import type { AppDetail } from "../../../../packages/core/src/index.js";
 import { CopyLine, Loading } from "../ui.js";
 import { call, FailureResponse, useLoad } from "./api.js";
 
-async function schema(app: AppDetail, signal: AbortSignal) {
-  const [checkout, { parse }] = await Promise.all([
-    call("checkout", { slug: app.slug }, {}, signal),
-    import("yaml"),
-  ]);
-  if (
-    checkout.version !== app.version ||
-    checkout.revisionId !== app.revisionId ||
-    checkout.manifest.app !== app.slug
-  )
-    throw new FailureResponse(409);
-  const path = checkout.manifest.services?.database?.schema;
-  if (!path) throw new Error();
-  const bytes = Uint8Array.from(atob(checkout.source[path]), (c) => c.charCodeAt(0));
-  const yaml = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  const { tables } = DatabaseSchemaSchema.parse(parse(yaml, { maxAliasCount: 0, logLevel: "error" }));
-  if (!app.tables.every((table) => Object.hasOwn(tables, table))) throw new FailureResponse(409);
-  return tables;
+export async function schema(app: AppDetail, signal: AbortSignal) {
+  const result = await call("schema", { slug: app.slug }, {}, signal);
+  if (result.version !== app.version || result.revisionId !== app.revisionId || !result.schema ||
+      !app.tables.every(table => Object.hasOwn(result.schema!.tables, table))) throw new FailureResponse(409);
+  return result.schema.tables;
 }
 
 export function Data({ app }: { app: AppDetail }) {

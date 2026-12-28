@@ -97,6 +97,19 @@ Never return stored token hashes or encrypted credentials.
 |transfer|POST /apps/:slug/transfer|{userId}|Ok|
 |deploy|POST /deploy|DeployInput|DeployResult|
 |starter|POST /starters|{template,slug,mode?}|DeployResult|
+|schema|GET /apps/:slug/schema|{}|{revisionId,version,schema:DatabaseSchema or null}|
+|createDraft|POST /apps/:slug/drafts|{revisionId,version,email?,storage?,job?}|DeployResult|
+|services|GET /apps/:slug/services|{}|ServiceOverview|
+|toggleService|PATCH /apps/:slug/services|{service,enabled}|Ok|
+|mailDomains|POST /apps/:slug/email/domains|{key?}|{restricted,domains:{name,verified}[]}|
+|configureEmail|PUT /apps/:slug/email|{key?,from,name?,recipients}|Ok|
+|testEmail|POST /apps/:slug/email/test|{}|{id,simulated}|
+|forgetEmail|DELETE /apps/:slug/email|{}|Ok|
+|configureStorage|PUT /apps/:slug/storage|{provider:"milk"} or {provider:"s3",endpoint,bucket,region,accessKeyId,secretAccessKey}|Ok|
+|forgetStorage|DELETE /apps/:slug/storage|{}|Ok|
+|jobs|GET /apps/:slug/jobs|{}|{jobs:JobStatus[],runs:JobRun[]}|
+|toggleJob|PATCH /apps/:slug/jobs/:job|{version,enabled}|Ok|
+|runJob|POST /apps/:slug/jobs/:job/run|{version}|JobRun|
 |checks|GET /apps/:slug/checks|{}|{checks:{revisionId,diagnostics:Diagnostic[]}[]}|
 |checkout|GET /apps/:slug/checkout|{}|Checkout|
 |promote|POST /revisions/:revisionId/promote|{version:number}|DeployResult|
@@ -200,11 +213,40 @@ advance version and move pointer atomically, never mutate revision files,
 restore stale grants or drop data. Check policy and schema compatibility.
 
 Manifest mirrors milk.yaml with app (lowercase hyphenated slug), frontend,
-optional name, description, design, services.database {schema,seed?}, and
+optional name, description, design, services.database {schema,seed?},
+services.email (true), services.storage {visibility}, services.jobs and
 connections record of alias to {connector:'name@1',identity:'viewer',allow:string[]}.
 DatabaseSchema {tables:{[name]:{visibility:'personal'|'team',columns:
 {[name]:'text'|'number'|'boolean'|'json'}}}}. Generated id, user_id,
 created_at are reserved. Seed maps table names to arrays of JSON rows.
+
+The schema endpoint returns only the active database definition to editors.
+createDraft copies the current release or a current-base preview into an
+isolated draft. Optional email (true), storage ({visibility}) and job
+({name,definition}, null definition removes a task) update milk.yaml in
+the copied sources. The same analysis and promotion rules apply.
+
+## Application services
+
+The owner connects providers with a browser session. A bearer token cannot set
+or retrieve provider settings. Email settings are {from,name?,recipients}, where
+recipients is members (app audience) or any. The optional key replaces the saved
+Resend key. Domain discovery can return restricted=true for a send-only key.
+The test endpoint only sends to the current owner. Storage settings name the
+provider (milk, or s3 with endpoint, region, bucket). S3 setup also takes
+accessKeyId and secretAccessKey. Secrets are write-only. ServiceOverview carries
+activation, declaration and usage, plus public settings for the owner browser.
+Preview sends are simulated, and preview files never enter the live bucket.
+
+services.jobs maps up to twelve identifiers to {cron,timezone?,action}.
+Use five fields and an IANA zone (UTC by default). An action has type insert or
+update, a team table, a nonempty values map, and for updates a mandatory where
+map of scalar equality filters. Values may also be {clock: today|now} or
+{aggregate: count|sum|min|max|avg,from,column?,where?}. Only count omits
+column. JobStatus includes name, definition, enabled and nextRun (UTC or null).
+JobRun records the version, name, trigger, timestamps, duration, affected row
+count and public error code. The owner activates jobs on the current live
+version. Changed definitions and transfers pause them.
 
 ## MCP
 
@@ -286,6 +328,11 @@ PortRequest {id:string,op,args} is discriminated by op.
 - db.query takes DbQuery {table,action:'select'|'insert'|'update'|'delete',
   columns?:string,values?:object or object[],filters?:Array<{column:string,value:unknown}>}
   and returns rows.
+- email.send takes {to,subject,text,idempotencyKey?} and returns {id,simulated}.
+- storage.upload takes {name,type,base64} and returns StoredFile
+  {id,name,type,size,createdAt}. storage.list takes {before?,limit?} and
+  returns StoredFile[]. storage.get and storage.remove take {id} and return
+  StoredFile with base64 and {ok:true} respectively.
 - connections.call takes ConnectionCall {alias,tool,input:object} and returns JSON.
 - app.report takes ProblemReport {message,file?,line?} and returns null. The
   SDK sends it for uncaught errors, unhandled rejections, missing files and

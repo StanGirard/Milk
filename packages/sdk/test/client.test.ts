@@ -279,3 +279,41 @@ test("deadlines free capacity and expired writes are never sent on a late bind",
     code: "DISCONNECTED",
   });
 });
+
+test("email and file helpers cross the port with just the declared payload", async t => {
+  const { client: milk, parent } = setup(t);
+  const bytes = new Uint8Array(65009);
+  crypto.getRandomValues(bytes);
+  const image = new File([bytes], "hello.png", { type: "image/png" });
+  const file = { id: crypto.randomUUID(), name: image.name, type: image.type, size: image.size, createdAt: new Date().toISOString() };
+  const upload = { name: image.name, type: image.type, base64: Buffer.from(bytes).toString("base64") };
+  const mail = { to: "team@sample.example", subject: "News", text: "Hello" };
+  const receipt = { id: "receipt", simulated: true };
+  const operations = [
+    ["email.send", mail, receipt],
+    ["storage.upload", upload, file],
+    ["storage.list", { limit: 1 }, [file]],
+    ["storage.get", { id: file.id }, { ...file, base64: upload.base64 }],
+    ["storage.get", { id: file.id }, { ...file, base64: upload.base64 }],
+    ["storage.remove", { id: file.id }, { ok: true }],
+    ["storage.list", {}, [{ ...file, type: "text/html" }]],
+    ["email.send", mail, { id: "oops" }],
+  ];
+  parent.onmessage = ({ data: { id, op, args } }) => {
+    const [expected, values, data] = operations.shift()!;
+    assert.equal(op, expected);
+    assert.deepEqual(args, values);
+    parent.postMessage({ id, ok: true, data });
+  };
+  assert.deepEqual(await milk.email.send(mail), receipt);
+  assert.deepEqual(await milk.storage.upload(image), file);
+  assert.deepEqual(await milk.storage.list({ limit: 1 }), [file]);
+  assert.equal(await milk.storage.image(file.id), "data:image/png;base64," + upload.base64);
+  assert.deepEqual(new Uint8Array(await (await milk.storage.download(file.id)).arrayBuffer()), bytes);
+  await milk.storage.remove(file.id);
+  await assert.rejects(milk.storage.list(), { code: "INVALID_RESPONSE" });
+  await assert.rejects(milk.email.send(mail), { code: "INVALID_RESPONSE" });
+  await assert.rejects(milk.storage.upload(new Blob()), { code: "INVALID_FILE" });
+  await assert.rejects(milk.storage.upload(new Blob([new Uint8Array(5242881)])), { code: "FILE_TOO_LARGE" });
+  assert.equal(operations.length, 0);
+});

@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { getRequestListener } from "@hono/node-server";
 import { Pool } from "pg";
+import { startJobs } from "./jobs/runner.js";
 import { migrate } from "./base/index.js";
 import { compose } from "./composition/app.js";
 import { configuration } from "./composition/config.js";
@@ -13,6 +14,7 @@ async function main() {
   const pool = new Pool({ connectionString: databaseUrl, connectionTimeoutMillis: 2000 });
   pool.on("error", () => console.error("Database connection lost"));
   let data: DataService | undefined;
+  let stopJobs: ReturnType<typeof startJobs> | undefined;
   const server = createServer();
   const stopped = new AbortController();
   const stop = () => stopped.abort();
@@ -31,9 +33,11 @@ async function main() {
     // Node's unspecified host supports IPv6 and IPv4 behind the public proxy.
     server.listen(port);
     await once(server, "listening");
+    stopJobs = startJobs(pool);
     console.info("Milk ready");
     if (!stopped.signal.aborted) await once(stopped.signal, "abort");
   } finally {
+    await stopJobs?.();
     if (server.listening) {
       const timer = setTimeout(() => server.closeAllConnections(), 10_000);
       await new Promise<void>(resolve => server.close(() => resolve()));

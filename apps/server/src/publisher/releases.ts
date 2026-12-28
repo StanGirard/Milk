@@ -5,6 +5,7 @@ import type {
   DatabaseSchema, DeployResult, Diagnostic, Manifest,
 } from "../../../../packages/core/src/index.js";
 import type { ProvisionDatabase, StoredRevision } from "../base/index.js";
+import { install } from "../jobs/execute.js";
 import { archiveHash, database, validateArchive } from "./archive.js";
 import { fail } from "./errors.js";
 import { access, authorize, hidden, live, type Access } from "./catalog.js";
@@ -28,6 +29,11 @@ function permissions(manifest: Manifest, db?: DatabaseSchema) {
   for (const [alias, recipe] of Object.entries(manifest.connections ?? {})) {
     for (const tool of recipe.allow) items.add(`connector ${alias} ${recipe.connector} ${recipe.identity} ${tool}`);
   }
+  for (const [name, job] of Object.entries(manifest.services?.jobs ?? {})) {
+    items.add("job " + name + " " + job.cron + " " + (job.timezone ?? "UTC") + " " + job.action.type + " " + job.action.table);
+  }
+  if (manifest.services?.email) items.add("email send");
+  if (manifest.services?.storage) items.add("storage " + manifest.services.storage.visibility);
   if (db) {
     items.add("database");
     for (const [table, definition] of Object.entries(db.tables)) {
@@ -63,7 +69,7 @@ function result(origin: string, slug: string, revisionId: string, version: numbe
 }
 
 async function publish(ctx: Context, action: Action, appId: string, release: DeployResult,
-                       db: ReturnType<typeof database>, digest: string) {
+                       db: ReturnType<typeof database>, digest: string, manifest: Manifest) {
   const { client, actor } = ctx;
   const { revisionId, version, preview } = release;
   if (db) {
@@ -81,6 +87,10 @@ async function publish(ctx: Context, action: Action, appId: string, release: Dep
     }
   }
   if (!preview) {
+    await install(client, appId, manifest.services?.jobs);
+    // Every open draft becomes stale on activation. Its simulated files have
+    // no production counterpart, including on the very first promotion.
+    await client.query("delete from milk.files where app_id=$1 and preview_id is not null", [appId]);
     await client.query(`insert into milk.activations(app_id,version,revision_id,actor_id)
       values ($1,$2,$3,$4)`, [appId, version, revisionId, actor]);
   }
@@ -132,7 +142,7 @@ export async function deploy(ctx: Context, archive: ReturnType<typeof validateAr
   [revisionId, appId, actor, base, manifest, source, assets, JSON.stringify(diff), JSON.stringify(diagnostics)]);
   const release = result(ctx.publicOrigin, slug, revisionId, preview ? base : base + 1, preview, diff);
   if (input.mode) release.diagnostics = diagnostics;
-  await publish(ctx, preview ? "preview" : "deploy", appId, release, db, digest);
+  await publish(ctx, preview ? "preview" : "deploy", appId, release, db, digest, manifest);
   if (input.version !== undefined && (!preview || !base)) await point(client, appId, revisionId, manifest, preview);
   return release;
 }
@@ -177,7 +187,7 @@ export async function activate(ctx: Context, action: "promote" | "rollback", id:
     ? changes(await live(client, app), manifest, db?.schema)
     : revision.changes;
   const release = result(publicOrigin, app.slug, id, version + 1, false, diff);
-  const published = await publish(ctx, action, app.id, release, db, archiveHash(revision));
+  const published = await publish(ctx, action, app.id, release, db, archiveHash(revision), manifest);
   await point(client, app.id, id, manifest, false);
   return published;
 }

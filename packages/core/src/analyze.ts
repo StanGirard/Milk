@@ -5,6 +5,7 @@ import { parse, type AnyNode, type CallExpression, type Node } from "acorn";
 import { simple } from "acorn-walk";
 import { Parser } from "htmlparser2";
 import type { DeployInput, Diagnostic } from "./api.js";
+import { jobIssue } from "./schedules.js";
 import type { DatabaseSchema } from "./project.js";
 
 type Location = { file: string; line: number };
@@ -43,6 +44,10 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     if (list.length >= 32 || list.some(item => item.code === code && item.line === at.line &&
           item.file === frontend + at.file && item.message === message)) return;
     list.push({ code, message, severity, file: (frontend + at.file).slice(0, 300), line: at.line });
+  }
+  for (const [name, job] of Object.entries(manifest.services?.jobs ?? {})) {
+    const issue = jobIssue(job, schema);
+    if (issue) errors.push({ file: "milk.yaml", line: 1, severity: "error", code: "INVALID_JOB", message: name + " · " + issue });
   }
   function asset(at: Location, value: string, type?: Script["type"], imported = false) {
     const url = value.trim().split(/[?#]/, 1)[0];
@@ -130,6 +135,14 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     }
     if (target.type !== "MemberExpression") return;
     const method = property(target);
+    if (target.object.type === "MemberExpression" && milk(target.object.object)) {
+      const capability = property(target.object);
+      if (capability === "email" || capability === "storage" || capability === "auth") usesSdk ??= at;
+      if ((capability === "email" || capability === "storage") && !manifest.services?.[capability]) {
+        const declaration = capability === "email" ? "email: true" : "storage: { visibility: personal }";
+        report(at, "UNDECLARED_SERVICE", "Add " + declaration + " under services in milk.yaml. Enable it in Studio before using it in production.");
+      }
+    }
     if (milk(target.object)) {
       usesSdk ??= at;
       if (method === "from") {
@@ -203,7 +216,7 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
       } else report(script, "ANALYSIS_LIMIT", "Script too complex to analyze. Test it in a preview.");
     }
   }
-  if (!sdk && (usesSdk || manifest.services?.database || manifest.connections)) {
+  if (!sdk && (usesSdk || manifest.services?.database || manifest.services?.email || manifest.services?.storage || manifest.connections)) {
     report(usesSdk ?? entry, "MISSING_SDK", 'Load <script src="/sdk.js"></script> first in <head>.');
   }
   return [...errors, ...warnings].slice(0, 32);

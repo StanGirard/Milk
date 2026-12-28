@@ -112,21 +112,14 @@ export async function fixture(t, mobile = false, history = false) {
             { ...member, name: "Inactif", id: "disabled", isAdmin: false, disabled: true },
           ],
         };
-      case "GET " + path + "/checkout":
+      case "GET " + path + "/schema":
         return {
-          manifest: { app: slug, frontend: "web", services: { database: { schema: "schema.yaml" } } },
           revisionId: app.revisionId,
           version: app.version,
-          source: {
-            "schema.yaml": Buffer.from(
-              JSON.stringify({
-                tables: {
-                  notes: { visibility: "personal", columns: { texte: "text" } },
-                  pistes: { visibility: "team", columns: { nom: "text" } },
-                },
-              }),
-            ).toString("base64"),
-          },
+          schema: { tables: {
+            notes: { visibility: "personal", columns: { texte: "text" } },
+            pistes: { visibility: "team", columns: { nom: "text" } },
+          } },
         };
       case "GET " + path + "/data/notes":
         return { rows: [{ id: "1", texte: "À relire" }] };

@@ -24,6 +24,10 @@ export async function transfer(client: PoolClient, app: App, actor: string, targ
   if (target === previous) fail(400, "ALREADY_OWNER", "This member already owns the app");
   const active = await activeMembers(client, app.organization_id, [previous, target]);
   if (!active.has(target)) fail(404, "MEMBER_NOT_FOUND", "Choose an active member of this organization");
+  // A transfer never lends the previous owner's provider credentials.
+  await client.query(`update milk.app_services set enabled=false,ciphertext=null,updated_at=now()
+    where app_id=$1 and ciphertext is not null`, [app.id]);
+  await client.query("update milk.jobs set enabled=false,next_run=null where app_id=$1", [app.id]);
   await client.query("update milk.apps set owner_id=$2 where id=$1", [app.id, target]);
   await client.query("delete from milk.app_members where app_id=$1 and user_id=$2", [app.id, target]);
   if (active.has(previous)) {

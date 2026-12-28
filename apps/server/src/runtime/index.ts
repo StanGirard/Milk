@@ -4,6 +4,7 @@ import {
   identifier, PortResponseSchema, routes, type Actor, type ConnectionCall,
   type DbQuery, type Manifest, type PortRequest,
 } from "../../../../packages/core/src/index.js";
+import type { ServiceHandler } from "../services/index.js";
 import { checkPlayer, fail, selectRevision, type Scope } from "./access.js";
 import { registerAssets } from "./assets.js";
 import { registerDemos } from "./demos.js";
@@ -17,6 +18,7 @@ export type RuntimeDeps = {
   secret: string;
   requireActor(c: Context): Promise<Actor>;
   query(input: Scope & { query: DbQuery }): Promise<Record<string, unknown>[]>;
+  services?: ServiceHandler;
   connections: { call(input: Scope & { call: ConnectionCall }): Promise<unknown> };
 };
 
@@ -58,6 +60,13 @@ async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest:
       if (!entries || !Object.hasOwn(entries, alias) || !entries[alias].allow.includes(tool)) return denied;
       return { data: await deps.connections.call({ ...scope, call: request.args }) };
     }
+    case "storage.list":
+    case "storage.get":
+    case "storage.upload":
+    case "storage.remove":
+    case "email.send":
+      if (!deps.services) return denied;
+      return { data: await deps.services(scope, manifest, request) };
     case "app.report":
       await recordProblem(deps.pool, scope, request.args);
       return { data: null };
@@ -68,6 +77,7 @@ async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest:
 // app's code, or a query that outgrew its limits. Describe it from the validated request, never from upstream text.
 function rejection(request: PortRequest, code: string) {
   if (request.op === "db.query") return `Database ${request.args.action} on "${request.args.table}" rejected: ${code}`;
+  if (request.op === "email.send" || request.op.startsWith("storage.")) return `Service ${request.op} rejected: ${code}`;
   if (request.op === "connections.call") return `Connector call ${request.args.alias}.${request.args.tool} rejected: ${code}`;
 }
 
