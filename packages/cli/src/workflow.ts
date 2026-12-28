@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import { routes, SlugSchema, type DeployInput, type DeployResult } from "../../core/src/index.js";
 import { appUrl, defaultOrigin, originOf, request } from "./api.js";
+import { blockers } from "../../core/src/analyze.js";
 import { CliError, fail } from "./errors.js";
 import { incompatible } from "./explain.js";
 import { directory, inspect, jsonFile, localRoot, optional, protectState, save } from "./files.js";
@@ -10,7 +11,7 @@ import { manifestFrom, snapshot, validateSource } from "./project.js";
 
 const stateFile = ".milk/link.json";
 const pin = z.strictObject({
-  version: z.int().positive(), revisionId: z.string().min(1),
+  version: z.int().nonnegative(), revisionId: z.string().min(1),
   previewId: z.string().optional(), needsCheckout: z.boolean().optional(),
 });
 const linkSchema = z.strictObject({
@@ -76,7 +77,7 @@ export async function whoami() {
 export async function listApps() {
   const origin = currentOrigin();
   const { apps } = await request(origin, "apps", {});
-  return { origin, apps: apps.map(app => ({ ...app, url: origin + "/apps/" + app.slug })) };
+  return { origin, apps: apps.map(app => ({ ...app, url: origin + "/apps/" + app.slug + (app.version ? "" : "/preview/" + app.revisionId) })) };
 }
 
 export async function status() {
@@ -94,26 +95,28 @@ export async function status() {
     throw error;
   });
   if (!app) return { slug, origin, published: false, next: "Check milk deploy --dry-run --json, then publish with milk deploy --json." };
-  const url = origin + "/apps/" + slug;
+  const url = origin + "/apps/" + slug + (app.version ? "" : "/preview/" + app.revisionId);
   const { version, revisionId, role } = app;
   // Older servers do not record problems. The rest of the answer still helps.
-  const problems = role === "viewer" ? undefined
-    : await request(origin, "problems", {}, slug).then(result => result.problems, () => undefined);
+  const [problems, checks] = role === "viewer" ? [] : await Promise.all([
+    request(origin, "problems", {}, slug).then(result => result.problems, () => undefined),
+    request(origin, "checks", {}, slug).then(result => result.checks, () => undefined),
+  ]);
   const base = local?.base;
   const upToDate = !!base && base.version === version && !base.needsCheckout;
   const revisions = app.revisions.map(({ id, createdAt, authorName, preview, baseVersion, changes }) => ({
     revisionId: id, createdAt, authorName, changes,
     // A preview can only be promoted onto the version it was built from.
-    state: id === revisionId ? "live" : !preview ? "previous" : baseVersion === version ? "preview" : "outdated",
+    state: version === 0 ? "draft" : id === revisionId ? "live" : !preview ? "previous" : baseVersion === version ? "preview" : "outdated",
   }));
   return {
-    slug, origin, published: true, url, studio: origin + "/studio/" + slug, role, version, revisionId,
+    slug, origin, published: version > 0, url, studio: origin + "/studio/" + slug, role, version, revisionId,
     checkout: base && { version: base.version, revisionId: base.revisionId, previewId: base.previewId },
-    upToDate, revisions, problems,
+    upToDate, revisions, problems, checks,
     next: !base ? "This directory is not a checkout of the published app. " + refresh({ origin, slug })
       : !upToDate ? "The live version changed since this checkout. " + refresh({ origin, slug })
       : role === "viewer" ? "Your account can use this app but not change it."
-      : "Propose changes with milk deploy --preview --json. The owner activates one with milk promote <revisionId>.",
+      : "Save with milk deploy --draft --json. The owner uses milk promote <revisionId> or publishes local changes with milk deploy --publish.",
   };
 }
 
@@ -131,15 +134,17 @@ export async function access(mode?: string) {
 
 export const templates = routes.starter.input.shape.template.options;
 
-export async function create(template: string, slug: string) {
-  const parsed = routes.starter.input.safeParse({ template, slug });
+export async function create(template: string, slug: string, draft = false) {
+  const parsed = routes.starter.input.safeParse({ template, slug, ...(draft && { mode: "draft" }) });
   if (!parsed.success) fail("INVALID_STARTER", `Expected milk create <template> <slug> with one of ${templates.join(", ")}, then a slug such as mon-app.`);
   const origin = currentOrigin();
   const result = await request(origin, "starter", parsed.data);
-  if (result.slug !== slug || result.preview || result.version !== 1 || result.url !== origin + "/apps/" + slug) {
+  const stable = origin + "/apps/" + slug;
+  if (result.slug !== slug || result.preview !== draft || result.version !== (draft ? 0 : 1) ||
+      result.url !== stable + (draft ? "/preview/" + encodeURIComponent(result.revisionId) : "")) {
     fail("BAD_RESPONSE", "Unexpected deployment result. Check milk apps --json before retrying.");
   }
-  return { ...result, checkout: "milk checkout " + result.url };
+  return { ...result, checkout: "milk checkout " + stable };
 }
 
 export async function checkout(value: string, into?: string) {
@@ -159,12 +164,12 @@ export async function checkout(value: string, into?: string) {
       save(join(target, path), Buffer.from(data, "base64"));
     }
     protectState(target);
-    writeLink({ origin, slug, base: { revisionId, version } }, target);
+    writeLink({ origin, slug, base: { revisionId, version, ...(!version && { previewId: revisionId }) } }, target);
   } catch (error) {
     rmSync(target, { recursive: true, force: true });
     throw error;
   }
-  return { slug, version, revisionId, url: origin + "/apps/" + slug, directory: into ?? slug };
+  return { slug, version, revisionId, url: origin + "/apps/" + slug + (version ? "" : "/preview/" + revisionId), directory: into ?? slug };
 }
 
 function record(link: Link, result: DeployResult, preview: boolean, needsCheckout = false) {
@@ -175,7 +180,8 @@ function record(link: Link, result: DeployResult, preview: boolean, needsCheckou
       version !== (link.base?.version ?? 0) + (preview ? 0 : 1)) {
     fail("BAD_RESPONSE", "Unexpected deployment result. Check milk apps --json before retrying.");
   }
-  const base = preview ? { ...link.base!, previewId: revisionId } : { version, revisionId, needsCheckout };
+  const base = preview ? { ...(version ? link.base! : { version, revisionId }), previewId: revisionId }
+    : { version, revisionId, needsCheckout };
   writeLink({ ...link, base });
   return { ...result, stableUrl, needsCheckout };
 }
@@ -189,14 +195,17 @@ export function unlink(origin: string, slug: string) {
   return true;
 }
 
-type DeployOptions = { preview?: boolean; dryRun?: boolean; artifact?: boolean; source?: string[] };
+type DeployOptions = { preview?: boolean; draft?: boolean; publish?: boolean; dryRun?: boolean; artifact?: boolean; source?: string[] };
 export async function deploy(options: DeployOptions) {
   if (options.artifact && !options.dryRun) fail("USAGE", "Use --artifact with --dry-run.");
-  const { payload, skippedBinaryAssets, excluded, notIncluded, warnings } = snapshot(options.source);
+  if ([options.draft, options.preview, options.publish].filter(Boolean).length > 1) {
+    fail("USAGE", "Choose one of --draft, --publish or --preview.");
+  }
+  const { payload, skippedBinaryAssets, excluded, notIncluded, warnings, diagnostics } = snapshot(options.source);
   const notice = {
     ...(skippedBinaryAssets.length && { skippedBinaryAssets }),
     warnings: [...(skippedBinaryAssets.length ? ["Unsupported binary or oversized media omitted from editable source and checkout. Use UTF-8 representations for rebuilds or supply assets through dist/ or the configured frontend."] : []), ...warnings],
-    excluded,
+    excluded, diagnostics,
   };
   const slug = payload.manifest.app;
   if (options.dryRun) {
@@ -205,15 +214,20 @@ export async function deploy(options: DeployOptions) {
     return { dryRun: true, slug, artifact, ...notice, notIncluded, source: Object.keys(payload.source), assets: Object.keys(payload.assets) };
   }
   const link = project(slug);
-  if (link.base && !options.preview) fail("PREVIEW_REQUIRED", slug + " is already published. Propose the update with milk deploy --preview --json, then the owner runs milk promote <revisionId>.");
-  if (options.preview && (!link.base || link.base.needsCheckout)) {
+  const preview = !!(options.draft || options.preview);
+  if (link.base && !preview && !options.publish) fail("PREVIEW_REQUIRED", slug +
+    " is linked. Use milk deploy --draft (or --preview) for review, or milk deploy --publish as owner.");
+  if ((options.preview && !link.base) || link.base?.needsCheckout) {
     fail("CHECKOUT_REQUIRED", link.base ? "Another version went live since this checkout. " + refresh(link)
       : "Nothing is published from this directory yet. Use milk deploy --json for a new app. For an existing one: " + refresh(link));
   }
+  const failed = blockers(diagnostics);
+  if (!preview && failed) fail("CHECKS_FAILED", failed + "\nFix these errors or use milk deploy --draft.");
+  const mode = options.draft || (options.preview && !link.base?.version) ? "draft" : options.publish ? "publish" : undefined;
   const result = await explained(link, request(link.origin, "deploy", {
-    ...payload, ...(link.base && { version: link.base.version, preview: true }),
+    ...payload, ...(link.base && { version: link.base.version }), ...(mode ? { mode } : preview && { preview: true }),
   }), payload);
-  return { ...record(link, result, !!options.preview), ...notice };
+  return { ...notice, ...record(link, result, preview) };
 }
 
 export async function activate(operation: "promote" | "rollback", id: string) {

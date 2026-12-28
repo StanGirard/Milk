@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
+import { analyze, blockers } from "../../../../packages/core/src/analyze.js";
 import type {
-  DatabaseSchema, DeployResult, Manifest,
+  DatabaseSchema, DeployResult, Diagnostic, Manifest,
 } from "../../../../packages/core/src/index.js";
 import type { ProvisionDatabase, StoredRevision } from "../base/index.js";
 import { archiveHash, database, validateArchive } from "./archive.js";
@@ -88,33 +89,52 @@ async function publish(ctx: Context, action: Action, appId: string, release: Dep
   return release;
 }
 
-export async function deploy(ctx: Context, archive: ReturnType<typeof validateArchive>) {
+function requireWorkingBuild(diagnostics: Diagnostic[]) {
+  const issues = blockers(diagnostics);
+  if (issues) fail(400, "CHECKS_FAILED", issues + "\nFix these errors or save a draft with mode=draft.");
+}
+
+async function point(client: PoolClient, id: string, revision: string, manifest: Manifest, draft: boolean) {
+  await client.query(`update milk.apps set revision_id=case when $5 then null else $2 end,
+    draft_id=case when $5 then $2 else null end, version=version+case when $5 then 0 else 1 end,
+    name=$3, description=$4, updated_at=clock_timestamp() where id=$1`,
+    [id, revision, manifest.name ?? manifest.app, manifest.description ?? "", draft]);
+}
+
+export async function deploy(ctx: Context, archive: ReturnType<typeof validateArchive>, diagnostics: Diagnostic[]) {
   const { client, actor } = ctx;
   const { input, digest, db } = archive;
-  const { manifest, preview = false, source, assets } = input;
+  const { manifest, source, assets } = input;
+  const preview = input.mode === "draft" || input.preview === true;
+  if (!preview) requireWorkingBuild(diagnostics);
   const slug = manifest.app;
   const revisionId = randomUUID();
+  const base = input.version ?? 0;
   let appId: string;
   let previous: Project | undefined;
-  if (preview) {
+  if (input.version !== undefined) {
     const app = await access(client, actor, ctx.organizationId, slug, true);
-    authorize(app.role, "editor");
-    if (app.version !== input.version) conflict();
+    authorize(app.role, preview ? "editor" : "owner");
+    if (app.version !== base) conflict();
     appId = app.id;
-    previous = await live(client, app);
+    if (app.version) previous = await live(client, app);
   } else {
     appId = randomUUID();
-    const created = await client.query(`insert into milk.apps(id,slug,name,description,owner_id,revision_id,organization_id)
-      values ($1,$2,$3,$4,$5,$6,$7) on conflict (slug) do nothing`,
-    [appId, slug, manifest.name ?? slug, manifest.description ?? "", actor, revisionId, ctx.organizationId]);
+    const created = await client.query(`insert into milk.apps(id,slug,name,description,owner_id,revision_id,organization_id,version,draft_id)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (slug) do nothing`,
+    [appId, slug, manifest.name ?? slug, manifest.description ?? "", actor, preview ? null : revisionId,
+      ctx.organizationId, preview ? 0 : 1, preview ? revisionId : null]);
     if (!created.rowCount) fail(409, "SLUG_TAKEN", "This app address is unavailable. Choose a different slug.");
   }
-  const diff = changes(previous, manifest, db?.schema, preview);
-  await client.query(`insert into milk.revisions(id,app_id,author_id,base_version,manifest,source,assets,changes)
-    values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-  [revisionId, appId, actor, input.version ?? 0, manifest, source, assets, JSON.stringify(diff)]);
-  const release = result(ctx.publicOrigin, slug, revisionId, input.version ?? 1, preview, diff);
-  return publish(ctx, preview ? "preview" : "deploy", appId, release, db, digest);
+  const diff = changes(previous, manifest, db?.schema, !!previous);
+  await client.query(`insert into milk.revisions(id,app_id,author_id,base_version,manifest,source,assets,changes,diagnostics)
+    values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+  [revisionId, appId, actor, base, manifest, source, assets, JSON.stringify(diff), JSON.stringify(diagnostics)]);
+  const release = result(ctx.publicOrigin, slug, revisionId, preview ? base : base + 1, preview, diff);
+  if (input.mode) release.diagnostics = diagnostics;
+  await publish(ctx, preview ? "preview" : "deploy", appId, release, db, digest);
+  if (input.version !== undefined && (!preview || !base)) await point(client, appId, revisionId, manifest, preview);
+  return release;
 }
 
 async function revisionForOwner({ client, actor, organizationId }: Context, revisionId: string) {
@@ -126,10 +146,10 @@ async function revisionForOwner({ client, actor, organizationId }: Context, revi
   return app;
 }
 
-type Candidate = Project & Pick<StoredRevision, "assets" | "changes" | "baseVersion"> & { activated: boolean };
+type Candidate = Project & Pick<StoredRevision, "assets" | "changes" | "baseVersion"> & { activated: boolean; diagnostics: Diagnostic[] | null };
 
 async function candidate(client: PoolClient, app: Access, id: string) {
-  const { rows: [revision] } = await client.query<Candidate>(`select manifest,source,assets,changes,
+  const { rows: [revision] } = await client.query<Candidate>(`select manifest,source,assets,changes,diagnostics,
     base_version as "baseVersion", exists(select from milk.activations where app_id=$1 and revision_id=$2)
     as activated from milk.revisions where app_id=$1 and id=$2`, [app.id, id]);
   if (!revision) hidden();
@@ -152,13 +172,12 @@ export async function activate(ctx: Context, action: "promote" | "rollback", id:
 
   const { manifest, source } = revision;
   const db = database(manifest, source);
+  if (action === "promote") requireWorkingBuild(revision.diagnostics ?? analyze(revision, db?.schema));
   const diff = action === "rollback"
     ? changes(await live(client, app), manifest, db?.schema)
     : revision.changes;
   const release = result(publicOrigin, app.slug, id, version + 1, false, diff);
   const published = await publish(ctx, action, app.id, release, db, archiveHash(revision));
-  await client.query(`update milk.apps set revision_id=$2, version=version+1, name=$3,
-    description=$4, updated_at=clock_timestamp() where id=$1`,
-  [app.id, id, manifest.name ?? app.slug, manifest.description ?? ""]);
+  await point(client, app.id, id, manifest, false);
   return published;
 }

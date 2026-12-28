@@ -125,6 +125,7 @@ function reason(error: unknown) {
 
 function advice(origin: string, operation: Endpoint, status: number, code: unknown) {
   switch (code) {
+    case "CHECKS_FAILED": return "This revision contains blocking issues. See milk status --json or Studio for file names, lines and fixes.";
     case "SLUG_TAKEN": return "Choose another app address in milk.yaml, or check out your existing app.";
     case "INCOMPATIBLE_SCHEMA": return "Published tables and columns can be added, never removed, renamed, retyped or moved between personal and team.";
     case "INVALID_ARCHIVE": case "INVALID_DATA":
@@ -146,7 +147,7 @@ function advice(origin: string, operation: Endpoint, status: number, code: unkno
 }
 
 type Endpoint = "detail" | "me" | "deploy" | "checkout" | "promote" | "rollback" |
-  "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp" | "problems";
+  "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp" | "problems" | "checks";
 export async function request<K extends Endpoint>(
   origin: string, operation: K, input: Input<K>, id = "", token = tokenFor(origin),
 ): Promise<Output<K>> {

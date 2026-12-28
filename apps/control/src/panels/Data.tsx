@@ -42,7 +42,7 @@ function Tables({ app }: { app: AppDetail }) {
   return (
     <div className="stack">
       <div className="row flow">
-        <h2>Données en ligne · v{app.version}</h2>
+        <h2>{app.version ? "Données en ligne · v" + app.version : "Données du brouillon"}</h2>
         <select aria-label="Table" value={table} onChange={(e) => setTable(e.target.value)}>
           {app.tables.map((name) => (
             <option key={name}>{name}</option>

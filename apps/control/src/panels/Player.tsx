@@ -56,6 +56,11 @@ function mount(
     if (signal.aborted) return;
     const detail = await call("detail", { slug }, {}, signal);
     if (signal.aborted) return;
+    if (!detail.version && preview === undefined) {
+      stop();
+      location.replace("/apps/" + slug + "/preview/" + encodeURIComponent(detail.revisionId));
+      return;
+    }
     const revisionId = preview ?? detail.revisionId;
     if (
       detail.slug !== slug ||

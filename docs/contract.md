@@ -10,7 +10,7 @@ the wire types. Failures are ApiError {error:{code,message}}. Return 400
 for invalid input, 401 for missing identity, 403 for insufficient permission,
 404 for absent or hidden resources, 409 for version conflicts, 503 for
 unavailable services. Times are ISO UTC strings, IDs opaque strings,
-versions positive integers. Path parameters are separate from bodies.
+versions positive integers for live apps (0 for a draft-only app). Path parameters are separate from bodies.
 
 ## Integration
 
@@ -79,6 +79,11 @@ Never return stored token hashes or encrypted credentials.
 |audience|GET /apps/:slug/audience|{}|{organization:boolean}|
 |setAudience|PUT /apps/:slug/audience|{organization:boolean}|{organization:boolean}|
 |domains|GET /apps/:slug/domains|{}|{domains:Domain[],managed?:string,allowCustom?:false,inactive?:string[]}|
+|zones|GET /domain-zones|{}|{zones:Zone[],admin:boolean}|
+|addZone|POST /domain-zones|{host}|Zone {host,verified,target,challenge?,assigned}|
+|verifyZone|POST /domain-zones/verify|{host}|{txt,wildcard,verified}|
+|removeZone|DELETE /domain-zones|{host}|Ok|
+|subdomain|POST /apps/:slug/subdomains|{zone,label}|Domain|
 |addDomain|POST /apps/:slug/domains|{host}|Domain|
 |verifyDomain|POST /apps/:slug/domains/verify|{host}|Domain|
 |removeDomain|DELETE /apps/:slug/domains|{host}|Ok|
@@ -91,7 +96,8 @@ Never return stored token hashes or encrypted credentials.
 |deleteApp|DELETE /apps/:slug|{confirm:slug}|Ok|
 |transfer|POST /apps/:slug/transfer|{userId}|Ok|
 |deploy|POST /deploy|DeployInput|DeployResult|
-|starter|POST /starters|{template,slug}|DeployResult|
+|starter|POST /starters|{template,slug,mode?}|DeployResult|
+|checks|GET /apps/:slug/checks|{}|{checks:{revisionId,diagnostics:Diagnostic[]}[]}|
 |checkout|GET /apps/:slug/checkout|{}|Checkout|
 |promote|POST /revisions/:revisionId/promote|{version:number}|DeployResult|
 |rollback|POST /revisions/:revisionId/rollback|{version:number}|DeployResult|
@@ -172,14 +178,23 @@ unsafe paths, links, credentials and unscannable source before publishing.
 Use validateFiles(files, "source" or "assets") for size/count checks.
 
 DeployInput {manifest:Manifest,source:Files,assets:Files,preview?:boolean,
-version?:number}. Files = record of relative POSIX path to standard base64
+version?:number,mode?:"draft" or "publish"}. Files = record of relative POSIX path to standard base64
 bytes, source rooted at project including milk.yaml, assets rooted at
 frontend including index.html. Verify manifest against source. Checkout
 {manifest,source,revisionId,version} returns exact live editable tree.
 DeployResult {slug,revisionId,version,url,preview:boolean,changes:string[]}.
-First deploy is private live version 1 (baseVersion 0). Subsequent deploys
-require preview:true and current version. Lock app and check version inside
-transaction. Preview leaves version unchanged. Promote only current-base
+The original first deployment creates a private version 1 (baseVersion 0).
+Legacy updates require preview:true and a positive current version.
+With explicit mode, omit preview. Omit version to reserve a new address, or
+send the current version to update. Drafts are isolated proposals, including
+before first publication (version 0, draft_id pointing to the latest draft,
+no revision_id or activation). Only editors may join a project at version 0.
+A direct publish or promotion requires the owner, locks the app and advances
+its version atomically. Only a draft can contain static errors. Mode responses
+include diagnostics, also available through checks for the current version
+and up to 49 recent proposals. Diagnostic is {file,line,code,severity,message},
+where severity is error or warning. The authoring API returns CHECKS_FAILED
+with locations for a blocked publication. Preview leaves version unchanged. Promote only current-base
 preview. Rollback only to previous live history. Both append activation,
 advance version and move pointer atomically, never mutate revision files,
 restore stale grants or drop data. Check policy and schema compatibility.
@@ -210,7 +225,8 @@ can ask for an authorized destination by slug. Only a POST switches the
 session. An optional `X-Milk-Organization` header asserts the expected
 organization for stale-tab protection. It cannot grant access. The Google
 callback is a top-level GET navigation to `/api/auth/callback/google`.
-Domain is `{host,challenge,target,verified}`. A verified hostname redirects
+Domain is `{host,challenge,target,verified,zone?}`. A zone admin proves
+control of a suffix once. App owners assign individual labels within that organization. A verified hostname redirects
 to the canonical player, which checks access. Owner-managed organization
 access grants the viewer role. A viewer can use in-app actions, including
 authorized writes. An app starts private, including when created from a
@@ -235,11 +251,11 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
   PK (organization_id,user_id).
 - invites(id,token_hash unique,email,created_by,expires_at,used_at,created_at,organization_id)
 - cli_tokens(id,user_id,name,token_hash unique,expires_at,revoked_at,created_at,organization_id)
-- apps(id,slug unique,name,description,owner_id,revision_id,version,updated_at,organization_id,organization_access)
+- apps(id,slug unique,name,description,owner_id,revision_id,version,updated_at,organization_id,organization_access,draft_id)
 - app_domains(host,app_id,challenge,verified_at,created_at)
 - app_members(app_id,user_id,role) and favorites(app_id,user_id) composite PK.
   Owner lives only in apps.owner_id. Other roles editor or viewer.
-- revisions(id,app_id,author_id,base_version,manifest,source,assets,changes,created_at)
+- revisions(id,app_id,author_id,base_version,manifest,source,assets,changes,created_at,diagnostics)
   unique (app_id,id). JSON manifest, source, assets, changes.
 - activations(app_id,version,revision_id,actor_id,created_at) PK (app_id,version).
   Unique (app_id,version,revision_id). Insert app, revision and activation

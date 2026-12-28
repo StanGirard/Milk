@@ -53,3 +53,7 @@ dialog .starters > p { font-size: 14px; }
 .starter-form .privacy svg { width: 16px; height: 16px; margin-right: 6px; vertical-align: text-bottom; }
 .starter-form small { color: var(--muted); margin-top: -6px; overflow-wrap: anywhere; }
 .starter-form .actions { justify-content: flex-start; }
+.release-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.release-choice button { text-align: left; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: transparent; }
+.release-choice button[aria-pressed=true] { border-color: currentColor; box-shadow: inset 0 0 0 1px; }
+.release-choice small { display: block; margin-top: 4px; }

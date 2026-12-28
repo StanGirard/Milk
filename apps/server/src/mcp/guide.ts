@@ -2,8 +2,8 @@ import { reservedNames } from "../data/validation.js";
 
 export const instructions = `Milk publishes small internal web apps for a team: dashboards, trackers, votes, internal tools. \
 Each app gets a private URL, sign-in, sharing and its own database tables.
-Read read_guide before writing an app. create_app publishes a new private app at once. \
-update_app only prepares a preview. Show its URL to the person and wait for their approval before publish_update. \
+Read read_guide before writing an app. Start with check_app or create_app in draft mode. \
+update_app prepares a preview by default. Show its URL to the person and wait for their approval before publish_update. \
 Change who can open an app only when asked.`;
 
 export const guide = (origin: string) => `# Building a Milk app
@@ -125,10 +125,12 @@ ${origin}/r/kanban.json.
 
 ## Workflow
 
-1. New app: create_app with all files. It is live at once, private to its owner.
+1. Use check_app to analyze files without saving. create_app with mode=draft reserves a private address.
+Fix any error diagnostics before publishing. Warnings need review. Version 0 has no live app yet.
 2. Change: get_app and read_files, then update_app with find-and-replace edits or whole files. This
    creates a preview with its own empty database. Give the preview URL to the person.
-3. Once they approve: publish_update. The address, data and access stay the same.
+3. Once they approve, publish_update. The address, data and access stay the same. For an explicit
+request to go live immediately use mode=publish. On update_app also supply expectedVersion from get_app.
 4. Milk checks files, not behaviour. Follow each click through your code before sending it, and open
    the page if you have a browser. Otherwise tell the person which actions to try, then read \`problems\`
    in get_app: uncaught errors, blocked resources and rejected queries of each version.

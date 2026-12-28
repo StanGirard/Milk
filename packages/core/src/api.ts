@@ -10,7 +10,8 @@ const id = z.string().min(1);
 const name = z.string().min(1);
 const email = z.email();
 const time = z.iso.datetime();
-const version = z.int().positive();
+// Zero is a reserved address with isolated drafts and no production revision.
+const version = z.int().nonnegative();
 const changes = z.array(z.string());
 const empty = z.strictObject({});
 export const OkSchema = z.strictObject({ ok: z.literal(true) });
@@ -85,17 +86,26 @@ export const CheckoutSchema = z.strictObject({
   manifest: ManifestSchema, source: FilesSchema, revisionId: id, version,
 });
 export type Checkout = z.infer<typeof CheckoutSchema>;
+export const DiagnosticSchema = z.strictObject({
+  code: z.string().regex(/^[A-Z_]+$/), severity: z.enum(["error", "warning"]),
+  file: name, line: z.int().positive(), message: name,
+});
+export type Diagnostic = z.infer<typeof DiagnosticSchema>;
+const diagnostics = z.array(DiagnosticSchema).max(32);
+const mode = z.enum(["draft", "publish"]);
 export const DeployInputSchema = z.strictObject({
   manifest: ManifestSchema, source: FilesSchema, assets: FilesSchema,
-  preview: z.boolean().optional(), version: version.optional(),
-}).refine((d) => !!d.preview === (d.version !== undefined), "Preview requires a base version")
+  preview: z.boolean().optional(), version: version.optional(), mode: mode.optional(),
+}).refine((d) => d.mode ? d.preview === undefined
+    : !!d.preview === (d.version !== undefined) && d.version !== 0,
+    "Use mode or the legacy preview flag with a positive base version")
   .refine((d) => Object.hasOwn(d.source, "milk.yaml") && Object.hasOwn(d.assets, "index.html"),
     "Missing milk.yaml or index.html")
   .refine((d) => validateFiles(d.source, "source") && validateFiles(d.assets, "assets"),
     "File count or byte limit exceeded");
 export type DeployInput = z.infer<typeof DeployInputSchema>;
 export const DeployResultSchema = z.strictObject({
-  slug: SlugSchema, revisionId: id, version, url: z.httpUrl(), preview: z.boolean(), changes,
+  slug: SlugSchema, revisionId: id, version, url: z.httpUrl(), preview: z.boolean(), changes, diagnostics: diagnostics.optional(),
 });
 export type DeployResult = z.infer<typeof DeployResultSchema>;
 
@@ -110,7 +120,11 @@ function route<
 const login = z.strictObject({ email, password: z.string().min(1) });
 const organization = z.strictObject({ name: OrganizationNameSchema });
 const host = z.strictObject({ host: z.string().min(1).max(247) });
-const domain = host.extend({ verified: z.boolean(), target: name, challenge: name });
+const domain = host.extend({ verified: z.boolean(), target: name, challenge: name, zone: name.optional() });
+const zone = host.extend({
+  verified: z.boolean(), target: name, challenge: name.optional(), assigned: z.int().nonnegative(),
+});
+const zoneProof = z.strictObject({ txt: z.boolean(), wildcard: z.boolean(), verified: z.boolean() });
 const singleUseToken = z.string().regex(/^[\w-]{43}$/);
 export const GoogleReturnSchema = z.string().refine(path => path === "/" || path === "/join" ||
   (path.startsWith("/apps/") && SlugSchema.safeParse(path.slice(6).replace(/\/$/, "")).success));
@@ -177,6 +191,11 @@ export const routes = {
     domains: z.array(domain), managed: name.optional(), allowCustom: z.literal(false).optional(),
     inactive: z.array(name).optional(),
   })),
+  zones: route("GET", "/api/domain-zones", empty, z.strictObject({ zones: z.array(zone), admin: z.boolean() })),
+  addZone: route("POST", "/api/domain-zones", host, zone),
+  verifyZone: route("POST", "/api/domain-zones/verify", host, zoneProof),
+  removeZone: route("DELETE", "/api/domain-zones", host, OkSchema),
+  subdomain: route("POST", "/api/apps/:slug/subdomains", z.strictObject({ zone: name.max(189), label: SlugSchema }), domain),
   addDomain: route("POST", "/api/apps/:slug/domains", host, domain),
   verifyDomain: route("POST", "/api/apps/:slug/domains/verify", host, domain),
   removeDomain: route("DELETE", "/api/apps/:slug/domains", host, OkSchema),
@@ -192,8 +211,11 @@ export const routes = {
   transfer: route("POST", "/api/apps/:slug/transfer", z.strictObject({ userId: id.regex(/^[^\0]+$/) }), OkSchema),
   deploy: route("POST", "/api/deploy", DeployInputSchema, DeployResultSchema),
   starter: route("POST", "/api/starters", z.strictObject({
-    template: z.enum(["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin"]), slug: SlugSchema,
+    template: z.enum(["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin"]), slug: SlugSchema, mode: mode.optional(),
   }), DeployResultSchema),
+  checks: route("GET", "/api/apps/:slug/checks", empty, z.strictObject({
+    checks: z.array(z.strictObject({ revisionId: id, diagnostics })),
+  })),
   checkout: route("GET", "/api/apps/:slug/checkout", empty, CheckoutSchema),
   promote: route("POST", "/api/revisions/:revisionId/promote", change, DeployResultSchema),
   rollback: route("POST", "/api/revisions/:revisionId/rollback", change, DeployResultSchema),

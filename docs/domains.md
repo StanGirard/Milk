@@ -111,3 +111,27 @@ app and studio pages redirect. Requests with query strings or Authorization,
 invitation links, previews and API requests are rejected. Users sign in
 again on the new origin. Issue new invitation links and update CLI clients.
 Unset `MILK_PREVIOUS_ORIGIN` and remove the old site when migration ends.
+
+## Connect a zone once per organization
+
+An administrator opens **Studio → Domaines** and enters a root such as
+`example.org` or a dedicated suffix such as `tools.example.org`. Prefer
+a dedicated suffix. A wildcard at the apex routes every otherwise unmatched
+name, including names outside Milk.
+
+1. Attach `*.tools.example.org` to the ingress with a wildcard HTTPS certificate.
+   On Railway publish the additional verification TXT and certificate CNAME
+   shown for the wildcard. For a provider-specific edge destination set
+   `MILK_DOMAIN_TARGETS='{"*.tools.example.org":"assigned.edge.example.org"}'`.
+   An exact override takes precedence. Keep MILK_DOMAIN_TARGET as a default.
+2. Copy the ownership TXT at `_milk-zone.tools.example.org` and the unproxied
+   wildcard CNAME shown in Studio. Keep both. **Vérifier le domaine** tests
+   the TXT and a fresh random hostname. DNS verification does not install
+   a certificate. Wait for the ingress to confirm HTTPS.
+3. Each app owner in this organization picks a label and the verified suffix.
+   Milk checks the actual CNAME and root proof again before assigning the
+   address. Existing host reservations remain exclusive across all organizations.
+   A request to an assigned name rechecks the proof and the organization before
+   redirecting. A removed alias stops routing immediately.
+4. Release individual names from their apps before disconnecting a root.
+   Removing a root does not remove any provider records or certificates.

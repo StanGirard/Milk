@@ -10,6 +10,7 @@ import {
 } from "../../core/src/index.js";
 import { hasArchiveCredential } from "../../core/src/credential.js";
 import { generateClient } from "../../sdk/src/generate.js";
+import { analyze } from "../../core/src/analyze.js";
 import { advise } from "./advice.js";
 import { fail } from "./errors.js";
 import { explainManifest, explainSchema, explainSeed, reservedName, seedProblem } from "./explain.js";
@@ -297,7 +298,7 @@ function built() {
 export function snapshot(allow?: string[]) {
   const manifest = manifestFrom();
   // Explain the project's own files before asking for a build.
-  database(manifest);
+  const schema = database(manifest);
   const frontend = manifest.frontend.replace(/\/$/, "");
   const isBuilt = built();
   const build = isBuilt ? "Run npm run build, then retry." : "Put the page there, or correct frontend in milk.yaml.";
@@ -324,6 +325,6 @@ export function snapshot(allow?: string[]) {
   return {
     payload, skippedBinaryAssets, notIncluded,
     excluded: [...new Set([...hidden, ...excluded])].sort(),
-    warnings: advise(payload, hidden),
+    diagnostics: analyze(payload, schema), warnings: advise(payload, hidden),
   };
 }

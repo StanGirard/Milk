@@ -25,3 +25,8 @@
   .workbench .sections button { flex: none; font-size: 14px; padding-inline: 0; }
   .workbench .sections svg { display: none; }
 }
+.zones h3 { display: flex; align-items: center; gap: .55rem; }
+.zones select { display: block; width: 100%; margin-top: 6px; min-height: 48px; }
+.zone-preview { overflow-wrap: anywhere; display: block; margin-top: .5rem; }
+.zone-records { padding-block: 14px; border-top: 1px solid var(--line); }
+.zone-records + form { margin-top: 12px; }

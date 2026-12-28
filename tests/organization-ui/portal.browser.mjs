@@ -111,6 +111,8 @@ async function fixture(t, mobile = false) {
             { id: "live", createdAt: now, authorName: user.name, baseVersion: 0, preview: false, changes: [] },
           ],
         };
+      case "GET /api/domain-zones": return { admin: true, zones: [] };
+      case "GET /api/apps/signal/checks": return { checks: [] };
       case "GET /api/apps/signal/problems": return { problems: [] };
       case "GET /api/apps/signal/audience": return { organization: state.audience };
       case "PUT /api/apps/signal/audience":

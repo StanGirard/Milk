@@ -87,6 +87,8 @@ function fixtures(origin) {
           }],
         };
       }
+      case "GET /api/apps/signal/checks":
+        return { checks: [] };
       case "GET /api/apps/signal/problems":
         return { problems: [] };
       case "POST /api/apps/point-du-matin/frame":

@@ -102,3 +102,4 @@
   .workbench .app-identity { gap: 12px; }
   .workbench .heading > .actions { margin-left: auto; }
 }
+.workbench .checks-passed { color: #176745; font-size: .85rem; }

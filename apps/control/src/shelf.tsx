@@ -83,11 +83,16 @@ function Poster({ app }: { app: AppSummary }) {
   );
 }
 
+function openPath(app: AppSummary) {
+  return "/apps/" + app.slug + (app.version ? "" : "/preview/" + encodeURIComponent(app.revisionId));
+}
+
 function Card({ app, toggle }: { app: AppSummary; toggle: () => void }) {
   const { pending, error, run } = useAction();
   const [showTime, setShowTime] = useState(false);
   const published = new Date(app.updatedAt);
-  const exact = `Publiée le ${publicationTime.format(published)}`;
+  const action = app.version ? "Publiée" : "Modifiée";
+  const exact = action + " le " + publicationTime.format(published);
   const pin = app.favorite ? "Désépingler" : "Épingler";
   async function update() {
     await request(`/apps/${encodeURIComponent(app.slug)}/favorite`, "PUT", { favorite: !app.favorite });
@@ -95,7 +100,7 @@ function Card({ app, toggle }: { app: AppSummary; toggle: () => void }) {
   }
   return (
     <article className="card">
-      <a className="launch" href={`/apps/${app.slug}`}>
+      <a className="launch" href={openPath(app)}>
         <span className="print">
           <Poster key={app.revisionId} app={app} />
         </span>
@@ -103,11 +108,11 @@ function Card({ app, toggle }: { app: AppSummary; toggle: () => void }) {
       </a>
       <div className="byline">
         <div>
-          {app.ownerName} <span>· v{app.version}</span>
+          {app.ownerName} <span>· {app.version ? "v" + app.version : "Brouillon"}</span>
         </div>
         <button type="button" aria-expanded={showTime} onClick={() => setShowTime(!showTime)}>
           <time dateTime={app.updatedAt} title={exact}>
-            {showTime ? exact : `Publiée le ${publicationDate.format(published)}`}
+            {showTime ? exact : action + " le " + publicationDate.format(published)}
           </time>
         </button>
       </div>
@@ -249,7 +254,7 @@ export function Shelf() {
             onKeyDown={(event) => {
               if (event.key === "Escape") setQuery("");
               if (event.key === "Enter" && !event.nativeEvent.isComposing && results.length === 1) {
-                navigate("/apps/" + results[0].slug);
+                navigate(openPath(results[0]));
               }
             }}
           />

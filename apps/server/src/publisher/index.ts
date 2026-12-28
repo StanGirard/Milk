@@ -1,3 +1,4 @@
+import { analyze } from "../../../../packages/core/src/analyze.js";
 import type { Context, Hono } from "hono";
 import type { Pool, PoolClient } from "pg";
 import { MAX_DEPLOY_BYTES, routes, type Actor } from "../../../../packages/core/src/index.js";
@@ -146,14 +147,27 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
     } while (pending);
     return c.json({ ok: true });
   });
+  app.get(routes.checks.path, async c => {
+    const { id } = await deps.requireActor(c);
+    return c.json(await run(c, id, async (client, org) => {
+      const scope = await access(client, id, org, parameter(c, "slug"));
+      if (scope.role === "viewer") fail(403, "FORBIDDEN", "Editor access required");
+      const { rows } = await client.query(`select id as "revisionId", diagnostics from milk.revisions
+        where app_id=$1 and diagnostics is not null and (id=$2 or base_version=$3)
+        order by (id=$2) desc, created_at desc limit 50`, [scope.id, scope.revision_id, scope.version]);
+      return routes.checks.output.parse({ checks: rows });
+    }));
+  });
   for (const action of ["starter", "deploy"] as const) {
     app.post(routes[action].path, async c => {
       const { id } = await deps.requireActor(c);
       const archive = action === "starter"
         ? await starter(await body(c))
         : validateArchive(await body(c, MAX_DEPLOY_BYTES));
+      // Analyze outside the transaction so parsing never holds the app lock.
+      const diagnostics = analyze(archive.input, archive.db?.schema);
       return c.json(await run(c, id, (client, organizationId) =>
-        deploy({ ...deps, actor: id, organizationId, client }, archive)));
+        deploy({ ...deps, actor: id, organizationId, client }, archive, diagnostics)));
     });
   }
   for (const action of ["promote", "rollback"] as const) {

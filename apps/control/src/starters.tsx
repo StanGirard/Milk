@@ -38,6 +38,7 @@ const templates: Record<Template, { name: string; description: string; storage: 
 function Configure({ template, back, onBusy }: {
   template: Template; back: () => void; onBusy: (busy: boolean) => void;
 }) {
+  const [draft, setDraft] = useState(false);
   const [slug, setSlug] = useState(() => template + "-" + crypto.randomUUID().slice(0, 8));
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -50,9 +51,9 @@ function Configure({ template, back, onBusy }: {
     onBusy(true);
     setError("");
     try {
-      const result = await call("starter", {}, { template, slug });
-      if (result.slug !== slug || result.preview || result.version !== 1) throw new Error();
-      location.assign("/apps/" + slug);
+      const result = await call("starter", {}, { template, slug, ...(draft && { mode: "draft" }) });
+      if (result.slug !== slug || result.preview !== draft || result.version !== (draft ? 0 : 1)) throw new Error();
+      location.assign("/apps/" + slug + (draft ? "/preview/" + encodeURIComponent(result.revisionId) : ""));
     } catch (reason) {
       setError(reason instanceof FailureResponse && reason.error?.code === "SLUG_TAKEN"
         ? "Cette adresse est déjà prise. Choisissez-en une autre." : message(reason));
@@ -72,13 +73,21 @@ function Configure({ template, back, onBusy }: {
       </label>
       <small id="address-help">{valid ? location.origin + "/apps/" + slug :
         "Commencez par une lettre. Utilisez des minuscules, des chiffres et des tirets simples."}</small>
+      <div className="release-choice" role="group" aria-label="Première version">
+        <button type="button" aria-pressed={!draft} disabled={pending} onClick={() => setDraft(false)}>
+          <strong>Version privée</strong><small>Conserver mes données</small>
+        </button>
+        <button type="button" aria-pressed={draft} disabled={pending} onClick={() => setDraft(true)}>
+          <strong>Brouillon</strong><small>Tester avec des données isolées</small>
+        </button>
+      </div>
       <p className="privacy"><LockKeyhole />Vous seul y aurez accès{org && " dans " + org.name}.
         Le partage se règle ensuite dans Studio.</p>
       <Failure error={error} />
       <div className="actions">
         <button type="button" className="button" disabled={pending} onClick={back}>Retour</button>
         <button type="submit" className="button primary" disabled={!valid || pending}>
-          {pending ? "Création…" : "Créer et ouvrir"}
+          {pending ? "Création…" : draft ? "Créer le brouillon" : "Créer et ouvrir"}
         </button>
       </div>
     </form>

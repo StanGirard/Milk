@@ -353,3 +353,29 @@ with native PostgreSQL tools and util-linux `script` for the terminal test.
 After building, run `node --test tests/dev/installed.mjs` with native
 PostgreSQL tools, PostgREST 18 and Playwright Chromium to test the packaged
 local runtime.
+
+## Brouillon ou publication directe
+
+Avec la CLI 1.3, `milk deploy --draft --json` fonctionne dès le premier
+envoi. La version 0 réserve l’adresse. Ouvrez le lien d’aperçu pour
+essayer la base isolée. `milk create stock atelier --draft` fait de même
+pour un modèle. `milk checkout atelier` récupère le dernier brouillon si
+aucune version n’est en ligne. Les éditeurs peuvent proposer une révision.
+Seul le propriétaire peut la publier avec `milk promote <revisionId>`.
+
+Pour publier immédiatement le contenu local, le propriétaire utilise
+`milk deploy --publish --json`. Le serveur refuse une base périmée ou une
+modification incompatible. Le raccourci `milk deploy` reste limité à la
+première publication. `--preview` conserve sa signification pour les projets
+déjà liés.
+
+`milk deploy --dry-run --json` renvoie `diagnostics` sans contacter le
+serveur. Le champ `severity` distingue les erreurs bloquantes des
+avertissements. L’analyse suit les scripts de la page et leurs imports
+statiques sans exécuter le code. Elle signale notamment une erreur de
+syntaxe, un module absent, un appel à une table inconnue ou un fichier
+bloqué par le lecteur. Les bundles de plus de 1 Mio et le code au-delà du
+budget total de 3 Mio donnent un avertissement. Les chargements dynamiques,
+les interactions et les effets à plusieurs se testent dans le navigateur.
+Le serveur conserve les diagnostics avec la révision. `milk status --json`
+et Studio montrent aussi les erreurs remontées en utilisation réelle.

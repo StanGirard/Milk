@@ -3,6 +3,8 @@ import {
   identifier, routes, SlugSchema, type Input, type Operation, type Output, type RevisionSummary,
 } from "../../../../packages/core/src/index.js";
 import type { MetadataStore } from "../base/index.js";
+import { analyze, blockers } from "../../../../packages/core/src/analyze.js";
+import { database } from "../publisher/archive.js";
 import { guide } from "./guide.js";
 import { change, defaultManifest, print, refuse, review, ToolError, type Changes, type Project } from "./project.js";
 
@@ -72,6 +74,14 @@ function assemble(base: Project, changes: Changes, slug: string, token: string) 
   return project;
 }
 
+type SubmittedFiles = z.infer<typeof files>;
+function initial(slug: string, files: SubmittedFiles, token: string, name?: string, description?: string) {
+  const paths = files.map(file => file.path.replace(/^\.\//, ""));
+  const manifest = { path: "milk.yaml", content: defaultManifest(slug, paths, name, description) };
+  const all = paths.includes("milk.yaml") ? files : [manifest, ...files];
+  return assemble({ source: {}, assets: {} }, { files: all }, slug, token);
+}
+
 const definitions = [
   tool({
     name: "read_guide", title: "Read the app guide", annotations: read,
@@ -93,8 +103,8 @@ const definitions = [
     async run({ api, origin }) {
       const { organization } = await api("context", {});
       const { apps } = await api("apps", {});
-      return { organization: organization.name, apps: apps.map(({ slug, name, description, role, version, ownerName, updatedAt }) =>
-        ({ slug, name, description, role, version, ownerName, updatedAt, url: appUrl(origin, slug) })) };
+      return { organization: organization.name, apps: apps.map(({ slug, name, description, role, version, revisionId, ownerName, updatedAt }) =>
+        ({ slug, name, description, role, version, ownerName, updatedAt, url: appUrl(origin, slug) + (version ? "" : "/preview/" + revisionId) })) };
     },
   }),
   tool({
@@ -105,17 +115,19 @@ const definitions = [
       const { api, store, origin } = context;
       const app = await api("detail", {}, { slug });
       const revision = app.role !== "viewer" && await store.getRevision(slug, app.revisionId);
-      const { problems } = app.role === "viewer" ? {} : await api("problems", {}, { slug });
+      const [problems, checks] = app.role === "viewer" ? [] : await Promise.all([
+        api("problems", {}, { slug }).then(r => r.problems), api("checks", {}, { slug }).then(r => r.checks),
+      ]);
       return {
-        slug, name: app.name, description: app.description, url: appUrl(origin, slug), role: app.role,
-        version: app.version, liveRevisionId: app.revisionId, ownerName: app.ownerName, updatedAt: app.updatedAt,
+        slug, name: app.name, description: app.description, url: appUrl(origin, slug) + (app.version ? "" : "/preview/" + app.revisionId), role: app.role,
+        version: app.version, liveRevisionId: app.version ? app.revisionId : null, ownerName: app.ownerName, updatedAt: app.updatedAt,
         database: app.database, tables: app.tables, connections: app.connections,
         members: app.members.map(({ name, email, role }) => ({ name, email, role })),
         // Keep rollback targets in sight behind a long series of previews.
         revisions: app.revisions.filter((item, i) => i < 15 || !item.preview).slice(0, 40).map(item => ({
           ...item, ...(item.preview && item.baseVersion === app.version && { previewUrl: appUrl(origin, slug) + "/preview/" + item.id }),
         })),
-        ...(problems && { problems }),
+        ...(problems && { problems, checks: checks?.filter(r => r.diagnostics.length).slice(0, 5) }),
         ...(revision && { frontend: revision.manifest.frontend, source: Object.entries(revision.source).map(([path, data]) =>
           ({ path, bytes: Buffer.byteLength(data, "base64") })),
           servedOnly: Object.keys(revision.assets).map(path => revision.manifest.frontend.replace(/\/$/, "") + "/" + path)
@@ -145,50 +157,63 @@ const definitions = [
     },
   }),
   tool({
+    name: "check_app", title: "Check project files", annotations: read,
+    description: "Analyze a complete project without saving it. Returns file, line, severity and actionable diagnostics. Uses the same manifest defaults and checks as create_app.",
+    input: z.strictObject({ slug, files: files.min(1) }),
+    async run({ token }, { slug, files }) {
+      const project = initial(slug, files, token);
+      const diagnostics = analyze(project, database(project.manifest, project.source)?.schema);
+      return { slug, canPublish: !blockers(diagnostics), diagnostics };
+    },
+  }),
+  tool({
     name: "create_app", title: "Create an app", annotations: create,
     description: "Publish a new app at a stable URL. It is private to this person until shared. Send all project files, or start from a template. milk.yaml is generated when omitted, from name and description, with the database enabled if milk/schema.yaml is present.",
     input: z.strictObject({
-      slug, name: z.string().min(1).max(120).optional().describe("Title shown to the team. Ignored when you send milk.yaml"),
+      slug, mode: z.enum(["draft", "publish"]).default("publish").describe("draft reserves a slug and uses isolated test data without publishing"),
+      name: z.string().min(1).max(120).optional().describe("Title shown to the team. Ignored when you send milk.yaml"),
       description: z.string().max(500).optional().describe("Ignored when you send milk.yaml"), files: files.min(1).optional(),
       template: routes.starter.input.shape.template.optional()
         .describe("conges: team leave calendar. dejeuner: weekly vote for a lunch place. stock: parts inventory with movements. "
           + "pistes: visual comparison and votes. signal: chart dashboard with shared notes. point-du-matin: deadline brief"),
     }),
-    async run({ api, origin, token }, { slug, name, description, files, template }) {
+    async run({ api, origin, token }, { slug, name, description, files, template, mode }) {
       if (!files === !template) refuse("INVALID_INPUT", "Send either files or a template");
-      let result;
-      if (template) {
-        result = await api("starter", { template, slug });
-      } else {
-        const paths = files!.map(file => file.path.replace(/^\.\//, ""));
-        const manifest = { path: "milk.yaml", content: defaultManifest(slug, paths, name, description) };
-        const all = paths.includes("milk.yaml") ? files! : [manifest, ...files!];
-        result = await api("deploy", assemble({ source: {}, assets: {} }, { files: all }, slug, token));
-      }
-      return { slug, url: result.url, version: result.version, revisionId: result.revisionId, access: "private",
-        studio: origin + "/studio/" + slug, next: "Give the URL to the person. Use share_app only if they ask to open it to others." };
+      const result = template
+        ? await api("starter", { template, slug, mode })
+        : await api("deploy", { ...initial(slug, files!, token, name, description), mode });
+      return { ...result, access: "private", studio: origin + "/studio/" + slug,
+        next: result.preview ? "Review diagnostics and try the isolated draft. Use update_app to fix issues, then publish_update once approved."
+          : "Give the URL to the person. Use share_app only if they ask to open it to others." };
     },
   }),
   tool({
-    name: "update_app", title: "Prepare an update", annotations: create,
-    description: "Prepare a new version as a private preview. The live app does not change. Combine whole files, find-and-replace edits and removals. Everything else is kept. Requires the owner or editor role.",
+    name: "update_app", title: "Update an app", annotations: affectsTeam,
+    description: "Save a draft by default. Only publish directly at the owner’s explicit request, with mode=publish and expectedVersion from get_app. Combine whole files, find-and-replace edits and removals. Everything else is kept. Requires the owner or editor role.",
     input: z.strictObject({
-      slug, files: files.optional().describe("Files to add or replace entirely"),
+      slug, mode: z.enum(["draft", "publish"]).default("draft"),
+      expectedVersion: z.int().nonnegative().optional().describe("Required to publish. Version 0 means no live version yet."),
+      files: files.optional().describe("Files to add or replace entirely"),
       edits: z.array(z.strictObject({
         path, find: z.string().min(1).describe("Exact text that occurs once in the file"), replace: z.string(),
       })).max(200).optional(),
       remove: z.array(path).max(1000).optional(),
       basedOn: revisionId.optional().describe("Continue from this preview instead of the live version"),
     }),
-    async run(context, { slug, basedOn, ...changes }) {
+    async run(context, { slug, basedOn, mode, expectedVersion, ...changes }) {
       const { app, revision } = await editable(context, slug, basedOn);
+      if (mode === "publish" && app.role !== "owner") refuse("FORBIDDEN", "Only the owner can publish this app");
+      if ((mode === "publish" || expectedVersion !== undefined) && expectedVersion !== app.version) {
+        refuse("VERSION_CONFLICT", "Use expectedVersion from get_app and confirm this is still the requested update");
+      }
       if (revision.id !== app.revisionId && revision.baseVersion !== app.version) {
         refuse("VERSION_CONFLICT", "The app was published since that revision. Start again from the live version");
       }
       const { source, assets, manifest: { frontend } } = revision;
       const project = assemble({ source, assets, frontend }, changes, slug, context.token);
-      const result = await context.api("deploy", { ...project, preview: true, version: app.version });
-      return { slug, previewUrl: result.url, revisionId: result.revisionId, basedOnVersion: app.version, changes: result.changes,
+      const result = await context.api("deploy", { ...project, mode, version: app.version });
+      if (!result.preview) return result;
+      return { slug, diagnostics: result.diagnostics, previewUrl: result.url, revisionId: result.revisionId, basedOnVersion: app.version, changes: result.changes,
         next: "Ask the person to try the preview, which has its own test data. get_app then lists the errors their browser raised. Once they approve, the owner can use publish_update." };
     },
   }),
@@ -199,7 +224,7 @@ const definitions = [
     async run(context, { slug, revisionId }) {
       const { app: { version, ...app }, revision } = await owned(context, slug, revisionId);
       // A repeated call after a lost answer is not an error.
-      if (revisionId === app.revisionId) {
+      if (version && revisionId === app.revisionId) {
         return { slug, revisionId, version, url: appUrl(context.origin, slug), preview: false, note: "Already live" };
       }
       if (!revision.preview) refuse("INVALID_INPUT", "This revision was published before. Use rollback_app to return to it");

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowUpRight, Database, Globe, History, ListChecks, RefreshCw, Terminal, Users } from "lucide-react";
-import type { AppDetail, Problem, RevisionSummary } from "../../../../packages/core/src/index.js";
+import type { AppDetail, Diagnostic, Problem, RevisionSummary } from "../../../../packages/core/src/index.js";
 import type { StudioProps } from "../features.js";
 import { Cover } from "../art.js";
 import { CopyLine, Loading } from "../ui.js";
@@ -43,7 +43,7 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
       ? <Unavailable slug={slug} error={error} notice={notice} retry={retry} transferred={transferred} />
       : <Loading error={error} retry={retry} />;
   }
-  const live = "/apps/" + encodeURIComponent(slug);
+  const live = "/apps/" + encodeURIComponent(slug) + (app.version ? "" : "/preview/" + encodeURIComponent(app.revisionId));
   if (app.role === "viewer" && app.ownerDisabled) {
     return <Takeover app={app} live={live} transferred={transferred} />;
   }
@@ -80,7 +80,7 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
             <RefreshCw />
           </button>
           <a className="button primary" href={live}>
-            Ouvrir la v{app.version} <ArrowUpRight />
+            {app.version ? "Ouvrir la v" + app.version : "Ouvrir le brouillon"} <ArrowUpRight />
           </a>
         </div>
       </div>
@@ -113,7 +113,7 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
           <h2>Connexion avec Milk</h2>
           <p>Une seule connexion suffit pour toutes vos applications. Le SDK fournit automatiquement
             l’identité du membre connecté via <code>await milk.auth.getUser()</code>, sans second mot de passe.</p>
-          {organization && <Audience slug={slug} />}
+          {app.version > 0 ? organization && <Audience slug={slug} /> : <p>Seuls les éditeurs peuvent vous aider à préparer la première publication. Les lecteurs pourront ensuite accéder à la version en ligne.</p>}
           <Access app={app} refresh={refresh} />
           <Lifecycle app={app} owner={user.id} transferred={transferred} />
         </>
@@ -154,7 +154,22 @@ function Problems({ revisionId, all }: { revisionId: string; all?: Problem[] }) 
   );
 }
 
+function Checks({ items }: { items?: Diagnostic[] }) {
+  if (!items) return null;
+  if (!items.length) return <p className="checks-passed">Analyse statique réussie</p>;
+  const errors = items.filter(d => d.severity === "error").length;
+  return (
+    <details className="problems build-checks" open={errors > 0}>
+      <summary>{errors ? "Publication bloquée" : "À vérifier"} · {items.length} {items.length > 1 ? "points" : "point"}</summary>
+      <p>Ces contrôles portent sur les fichiers déployés. Transmettez le rapport à votre agent.</p>
+      <CopyLine label="le diagnostic" value={items.map(d => d.file + ":" + d.line + " [" + d.code + "] " + d.message).join("\n")} />
+    </details>
+  );
+}
+
 function Versions({ app, refresh }: ChangesProps) {
+  const report = useLoad((signal) => call("checks", { slug: app.slug }, {}, signal));
+  const diagnostics = (id: string) => report.data?.checks.find(c => c.revisionId === id)?.diagnostics;
   // Optional: the page stays complete if this list cannot load.
   const { data } = useLoad((signal) => call("problems", { slug: app.slug }, {}, signal));
   const problems = data?.problems;
@@ -163,7 +178,8 @@ function Versions({ app, refresh }: ChangesProps) {
   const preview = (revision: RevisionSummary) =>
     "/apps/" + encodeURIComponent(app.slug) + "/preview/" + encodeURIComponent(revision.id);
   function activate(revision: RevisionSummary) {
-    if (app.role !== "owner" || revision.id === app.revisionId) return null;
+    if (app.role !== "owner" || (app.version && revision.id === app.revisionId)) return null;
+    if (revision.preview && diagnostics(revision.id)?.some(d => d.severity === "error")) return null;
     const operation = revision.preview ? "promote" : "rollback";
     return (
       <Confirm
@@ -174,10 +190,10 @@ function Versions({ app, refresh }: ChangesProps) {
           refresh("Version " + result.version + " en ligne.");
         }}
       >
-        <p>
+        {app.version === 0 ? <p>Cette première version restera privée. Les données de test du brouillon seront laissées de côté.</p> : <p>
           La révision <code>{revision.id}</code> remplacera la v{app.version} pour tous les membres. Les
           données en ligne et les membres actuels seront conservés.
-        </p>
+        </p>}
         {revision.preview ? (
           <Diff revision={revision} />
         ) : (
@@ -205,7 +221,7 @@ function Versions({ app, refresh }: ChangesProps) {
             <article className="sheet" key={r.id}>
               <div className="row flow">
                 <span className="tag pending">
-                  {stale ? "Obsolète" : "En attente"} · base v{r.baseVersion}
+                  {stale ? "Obsolète" : !r.baseVersion ? "Brouillon" : "En attente"}{r.baseVersion > 0 && " · base v" + r.baseVersion}
                 </span>
                 <small>{date(r.createdAt)}</small>
               </div>
@@ -214,6 +230,7 @@ function Versions({ app, refresh }: ChangesProps) {
               </h3>
               <small>Modifications des données et des accès</small>
               <Diff revision={r} />
+              <Checks items={diagnostics(r.id)} />
               <Problems revisionId={r.id} all={problems} />
               {stale && (
                 <p>Repartez de la v{app.version} dans un nouveau dossier et reportez vos modifications.</p>
@@ -229,7 +246,7 @@ function Versions({ app, refresh }: ChangesProps) {
             </article>
           );
         })}
-        <h2 className="subhead">Historique des publications</h2>
+        {history.length > 0 && <h2 className="subhead">Historique des publications</h2>}
         <ul className="records">
           {history.map((r) => (
             <li key={r.id}>
@@ -252,13 +269,13 @@ function Versions({ app, refresh }: ChangesProps) {
         </ul>
       </div>
       <aside className="sheet">
-        <span className="tag live">En ligne · v{app.version}</span>
+        {app.version ? <span className="tag live">En ligne · v{app.version}</span> : <span className="tag pending">Aucune publication</span>}
         <h3>{app.name}</h3>
         <small>
           {app.ownerName} · {date(app.updatedAt)}
         </small>
         {app.description && <p>{app.description}</p>}
-        <Problems revisionId={app.revisionId} all={problems} />
+        {app.version > 0 && <><Checks items={diagnostics(app.revisionId)} /><Problems revisionId={app.revisionId} all={problems} /></>}
         <hr />
         <strong>Connexions personnelles</strong>
         {!app.connections.length && <p>Aucun connecteur demandé.</p>}
@@ -281,7 +298,7 @@ function Versions({ app, refresh }: ChangesProps) {
 function Access({ app, refresh }: ChangesProps) {
   const { data, error, retry } = useLoad((signal) => call("members", {}, {}, signal));
   const [target, setTarget] = useState("");
-  const [role, setRole] = useState<"editor" | "viewer">("viewer");
+  const [role, setRole] = useState<"editor" | "viewer">(app.version ? "viewer" : "editor");
   if (!data) return <Loading error={error} retry={retry} />;
   const active = data.members.filter(
     (m) => !m.disabled && !app.members.some((a) => a.id === m.id && a.role === "owner"),
@@ -308,7 +325,7 @@ function Access({ app, refresh }: ChangesProps) {
           value={role}
           onChange={(e) => setRole(e.target.value === "editor" ? "editor" : "viewer")}
         >
-          <option value="viewer">Lecteur</option>
+          {app.version > 0 && <option value="viewer">Lecteur</option>}
           <option value="editor">Éditeur</option>
         </select>
         {selected && (
@@ -400,7 +417,7 @@ function Code({ app }: { app: AppDetail }) {
   return (
     <div className="studio-grid">
       <div className="guide">
-        <h2>Reprendre la v{app.version}</h2>
+        <h2>{app.version ? "Reprendre la v" + app.version : "Reprendre le brouillon"}</h2>
         <p>
           Connectez la CLI avec un{" "}
           <a className="text-link" href="/tokens">
@@ -417,6 +434,7 @@ function Code({ app }: { app: AppDetail }) {
         <CopyLine label="le développement" value={"milk types\nmilk dev"} />
         <p>Après vos modifications, reconstruisez le dossier frontend du projet et proposez un aperçu.</p>
         <CopyLine label="la commande d’aperçu" value="milk deploy --preview --json" />
+        {app.role === "owner" && <details><summary>Publier directement une version</summary><p>La publication est immédiate si les contrôles passent.</p><CopyLine label="la publication" value="milk deploy --publish --json" /></details>}
         <h2 className="subhead">Données fictives · local et aperçu</h2>
         <p>
           Pour simuler les connecteurs, ajoutez <code>milk/fixtures.json</code> aux sources, hors du dossier

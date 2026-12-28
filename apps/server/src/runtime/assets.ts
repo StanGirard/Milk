@@ -10,7 +10,7 @@ import { mime, opaqueResource } from "./static.js";
 const claims = z.object({
   organizationId: z.string().default("default"),
   slug: SlugSchema, appId: z.string(), actorId: z.string(), revisionId: z.string(),
-  version: z.int().positive(), environment: z.enum(["preview", "production"]),
+  version: z.int().nonnegative(), environment: z.enum(["preview", "production"]),
   exp: z.int(),
 });
 

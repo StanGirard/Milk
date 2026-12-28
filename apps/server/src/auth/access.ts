@@ -94,14 +94,15 @@ export async function share(pool: Pool, organization: string, actor: string, slu
   role: Input<"grant">["role"] | null) {
   if (actor === target) fail(403);
   await new MetadataStore(pool).transaction(async client => {
-    const app = await client.query<{ id: string, owner_id: string }>(
-      `SELECT a.id, a.owner_id FROM milk.apps a
+    const app = await client.query<{ id: string, owner_id: string, version: number }>(
+      `SELECT a.id, a.owner_id, a.version FROM milk.apps a
          JOIN milk.workspace_members m ON m.organization_id = a.organization_id AND m.user_id = $3
         WHERE a.slug = $1 AND a.organization_id = $2 AND NOT m.disabled
         FOR UPDATE OF a FOR SHARE OF m`, [slug, organization, actor]);
     if (!app.rowCount) fail(404);
     const { id, owner_id } = app.rows[0];
     if (owner_id !== actor) fail(403);
+    if (role === "viewer" && app.rows[0].version === 0) fail(409);
 
     if (role) {
       const member = await client.query(`

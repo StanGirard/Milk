@@ -12,13 +12,14 @@ import { destroy, transfer } from "./lifecycle.js";
 import { access, activate, checkout, create, deploy, link, listApps, status, templates, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
-const cli = new Command().name("milk").version("1.2.0").description("Author and publish private Milk apps")
+const cli = new Command().name("milk").version("1.3.0").description("Author and publish private Milk apps")
   .option("--json", "print one JSON object, also for errors").exitOverride()
   .configureOutput({ writeErr: () => {} }).configureHelp({ showGlobalOptions: true })
   .addHelpText("after", `
 New app      milk init mon-app, cd mon-app, edit web/, milk dev
 Publish      milk deploy --dry-run --json, then milk deploy --json (needs milk login)
-Update       milk checkout <url>, edit, milk deploy --preview --json, milk promote <revisionId>
+Draft        milk deploy --draft --json, test the URL, then milk promote <revisionId>
+Update       milk checkout <url>, edit, milk deploy --preview --json or milk deploy --publish --json
 Rules        milk guide explains the data model, the browser SDK and what an app cannot do
 
 Exit code 0 means success, 1 any failure. With --json a failure prints {"error":{"code","message"}}.`);
@@ -45,7 +46,8 @@ cli.command("whoami").description("Show the signed-in user and the organization 
 cli.command("apps").description("List apps available to this token in the current organization")
   .action(() => run(listApps()));
 cli.command("create <template> <slug>").description("Publish a new private copy of " + templates.join(", "))
-  .action((template, slug) => run(create(template, slug)));
+  .option("--draft", "make a private draft without activating a live version")
+  .action((template, slug, options) => run(create(template, slug, !!options.draft)));
 cli.command("status").description("Compare this directory with the live app, list revision IDs and errors met in browsers")
   .action(() => run(status()));
 cli.command("access [mode]").description("Show or change organization access (private or organization). Individual grants stay active")
@@ -58,7 +60,9 @@ cli.command("delete <slug>").description("Permanently delete an app, its history
   .action((slug, options) => run(destroy(slug, !!options.yes)));
 cli.command("types").description("Generate milk/client.ts, the typed SDK module, from tables and connections")
   .action(() => run(types()));
-cli.command("deploy").description("Publish a new private app, or propose an update with --preview")
+cli.command("deploy").description("Publish a new private app, save a draft or explicitly release a new version")
+  .option("--draft", "save an isolated draft, even before the first publication")
+  .option("--publish", "publish the local version now (owner only)")
   .option("--preview", "propose an update of the published app without changing it")
   .option("--dry-run", "check the project offline: files, exclusions and warnings")
   .option("--artifact", "with --dry-run, save the payload to .milk/artifact.json")

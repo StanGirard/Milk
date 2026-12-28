@@ -66,3 +66,16 @@ Si l’application est compilée, avec Vite par exemple, l’agent doit envoyer 
 - Une requête est limitée à 12 Mio. Au-delà, utilisez la CLI.
 
 Le serveur accepte les révisions `2026-07-28`, `2025-11-25` et `2025-06-18` du protocole. Il ne garde aucune session entre deux requêtes.
+
+## Vérifier et choisir le moment de publication
+
+Utilisez `check_app` avec `slug` et les fichiers complets pour obtenir
+`canPublish` et des diagnostics localisés sans réserver d’adresse.
+`create_app` accepte `mode: "draft"`. La version 0 n’a aucune activation et
+aucune base de production. Corrigez un brouillon avec `update_app`, vérifiez
+le lien et consultez `get_app` pour voir les contrôles et les erreurs du
+navigateur. Un brouillon peut contenir des erreurs bloquantes. La publication
+les refuse. Par défaut, `create_app` publie une première version privée et
+`update_app` reste un brouillon. Une demande explicite du propriétaire
+permet de publier directement avec `update_app`, `mode: "publish"` et
+`expectedVersion` égal à la version observée dans `get_app`.

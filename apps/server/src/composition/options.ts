@@ -18,7 +18,8 @@ export function settings(env: NodeJS.ProcessEnv, publicOrigin: string) {
       throw new Error("Invalid MILK_DOMAIN_TARGETS");
     }
     for (const [alias, cname] of Object.entries(overrides)) {
-      const domain = hostname(alias, true);
+      const root = alias.startsWith("*.") && hostname(alias.slice(2));
+      const domain = root ? "*." + root : hostname(alias, true);
       const destination = hostname(cname);
       if (!domain || !destination || targets.has(domain)) throw new Error("Invalid MILK_DOMAIN_TARGETS");
       targets.set(domain, destination);

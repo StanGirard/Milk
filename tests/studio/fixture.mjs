@@ -158,6 +158,8 @@ export async function fixture(t, mobile = false, history = false) {
         const item = { slug, name, description, version, revisionId, updatedAt, ownerName };
         return { apps: [{ ...item, ...(ownerDisabled && { ownerDisabled }) }] };
       }
+      case "GET " + path + "/checks":
+        return { checks: state.checks ?? [] };
       case "GET " + path + "/problems":
         return { problems: state.problems };
       case "GET " + path + "/audit":

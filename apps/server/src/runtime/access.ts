@@ -54,7 +54,7 @@ export async function selectRevision(pool: Pool, slug: string, actorId: string,
       FROM milk.apps a
       JOIN milk.workspace_members w ON w.organization_id = a.organization_id AND w.user_id = $2 AND NOT w.disabled
       LEFT JOIN milk.app_members m ON m.app_id = a.id AND m.user_id = w.user_id
-      JOIN milk.revisions r ON r.app_id = a.id AND r.id = coalesce($3, a.revision_id)
+      JOIN milk.revisions r ON r.app_id = a.id AND r.id = coalesce($3, a.revision_id, a.draft_id)
      WHERE a.slug = $1 AND a.organization_id = $5
        AND (a.owner_id = w.user_id OR m.role IS NOT NULL OR a.organization_access)`,
   [slug, actorId, revisionId, path, organizationId]);

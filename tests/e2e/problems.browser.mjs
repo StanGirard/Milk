@@ -35,11 +35,13 @@ test("an agent reads the errors its app raised in a person's browser", async t =
         "web/index.html": `<!doctype html><html lang="fr"><head><title>Prêts</title><script src="/sdk.js"></script></head><h1>Prêts</h1>
           <form><input name="item" aria-label="Objet"></form><button type="button">Noter</button><output></output>
           <img src="./missing.png" alt="">
-          <script src="https://cdn.example/chart.js"></script><script type="module" src="./app.js"></script></html>`,
+          <script type="module" src="./app.js"></script></html>`,
         "web/app.js": `const fields = document.querySelector("form").elements;
 document.querySelector("button").onclick = () => fields.item.focus();
 const { error } = await window.milk.from("loans").select("borrower");
-document.querySelector("output").textContent = error.code;`,
+document.querySelector("output").textContent = error.code;
+// A dynamic load is only visible at runtime.
+const chart = document.createElement("script"); chart.src = "https://cdn.example/chart.js"; document.head.append(chart);`,
       }).map(([path, content]) => ({ path, content })) });
       const browser = await playwright[engine].launch();
       t.after(() => browser.close());

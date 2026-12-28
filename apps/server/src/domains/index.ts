@@ -3,10 +3,11 @@ import type { Context, Hono } from "hono";
 import type { Pool } from "pg";
 import { routes, SlugSchema, type Actor } from "../../../../packages/core/src/index.js";
 import { body, fail } from "../auth/http.js";
-import { dnsResolver, hostname, proves, type DomainResolver } from "./dns.js";
+import { registerZones } from "./zones.js";
+import { dnsResolver, hostname, proves, zoneProof, type DomainResolver } from "./dns.js";
 
 const route = routes.domains.path;
-type RecordRow = { host: string; challenge: string; verified: boolean };
+type RecordRow = { host: string; challenge: string; verified: boolean; zone: string | null };
 
 interface Dependencies {
   pool: Pool;
@@ -24,11 +25,13 @@ export function registerDomains(app: Hono, {
 }: Dependencies) {
   const reserved = new Set([new URL(publicOrigin).hostname, previousHost?.split(":")[0], target, appDomain,
     ...targets?.values() ?? []]);
-  const cname = (host: string) => targets?.get(host) ?? target;
+  const cname = (host: string) => targets?.get(host) ?? targets?.get("*" + host.slice(host.indexOf("."))) ?? target;
   function candidate(value: string) {
     const host = hostname(value, true);
     return host && !reserved.has(host) && !(appDomain && host.endsWith("." + appDomain)) ? host : undefined;
   }
+
+  registerZones(app, { pool, requireActor, publicOrigin, resolver, target, cname, candidate, reserved, appDomain });
 
   async function owner(c: Context) {
     if (c.req.header("Authorization") !== undefined) fail(403);
@@ -56,7 +59,8 @@ export function registerDomains(app: Hono, {
     const { appId, slug } = await owner(c);
     const managed = appDomain && slug + "." + appDomain;
     const { rows } = await pool.query<RecordRow>(
-      "SELECT host, challenge, verified_at IS NOT NULL AS verified FROM milk.app_domains WHERE app_id = $1 ORDER BY host",
+      `SELECT d.host, d.challenge, d.zone, d.verified_at IS NOT NULL AND (d.zone IS NULL OR z.verified_at IS NOT NULL) AS verified
+       FROM milk.app_domains d LEFT JOIN milk.domain_zones z ON z.host=d.zone WHERE d.app_id=$1 ORDER BY d.host`,
       [appId],
     );
     // A changed target, reserved host or managed-only configuration
@@ -65,7 +69,7 @@ export function registerDomains(app: Hono, {
     const inactive = [];
     for (const row of rows) {
       const destination = candidate(row.host) && cname(row.host);
-      if (destination) domains.push({ ...row, target: destination });
+      if (destination) domains.push({ ...row, zone: row.zone ?? undefined, target: destination });
       else inactive.push(row.host);
     }
     return c.json({
@@ -81,7 +85,7 @@ export function registerDomains(app: Hono, {
       `INSERT INTO milk.app_domains AS d (host, app_id, challenge) VALUES ($1, $2, $3)
        ON CONFLICT (host) DO UPDATE SET app_id = EXCLUDED.app_id,
          challenge = EXCLUDED.challenge, created_at = now()
-       WHERE d.verified_at IS NULL AND d.created_at < now() - interval '24 hours'`,
+       WHERE d.zone IS NULL AND d.verified_at IS NULL AND d.created_at < now() - interval '24 hours'`,
       [host, appId, challenge],
     ).catch(error => {
       // The app was deleted after its owner was checked.
@@ -105,7 +109,7 @@ export function registerDomains(app: Hono, {
   app.post(routes.verifyDomain.path, async c => {
     const { appId, host, target } = await change(c);
     const { rows } = await pool.query<{ challenge: string }>(
-      "SELECT challenge FROM milk.app_domains WHERE host = $1 AND app_id = $2", [host, appId],
+      "SELECT challenge FROM milk.app_domains WHERE host = $1 AND app_id = $2 AND zone IS NULL", [host, appId],
     );
     if (!rows.length) fail(404);
     const { challenge } = rows[0];
@@ -136,14 +140,19 @@ export function registerDomains(app: Hono, {
     if (!host) return;
     const destination = cname(host);
     if (!destination) return;
-    const { rows } = await pool.query<{ challenge: string; app_id: string }>(
-      "SELECT challenge, app_id FROM milk.app_domains WHERE host = $1 AND verified_at IS NOT NULL", [host],
+    const { rows } = await pool.query<{ challenge: string; app_id: string; zone: string | null }>(
+      "SELECT challenge, app_id, zone FROM milk.app_domains WHERE host = $1 AND verified_at IS NOT NULL", [host],
     );
     const record = rows[0];
-    if (!record || !await proves(resolver, host, record.challenge, destination)) return;
+    if (!record) return;
+    if (record.zone) {
+      if (!(await zoneProof(resolver, record.zone, host, record.challenge, destination)).verified) return;
+    } else if (!await proves(resolver, host, record.challenge, destination)) return;
     const result = await pool.query<{ slug: string }>(
       `SELECT a.slug FROM milk.app_domains d JOIN milk.apps a ON a.id = d.app_id
-       WHERE d.host = $1 AND d.app_id = $2 AND d.challenge = $3 AND d.verified_at IS NOT NULL`,
+       WHERE d.host = $1 AND d.app_id = $2 AND d.challenge = $3 AND d.verified_at IS NOT NULL AND a.version>0
+         AND (d.zone IS NULL OR EXISTS (SELECT FROM milk.domain_zones z WHERE z.host=d.zone
+           AND z.organization_id=a.organization_id AND z.challenge=d.challenge AND z.verified_at IS NOT NULL))`,
       [host, record.app_id, record.challenge],
     );
     return result.rows[0] && SlugSchema.parse(result.rows[0].slug);
