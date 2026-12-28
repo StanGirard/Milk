@@ -57,7 +57,7 @@ test("clean CLI install, local session, data, fixtures, sandbox and refresh", as
   mkdirSync(join(app, "milk"));
   const schema = { tables: { notes: { visibility: "personal", columns: { body: "text" } } } };
   write("milk.yaml", { app: "notes", frontend: "web",
-    services: { database: { schema: "milk/schema.yaml", seed: "milk/seed.json" } },
+    services: { database: { schema: "milk/schema.yaml", seed: "milk/seed.json" }, email: true, storage: { visibility: "personal" } },
     connections: { crispy: { connector: "crispy@1", identity: "viewer", allow: ["crispy_find_tenders"] } } });
   write("milk/schema.yaml", schema);
   write("milk/seed.json", { notes: [{ body: "initial" }] });
@@ -193,6 +193,9 @@ exit 1
     assert.ok(bounds.y >= 24 && bounds.y + bounds.height <= 740);
     await page.goto(origin + "/studio/notes");
     await page.getByRole("heading", { name: "notes", exact: true }).first().waitFor();
+    await page.getByRole("button", { name: "Services", exact: true }).click();
+    await page.getByText("Simulé", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: /Resend/ }).count(), 0);
   } catch {
     throw Error("Local browser login, sandbox or Studio failed at " + new URL(page.url()).pathname);
   }
@@ -211,6 +214,32 @@ exit 1
   }
   const { revisionId } = await call();
   const runtime = (op, args) => call("/runtime", { revisionId, request: { id: "1", op, args } });
+  const local = { environment: "development", email: "simulated", storage: "personal" };
+  assert.deepEqual((await runtime("services.status", {})).data, local);
+  const receipt = await runtime("email.send", { to: "team@example.org", subject: "Rapport", text: "Exemple" });
+  assert.equal(receipt.data.simulated, true);
+  assert.equal((await call("/services")).email.sent, 0);
+  const photo = { type: "image/png", name: "pixel.png", base64: media["pixel.png"].toString("base64") };
+  const upload = (await runtime("storage.upload", photo)).data;
+  assert.equal(upload.name, photo.name);
+  assert.equal((await runtime("storage.get", { id: upload.id })).data.base64, photo.base64);
+  const toggle = enabled => page.request.patch(origin + path + "/services",
+    { headers: { origin }, data: { service: "storage", enabled } });
+  assert.equal((await toggle(false)).status(), 200);
+  refresh();
+  assert.equal((await runtime("services.status", {})).data.storage, "off");
+  assert.equal((await toggle(true)).status(), 200);
+  // The dev server refuses real provider configuration even if the request
+  // is made directly, without the local Studio controls.
+  const key = "re_" + random();
+  const off = await page.request.post(origin + path + "/email/domains", { headers: { origin }, data: { key } });
+  assert.equal(off.status(), 403);
+  assert.equal((await off.json()).error.code, "LOCAL_ONLY");
+  const storageAttempt = await page.request.put(origin + path + "/storage", { headers: { origin },
+    data: { provider: "s3", endpoint: "https://objects.example", bucket: "photos",
+      region: "auto", accessKeyId: random(), secretAccessKey: random() } });
+  assert.equal(storageAttempt.status(), 403);
+  assert.equal((await storageAttempt.json()).error.code, "LOCAL_ONLY");
   assert.deepEqual((await call("/data/notes")).rows.map(r => r.body), ["initial"]);
   assert.ok((await runtime("db.query", { action: "insert", table: "notes", values: { body: "saved" } })).ok);
   const fixture = { alias: "crispy", tool: "crispy_find_tenders", input: { deadline_within_days: 7 } };
@@ -247,6 +276,8 @@ exit 1
   refresh();
   const next = await call();
   assert.equal(next.version, 3);
+  assert.deepEqual((await call("/runtime", { revisionId: next.revisionId,
+    request: { id: "3", op: "storage.list", args: {} } })).data, [upload]);
   const missing = await call("/runtime", { revisionId: next.revisionId,
     request: { id: "2", op: "connections.call", args: fixture } });
   assert.equal(missing.error.code, "DISCONNECTED");

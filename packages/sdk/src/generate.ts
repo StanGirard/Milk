@@ -132,7 +132,7 @@ type Table<R, F> = {
 };
 
 export type ServiceStatus = {
-  environment: "preview" | "production";
+  environment: "development" | "preview" | "production";
   email: "off" | "simulated" | "members" | "any";
   storage: "off" | "personal" | "team";
 };
@@ -140,7 +140,7 @@ export type StoredFile = { id: string; name: string; type: string; size: number;
 export type Email = { to: string; subject: string; text: string; idempotencyKey?: string };
 export interface MilkClient {
   services: { status(): Promise<ServiceStatus> };
-  /** In a preview, this returns a simulated receipt without contacting Resend. */
+  /** In local development and previews, this returns a simulated receipt without contacting Resend. */
   email: { send(message: Email): Promise<{ id: string; simulated: boolean }> };
   storage: {
     upload(file: File | Blob, name?: string): Promise<StoredFile>;

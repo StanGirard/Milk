@@ -291,6 +291,8 @@ test("email and file helpers cross the port with just the declared payload", asy
   const receipt = { id: "receipt", simulated: true };
   const operations = [
     ["services.status", {}, { environment: "production", email: "members", storage: "personal" }],
+    ["services.status", {}, { environment: "development", email: "simulated", storage: "personal" }],
+    ["services.status", {}, { environment: "development", email: "members", storage: "personal" }],
     ["services.status", {}, { environment: "preview", email: "any", storage: "personal" }],
     ["email.send", mail, receipt],
     ["storage.upload", upload, file],
@@ -308,6 +310,8 @@ test("email and file helpers cross the port with just the declared payload", asy
     parent.postMessage({ id, ok: true, data });
   };
   assert.deepEqual(await milk.services.status(), { environment: "production", email: "members", storage: "personal" });
+  assert.deepEqual(await milk.services.status(), { environment: "development", email: "simulated", storage: "personal" });
+  await assert.rejects(milk.services.status(), { code: "INVALID_RESPONSE" });
   await assert.rejects(milk.services.status(), { code: "INVALID_RESPONSE" });
   assert.deepEqual(await milk.email.send(mail), receipt);
   assert.deepEqual(await milk.storage.upload(image), file);

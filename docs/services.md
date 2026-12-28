@@ -24,8 +24,8 @@ no email address, provider endpoint, key or bucket name.
 
 | Field | Values |
 | --- | --- |
-| `environment` | `preview` or `production` |
-| `email` | `off`, `simulated` for a draft with email declared, `members` or `any` |
+| `environment` | `development` for `milk dev`, `preview` or `production` |
+| `email` | `off`, `simulated` for a local app or draft with email declared, `members` or `any` |
 | `storage` | `off`, `personal` or `team` |
 
 A guest always sees email as `off`. A successful status request does not

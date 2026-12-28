@@ -1,3 +1,4 @@
+import { localDemo } from "./local.js";
 import { useState } from "react";
 import { KeyRound, UserPlus } from "lucide-react";
 import { CopyLine, Dialog, Failure, Loading } from "../ui.js";
@@ -65,6 +66,7 @@ function Directory({ slug, configure }: { slug: string; configure(): void }) {
 
 export function Guests(props: { slug: string; configure(): void }) {
   const [open, setOpen] = useState(false);
+  if (localDemo) return null;
   return <details className="sheet guest-directory" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><KeyRound aria-hidden="true" /> Invités par e-mail</summary>
     {open && <Directory {...props} />}

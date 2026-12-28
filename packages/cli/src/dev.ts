@@ -7,6 +7,7 @@ import { basename, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { create, extract } from "tar";
 import { z } from "zod";
+import { blockers } from "../../core/src/analyze.js";
 import { fail } from "./errors.js";
 import { directory, inspect, localRoot, optional, read, save } from "./files.js";
 import { manifestFrom, snapshot, types } from "./project.js";
@@ -186,9 +187,11 @@ export function syncProblem(stderr: string) {
 type DevOptions = { port?: number; reset?: boolean; notify?: (message: string) => void };
 export async function dev({ port: requested, reset, notify }: DevOptions) {
   const manifest = manifestFrom();
-  const typed = manifest.services?.database || manifest.connections || optional("milk/client.ts");
+  const typed = manifest.services || manifest.connections || optional("milk/client.ts");
   if (typed) types();
-  const { payload, skippedBinaryAssets, excluded, warnings } = snapshot();
+  const { payload, skippedBinaryAssets, excluded, warnings, diagnostics } = snapshot();
+  const errors = blockers(diagnostics);
+  if (errors) fail("CHECKS_FAILED", errors + "\nRun milk check --json to see every finding.");
   const { name, state, compose, previous, passwordFile, portFile } = await setup(false);
   // Only this directory's Compose project. Published data lives elsewhere.
   if (reset && compose(previous ?? 3000, ["down", "--volumes"]).status !== 0) {
@@ -224,7 +227,7 @@ export async function dev({ port: requested, reset, notify }: DevOptions) {
     url: origin + "/apps/" + slug, studio: origin + "/studio/" + slug,
     instructions: "Ouvrez l’application. Pour vous connecter, utilisez l’adresse ci-dessous et le mot de passe du fichier privé.",
     login: origin + "/login", email: "dev@example.test", passwordFile,
-    skippedBinaryAssets, excluded, warnings,
+    skippedBinaryAssets, excluded, warnings, diagnostics,
   };
 }
 

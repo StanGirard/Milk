@@ -56,7 +56,8 @@ image.src = await milk.storage.image(file.id);
 const files = await milk.storage.list({ limit: 20 });
 \`\`\`
 
-Environment is "preview" or "production". Live mail allows "members" or "any".
+Environment is "development" (milk dev), "preview" or "production".
+Development and preview mail is simulated. Live mail allows "members" or "any".
 Storage is "off", "personal" or "team". These methods reject with a MilkError. Render an error and support retry. Reuse an
 idempotencyKey only for exactly the same message. Test receipt.simulated before claiming
 delivery. The default recipients are app members. Files are personal or team-wide, up to

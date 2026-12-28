@@ -385,7 +385,8 @@ PortRequest {id:string,op,args} is discriminated by op.
   for a different cursor. Only invalidation signals cross this port. The
   caller reads through the normal scoped SDK. Personal cursors are per actor.
 - services.status takes {} and returns {environment, email, storage}.
-  environment is preview or production. Email is off, simulated, members
+  environment is preview, development (the local CLI only) or production.
+  Email is off, simulated, members
   or any. Guests always see off. Storage is off, personal or team. The
   response includes neither provider identity nor secrets. This is a UI
   hint only. The server checks every operation on its own.

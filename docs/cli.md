@@ -72,7 +72,10 @@ the password from the private file named by `passwordFile`. Milk chooses a
 free localhost port. After editing or rebuilding, rerun `milk dev` and
 refresh the browser. Use `milk stop` in the same directory to stop the
 services and keep your data. See the [local development guide](development.md)
-for Docker requirements, port selection and simulated connections.
+for Docker requirements, port selection and simulated connections. Local
+mail is always simulated. Declared file storage uses the local database with
+no external key. The CLI reports blocking file and SDK diagnostics before
+starting Compose. Use `milk check --json` for the whole report.
 
 `milk init mon-app` creates a new `./mon-app/` and refuses an existing
 destination. It ignores unrelated parent files. To wrap the current project

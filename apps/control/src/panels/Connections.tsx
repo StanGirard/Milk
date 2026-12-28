@@ -1,4 +1,5 @@
 import "./panels.css";
+import { localDemo } from "./local.js";
 import { useState, type FormEvent } from "react";
 import { KeyRound, Plus, RefreshCw, Unplug, Cable, LockKeyhole } from "lucide-react";
 import { routes, type Connector, type Tool } from "../../../../packages/core/src/index.js";
@@ -44,7 +45,8 @@ export function Connections({ isAdmin }: PanelProps) {
       <p>{isAdmin ? "Configurez les services partagés de l’organisation. Chaque membre garde la main sur ses connexions personnelles." :
         "Reliez vos comptes aux applications de l’équipe. Chaque membre gère ses connexions personnelles."}</p>
       <small className="trust"><LockKeyhole /> Vos jetons restent sur le serveur. Seules les opérations autorisées par l’application sont accessibles.</small>
-      <TeamSenders admin={isAdmin} />
+      {localDemo ? <p>Les e-mails et les connexions sont simulés en local. Configurez les expéditeurs Resend sur votre instance.</p> :
+        <TeamSenders admin={isAdmin} />}
       {isAdmin && <TeamZones />}
       {notice && <p role="status">{notice}</p>}
       {!data && <Loading error={error} retry={retry} />}

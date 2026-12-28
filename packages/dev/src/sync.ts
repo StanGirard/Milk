@@ -22,9 +22,9 @@ async function sync() {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error();
   const origin = new URL("http://localhost:" + port).origin;
   let cookie = "";
-  async function api(path: string, input?: unknown) {
+  async function api(path: string, input?: unknown, method = input ? "POST" : "GET") {
     const response = await fetch(origin + "/api/" + path, {
-      method: input ? "POST" : "GET", redirect: "error",
+      method, redirect: "error",
       headers: { origin, cookie, "content-type": "application/json" },
       body: JSON.stringify(input), signal: AbortSignal.timeout(60000),
     });
@@ -55,6 +55,18 @@ async function sync() {
     renameSync(temp, session);
   }
   const slug = payload.manifest.app;
+  // Match a fresh production installation's private file semantics locally.
+  // Never override a deliberate pause, including when re-syncing the app.
+  async function localStorage() {
+    if (!payload.manifest.services?.storage) return;
+    const response = await api("apps/" + slug + "/services");
+    if (!response.ok) throw Error();
+    const settings = routes.services.output.parse(await response.json());
+    if (!settings.storage.configured) {
+      const connected = await api("apps/" + slug + "/storage", { provider: "milk" }, "PUT");
+      if (!connected.ok) throw new SyncError("LOCAL_STORAGE", "Activate Milk storage in the local Studio.");
+    }
+  }
   const detail = await api("apps/" + slug);
   if (!detail.ok && detail.status !== 404) throw Error();
   const current = detail.ok ? routes.detail.output.parse(await detail.json()) : undefined;
@@ -65,7 +77,7 @@ async function sync() {
     const { events } = routes.audit.output.parse(await audit.json());
     const live = events.find(event => event.details.revisionId === current.revisionId &&
       event.details.version === version && ["deploy", "promote", "rollback"].includes(event.action));
-    if (live?.details.sha256 === archiveHash(payload)) return;
+    if (live?.details.sha256 === archiveHash(payload)) return localStorage();
   }
   const result = await api("deploy", version ? { ...payload, version, preview: true } : payload);
   if (!result.ok) {
@@ -94,6 +106,7 @@ async function sync() {
     if (live.preview || live.version !== version + 1 || live.url !== url ||
         live.revisionId !== release.revisionId) throw Error();
   }
+  await localStorage();
 }
 
 sync().catch(error => {

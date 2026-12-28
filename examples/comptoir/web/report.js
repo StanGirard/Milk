@@ -85,14 +85,15 @@ export async function openReport(data) {
   dialog.scrollTop = 0;
   if (data.demo) return;
   try {
-    const [{ email }, user] = await Promise.all([milk.services.status(), milk.auth.getUser()]);
+    const [{ environment, email }, user] = await Promise.all([milk.services.status(), milk.auth.getUser()]);
     if (current !== generation || !dialog.open) return;
     if (email === "off") {
       status.textContent = "Envoi indisponible pour ce compte. Le propriétaire peut activer Resend dans Studio → Services.";
       return;
     }
     const preview = email === "simulated";
-    status.textContent = preview ? "Brouillon · Aucun e-mail ne sera envoyé." : "Destinataire · " + user.email;
+    const mode = environment === "development" ? "Démo locale" : "Brouillon";
+    status.textContent = preview ? mode + " · Aucun e-mail ne sera envoyé." : "Destinataire · " + user.email;
     send.textContent = preview ? "Simuler l’envoi" : "M’envoyer le bilan";
     const message = { ...report, to: user.email, idempotencyKey: "comptoir/" + crypto.randomUUID() };
     send.hidden = false;

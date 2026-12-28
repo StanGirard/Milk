@@ -1,7 +1,7 @@
 import { invalidResponse, isRecord, MilkError, type Transport } from "./transport.js";
 
 export type ServiceStatus = {
-  environment: "preview" | "production";
+  environment: "development" | "preview" | "production";
   email: "off" | "simulated" | "members" | "any";
   storage: "off" | "personal" | "team";
 };
@@ -36,10 +36,10 @@ export function services(transport: Transport) {
         const response = await transport.request("services.status", {});
         if (!isRecord(response)) throw invalidResponse();
         const { environment, email, storage } = response;
-        if ((environment !== "preview" && environment !== "production") ||
+        if ((environment !== "preview" && environment !== "production" && environment !== "development") ||
             (email !== "off" && email !== "simulated" && email !== "members" && email !== "any") ||
             (storage !== "off" && storage !== "personal" && storage !== "team") ||
-            (email !== "off" && (environment === "preview") !== (email === "simulated"))) throw invalidResponse();
+            (email !== "off" && (environment !== "production") !== (email === "simulated"))) throw invalidResponse();
         return { environment, email, storage };
       },
     },

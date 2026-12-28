@@ -1,3 +1,4 @@
+import { localDemo } from "./local.js";
 import { useState } from "react";
 import { CheckCircle2, Cloud, HardDrive, Image, LockKeyhole, Mail, Send, Settings2 } from "lucide-react";
 import type { ServiceOverview, StorageSettings } from "../../../../packages/core/src/index.js";
@@ -27,14 +28,14 @@ function Storage({ slug, close, saved, settings }: Setup & { settings?: StorageS
           saved(remote ? "Bucket vérifié. Les nouveaux fichiers seront envoyés sur S3." : "Stockage Milk activé.");
         });
       }}>
-        <div className="service-choice">
+        {!localDemo && <div className="service-choice">
           <button type="button" aria-pressed={!remote} onClick={() => setRemote(false)}>
             <HardDrive /> Milk <small>64 Mio inclus</small>
           </button>
           <button type="button" aria-pressed={remote} onClick={() => setRemote(true)}>
             <Cloud /> Mon bucket S3 <small>Jusqu’à 1 Gio</small>
           </button>
-        </div>
+        </div>}
         {remote ? <>
           <small>Bucket privé compatible S3 avec adressage par chemin. Milk y écrit, lit et supprime un fichier temporaire pour vérifier vos droits.</small>
           <label>Point d’accès HTTPS
@@ -85,9 +86,9 @@ export function Services({ app, drafted }: DraftProps) {
     const linked = service === "email" && email.settings?.senderId;
     const label = service === "email" ? "Resend" : "le stockage";
     return <div className="actions">
-      <button className={configured ? "button" : "button primary"} disabled={action.busy} onClick={() => setSetup(service)}>
+      {!(localDemo && configured) && <button className={configured ? "button" : "button primary"} disabled={action.busy} onClick={() => setSetup(service)}>
         <Settings2 /> {configured ? "Modifier" : "Configurer"} {label}
-      </button>
+      </button>}
       {configured && <button className="button" disabled={action.busy} onClick={() => action.run(async () => {
         await call("toggleService", { slug }, { service, enabled: !enabled });
         saved(enabled ? "Service en pause." : "Service réactivé.");
@@ -109,8 +110,9 @@ export function Services({ app, drafted }: DraftProps) {
       <Failure error={action.error} />
       <div className="service-grid">
         <article className="sheet">
-          <div className="row"><span className="service-icon"><Mail /></span><Status {...email} available={email.declared && !!app.version} /></div>
+          <div className="row"><span className="service-icon"><Mail /></span>{localDemo && email.declared ? <span className="tag">Simulé</span> : <Status {...email} available={email.declared && !!app.version} />}</div>
           <h3>E-mails avec Resend</h3>
+          {localDemo ? <p>Envoi simulé. Aucun e-mail ne quitte votre machine. Configurez Resend dans le Studio de votre instance après le déploiement.</p> : <>
           <p>{email.settings ? <>{email.settings.name && email.settings.name + " · "}{email.settings.from}<small>{email.settings.senderId && "Équipe · "}{email.settings.recipients === "any" ? "Tous les destinataires" : "Membres de l’app uniquement"}</small></>
             : "Envoyez des notifications ou des rapports depuis votre domaine."}</p>
           <div className="service-usage">
@@ -122,6 +124,7 @@ export function Services({ app, drafted }: DraftProps) {
             await call("testEmail", { slug }, {});
             saved("Resend a accepté l’envoi de test à votre adresse Milk.");
           })}><Send /> M’envoyer un test</button>}
+          </>}
           <details open={!email.declared}>
             <summary>{email.declared ? "Exemple d’envoi" : "À déclarer dans milk.yaml"}</summary>
             {!email.declared && <small>L’expéditeur et la déclaration sont séparés. Publiez une version qui demande l’envoi avant d’utiliser le SDK.</small>}
@@ -133,7 +136,7 @@ export function Services({ app, drafted }: DraftProps) {
         <article className="sheet">
           <div className="row"><span className="service-icon files"><Image /></span><Status {...storage} available={!!storage.visibility && !!app.version} /></div>
           <h3>Images et fichiers</h3>
-          <p>{storage.settings?.provider === "s3" ? "S3 · " + storage.settings.bucket : "Stockage privé Milk ou bucket compatible S3."}
+          <p>{localDemo ? "Fichiers privés dans la base de développement. Le bucket S3 se configure sur votre instance." : storage.settings?.provider === "s3" ? "S3 · " + storage.settings.bucket : "Stockage privé Milk ou bucket compatible S3."}
             <small>5 Mio par fichier{storage.visibility && (storage.visibility === "team" ? " · partagé avec l’équipe" : " · personnel")}</small></p>
           <div className="service-usage">
             <strong>{storage.files} fichier{storage.files !== 1 ? "s" : ""}</strong>
