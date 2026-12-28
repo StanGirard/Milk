@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from "pg";
-import { IntegrationSchema, type ApiCall, type Manifest } from "../../../../packages/core/src/index.js";
+import { IntegrationSchema, isStripePreset, type ApiCall, type Manifest } from "../../../../packages/core/src/index.js";
 import { jsonObject, jsonValue } from "../../../../packages/core/src/records.js";
 import { hasArchiveCredential } from "../../../../packages/core/src/credential.js";
 import { inputIssue, signature, standardAction, validOutput } from "../../../../packages/core/src/actions.js";
@@ -48,7 +48,7 @@ export async function readVariable(ctx: ServiceContext, scope: Scope, name: stri
 
 // Re-evaluate the exact effective principal and the active revision at each
 // external boundary, including after a long-running request or an MCP change.
-async function authorized(db: Pool | PoolClient, scope: Scope, name: string) {
+async function authorized(db: Pool | PoolClient, scope: Scope, name: string, lock = false) {
   type Authorized = Binding & { grant: string; expected: string | null; key_version: string | null };
   const { rows: [row] } = await db.query<Authorized>(`
     select i.*, case when i.app_id is not null then a.owner_id end owner_id,
@@ -62,9 +62,17 @@ async function authorized(db: Pool | PoolClient, scope: Scope, name: string) {
     where a.id=$1 and a.revision_id=$2 and a.organization_id=$4 and g.name=$5 and i.enabled
       and (i.app_id is null or i.app_id=a.id)
       and (a.owner_id=w.user_id or a.organization_access or
-        exists (select from milk.app_members m where m.user_id=w.user_id and m.app_id=a.id))`,
+        exists (select from milk.app_members m where m.user_id=w.user_id and m.app_id=a.id))
+    ${lock ? "for share of i,g,w,o" : ""}`,
   [scope.appId, scope.revisionId, scope.actorId, scope.organizationId ?? "default", name]);
   if (!row) problem(403, "API_NOT_CONNECTED");
+  // A nullable outer join cannot lock the named secret. Check its revision
+  // under a separate shared lock until the scheduled snapshot commits.
+  if (lock && row.secret_id) {
+    const secret = await db.query("select from milk.secrets where id=$1 and revision=$2 for share",
+      [row.secret_id, row.key_version]);
+    if (secret.rowCount !== 1) problem(409, "CONFIG_CHANGED");
+  }
   row.definition = IntegrationSchema.parse(row.definition);
   return row;
 }
@@ -103,10 +111,37 @@ export async function apiCall(ctx: ServiceContext, scope: Scope, manifest: Manif
         (known?.tool?.outputSchema && !validator(known.tool.outputSchema)(result))) problem(400, "API_FIXTURE");
     return result;
   }
+  return (await connected(ctx, scope, call, false)).result;
+}
+
+// A scheduled task cannot call the generic runtime endpoint. The only
+// background read is the approved Stripe balance GET, with no user input.
+export async function readBalance(ctx: ServiceContext, scope: Scope, manifest: Manifest, name: string, currency: string) {
+  if (ctx.simulation || scope.guestSession || scope.environment !== "production" ||
+      !manifest.services?.api?.includes(name)) problem(403, "UNDECLARED_SERVICE");
+  const { result, recheck } = await connected(ctx, scope, { name, input: {} }, true);
+  if (!result || typeof result !== "object" || Array.isArray(result) || !Array.isArray(result.available)) {
+    problem(502, "API_FORMAT");
+  }
+  let amount: number | undefined;
+  for (const item of result.available) {
+    if (!item || typeof item !== "object" || Array.isArray(item) || item.currency !== currency) continue;
+    if (amount !== undefined || typeof item.amount !== "number" || !Number.isSafeInteger(item.amount)) {
+      problem(502, "JOB_CURRENCY");
+    }
+    amount = item.amount;
+  }
+  if (amount === undefined) problem(502, "JOB_CURRENCY");
+  return { amount, recheck };
+}
+
+async function connected(ctx: ServiceContext, scope: Scope, call: ApiCall, balanceOnly: boolean) {
   const binding = await authorized(ctx.pool, scope, call.name);
   const { definition } = binding;
   const action = definition.actions.find(a => a.name === call.name);
-  if (!action) problem(403, "API_NOT_CONNECTED");
+  if (!action || (balanceOnly && (
+    !isStripePreset(definition) || action.method !== "GET" || action.path !== "/v1/balance"
+  ))) problem(403, "API_NOT_CONNECTED");
   const target = await resolveTarget(ctx, binding.organization_id, definition);
   const tool = action.method === "MCP" ? target.mcp?.tools.find(t => t.name === action.tool) : undefined;
   const contract = signature(definition, action, tool?.inputSchema);
@@ -114,9 +149,9 @@ export async function apiCall(ctx: ServiceContext, scope: Scope, manifest: Manif
   const key = await decrypt(ctx, binding, target.url);
   if (binding.expected && binding.expected !== fingerprint(definition, call.name)) problem(409, "API_CONTRACT_CHANGED");
   try { checkPayload(call.input, key); } catch { problem(400, "API_INPUT"); }
-  const recheck = async () => {
-    const current = await authorized(ctx.pool, scope, call.name);
-    if (current.id !== binding.id || current.grant !== binding.grant || current.key_version !== binding.key_version ||
+  const recheck = async (client?: PoolClient) => {
+    const current = await authorized(client ?? ctx.pool, scope, call.name, !!client);
+    if ((balanceOnly && current.revision !== binding.revision) || current.id !== binding.id || current.grant !== binding.grant || current.key_version !== binding.key_version ||
         current.owner_id !== binding.owner_id || current.ciphertext !== binding.ciphertext) {
       problem(409, "CONFIG_CHANGED");
     }
@@ -145,7 +180,7 @@ export async function apiCall(ctx: ServiceContext, scope: Scope, manifest: Manif
       checkPayload(result, key);
       if (hasArchiveCredential("response.json", JSON.stringify(result))) problem(502, "API_FORMAT");
       outcome = "confirmed";
-      return result;
+      return { result, recheck };
     } catch { problem(502, "API_FORMAT"); }
   } catch (error) {
     if (send && outcome === "confirmed") problem(409, "API_SENT");

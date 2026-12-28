@@ -20,6 +20,10 @@ test("single-use Resend guest links sign into one live app and revocation also i
   const input = project("desk");
   const manifest = { ...input.manifest, services: { ...input.manifest.services, email: true, storage: { visibility: "personal" } } };
   input.source["milk.yaml"] = Buffer.from(JSON.stringify(manifest)).toString("base64");
+  input.source["schema.yaml"] = Buffer.from(JSON.stringify({ tables: {
+    notes: { visibility: "team", columns: { body: "text" } },
+    balances: { visibility: "report", columns: { minor: "number" } },
+  } })).toString("base64");
   const { revisionId } = await admin("deploy", "POST", { ...input, manifest });
   const draft = await admin("deploy", "POST", { ...input, manifest, mode: "draft", version: 1 });
   await admin("deploy", "POST", project("other"));
@@ -77,6 +81,13 @@ test("single-use Resend guest links sign into one live app and revocation also i
   assert.deepEqual((await run("auth.user", {})).data, { id, ...person });
   assert.equal((await run("connections.call", { alias: "directory", tool: "lookup", input: {} })).error.code, "FORBIDDEN");
   assert.equal((await run("email.send", { to: person.email, subject: "Test", text: "Sample" })).error.code, "FORBIDDEN");
+  for (const query of [
+    { table: "balances", action: "select" },
+    { table: "balances", action: "aggregate", metrics: { count: "count" } },
+  ]) assert.equal((await run("db.query", query)).ok, false);
+  assert.equal((await admin(path + "runtime", "POST", runtime("db.query", {
+    table: "balances", action: "select",
+  }))).ok, true);
   const insert = { table: "notes", action: "insert", values: { body: "Updated" } };
   assert.equal((await run("db.query", insert)).data[0].user_id, id);
   const count = { table: "notes", action: "aggregate", metrics: { count: "count" } };

@@ -27,7 +27,7 @@ const columnTypes = {
 
 type Tables = Record<
   string,
-  { columns: Record<string, keyof typeof columnTypes> }
+  { columns: Record<string, keyof typeof columnTypes>; visibility?: string }
 >;
 type Connections = Record<
   string,
@@ -54,6 +54,7 @@ export function generateClient(
   actions: readonly string[] = [],
   contracts?: readonly ActionSignature[],
 ): string {
+  const reports = Object.keys(tables).filter(name => tables[name].visibility === "report");
   const rows = Object.entries(tables).map(([name, table]) => {
     const columns = Object.entries(table.columns).map(
       ([column, type]) =>
@@ -88,7 +89,8 @@ type Metadata = { id: string; user_id: string; created_at: string };
 /** A complete row, as read. Every declared column can be null. */
 export type Row<T extends keyof Fields> = Metadata & Fields[T];
 /** Values for insert() or update(). Milk fills id, user_id and created_at. */
-export type Values<T extends keyof Fields> = Write<Fields[T]>;
+export type Values<T extends keyof Fields> = T extends Report ? never : Write<Fields[T]>;
+type Report = ${reports.map(name => JSON.stringify(name)).join(" | ") || "never"};
 type Write<F> = Partial<F> & { [K in keyof F]: Pick<F, K> }[keyof F];
 // Check every member of a sparse batch, including variables with metadata.
 type WriteKeys<V> = V extends readonly (infer Item)[] ? WriteKeys<Item> : keyof V;
@@ -193,7 +195,9 @@ export interface MilkClient {
     remove(id: string): Promise<void>;
   };
   auth: { getUser(): Promise<{ id: string; name: string; email: string }> };
-  from<T extends keyof Fields>(table: T): Table<Row<T>, Fields[T]>;
+  from<T extends keyof Fields>(table: T): T extends Report
+    ? Pick<Table<Row<T>, Fields[T]>, "select" | "aggregate" | "subscribe">
+    : Table<Row<T>, Fields[T]>;
   connections: Connections;
 }
 

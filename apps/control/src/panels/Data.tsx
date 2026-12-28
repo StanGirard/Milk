@@ -40,7 +40,8 @@ function Tables({ app }: { app: WorkingApp }) {
       <div className="row flow">
         <span className="tag">
           {personal ? <LockKeyhole /> : <Users />}
-          {personal ? "Personnelles · vos lignes uniquement" : "Partagées avec les membres de l’application"}
+          {personal ? "Personnelles · vos lignes uniquement" : visibility === "report" ?
+            "Relevés · lecture interne, ajout par tâche" : "Partagées avec les membres de l’application"}
         </span>
         <small>
           {Object.entries(columns)

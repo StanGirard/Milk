@@ -27,12 +27,21 @@ export function jobIssue(job: Job, database?: DatabaseSchema) {
     return "Use five numeric cron fields and an IANA timezone, e.g. '0 8 * * 1-5' in Europe/Paris.";
   }
   const { action } = job;
-  const team = (name: string) => database && Object.hasOwn(database.tables, name) &&
-    database.tables[name].visibility === "team" ? database.tables[name].columns : undefined;
+  const shared = (name: string) => database && Object.hasOwn(database.tables, name) &&
+    database.tables[name].visibility !== "personal" ? database.tables[name].columns : undefined;
   const conditions = (cols: Columns, where: Conditions) =>
     Object.entries(where).every(([key, value]) => compatible(cols, key, value));
-  const columns = team(action.table);
-  if (!columns) return "Choose a declared team table as the target.";
+  const columns = shared(action.table);
+  if (!columns || !database) return "Choose a declared team or report table as the target.";
+  const report = database.tables[action.table].visibility === "report";
+  if (report && action.type === "update") return "Reports are append-only. Insert a new observation instead.";
+  if (action.type === "stripe_balance") {
+    if (!report) return "Select a new table with visibility: report to keep Stripe snapshots read-only and internal.";
+    if (columns[action.amountColumn] !== "number" || columns[action.currencyColumn] !== "text") {
+      return "Stripe snapshots require a number column for minor units and a text column for currency.";
+    }
+    return;
+  }
   if (action.type === "update" && !conditions(columns, action.where)) return "Check the update filter names and types.";
   for (const [name, value] of Object.entries(action.values)) {
     if (!Object.hasOwn(columns, name)) return "Unknown target column " + name + ".";
@@ -41,7 +50,10 @@ export function jobIssue(job: Job, database?: DatabaseSchema) {
     } else if ("clock" in value) {
       if (columns[name] !== "text") return "Clock values require a text column (" + name + ").";
     } else {
-      const source = team(value.from);
+      const source = shared(value.from);
+      if (source && !report && database.tables[value.from].visibility === "report") {
+        return "Aggregate internal reports only into another report table.";
+      }
       if (!source || columns[name] !== "number") return "Aggregate a team table into a number column (" + name + ").";
       if (value.aggregate === "count" ? value.column !== undefined : !value.column || source[value.column] !== "number") {
         return "Omit column for count and name a numeric source column for other aggregates.";

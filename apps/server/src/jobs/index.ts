@@ -8,7 +8,8 @@ import { access, activeMembers, authorize, hidden, type Access } from "../publis
 import { fail } from "../publisher/errors.js";
 import type { PublisherDependencies } from "../publisher/index.js";
 import { organization } from "../runtime/organization.js";
-import { history, run, type Task } from "./runner.js";
+import type { ServiceContext } from "../services/common.js";
+import { begin, finish, history, type Task } from "./runner.js";
 
 export async function listJobs(client: PoolClient, app: Access) {
   const { rows } = await client.query<Task & { enabled: boolean }>(
@@ -25,7 +26,7 @@ export async function listJobs(client: PoolClient, app: Access) {
   return { jobs, runs: await history(client, app.id) };
 }
 
-export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool" | "publicOrigin" | "requireActor">) {
+export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool" | "publicOrigin" | "requireActor">, ctx: ServiceContext) {
   const store = new MetadataStore(deps.pool);
   async function scoped<T>(c: Context, write: boolean, work: (client: PoolClient, app: Access) => Promise<T>) {
     if (write) requireBrowser(c, deps.publicOrigin);
@@ -55,9 +56,12 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
     const name = param(c, "job");
     return c.json(await scoped(c, true, async (client, app) => {
       const current = await task(client, app, version, name);
+      if (enabled && ctx.simulation && current.definition.action.type === "stripe_balance") {
+        fail(403, "LOCAL_ONLY", "Background Stripe reads require a published installation.");
+      }
       const next = enabled ? schedule(current.definition).nextRun() : null;
       if (enabled && !next) fail(409, "INVALID_JOB", "No upcoming run");
-      await client.query("update milk.jobs set enabled=$3,next_run=$4 where app_id=$1 and name=$2 and enabled<>$3",
+      await client.query("update milk.jobs set enabled=$3,next_run=$4,claim=null,claim_until=null where app_id=$1 and name=$2 and enabled<>$3",
         [app.id, name, enabled, next]);
       return { ok: true };
     }));
@@ -65,7 +69,15 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
   app.post(routes.runJob.path, async c => {
     const { version } = await body(c, routes.runJob.input);
     const name = param(c, "job");
-    return c.json(await scoped(c, true, async (client, app) =>
-      run(client, await task(client, app, version, name), "manual", new Date())));
+    const pending = await scoped(c, true, async (client, app) => {
+      const current = await task(client, app, version, name);
+      if (ctx.simulation && current.definition.action.type === "stripe_balance") {
+        fail(403, "LOCAL_ONLY", "Background Stripe reads require a published installation.");
+      }
+      return await begin(client, current, "manual", new Date());
+    });
+    const result = await finish(ctx, pending);
+    if (!result) fail(409, "CONFIG_CHANGED", "Job changed while running. Review the current version.");
+    return c.json(result);
   });
 }

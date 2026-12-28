@@ -48,6 +48,9 @@ tables:
   brouillons:
     visibility: personal   # each member only sees their own rows
     columns: { contenu: json }
+  releves:
+    visibility: report     # internal members can read, only jobs can append
+    columns: { centimes: number, devise: text }
 \`\`\`
 
 - Types are text, number, boolean and json. Store dates as ISO text such as 2026-03-31.

@@ -36,7 +36,7 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
       calls.push(action.path);
       if (definition.origin === "https://api.stripe.com") {
         assert.ok(key === stripe);
-        return { object: "balance", available: [{ amount: 9900 }] };
+        return { object: "balance", available: [{ amount: 9900, currency: "eur" }] };
       }
       assert.equal(definition.origin, "https://slack.com");
       if (key === replacement && action.path === "/api/auth.test") {
@@ -110,7 +110,7 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   await expect(brief).toContainText("mode draft");
   assert.ok(!(await brief.innerText()).includes(stripe));
   await shot("agent-brief");
-  const manifest = { app: "finance", name: "Trésorerie", frontend: "web", services: { api: ["stripe_solde", "slack_alerte"] } };
+  const manifest = { app: "finance", name: "Trésorerie", frontend: "web", services: { api: ["stripe_solde", "slack_alerte"], database: { schema: "milk/schema.yaml" } } };
   const html = `<!doctype html><meta charset="utf-8"><script src="/sdk.js"></script><h1>Chargement</h1>
     <button disabled>Partager</button><output></output><script type="module">
     try {
@@ -127,6 +127,7 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
     </script>`;
   const proposal = { manifest, mode: "draft", source: {
     "milk.yaml": encode(manifest), "web/index.html": encode(html),
+    "milk/schema.yaml": encode({ tables: { balances: { visibility: "report", columns: { minor: "number", currency: "text" } } } }),
     "milk/fixtures.json": encode({ $api: { stripe_solde: { available: [{ amount: 200 }] }, slack_alerte: { sent: true, simulated: true } } }),
   }, assets: { "index.html": encode(html) } };
   const draft = await post("deploy", proposal);
@@ -223,6 +224,36 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   assert.equal(new URL(page.url()).searchParams.has("revision"), false);
   await expect(page.getByText("Aucun aperçu en attente")).toBeVisible();
 
+  // The job editor can use an approved read. No Stripe request while drafting.
+  await button("Tâches").click();
+  await button("Nouvelle tâche").click();
+  await modal.getByLabel("Nom de la tâche").fill("matin");
+  await modal.getByLabel("Table de destination").selectOption("balances");
+  await modal.getByRole("combobox", { name: "Action" }).selectOption("stripe_balance");
+  await expect(modal.getByLabel("Compte Stripe")).toHaveValue("stripe_solde");
+  await expect(modal.getByLabel("Devise du relevé")).toHaveValue("EUR");
+  await expect(modal.getByLabel("Colonne du montant")).toHaveValue("minor");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await shot("balance-job-mobile");
+  assert.ok(await modal.evaluate(e => e.scrollWidth <= e.clientWidth + 1));
+  await modal.getByRole("button", { name: "Créer le brouillon" }).click();
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await expect(page.getByText(/Solde Stripe · EUR via stripe_solde/).first()).toBeVisible();
+  await button("Publier").click();
+  await modal.getByRole("button", { name: "Publier", exact: true }).click();
+  await expect(page.getByText("Version 2 en ligne.")).toBeVisible();
+  await button("Tâches").click();
+  await expect(button("Activer")).toBeVisible();
+  assert.equal(calls.length, 4);
+  await button("Exécuter maintenant").click();
+  await modal.getByRole("button", { name: "Exécuter maintenant" }).click();
+  await expect(page.getByText("matin · 1 ligne", { exact: true }).first()).toBeVisible();
+  assert.equal(calls[4], "/v1/balance");
+  const history = await (await page.request.get("/api/apps/finance/data/balances?limit=10")).json();
+  assert.equal(history.total, 1);
+  assert.deepEqual([history.rows[0].minor, history.rows[0].currency], [9900, "eur"]);
+  await shot("balance-job");
+
   // A new Slack workspace needs explicit confirmation. The retry must send
   // the same replacement token, even when the previous key was a named one.
   await page.goto("/studio/finance#variables");
@@ -243,7 +274,7 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   await confirm.check();
   await button("Enregistrer les modifications").click();
   await expect(page.getByText("Connexion mise à jour.", { exact: true })).toBeVisible();
-  assert.deepEqual(calls.slice(4), ["/api/auth.test", "/api/auth.test", "/api/auth.test"]);
+  assert.deepEqual(calls.slice(5), ["/api/auth.test", "/api/auth.test", "/api/auth.test"]);
   await expect(page.locator("input[name=key]")).toHaveCount(0);
   assert.deepEqual(errors, []);
 });

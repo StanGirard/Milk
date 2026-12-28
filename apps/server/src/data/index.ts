@@ -56,6 +56,12 @@ async function resolveScope(pool: Pool | PoolClient, request: Omit<DataRequest, 
   if (!scope?.file && !scope?.db_schema) throw new DataError(404, "NO_DATABASE", "Database not available");
   const schema = scope.db_schema ? definition(scope.db_schema) : revisionSchema(scope.file);
   extendsSchema(schema, definition(scope.definition));
+  // Hide report subscriptions as well as rows from external guests.
+  if (guestSession) {
+    for (const [name, table] of Object.entries(schema.tables)) {
+      if (table.visibility === "report") delete schema.tables[name];
+    }
+  }
   return { actorId, schema, role: scope.role_name, profile: scope.schema_name };
 }
 

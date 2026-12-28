@@ -51,21 +51,21 @@ npm ci
 npm run check
 npm run build
 node --import tsx --test tests/e2e/integrations.browser.ts tests/e2e/services.browser.ts
-node --import tsx --test tests/tenant-runtime/{integrations,problems,jobs}.test.ts
+node --import tsx --test tests/tenant-runtime/{integrations,problems,jobs,snapshots,services}.test.ts
 node --import tsx --test packages/sdk/test/{generate,transport}.test.ts
 ```
 
 - **Création, autorisation et publication**. Le navigateur installe Stripe au niveau de l’organisation, Slack au niveau du projet, et deux valeurs de titre distinctes. Il constate le blocage, ouvre le dialogue ciblé sans permission précochée, approuve, revient à la révision et publie. Les réponses et envois des fournisseurs sont synthétiques.
 - **Concurrence et corrections**. Les tests de révision couvrent deux propositions concurrentes, la recréation à la même adresse, l’abandon d’un brouillon et la révocation. Les tests de problèmes séparent aperçu, publication et restauration. Le nettoyage conserve la base en ligne, les révisions et les brouillons actifs.
 - **Tableaux de bord**. Le test du transport annule cent abonnements en attente de connexion et cent lectures déjà envoyées. Les types générés refusent les écritures sans filtre, le regroupement de valeurs JSON et un appel Slack mal formé. Le test navigateur vérifie que le titre de la section Variables commence avant 270 px sur un écran de 360 × 800.
-- **Tâches**. Les tests du planificateur couvrent le changement d’heure, la concurrence, le plafonnement des écritures et le maintien de la pause après une modification significative.
+- **Tâches**. Les tests du planificateur couvrent le changement d’heure, la concurrence, le plafonnement des écritures et le maintien de la pause après une modification significative. Pour Stripe, ils couvrent aussi la devise absente ou ambiguë, le retrait du droit en cours de lecture, la reprise après expiration et l’abandon d’une ancienne réponse après publication. Les lectures externes et les tâches locales ont chacune leur file.
 
 ## Limites à garder visibles
 
 - Les contrôles statiques et les réponses simulées ne garantissent pas la disponibilité du fournisseur, la délivrabilité d’un e-mail ou le bon fonctionnement de tous les parcours. Pour la première utilisation réelle, tester avec un destinataire et un compte maîtrisés.
 - Une connexion API partagée a des autorisations par action et par projet. Les ressources natives Resend et S3 d’équipe suivent leur propre politique de rattachement. Pour une ressource réservée à un seul projet, choisir le périmètre du projet.
 - Le rôle « Utilisateur » donne accès aux fonctionnalités de l’app. Une vraie lecture seule devrait être imposée par le serveur pour toutes les écritures et les actions externes. Le code d’une page ne constitue pas un contrôle d’autorisation métier.
-- Les tâches locales manipulent les tables d’équipe. La collecte externe exige aussi une réservation du créneau hors transaction réseau, une seconde vérification de l’autorisation puis une écriture unique. Garder la confirmation humaine des envois Slack tant que la destination ne permet pas de dédupliquer une reprise.
+- Le relevé Stripe conserve le montant disponible dans une seule devise, en unités mineures. Un solde bancaire global demanderait d’autres sources. Un échec laisse la date et le montant précédents intacts. Les messages Slack restent déclenchés par une personne, car une interruption après l’envoi ne permet pas toujours de savoir si le message est arrivé.
 
 ## Comment mesurer l’usage réel
 

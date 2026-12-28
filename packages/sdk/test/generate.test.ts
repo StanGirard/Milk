@@ -11,6 +11,7 @@ test("generated client compiles standalone and rejects each invalid usage", (t) 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const source = generateClient(
     {
+      history: { visibility: "report", columns: { minor: "number", currency: "text" } },
       notes: {
         columns: {
           texte: "text",
@@ -37,6 +38,15 @@ test("generated client compiles standalone and rejects each invalid usage", (t) 
   const valid = `import milk, { milk as named, type Row, type Values } from "./client.js";
 const notes = named.from("notes");
 async function report() {
+  const history = milk.from("history");
+  await history.select("minor, currency").order("created_at", { ascending: false });
+  await history.aggregate({ total: { op: "sum", column: "minor" } });
+  // @ts-expect-error reports are immutable in the app
+  await history.insert({ minor: 2 });
+  // @ts-expect-error reports cannot be edited with an atomic increment either
+  await history.increment("minor", 2, { id: "x" });
+  // @ts-expect-error report rows are never application inputs
+  const forbidden: Values<"history"> = { currency: "eur" };
   const title: string | null = await milk.env.get("SITE_TITLE");
   const balance = await milk.api.call("solde");
   await milk.api.call("avertir", { text: title });

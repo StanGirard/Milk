@@ -60,6 +60,7 @@ function compare(left: unknown, right: unknown, ascending: boolean) {
 
 // Apps show message to people. Developers get the likely cause in the console.
 const hints: Record<string, string> = {
+  READ_ONLY_REPORT: "Report tables are read-only for app users. Add an insert job under services.jobs in milk.yaml.",
   INVALID_DATA: "Check that the table, columns and value types match milk/schema.yaml. " +
     "id takes a UUID. Never write id, user_id or created_at.",
   FORBIDDEN: "Declare services.database or this connection in milk.yaml and publish again.",

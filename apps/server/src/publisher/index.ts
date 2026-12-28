@@ -5,7 +5,6 @@ import type { Pool, PoolClient } from "pg";
 import { MAX_DEPLOY_BYTES, routes, type Actor } from "../../../../packages/core/src/index.js";
 import { MetadataStore, type ProvisionDatabase } from "../base/index.js";
 import type { ServiceContext } from "../services/common.js";
-import { registerJobs } from "../jobs/index.js";
 import { organization } from "../runtime/organization.js";
 import { activeSchema, baseForDraft, prepareDraft } from "./drafts.js";
 import { audience } from "./audience.js";
@@ -63,7 +62,6 @@ function parameter(c: Context, name: string) {
 }
 
 export function registerPublisher(app: Hono, deps: PublisherDependencies) {
-  registerJobs(app, deps);
   const store = new MetadataStore(deps.pool);
   function run<T>(c: Context, actor: string, work: (client: PoolClient, organizationId: string) => Promise<T>, admin = false) {
     const organizationId = organization(c);

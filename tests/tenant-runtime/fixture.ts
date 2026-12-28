@@ -8,7 +8,7 @@ import { provisionDatabase } from "../../apps/server/src/data/index.js";
 import { registerMcp } from "../../apps/server/src/mcp/index.js";
 import { registerPublisher } from "../../apps/server/src/publisher/index.js";
 import type { ServiceContext } from "../../apps/server/src/services/common.js";
-import { registerServices } from "../../apps/server/src/services/index.js";
+import { registerServices, serviceContext } from "../../apps/server/src/services/index.js";
 import { registerRuntime } from "../../apps/server/src/runtime/index.js";
 import { provider } from "../connections/provider.js";
 import { cluster } from "../data/cluster.js";
@@ -76,5 +76,5 @@ export async function fixture(t: TestContext, providers: Partial<Pick<ServiceCon
   }
   const owner = await join("owner", bootstrapToken);
   const invite = async (name: string) => join(name, (await owner.request("invites", "POST", {})).token);
-  return { app, pool, api, state, connections, owner, invite };
+  return { app, pool, api, state, connections, owner, invite, jobContext: serviceContext({ ...deps, ...providers }) };
 }

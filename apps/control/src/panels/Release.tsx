@@ -58,6 +58,9 @@ export function ReviewSummary({ report, admin }: SummaryProps) {
           <div>{key === "email" ? "Resend" : "Stockage"} · {service[report[key]]}</div></li>)}
       {report.jobs.map(({ name, status, before, after }) => <li key={name}>
         <Clock3 /><div><strong>{name}</strong> · {jobs[status]}
+          {after?.action.type === "stripe_balance" && <small>
+            Solde Stripe · {after.action.currency.toUpperCase()} via {after.action.api} · montant dans {after.action.amountColumn}
+          </small>}
           {after && <small>{after.cron} · {after.timezone ?? "UTC"} · {after.action.table}</small>}
           {status === "restart" && before && after && <details>
             <summary>Comparer la tâche</summary>

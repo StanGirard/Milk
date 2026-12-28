@@ -278,9 +278,15 @@ Manifest mirrors milk.yaml with app (lowercase hyphenated slug), frontend,
 optional name, description, design, services.database {schema,seed?},
 services.email (true), services.storage {visibility}, services.api (distinct action names), services.jobs and
 connections record of alias to {connector:'name@1',identity:'viewer',allow:string[]}.
-DatabaseSchema {tables:{[name]:{visibility:'personal'|'team',columns:
+DatabaseSchema {tables:{[name]:{visibility:'personal'|'team'|'report',columns:
 {[name]:'text'|'number'|'boolean'|'json'}}}}. Generated id, user_id,
 created_at are reserved. Seed maps table names to arrays of JSON rows.
+A report is internal to the app's organization members. Guests cannot read,
+aggregate or watch report rows. Apps can select, aggregate and subscribe.
+Only activated or manually run jobs can append production report rows.
+PostgreSQL also enforces this policy. No runtime role can update or delete
+report rows. Report fixtures are for isolated previews. Visibility is
+immutable, including across rollback.
 
 The schema endpoint returns only the active database definition to editors.
 For the data inspector, use limit (1–500) with optional offset, sort and
@@ -381,14 +387,32 @@ activation, declaration and usage, plus public settings for the owner browser.
 Preview sends are simulated, and preview files never enter the live bucket.
 
 services.jobs maps up to twelve identifiers to {cron,timezone?,action}.
-Use five fields and an IANA zone (UTC by default). An action has type insert or
-update, a team table, a nonempty values map, and for updates a mandatory where
-map of scalar equality filters. Values may also be {clock: today|now} or
+Use five fields and an IANA zone (UTC by default). Local actions take type
+insert or update, a team table, a nonempty values map, and for updates a
+mandatory where map of scalar equality filters. Inserts can also target a
+report. Only report targets can aggregate another report. Values may also be {clock: today|now} or
 {aggregate: count|sum|min|max|avg,from,column?,where?}. Only count omits
 column. JobStatus includes name, definition, enabled and nextRun (UTC or null).
 JobRun records the version, name, trigger, timestamps, duration, affected row
 count and public error code. The owner activates jobs on the current live
 version. Changed definitions and transfers pause them.
+
+The only external job action is {type:"stripe_balance",api,currency,table,
+amountColumn,currencyColumn}. The API must be a declared and approved
+Stripe balance GET. The table must be a report. A successful response must
+contain exactly one available amount for the requested three-letter lowercase
+currency. Store the integer in minor units in a number column and the
+currency code in a text column. The generated created_at is the observation
+time. Missing or ambiguous amounts produce JOB_CURRENCY. Other failures
+include JOB_ACCESS, JOB_PROVIDER and JOB_RATE_LIMIT. No failed read inserts
+a row. A concurrent manual request during a reservation returns JOB_BUSY.
+
+The jobs row holds a nullable claim and claim_until. A 60-second lease
+reserves the occurrence without moving next_run. The GET runs outside any
+database transaction. The completion transaction checks the lease, owner,
+active revision, schedule, grant, integration and secret revision before
+writing. Publication, ownership change or a toggle cancels the lease.
+An expired worker cannot commit, even if its replacement has already finished.
 
 ## MCP
 

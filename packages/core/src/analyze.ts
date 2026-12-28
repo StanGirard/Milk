@@ -81,7 +81,15 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     list.push({ code, message, severity, file: (frontend + at.file).slice(0, 300), line: at.line });
   }
   for (const [name, job] of Object.entries(manifest.services?.jobs ?? {})) {
-    const issue = jobIssue(job, schema);
+    let issue = jobIssue(job, schema);
+    const { action } = job;
+    if (!issue && action.type === "stripe_balance") {
+      const known = signatures?.get(action.api) ?? standardAction(action.api);
+      if (!manifest.services?.api?.includes(action.api)) issue = "Declare " + action.api + " in services.api.";
+      else if (known && (known.method !== "GET" || known.response !== "balance")) {
+        issue = "Select a Stripe balance read for " + action.api + ". Other operations cannot run on a schedule.";
+      }
+    }
     if (issue) errors.push({ file: "milk.yaml", line: 1, severity: "error", code: "INVALID_JOB", message: name + " · " + issue });
   }
   function asset(at: Location, value: string, type?: Script["type"], imported = false, execution?: Execution) {
@@ -264,6 +272,10 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     const chain = query(target.object);
     if (!chain) return;
     const { table, methods } = chain;
+    if (table && !methods.length && schema?.tables[table]?.visibility === "report" &&
+        ["insert", "update", "delete", "increment"].includes(method)) {
+      report(at, "READ_ONLY_REPORT", "Only scheduled jobs can append report rows. Use select(), aggregate() or subscribe() here.", "error");
+    }
     const first = call.arguments[0];
     const action = methods[0];
     if (methods.length === 0 && !tableMethods.includes(method)) {
