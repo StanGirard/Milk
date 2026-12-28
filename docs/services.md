@@ -59,6 +59,9 @@ limits permissions. Enter the domain manually with this type of key and
 use **M’envoyer un test** to check the sender. A full key lets Studio
 [list verified domains](https://resend.com/docs/api-reference/domains/list-domains).
 The key is never part of a deployment, agent response or browser SDK call.
+Resend's [error reference](https://resend.com/docs/api-reference/errors)
+distinguishes a sending-only key from an inactive one. Milk permits manual
+entry for the former and rejects an inactive or suspended key.
 
 ```js
 const user = await milk.auth.getUser();
@@ -77,7 +80,10 @@ external delivery. Review the code and access list before selecting it.
 Resend acceptance does not guarantee delivery. Milk supports a single recipient,
 a plain-text body of up to 30,000 characters, and 10 attempts per minute per
 member and 500 per app in a rolling day. Requests over the limit return
-`EMAIL_QUOTA`. Resend may have additional limits.
+`EMAIL_QUOTA`. Resend may have additional limits. Milk reports provider
+rate limits as `RESEND_LIMIT`, daily quotas as `RESEND_DAILY_LIMIT` and
+monthly quotas as `RESEND_MONTHLY_LIMIT`. Never schedule a retry loop for
+a quota or an invalid sender.
 
 Reuse one key per logical message per actor. Repeating an accepted request
 returns the same receipt. Changing its contents returns `IDEMPOTENCY_CONFLICT`.

@@ -258,7 +258,22 @@ test("Resend transport pins endpoints, paginates, respects sending-only keys and
   await client.send(key, "test", sender.from, mail);
   assert.deepEqual(calls, ["https://api.resend.com/domains?limit=100",
     "https://api.resend.com/domains?limit=100&after=test", "https://api.resend.com/emails"]);
-  const denied = (name: string) => resend(async () => Response.json({ name }, { status: 401 }));
+  const denied = (name: string, status = 401) => resend(async () =>
+    Response.json({ name, message: "private " + key }, { status }));
   assert.deepEqual(await denied("restricted_api_key").domains(key), { domains: [], restricted: true });
   await assert.rejects(denied("invalid_api_key").domains(key), { code: "RESEND_KEY" });
+  await assert.rejects(denied("restricted_api_key", 403).domains(key), { code: "RESEND_KEY_INACTIVE" });
+  await assert.rejects(denied("suspended_api_key", 403).domains(key), { code: "RESEND_KEY_SUSPENDED" });
+  for (const [status, name, code] of [
+    [403, "validation_error", "RESEND_SENDER"],
+    [409, "concurrent_idempotent_requests", "EMAIL_IN_PROGRESS"],
+    [409, "invalid_idempotent_request", "IDEMPOTENCY_CONFLICT"],
+    [429, "daily_quota_exceeded", "RESEND_DAILY_LIMIT"],
+    [429, "monthly_quota_exceeded", "RESEND_MONTHLY_LIMIT"],
+    [429, "rate_limit_exceeded", "RESEND_LIMIT"],
+    [503, "internal_server_error", "RESEND_UNAVAILABLE"],
+  ] as const) {
+    await assert.rejects(denied(name, status).send(key, "test", sender.from, mail),
+      (error: unknown) => error instanceof ServiceError && error.code === code && error.message === code);
+  }
 });
