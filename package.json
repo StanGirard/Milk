@@ -19,7 +19,7 @@
     "ajv": "^8.21.0",
     "aws4": "^1.13.2",
     "better-auth": "^1.7.32",
-    "commander": "^14.0.3",
+    "commander": "^15.1.0",
     "croner": "^11.2.1",
     "hono": "^5.0.6",
     "htmlparser2": "^12.0.0",
