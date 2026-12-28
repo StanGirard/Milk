@@ -1,3 +1,4 @@
+import type { AppImport } from "../../core/src/exchanges.js";
 import type { ActionSignature } from "../../core/src/integrations.js";
 import { standardAction } from "../../core/src/actions.js";
 
@@ -54,7 +55,20 @@ export function generateClient(
   connections: Connections = {},
   actions: readonly string[] = [],
   contracts?: readonly ActionSignature[],
+  imports: Record<string, AppImport> = {},
 ): string {
+  // The consumer gets overloads by local alias. The source IDs and
+  // authorization contracts are unnecessary in browser code.
+  const calls = Object.entries(imports).filter(([, operation]) => operation.interactive).map(([name, operation]) => {
+    const target = "call(name: " + JSON.stringify(name);
+    if (operation.type === "metric") {
+      return target + ", input?: Record<string, never>): Promise<{ value: number; simulated: boolean }>;";
+    }
+    const fields = Object.entries(operation.fields).map(([key, type]) =>
+      JSON.stringify(key) + ": " + (type === "text" ? "string" : type));
+    return target + ", input: { " + fields.join("; ") +
+      " }, options: { idempotencyKey: string }): Promise<{ id: string; simulated: boolean }>;";
+  });
   const reports = Object.keys(tables).filter(name => tables[name].visibility === "report");
   const rows = Object.entries(tables).map(([name, table]) => {
     const columns = Object.entries(table.columns).map(
@@ -184,6 +198,10 @@ export interface MilkClient {
   env: { get(name: string): Promise<string | null> };
   /** Calls only actions declared under services.api. Authentication stays on the server. */
   api: { call(...args: ${actions.map(name => argumentsFor(name, contracts)).join(" | ") || "[name: never]"}): Promise<Json> };
+  /** Operations granted by another app and imported for interactive use. */
+  apps: {
+    ${calls.join("\n    ") || "call(name: never): Promise<never>;"}
+  };
   services: { status(): Promise<ServiceStatus> };
   /** In local development and previews, this returns a simulated receipt without contacting Resend. */
   email: { send(message: Email): Promise<{ id: string; simulated: boolean }> };

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { loadOptions, useOptions } from "./options.js";
 import { googleFailed, resumeGoogle } from "./google.js";
-import { appRoute } from "./routes.js";
+import { appRoute, demoQuery } from "./routes.js";
 import { leave, sessionEvents, useResource } from "./api.js";
 import { currentPath } from "./navigation.js";
 import { Boundary, Brand, Entry, Loading } from "./ui.js";
@@ -72,7 +72,7 @@ function Portal({ invitation }: { invitation?: string }) {
     return () => sessionEvents.removeEventListener("expired", expire);
   }, [setData]);
   useEffect(() => {
-    if (data?.user && authPage) location.replace("/");
+    if (data?.user && authPage) location.replace("/" + demoQuery(location.search));
   }, [data]);
   if (!data)
     return (
@@ -89,7 +89,7 @@ function Portal({ invitation }: { invitation?: string }) {
         signedIn={user?.email}
         expired={expired}
         onSuccess={(me) => {
-          if (me.user && authPage) return leave(() => location.replace("/"));
+          if (me.user && authPage) return leave(() => location.replace("/" + demoQuery(location.search)));
           setExpired(false);
           setData(me);
         }}

@@ -1,0 +1,40 @@
+.jobs dialog:has(.job-form) { width: min(666px, 100% - 28px); }
+.job-origin { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+.job-origin label, .job-origin select { min-width: 0; width: 100%; }
+.job-form select, .job-origin select { min-height: 47px; font-size: 16px; }
+.job-form textarea {
+  border-radius: 11px; border: 1px solid var(--field); box-shadow: var(--shadow);
+  background: var(--surface); width: 100%; padding: 11px 12px; min-width: 0; resize: vertical;
+  font-size: 16px; font-weight: 420; min-height: 47px;
+}
+.job-form .button, .job-condition .icon-button { min-height: 44px; }
+.job-form .job-field { align-items: end; gap: 10px; }
+.job-field > label > span small { font-size: 13px; font-weight: 400; margin-left: 4px; display: inline; }
+.job-field > label:only-child { grid-column: 1 / -1; }
+.job-field .job-conditions { grid-column: 1 / -1; }
+.job-field .job-pair { min-width: 0; }
+.job-conditions .text-link { display: inline-flex; gap: 5px; align-items: center; min-height: 35px; font-size: 14px; }
+.job-condition { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: start; gap: 10px; }
+.job-condition + .job-condition { margin-top: 10px; }
+.job-condition > div { min-width: 0; }
+.job-condition .icon-button { margin-top: 28px; min-width: 44px; }
+.job-condition label.job-empty { display: flex; align-items: center; min-height: 36px; font-weight: 450; }
+.job-empty input { flex: none; margin: 0; }
+.job-form .job-fields > .job-pair + .job-pair, .job-form .job-fields > .job-pair + small { margin-top: 12px; }
+.job-edit-action, .job-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.job-controls .button { flex: 1 1 auto; }
+.job-simulation { border-radius: 14px; padding: 18px; background: var(--accent-soft); }
+.job-simulation strong { display: flex; gap: 8px; align-items: center; color: var(--accent); margin-bottom: 4px; }
+.workbench dialog .job-simulation p { margin: 15px 0 8px; color: var(--ink); }
+.job-simulation dl { margin: 0 0 12px; padding: 7px 12px; border-radius: 9px; background: var(--surface); }
+.job-simulation dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); padding: 6px 0; gap: 8px; }
+.job-simulation dl > div + div { border-top: 1px solid var(--line); }
+.job-simulation dt { font-size: 14px; color: var(--muted); }
+.job-simulation dd { margin: 0; font-size: 14px; font-weight: 600; text-align: right; white-space: pre-wrap; }
+@media (max-width: 530px) {
+  .job-condition { grid-template-columns: minmax(0, 1fr) auto; }
+  .job-condition > div { grid-row: 2; grid-column: 1 / -1; }
+  .job-condition .icon-button { grid-column: 2; grid-row: 1; }
+  .job-conditions .text-link { min-height: 44px; }
+  .job-controls .button, .job-edit-action .button { width: 100%; }
+}

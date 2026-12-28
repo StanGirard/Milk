@@ -58,6 +58,26 @@ export function services(transport: Transport) {
         return data;
       },
     },
+    apps: {
+      async call(name: string, input: JsonObject = {}, options?: { idempotencyKey: string }) {
+        if (typeof name !== "string" || !/^[a-z][a-z0-9_]{0,62}$/.test(name) ||
+            ["then", "prototype", "constructor"].includes(name)) {
+          throw new MilkError("APP_INPUT", "Pass a local alias declared in services.imports.");
+        }
+        if (options !== undefined && (!isRecord(options) || Object.keys(options).length !== 1 ||
+            typeof options.idempotencyKey !== "string" || !/^[\w./:-]{1,128}$/.test(options.idempotencyKey))) {
+          throw new MilkError("APP_INPUT", "Commands require a stable idempotencyKey for each submission.");
+        }
+        const data = await transport.request("apps.call", {
+          name, input: toolInput(input), ...(options && { idempotencyKey: options.idempotencyKey }),
+        });
+        if (!isRecord(data) || typeof data.simulated !== "boolean" || Object.keys(data).length !== 2) throw invalidResponse();
+        const { simulated, value, id } = data;
+        if (typeof value === "number" && Number.isFinite(value)) return { value, simulated };
+        if (typeof id === "string" && id.length > 0 && id.length <= 128 && !id.includes("\0")) return { id, simulated };
+        throw invalidResponse();
+      },
+    },
     services: {
       async status(): Promise<ServiceStatus> {
         const response = await transport.request("services.status", {});

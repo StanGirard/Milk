@@ -22,8 +22,14 @@ export function useStudio() {
       if (!gone) setScene("flat");
     };
     async function load() {
-      // Wait for the printed label font while loading Three. The HTML
-      // headline and the real interactive examples can render immediately.
+      // Give the poster the first network slot. An unavailable or very slow
+      // image must never delay the interactive examples.
+      const poster = document.querySelector<HTMLImageElement>(".print-hero img");
+      if (poster) await Promise.race([
+        poster.decode().catch(() => {}),
+        new Promise(resolve => setTimeout(resolve, 1400)),
+      ]);
+      if (gone) return;
       const [{ createStudio }] = await Promise.all([
         import("./scene.js"),
         Promise.race([

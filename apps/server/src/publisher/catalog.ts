@@ -57,16 +57,18 @@ export type App = {
 };
 export type Access = App & { role: Role };
 
-export async function locate(client: PoolClient, organizationId: string, slug: string, write = false): Promise<App> {
+type AppLock = boolean | "noKey";
+
+export async function locate(client: PoolClient, organizationId: string, slug: string, write: AppLock = false): Promise<App> {
   const { rows: [app] } = await client.query<App>(`select id, slug, owner_id, version, coalesce(revision_id,draft_id) as revision_id,
     organization_id, organization_access from milk.apps where slug=$1 and organization_id=$2
-    for ${write ? "update" : "share"}`, [slug, organizationId]);
+    for ${write === "noKey" ? "no key update" : write ? "update" : "share"}`, [slug, organizationId]);
   return app ?? hidden();
 }
 
 // Lock both sources of authority through the last read/write, including concurrent downgrades.
 export async function access(client: PoolClient, actor: string, organizationId: string,
-  slug: string, write = false): Promise<Access> {
+  slug: string, write: AppLock = false): Promise<Access> {
   const app = await locate(client, organizationId, slug, write);
   if (app.owner_id === actor) return { ...app, role: "owner" };
   const { rows: [grant] } = await client.query<{ role: Role }>(

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/StanGirard/Milk/actions/workflows/ci.yml/badge.svg)](https://github.com/StanGirard/Milk/actions/workflows/ci.yml)
 
-**Votre agent de programmation crée une petite application interne sur votre ordinateur. Milk la partage avec votre équipe, à une adresse qui reste la même.**
+**Créez des applications internes à partir d’un modèle ou avec votre agent de programmation. Modifiez-les dans le navigateur, reliez-les et partagez-les avec votre équipe.**
 
 *In English: Milk is a self-hosted home for the small internal apps your team builds with local coding agents. It serves static frontends behind team sign-in and gives each app versions, access control and PostgreSQL tables. The interface is in French. Operator and contributor guides are in English: [operations](docs/operations.md), [contributing](CONTRIBUTING.md).*
 
@@ -87,6 +87,7 @@ Les trois premiers et Comptoir s’essaient sans compte sur la [page d’accueil
 ## Documentation
 
 - **Créer avec un agent** · [Serveur MCP](docs/mcp.md) · [Agent local](docs/agent.md)
+- **Modifier dans Milk** · [Éditeur visuel](docs/editeur.md) · [Données et tâches](docs/edition-donnees.md) · [Échanges entre applications](docs/echanges.md)
 - **Créer et réviser** · [Prise en main](docs/quickstart.md) · [CLI](docs/cli.md) · [Studio](docs/studio.md)
 - **Administrer** · [Organisations](docs/organizations.md) · [Connexion et invitations](docs/identity.md) · [Domaines](docs/domains.md)
 - **Intégrer** · [Contrat](docs/contract.md) · [Données](docs/data.md) · [Connecteurs](docs/connections.md)

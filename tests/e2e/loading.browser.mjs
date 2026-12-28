@@ -66,8 +66,10 @@ test("a cold sign-in and library only load their own scripts and reuse immutable
     const home = await open({ viewport: { width: 1200, height: 630 } });
     await home.goto("/");
     await expect(home.locator("[data-scene]")).toHaveAttribute("data-scene", "ready", { timeout: 30000 });
-    await expect(home.frameLocator(".sky iframe").getByRole("button", { name: "Mois suivant" })).toBeVisible();
-    await home.screenshot({ path: join(dir, "preview.jpg"), type: "jpeg", quality: 92, animations: "disabled" });
+    await expect(home.getByRole("heading", { name: "Une brique. Mille outils." })).toBeVisible();
+    await home.evaluate(async () => { await document.fonts.ready; await document.querySelector(".print-hero img").decode(); });
+    await home.screenshot({ path: join(dir, "preview.jpg"), type: "jpeg", quality: 92, animations: "disabled",
+      style: ".home .down { visibility:hidden }" });
     await home.close();
   }
 

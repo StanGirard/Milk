@@ -68,7 +68,7 @@ export async function call<K extends Operation>(
   const output =
     operation === "frame"
       ? frame
-      : operation === "promote" || operation === "rollback" || operation === "starter" || operation === "createDraft"
+      : operation === "promote" || operation === "rollback" || operation === "starter" || operation === "createDraft" || operation === "editDraft"
         ? activation
         : route.output;
   return output.parse(await response.json()) as Output<K>;

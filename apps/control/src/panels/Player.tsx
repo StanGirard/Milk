@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronUp, LogOut, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, LogOut, RefreshCw, SlidersHorizontal, PencilRuler } from "lucide-react";
 import { PortRequestSchema, ReadySchema, UnwatchSchema, type PortResponse } from "../../../../packages/core/src/index.js";
 import type { PlayerProps } from "../features.js";
 import { useAction } from "../api.js";
@@ -17,7 +17,7 @@ function mount(
   slug: string,
   preview: string | undefined,
   userId: string,
-  named: (name: string, editable: boolean) => void,
+  named: (name: string, editableRevision: string | undefined) => void,
   status: (text: string) => void,
   fail: (error: PlayerError) => void,
   guest?: PlayerProps["guest"],
@@ -148,7 +148,7 @@ function mount(
 
     const label = preview === undefined ? "En ligne · v" + detail.version : "Connexions de test uniquement";
     frame.title = detail.name;
-    named(detail.name, detail.role !== "viewer");
+    named(detail.name, detail.role === "viewer" ? undefined : revisionId);
     frame.addEventListener(
       "load",
       () => {
@@ -248,7 +248,7 @@ export function Player({ slug, previewRevisionId, user, refresh, guest }: Player
   const logout = useAction();
   const host = useRef<HTMLDivElement>(null);
   const [name, setName] = useState(slug);
-  const [editor, setEditor] = useState(false);
+  const [editor, setEditor] = useState<string>();
   const [status, setStatus] = useState("");
   const [error, setError] = useState<PlayerError>();
   const [open, setOpen] = useState(true);
@@ -256,7 +256,7 @@ export function Player({ slug, previewRevisionId, user, refresh, guest }: Player
   useLayoutEffect(() => {
     setError(undefined);
     setStatus("Chargement…");
-    setEditor(false);
+    setEditor(undefined);
     return mount(host.current!, slug, previewRevisionId, user.id, (title, editable) => {
       setName(title);
       setEditor(editable);
@@ -283,11 +283,16 @@ export function Player({ slug, previewRevisionId, user, refresh, guest }: Player
             {open && <span role="status">{error ? "Hors ligne" : status}</span>}
           </span>
         )}
-        {editor && open && !error && (
-          <a className="edit" href={"/studio/" + slug} aria-label={"Studio de " + name} title="Ouvrir Studio">
+        {editor && open && !error && <>
+          <a className="edit edit-app" href={"/studio/" + slug + "?revision=" + encodeURIComponent(editor) + "#editeur"}
+            aria-label="Modifier l’application" title="Modifier l’application">
+            <PencilRuler /><span>Modifier</span>
+          </a>
+          <a className="edit" href={"/studio/" + slug + (previewRevisionId ? "?revision=" + encodeURIComponent(editor) : "")}
+            aria-label={"Studio de " + name} title="Ouvrir Studio">
             <SlidersHorizontal /><span>Studio</span>
           </a>
-        )}
+        </>}
         {open && (
           <button title="Recharger" aria-label="Recharger" onClick={() => setAttempt((n) => n + 1)}>
             <RefreshCw />

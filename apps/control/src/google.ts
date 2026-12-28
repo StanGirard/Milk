@@ -1,5 +1,5 @@
 import { request } from "./api.js";
-import { appRoute } from "./routes.js";
+import { appRoute, demoQuery } from "./routes.js";
 
 // Only canonical player routes may leave the portal as a return path.
 function destination(path: string) {
@@ -30,6 +30,13 @@ export function resumeGoogle() {
       return saved.invitation;
     }
     const path = destination(saved.path);
+    if (path === "/" && "demo" in saved && typeof saved.demo === "string" && (googleFailed || location.pathname === "/")) {
+      const selection = demoQuery(saved.demo);
+      if (selection) {
+        history.replaceState(null, "", (googleFailed ? "/login" : "/") + selection);
+        return;
+      }
+    }
     if (googleFailed || (path.includes("/preview/") && location.pathname === "/")) {
       history.replaceState(null, "", path);
     }
@@ -51,7 +58,7 @@ export async function googleSignIn(invitation?: string) {
   }
   try {
     sessionStorage.setItem(storageKey, JSON.stringify({
-      path, invitation, expires: Date.now() + 10 * 60_000,
+      path, invitation, demo: !invitation && path === "/" ? demoQuery(location.search) : "", expires: Date.now() + 10 * 60_000,
     }));
   } catch {
     if (invitation || path !== returnTo) throw new Error();

@@ -23,6 +23,7 @@ type Operations = {
   "connections.call": { alias: string; tool: string; input: JsonObject };
   "env.get": { name: string };
   "api.call": { name: string; input: JsonObject };
+  "apps.call": { name: string; input: JsonObject; idempotencyKey?: string };
   "services.status": Record<string, never>;
   "email.send": { to: string; subject: string; text: string; idempotencyKey?: string };
   "storage.upload": { name: string; type: string; base64: string };

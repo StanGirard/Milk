@@ -7,6 +7,8 @@ import { MetadataStore, type ProvisionDatabase } from "../base/index.js";
 import type { ServiceContext } from "../services/common.js";
 import { organization } from "../runtime/organization.js";
 import { activeSchema, baseForDraft, prepareDraft } from "./drafts.js";
+import { exchangeLayout } from "./cards.js";
+import { editorFiles, editFiles } from "./editor.js";
 import { audience } from "./audience.js";
 import { validateArchive } from "./archive.js";
 import { fail } from "./errors.js";
@@ -190,21 +192,38 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
       return routes.checks.output.parse({ checks: rows });
     }));
   });
-  app.post(routes.createDraft.path, async c => {
+  for (const resource of ["editor", "exchangeLayout"] as const) app.get(routes[resource].path, async c => {
+    requireBrowser(c, deps.publicOrigin);
     const { id } = await deps.requireActor(c);
-    const parsed = routes.createDraft.input.safeParse(await body(c, 64 * 1024));
-    if (!parsed.success) fail(400, "INVALID_INPUT", "Check draft parameters");
     const slug = parameter(c, "slug");
-    const base = await run(c, id, async (client, org) =>
-      baseForDraft(client, await access(client, id, org, slug), parsed.data));
-    const archive = validateArchive(prepareDraft(base, parsed.data));
-    const diagnostics = analyze(archive.input, archive.db?.schema);
-    return c.json(await run(c, id, async (client, organizationId) => {
-      const current = await access(client, id, organizationId, slug, true);
-      if (base.appId !== current.id || archive.input.manifest.app !== slug) fail(409, "VERSION_CONFLICT", "Refresh this app");
-      return deploy({ ...deps, actor: id, organizationId, client }, archive, diagnostics);
-    }));
+    const revisionId = parameter(c, "revisionId");
+    c.header("Cache-Control", "private, no-store");
+    const { base, version } = await run(c, id, async (client, org) => {
+      const current = await access(client, id, org, slug);
+      return { base: await baseForDraft(client, current, { revisionId, version: current.version }, resource === "exchangeLayout"), version: current.version };
+    });
+    if (resource === "exchangeLayout") return c.json(exchangeLayout(base));
+    return c.json({ ...editorFiles(base), revisionId, version });
   });
+  for (const operation of ["createDraft", "editDraft"] as const) {
+    app.post(routes[operation].path, async c => {
+      if (operation === "editDraft") requireBrowser(c, deps.publicOrigin);
+      const { id } = await deps.requireActor(c);
+      const limit = operation === "editDraft" ? MAX_DEPLOY_BYTES : 64 * 1024;
+      const parsed = routes[operation].input.safeParse(await body(c, limit));
+      if (!parsed.success) fail(400, "INVALID_INPUT", "Check draft parameters");
+      const slug = parameter(c, "slug");
+      const base = await run(c, id, async (client, org) =>
+        baseForDraft(client, await access(client, id, org, slug), parsed.data));
+      const archive = validateArchive("files" in parsed.data ? editFiles(base, parsed.data) : prepareDraft(base, parsed.data));
+      const diagnostics = analyze(archive.input, archive.db?.schema);
+      return c.json(await run(c, id, async (client, organizationId) => {
+        const current = await access(client, id, organizationId, slug, true);
+        if (base.appId !== current.id || archive.input.manifest.app !== slug) fail(409, "VERSION_CONFLICT", "Refresh this app");
+        return deploy({ ...deps, actor: id, organizationId, client }, archive, diagnostics);
+      }));
+    });
+  }
   for (const action of ["starter", "deploy"] as const) {
     app.post(routes[action].path, async c => {
       const { id } = await deps.requireActor(c);

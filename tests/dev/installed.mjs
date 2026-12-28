@@ -57,11 +57,13 @@ test("clean CLI install, local session, data, fixtures, sandbox and refresh", as
   mkdirSync(join(app, "milk"));
   const schema = { tables: { notes: { visibility: "personal", columns: { body: "text" } } } };
   write("milk.yaml", { app: "notes", frontend: "web",
-    services: { database: { schema: "milk/schema.yaml", seed: "milk/seed.json" }, email: true, storage: { visibility: "personal" } },
+    services: { database: { schema: "milk/schema.yaml", seed: "milk/seed.json" }, email: true, storage: { visibility: "personal" },
+      imports: { total: { source: "example", operation: "orders", contract: "a7afa641-4461-4213-a0e3-c54092e36cc4",
+        type: "metric", interactive: true, scheduled: false } } },
     connections: { crispy: { connector: "crispy@1", identity: "viewer", allow: ["crispy_find_tenders"] } } });
   write("milk/schema.yaml", schema);
   write("milk/seed.json", { notes: [{ body: "initial" }] });
-  write("milk/fixtures.json", { crispy: { crispy_find_tenders: { count: 0, tenders: [] } } });
+  write("milk/fixtures.json", { $apps: { total: { value: 17 } }, crispy: { crispy_find_tenders: { count: 0, tenders: [] } } });
   write("web/index.html", `<!doctype html><main></main><script src="/sdk.js"></script>
     <script>milk.auth.getUser().then(u => document.querySelector("main").textContent = u.name)</script>`);
   const media = {
@@ -216,6 +218,8 @@ exit 1
   const runtime = (op, args) => call("/runtime", { revisionId, request: { id: "1", op, args } });
   const local = { environment: "development", email: "simulated", storage: "personal" };
   assert.deepEqual((await runtime("services.status", {})).data, local);
+  assert.deepEqual((await runtime("apps.call", { name: "total", input: {} })).data, { value: 17, simulated: true });
+  assert.match(readFileSync(join(app, "milk/client.ts"), "utf8"), /call\(name: "total"/);
   const receipt = await runtime("email.send", { to: "team@example.org", subject: "Rapport", text: "Exemple" });
   assert.equal(receipt.data.simulated, true);
   assert.equal((await call("/services")).email.sent, 0);
@@ -281,5 +285,8 @@ exit 1
   const missing = await call("/runtime", { revisionId: next.revisionId,
     request: { id: "2", op: "connections.call", args: fixture } });
   assert.equal(missing.error.code, "DISCONNECTED");
+  const noExample = await call("/runtime", { revisionId: next.revisionId,
+    request: { id: "4", op: "apps.call", args: { name: "total", input: {} } } });
+  assert.equal(noExample.error.code, "APP_FIXTURE_MISSING");
   assert.deepEqual((await call("/data/notes")).rows.map(r => r.extra), [null, null]);
 });

@@ -1,0 +1,40 @@
+.data-workspace .data-intro { padding: clamp(24px, 4vw, 48px); }
+.data-intro > svg { width: 52px; height: 52px; padding: 14px; color: var(--accent); background: var(--accent-soft); border-radius: 17px; margin-bottom: 12px; }
+.data-workspace .data-structure { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.data-structure .row { font-size: 14px; gap: 8px; }
+.data-structure .row > small { display: inline-flex; gap: 8px; align-items: center; }
+.data-structure .row select { min-height: 46px; font-size: 16px; font-weight: 630; }
+.data-structure ul { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0; list-style: none; }
+.data-structure li { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; background: var(--soft); border-radius: 8px; padding: 6px 10px; min-width: 0; }
+.data-structure li span { font-size: 13px; color: var(--muted); }
+.data-structure li code { font-size: 13px; font-weight: 560; }
+.data-workspace .table-scroll td.generated { color: var(--muted); min-width: 22ch; font-size: 13px; }
+.data-workspace dialog { width: min(568px, 100% - 28px); }
+.schema-form :is(label, select, fieldset) { min-width: 0; }
+.schema-form select { width: 100%; font-size: 16px; font-weight: 450; min-height: 47px; }
+.schema-origin { margin-top: -12px; }
+.schema-first { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.schema-first + small { margin-top: -8px; }
+.schema-fields { border: none; padding: 0; margin: 0; }
+.schema-fields legend { font-weight: 620; padding: 0; margin-bottom: 8px; }
+.schema-field { display: grid; gap: 8px; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) auto; align-items: end; margin-bottom: 10px; }
+.schema-field > small { grid-column: 1 / -1; }
+.schema-field button.icon-button { min-width: 44px; height: 47px; }
+.schema-fields > small { margin-top: 10px; }
+.schema-form label.schema-samples { display: flex; gap: 10px; align-items: baseline; cursor: pointer; }
+.schema-form .schema-samples input { flex: none; align-self: flex-start; margin: 2px 0 0; }
+.schema-samples span { font-size: 15px; }
+.schema-samples small { font-weight: 420; margin-top: 3px; }
+.schema-form input[aria-invalid=true] { border-color: var(--danger); }
+.schema-form .button, .data-workspace > .row .button, .data-structure .button { min-height: 44px; }
+@media (max-width: 500px) {
+  .schema-first { grid-template-columns: minmax(0, 1fr); }
+  .schema-field { gap: 6px; grid-template-columns: minmax(0, 1fr) minmax(92px, .75fr) 44px; }
+  .schema-field input, .schema-field select { padding-inline: 8px; }
+  .data-structure > .row .button { flex: 1 1 100%; }
+}
+@media (max-width: 380px) {
+  .schema-field { grid-template-columns: minmax(0, 1fr) 44px; align-items: end; }
+  .schema-field > label:nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
+  .schema-field + .schema-field { border-top: 1px solid var(--line); padding-top: 10px; }
+}

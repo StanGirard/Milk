@@ -15,6 +15,18 @@ changes, see checks and run the preview. Use **Reprendre ce brouillon avec
 un agent** to copy its checkout command, even when a newer draft exists.
 The first publication creates an empty production database at version one.
 
+## Edit directly
+
+Open **Modifier** in the player or **Éditeur** in Studio. Choose a text
+element or a palette color, or edit the application's files. Save and try
+the isolated draft. The [manual editor](editeur.md) needs no agent.
+
+In **Données**, add a table and columns. In **Tâches**, test a calculation
+with sample data and schedule a report. See the [walkthrough](edition-donnees.md).
+In **Échanges**, the source owner shares a single metric or insert operation
+with a project. Its owner publishes a consuming draft. The [exchange
+guide](echanges.md) covers automatic cards, scheduled reads and revocation.
+
 ## Review a change
 
 1. In **Code**, copy the login and checkout commands. Use a new directory

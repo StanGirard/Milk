@@ -54,7 +54,7 @@ async function visit(t, { options = open, size = "desktop", before, ...context }
   const stage = name => page.locator(`.stage[data-demo=${name}]`);
   return {
     page, shot, stage,
-    title: page.getByRole("heading", { name: "La brique de base de vos outils internes." }),
+    title: page.getByRole("heading", { name: "Une brique. Mille outils." }),
     scene: page.locator("[data-scene]"),
     link: name => page.getByRole("link", { name, exact: true }),
     // Brings an app forward and waits until the visitor can use it.
@@ -155,9 +155,10 @@ test("the first app and dashboard are usable while Three is still loading", asyn
   await calendar.getByRole("button", { name: "Mois suivant" }).click();
   await expect(calendar.locator("[data-day]").first()).toBeEnabled();
   await expect(scene).toHaveAttribute("data-scene", "loading");
-  await page.getByRole("button", { name: "Essayer le tableau de bord" }).click();
+  await page.getByRole("button", { name: "Essayer la démo" }).click();
   const app = page.frameLocator(".dashboard-demo iframe");
   await expect(app.locator("#connection")).toHaveText("Données d’exemple");
+  await expect(page.getByRole("link", { name: "Utiliser ce modèle" })).toHaveAttribute("href", "/register?modele=comptoir");
   await shot("dashboard");
   await app.getByRole("button", { name: "Nouvelle vente" }).click();
   await app.getByLabel("Libellé").fill("Première vente");
@@ -166,7 +167,8 @@ test("the first app and dashboard are usable while Three is still loading", asyn
   await expect(app.locator("#rows")).toContainText("Première vente");
   await expect(app.locator('#metrics [data-metric="total"] strong')).toContainText("81,56");
   await page.getByRole("button", { name: "Fermer la démonstration" }).click();
-  await page.getByRole("button", { name: "Essayer le tableau de bord" }).click();
+  await expect(page.getByRole("button", { name: "Essayer la démo" })).toBeFocused();
+  await page.getByRole("button", { name: "Essayer la démo" }).click();
   await expect(app.locator("#connection")).toHaveText("Données d’exemple");
   await expect(app.locator("#rows")).not.toContainText("Première vente");
   await page.getByRole("button", { name: "Fermer la démonstration" }).click();
@@ -236,3 +238,38 @@ for (const [name, options] of Object.entries({ "signup is closed": { ...open, si
     await expect(page.getByRole("link", { name: "Accueil Milk" })).toHaveCount(0);
   });
 }
+
+test("the poster loads one layout, mobile navigation and example selection work without the renderer", async t => {
+  const layouts = [];
+  const { page, link, scene } = await visit(t, { size: "phone", reducedMotion: "reduce",
+    before: async page => {
+      page.on("request", r => { if (r.url().includes("/prairie-")) layouts.push(r.url()); });
+      await page.route("**/assets/scene-*.js", route => route.abort());
+    } });
+  await expect(scene).toHaveAttribute("data-scene", "flat");
+  assert.equal(layouts.length, 1);
+  assert.match(layouts[0], /prairie-mobile-/);
+  const menu = page.getByRole("button", { name: "Ouvrir le menu" });
+  await menu.click();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await link("Exemples").click();
+  await expect(page).toHaveURL(/#exemples$/);
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  const nav = page.getByRole("navigation", { name: "Choisir une application" });
+  const button = name => nav.getByRole("button", { name });
+  await button("Stock").click();
+  await expect(button("Stock")).toHaveAttribute("aria-pressed", "true");
+  const stock = page.frameLocator(".stage[data-demo=stock] iframe");
+  await stock.getByRole("button", { name: "Prendre une pièce : Huile de chaîne" }).click();
+  await button("Congés").click();
+  await expect(button("Congés")).toHaveAttribute("aria-pressed", "true");
+  await button("Stock").press("Enter");
+  await expect(button("Stock")).toHaveAttribute("aria-pressed", "true");
+  await expect(stock.getByRole("listitem").filter({ hasText: "Huile de chaîne" }).locator(".step b")).toHaveText("2");
+  await expect(link("Créer mon inventaire")).toBeVisible();
+  await link("Créer mon inventaire").click();
+  await expect(page).toHaveURL(/register\?modele=stock$/);
+  await expect(page.getByLabel("Nom de l’organisation")).toBeVisible();
+});

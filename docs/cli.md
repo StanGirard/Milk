@@ -22,6 +22,7 @@ deploy creates a private app. Open the returned `url` as a signed-in member.
 | --- | --- |
 | Rules for building an app, for you or your agent | `milk guide` |
 | Try an app locally, without an account | `milk dev` |
+| See operations offered to the current project | `milk exchanges --json` |
 | Generate types for an existing app’s configured actions | `milk types --connected` |
 | Check for release blockers offline | `milk check --json` (add `--strict` in CI) |
 | Review the files to publish | `milk deploy --dry-run --json` |
@@ -122,7 +123,7 @@ The CLI never installs your app's dependencies, runs its build or executes
 downloaded project scripts.
 
 To add tables and connector calls, see [the contract](contract.md) and
-[the browser SDK](sdk.md). With a linked app, `milk types --connected`
+[the browser SDK](sdk.md). CLI 1.5 generates overloads for interactive entries in `services.imports`. Use the definitions returned by `milk exchanges --json`. Offline checks report access as unknown when a grant is required. With a linked app, `milk types --connected`
 and `milk dev --connected` fetch the declared actions’ parameter names
 and types before generating the client. The server keeps credentials.
 Without the option, generation stays offline and knows the built-in

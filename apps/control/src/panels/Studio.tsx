@@ -1,6 +1,6 @@
 import "./panels.css";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { ArrowUpRight, Database, Globe, History, ListChecks, CircleCheck, FilePenLine, ShieldAlert, RefreshCw, Clock3, Blocks, Terminal, KeyRound, Users } from "lucide-react";
+import { ArrowUpRight, Database, Globe, History, ListChecks, CircleCheck, FilePenLine, ShieldAlert, RefreshCw, Clock3, Blocks, Terminal, KeyRound, Users, PencilRuler, ArrowLeftRight } from "lucide-react";
 import type { AppDetail, Diagnostic, Problem, RevisionSummary } from "../../../../packages/core/src/index.js";
 import type { StudioProps } from "../features.js";
 import { Poster } from "../art.js";
@@ -19,6 +19,8 @@ const Services = lazy(() => import("./Services.js").then(m => ({ default: m.Serv
 const Variables = lazy(() => import("./Variables.js").then(m => ({ default: m.Variables })));
 const Jobs = lazy(() => import("./Jobs.js").then(m => ({ default: m.Jobs })));
 const Data = lazy(() => import("./Data.js").then(m => ({ default: m.Data })));
+const Editor = lazy(() => import("./editor/Editor.js").then(m => ({ default: m.Editor })));
+const Exchanges = lazy(() => import("./exchanges/Exchanges.js").then(m => ({ default: m.Exchanges })));
 
 const roles = { owner: "Propriétaire", editor: "Éditeur", viewer: "Utilisateur" };
 const services = {
@@ -29,7 +31,9 @@ const services = {
 };
 const pages = [
   ["Versions", History, "versions"],
+  ["Éditeur", PencilRuler, "editeur"],
   ["Données", Database, "donnees"],
+  ["Échanges", ArrowLeftRight, "echanges"],
   ["Services", Blocks, "services"],
   ["Variables", KeyRound, "variables"],
   ["Tâches", Clock3, "taches"],
@@ -85,6 +89,10 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
   function transferred(text: string, revisionId?: string) {
     setRevision(revisionId);
     setPage("Versions");
+    refresh(text);
+  }
+  function continueEditing(text: string, revisionId?: string) {
+    setRevision(revisionId);
     refresh(text);
   }
   if (!app) {
@@ -186,8 +194,11 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
           {notice && <p role="status"><CircleCheck />{notice}</p>}
           <Suspense fallback={<div className="loading" role="status">Chargement…</div>}>
             {app.ownerDisabled && <Lifecycle app={app} transferred={transferred} />}
-            {page === "Versions" && <Versions app={app} refresh={transferred} choose={choose} admin={isAdmin} />}
-            {page === "Données" && <Data app={working} />}
+            {page === "Versions" && <Versions app={app} refresh={transferred} choose={choose} admin={isAdmin}
+              edit={() => setPage("Éditeur")} />}
+            {page === "Éditeur" && <Editor app={working} drafted={transferred} close={() => setPage("Versions")} />}
+            {page === "Données" && <Data app={working} drafted={continueEditing} />}
+            {page === "Échanges" && <Exchanges app={working} drafted={continueEditing} />}
             {page === "Services" && <Services app={app} drafted={transferred} variables={() => setPage("Variables")} />}
             {page === "Variables" && <Variables app={app} drafted={transferred} admin={isAdmin} />}
             {page === "Tâches" && <Jobs app={working} drafted={transferred} />}
@@ -254,7 +265,7 @@ function Checks({ items }: { items?: Diagnostic[] }) {
   );
 }
 
-function Versions({ app, refresh, choose, admin }: ChangesProps & { choose(id: string): void; admin: boolean }) {
+function Versions({ app, refresh, choose, edit, admin }: ChangesProps & { choose(id: string): void; edit(): void; admin: boolean }) {
   const report = useLoad((signal) => call("checks", { slug: app.slug }, {}, signal));
   const diagnostics = (id: string) => app.review?.revisionId === id ? app.review.diagnostics : report.data?.checks.find(c => c.revisionId === id)?.diagnostics;
   // Optional: the page stays complete if this list cannot load.
@@ -274,7 +285,10 @@ function Versions({ app, refresh, choose, admin }: ChangesProps & { choose(id: s
   return (
     <div className="studio-grid versions">
       <div>
-        <h2>Brouillons <span className="count">{pending.length}</span></h2>
+        <div className="row flow">
+          <h2>Brouillons <span className="count">{pending.length}</span></h2>
+          <button type="button" className="button" onClick={edit}><PencilRuler /> Modifier l’application</button>
+        </div>
         <p>Chaque aperçu a sa propre base de test. L’envoi d’e-mails est simulé.{" "}
           {app.role === "editor" && "Seul le propriétaire peut publier ou restaurer une version."}
         </p>
@@ -485,6 +499,8 @@ const events: Record<string, string> = {
   "email.delete": "Resend déconnecté",
   "storage.put": "Stockage configuré",
   "storage.delete": "Stockage déconnecté",
+  "exchange.grant": "Partage avec une application modifié",
+  "exchange.access": "Autorisation d’échange modifiée",
   "job.toggle": "Planification modifiée",
   "job.run": "Exécution manuelle",
   "service.toggle.patch": "Activation d’un service modifiée",

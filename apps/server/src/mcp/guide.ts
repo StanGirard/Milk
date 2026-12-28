@@ -3,7 +3,7 @@ import { reservedNames } from "../data/validation.js";
 
 export const instructions = `Milk publishes small internal web apps for a team: dashboards, trackers, votes, internal tools. \
 Each app gets a private URL, sign-in, sharing and its own database tables.
-Read read_guide before writing an app. Use list_integrations for reusable team services. Start with check_app or create_app in draft mode. \
+Read read_guide before writing an app. Use list_integrations for reusable team services and list_exchanges for operations shared with a project. Start with check_app or create_app in draft mode. \
 update_app prepares a preview by default. Show its URL to the person and wait for their approval before publish_update. \
 Change who can open an app only when asked.`;
 

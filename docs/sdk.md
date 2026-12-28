@@ -159,6 +159,33 @@ The SDK reports uncaught errors, unhandled rejections, missing files and
 blocked requests to Milk, and the server adds the queries it refuses. Read
 them per revision with [`milk status --json`](cli.md), under `problems`.
 
+## Show a trend
+
+The browser SDK registers `<milk-trend>` for plain HTML and compiled apps.
+The Studio's visual editor uses the same component. Load /sdk.js once as
+shown above, then place the element in the page.
+
+```html
+<milk-trend table="releves" column="total" label="Ventes"
+            format="cents" points="30" tone="blue"></milk-trend>
+```
+
+Choose a numeric column. Each instance reads only that field and
+`created_at`, within the viewer's access, when near the viewport. It requests
+the latest 2–90 rows (30 by default), skips nulls, and plots consecutive
+values in creation order, equally spaced. This is a sequence of readings.
+Precompute day totals in a scheduled job if you need one reading per day.
+Use **Actualiser** to request a new page. One value is enough for the
+headline. Two values also show a line. The expandable table lists dates
+in the viewer's time zone, newest first.
+
+- `format` accepts `number` (default), `eur`, `cents` or `percent`. Cents 720
+  displays as 7,20 €. Percent 12 displays as 12 %. Storage stays unchanged.
+- `tone` accepts `blue` (default), `purple`, `green` or `orange`.
+- `label` accepts up to 80 characters and defaults to the column name.
+- Milk checks static bindings during review. A misspelled field or
+  incompatible type produces `INVALID_TREND` with the HTML file and line.
+
 ## Live summaries and counters
 
 ```js
@@ -285,6 +312,25 @@ never-activated revision. The server checks the exact stored source,
 grant and schema before returning a fixture. A denied preview returns
 `PREVIEW_DENIED` without looking up a binding or calling the provider.
 Production ignores fixtures.
+
+## Use an operation from another Milk app
+
+Choose **Studio → Échanges → Recevoir** or run `milk exchanges --json`.
+Import an offered definition under a local alias in `services.imports`.
+Use `milk types` to regenerate the client. A scheduled-only alias will have
+no browser overload. A metric returns a number. For an insert, reuse the
+same submission identifier only when retrying the same user action.
+
+```js
+const { value, simulated } = await milk.apps.call("sales");
+const send = (order, requestId) =>
+  milk.apps.call("submit", order, { idempotencyKey: requestId });
+```
+
+Set `$apps` in `milk/fixtures.json` to a map of aliases to `{value: 42}` or
+`{id: "demo"}`. Always label simulated values. A revoked operation fails
+with `APP_NOT_CONNECTED`. Ask the owner for a new grant and update the
+import in a new draft. See [the full example](echanges.md).
 
 ## Generate a typed app module
 

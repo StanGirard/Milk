@@ -2,13 +2,13 @@ import { isDeepStrictEqual } from "node:util";
 import type { PoolClient } from "pg";
 import {
   DatabaseSchemaSchema, JobSchema, ManifestSchema, RevisionReviewSchema,
-  type Diagnostic, type Files, type Job, type RevisionReview,
+  type Diagnostic, type Files, type Job, type Manifest, type RevisionReview,
 } from "../../../../packages/core/src/index.js";
 import { standardAction, validOutput } from "../../../../packages/core/src/actions.js";
 import { analyze, blockers } from "../../../../packages/core/src/analyze.js";
-import { jsonObject } from "../../../../packages/core/src/records.js";
-import { checkPayload, validator } from "../connections/contracts.js";
+import { validator } from "../connections/contracts.js";
 import { revisionSchema } from "../data/validation.js";
+import { exchangeReview, fixtureGroup, jobContract } from "../exchanges/contracts.js";
 import { contracts, recorded } from "../integrations/contracts.js";
 import { authorize, hidden, live, type Access } from "./catalog.js";
 import { fail } from "./errors.js";
@@ -21,28 +21,17 @@ type Row = {
   opened_at: Date | null; ready_at: Date | null; used_at: Date | null; enabled: string[];
 };
 
-function examples(file: string | null) {
-  try {
-    if (!file || file.length > 349528) return;
-    const bytes = Buffer.from(file, "base64");
-    if (bytes.length > 256 * 1024 || bytes.toString("base64") !== file) return;
-    const data = jsonObject.parse(JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes)));
-    const mock = jsonObject.parse(data.$api);
-    checkPayload(mock);
-    return mock;
-  } catch { return; }
-}
-
-async function schedules(db: PoolClient, appId: string, declared: Record<string, Job> = {}) {
-  const { rows } = await db.query<{ name: string; definition: unknown; enabled: boolean }>(
-    "select name,definition,enabled from milk.jobs where app_id=$1", [appId]);
+async function schedules(db: PoolClient, appId: string, declared: Record<string, Job> = {},
+  imports?: NonNullable<Manifest["services"]>["imports"]) {
+  const { rows } = await db.query<{ name: string; definition: unknown; enabled: boolean; exchange_id: string | null }>(
+    "select name,definition,enabled,exchange_id from milk.jobs where app_id=$1", [appId]);
   const result: RevisionReview["jobs"] = [];
   for (const name of new Set([...Object.keys(declared), ...rows.map(row => row.name)])) {
     const row = rows.find(item => item.name === name);
     const before = row && JobSchema.parse(row.definition);
     const after = Object.hasOwn(declared, name) ? declared[name] : undefined;
     result.push({ name, before, after, status: !after ? "remove" : !row ? "start" :
-      !isDeepStrictEqual(before, after) ? "restart" : row.enabled ? "active" : "paused" });
+      !isDeepStrictEqual(before, after) || row.exchange_id !== jobContract(after, imports) ? "restart" : row.enabled ? "active" : "paused" });
   }
   return result;
 }
@@ -51,7 +40,8 @@ export async function review(db: PoolClient, app: Access, revisionId: string, de
   authorize(app.role, "editor");
   const { rows: [row] } = await db.query<Row>(`select r.manifest,r.db_schema,r.diagnostics,r.changes,
       case when r.db_schema is null then r.source->>(r.manifest#>>'{services,database,schema}') end as file,
-      case when r.manifest#>'{services,api}' is not null then r.source->>'milk/fixtures.json' end as fixtures,
+      case when r.manifest#>'{services,api}' is not null or r.manifest#>'{services,imports}' is not null
+        then r.source->>'milk/fixtures.json' end as fixtures,
       r.base_version as base,a.revision_id=r.id as active,
       exists(select from milk.activations h where h.app_id=a.id and h.revision_id=r.id) as accepted,
       (select count(*)::int from milk.open_previews p where p.app_id=a.id and p.id<>r.id) as count,
@@ -71,7 +61,7 @@ export async function review(db: PoolClient, app: Access, revisionId: string, de
   const required = manifest.services?.api ?? [];
   const known = await contracts(deps, db, app.organization_id, app.id, required);
   const original = required.length ? await recorded(db, app.id, revisionId) : new Map<string, string>();
-  const fixtures = examples(row.fixtures);
+  const fixtures = fixtureGroup(row.fixtures, "$api");
   const actions: RevisionReview["actions"] = required.map(name => {
     const entry = known.get(name);
     const status = deps.simulatedApis ? "simulated" : !entry ? "missing" :
@@ -94,15 +84,19 @@ export async function review(db: PoolClient, app: Access, revisionId: string, de
       "select assets from milk.revisions where app_id=$1 and id=$2", [app.id, revisionId]);
     diagnostics = analyze({ manifest, assets: build.assets }, schema ?? undefined, [...known.values()].map(item => item.signature));
   }
+  const exchanges = await exchangeReview(db, app.id, manifest, row.fixtures, deps.simulatedApis);
   const codeValid = !blockers(diagnostics);
   const canPublish = (state === "draft" || state === "history") && codeValid &&
-    actions.every(a => a.status === "ready" || a.status === "simulated");
+    actions.every(a => a.status === "ready" || a.status === "simulated") &&
+    (!exchanges || exchanges.every(a => a.status === "ready" || a.status === "simulated"));
   const studio = new URL("/studio/" + app.slug, deps.publicOrigin);
   studio.searchParams.set("revision", revisionId);
   const service = (name: "email" | "storage") => !manifest.services?.[name] ? "off" : row.enabled.includes(name) ? "ready" : "disabled";
   return RevisionReviewSchema.parse({
     revisionId, version: app.version, baseVersion: row.base, state, codeValid, diagnostics, schema, canPublish,
-    canApprove: app.role === "owner", actions, jobs: await schedules(db, app.id, manifest.services?.jobs),
+    canApprove: app.role === "owner", actions, ...(exchanges && { exchanges }),
+    ...(manifest.services?.exports && { exports: manifest.services.exports }),
+    jobs: await schedules(db, app.id, manifest.services?.jobs, manifest.services?.imports),
     otherDrafts: row.count, studioUrl: studio.href, audience: row.audience, organization: app.organization_access,
     email: service("email"), storage: service("storage"),
     changes: state === "history" ? changes(await live(db, app), manifest, schema ?? undefined) : row.changes,

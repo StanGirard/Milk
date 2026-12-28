@@ -17,6 +17,8 @@ const hints: Record<string, string> = {
   VERSION_CONFLICT: "The live version changed. Call get_app and start again from the live version.",
   INCOMPATIBLE_SCHEMA: "Keep every existing table, column, type and visibility. You can only add tables and columns.",
   INVALID_ARCHIVE: "Check file names (no hidden, credential or archive files) and send text as UTF-8.",
+  APP_NOT_CONNECTED: "Use list_exchanges and ask the source owner for access in Studio → Échanges.",
+  APP_CONTRACT_CHANGED: "Refresh the definition with list_exchanges and prepare a new draft.",
   INVALID_DATA: "Check that the seed only uses declared tables and columns with matching types.",
   TOO_MANY_ROWS: "The table has more than 1,000 rows. Read it from the app with a filter.",
   NOT_FOUND: "It does not exist or this person has no access. See list_apps.",

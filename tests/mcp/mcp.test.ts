@@ -453,3 +453,48 @@ test("agents can discover the team catalog before creation, declare an action, i
     assert.ok(!JSON.stringify([result, state, draft]).includes(hidden));
   }
 });
+
+test("agents can discover granted app signatures and check a project without running or approving an exchange", async t => {
+  const { owner, agent } = await setup(t);
+  const call = await agent(owner);
+  const initial = await call("create_app", { slug: "menus", mode: "publish", files: [
+    { path: "web/index.html", content: page }, { path: "milk/schema.yaml", content: schema },
+    { path: "milk.yaml", content: JSON.stringify({ app: "menus", frontend: "web", services: {
+      database: { schema: "milk/schema.yaml" }, exports: {
+        number: { type: "metric", table: "choices", aggregate: "count", where: { place: "synthetic" } },
+      },
+    } }) },
+  ] });
+  assert.equal(initial.version, 1);
+  const slug = "stats";
+  const draft = await call("create_app", { slug, files: [{ path: "web/index.html", content: page }] });
+  assert.equal(draft.preview, true);
+  const { project, offers } = await call("list_exchanges", { slug });
+  assert.deepEqual(offers, []);
+  const path = "apps/menus/exchanges";
+  const permission = { version: 1, revisionId: initial.revisionId, operation: "number", interactive: true, scheduled: false,
+    target: { id: project.id, ownerId: project.ownerId } };
+  await owner.request(path, "PUT", permission);
+  const received = await call("list_exchanges", { slug });
+  assert.equal(received.offers.length, 1);
+  assert.ok(!JSON.stringify(received).includes("synthetic"));
+  assert.equal(received.grants, undefined);
+  const definition = received.offers[0].definition;
+  const check = (operation: object) => call("check_app", { slug, files: [
+    { path: "web/index.html", content: page + '<script type="module">await milk.apps.call("available")</script>' },
+    { path: "milk.yaml", content: JSON.stringify({ app: slug, frontend: "web", services: { imports: { available: operation } } }) },
+  ] });
+  const result = await check(definition);
+  assert.equal(result.canPublish, true);
+  assert.deepEqual(result.exchanges, [{ name: "available", status: "ready" }]);
+  const changed = await check({ ...definition, scheduled: true });
+  assert.equal(changed.canPublish, false);
+  assert.equal(changed.exchanges[0].status, "changed");
+  const live = await owner.request(path);
+  assert.deepEqual(live.events, []);
+  await owner.request(path, "PUT", { ...permission, revision: live.grants[0].revision, interactive: false });
+  const revoked = await check(definition);
+  assert.equal(revoked.codeValid, true);
+  assert.equal(revoked.canPublish, false);
+  assert.equal(revoked.exchanges[0].status, "missing");
+});

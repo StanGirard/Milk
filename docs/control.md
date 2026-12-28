@@ -44,7 +44,12 @@ when the session ends.
 When `/options` reports open signup, a visitor without a session sees
 `apps/control/src/home` at `/`. Private installations, failed Google returns
 and expired sessions show sign-in there instead. The page loads in its own
-chunk and three.js in another, after the text.
+chunk. The browser selects one AVIF for the [laiterie poster](illustration.md).
+A separate three.js chunk starts after the poster decodes or after a short
+timeout. The examples share a horizontal scroll container. Inactive panels
+are inert but keep their local changes while a visitor switches examples.
+Choosing a demo template carries its allowlisted name through sign-in to the
+setup form. Only an explicit submission creates a project.
 
 The three examples and the on-demand Comptoir dashboard are apps from `examples/`, unchanged, with the
 real SDK in an iframe sandboxed with `allow-scripts`. The server reads its files
@@ -72,6 +77,15 @@ the page. To capture both screens on a temporary local installation after a buil
 
 An unknown address answers 404. Browsers get the portal, which says so, and
 other clients get the JSON error.
+
+## Editing and sharing
+
+The Studio lazily loads the [manual editor](editeur.md), [data and task
+editors](edition-donnees.md) and [shared operations](echanges.md). A
+`?revision=` query pins a draft. The section follows the URL fragment
+(`#editeur`, `#donnees`, `#taches`, `#echanges`). The publisher checks the
+app and base revision on every save. The visual canvas uses a sandbox and
+a fixed, script-free document. The actual draft runs in the regular player.
 
 ## Stale tabs
 

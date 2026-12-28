@@ -1,4 +1,5 @@
 import { parse } from "yaml";
+import { reservedNames } from "../../../../packages/core/src/schema-change.js";
 import {
   DatabaseSchemaSchema, DbQuerySchema, SeedSchema,
   type DatabaseSchema, type DbQuery,
@@ -20,12 +21,7 @@ export function conflict(): never {
 
 type Table = DatabaseSchema["tables"][string];
 const generated = { id: "text", user_id: "text", created_at: "text" } as const;
-// These names change how PostgREST parses paths/filters, or identify system columns.
-export const reservedNames = [
-  "constructor", "prototype", "rpc", "select", "columns", "on_conflict",
-  "order", "limit", "offset", "and", "or", "ctid", "oid", "xmin", "xmax",
-  "cmin", "cmax", "tableoid",
-];
+export { reservedNames };
 
 export function reservedName({ tables }: DatabaseSchema) {
   return Object.entries(tables).flatMap(([name, { columns }]) => [name, ...Object.keys(columns)])
