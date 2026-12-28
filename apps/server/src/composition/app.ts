@@ -14,6 +14,7 @@ import { registerIdentity } from "../identity/index.js";
 import { registerMcp } from "../mcp/index.js";
 import { registerPublisher } from "../publisher/index.js";
 import { registerRuntime } from "../runtime/index.js";
+import { registerStats } from "../stats/index.js";
 import { mime, missingPage } from "../runtime/static.js";
 import type { Config } from "./config.js";
 import { settings } from "./options.js";
@@ -120,7 +121,8 @@ export function compose(config: Config, pool: Pool, data: DataService, resolver?
     // Apps bring their own policy, whether real or shown on the front page.
     if (!/^\/(?:_milk|demo)\//.test(c.req.path)) {
       c.header("Content-Security-Policy", "default-src 'self'; base-uri 'none'; object-src 'none'; " +
-        "frame-ancestors 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:");
+        "frame-ancestors 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+        "connect-src 'self' https://us.i.posthog.com");
     }
   });
 
@@ -150,6 +152,7 @@ export function compose(config: Config, pool: Pool, data: DataService, resolver?
 
   const { requireActor, requireAdmin } = registerAuth(app, { pool, publicOrigin, secret, bootstrapToken });
   registerIdentity(app, { pool, publicOrigin, secret, requireActor, requireAdmin });
+  registerStats(app, pool);
   app.get(routes.options.path, c => c.json(options));
   const domainDestination = registerDomains(app, {
     pool, requireActor, publicOrigin, previousHost, target, targets, appDomain, resolver,
