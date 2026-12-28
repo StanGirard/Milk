@@ -1,0 +1,83 @@
+.milk-comparison, .milk-breakdown {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.milk-comparison {
+  --mc-current: var(--mc-c0, #4151cc);
+  --mc-previous: #a4afc8;
+  display: grid;
+  align-items: stretch;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 12px 14px;
+  padding: 12px 6px 0 0;
+}
+.mc-axis, .mc-dates, .mc-legend { font-size: 12px; line-height: 1.2; color: var(--mc-muted,#576279); }
+.mc-axis { display: flex; flex-direction: column; justify-content: space-between; text-align: end; margin: -.6em 0; }
+.mc-dates { grid-column: 2; position: relative; height: 1.2em; }
+.mc-dates span { transform: translateX(-50%); position: absolute; white-space: nowrap; }
+.mc-dates :first-child { transform: none; }
+.mc-dates :last-child { transform: translateX(-100%); }
+.mc-plot {
+  position: relative;
+  height: var(--mc-height, 210px);
+  outline-offset: 6px;
+  cursor: crosshair;
+  touch-action: pan-y;
+  user-select: none;
+  color: var(--mc-current);
+}
+.mc-plot > svg { position: absolute; inset: 0; height: 100%; width: 100%; overflow: visible; }
+.mc-plot .mc-previous { stroke: var(--mc-previous); stroke-width: 1.7; stroke-dasharray: 4 5; }
+.mc-plot .mc-value { stroke: currentColor; stroke-width: 2.8; }
+.mc-grid { position: absolute; width: 100%; border-top: 1px dashed var(--mc-line,#e3e7ed); }
+.mc-cursor { position: absolute; inset-block: 0; width: 0; }
+.mc-point {
+  position: absolute; width: 11px; height: 11px; transform: translate(-50%, -50%);
+  background: currentColor; border-radius: 50%; border: 2px solid white;
+  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 14%, transparent);
+}
+.mc-readout {
+  display: none; position: absolute; z-index: 1; pointer-events: none; max-width: 100%; width: 170px;
+  color: #fff; background: #19253d; font-size: 12px; border-radius: 10px; padding: 10px;
+  box-sizing: border-box; box-shadow: 0 5px 16px #1328531f; line-height: 1.5; overflow-wrap: anywhere;
+}
+.mc-readout span { color: #d3ddf1; }
+.mc-plot:is(:hover, :focus) .mc-cursor { border-left: 1px dashed currentColor; }
+.mc-plot:is(:hover, :focus) .mc-readout { display: grid; }
+.mc-legend {
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 6px 22px; justify-content: center; margin-top: 10px;
+}
+.mc-legend span { display: flex; align-items: center; gap: 7px; }
+.mc-legend span::before { content: ""; width: 20px; border-top: 3px solid var(--mc-current); border-radius: 4px; }
+.mc-legend span + span::before { border-top: 2px dashed var(--mc-previous); }
+@container (max-width: 440px) {
+  .mc-dates span:nth-child(even):not(:last-child) { display: none; }
+}
+@container (max-width: 320px) {
+  .mc-dates span:not(:first-child, :last-child) { display: none; }
+}
+.mc-ring { position: relative; width: min(100%, var(--mc-ring, 168px)); margin: 0 auto; aspect-ratio: 1; }
+.mc-ring svg { display: block; width: 100%; height: auto; transform: rotate(-90deg); }
+.mc-total {
+  position: absolute; inset: 17%; pointer-events: none; display: flex; flex-direction: column;
+  justify-content: center; gap: 4px; text-align: center; font-size: 12px; overflow-wrap: anywhere;
+}
+.mc-total strong { font-size: clamp(16px, 6cqi, 23px); letter-spacing: -.04em; }
+.mc-total span, .mc-slices small { color: var(--mc-muted,#576279); }
+.milk-breakdown ul.mc-slices { list-style: none; padding: 0; margin: 15px 0 0; }
+.mc-slices li {
+  font-size: 13px; display: grid; grid-template-columns: 10px 1fr auto 3.2em; gap: 9px;
+  align-items: center; padding: 7px 0; line-height: 1.35; overflow-wrap: anywhere;
+}
+.mc-slices li[data-active] { font-weight: 600; }
+.mc-slices li > span:first-child { width: 9px; height: 9px; border-radius: 3px; }
+.mc-slices b { font-weight: 600; }
+.mc-slices small { text-align: end; font-size: 12px; }
+@container (min-width: 470px) {
+  .mc-ring { float: left; margin-right: 7%; }
+  .milk-breakdown ul.mc-slices { display: grid; align-content: center; min-height: var(--mc-ring, 168px); }
+}

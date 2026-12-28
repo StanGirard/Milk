@@ -47,3 +47,16 @@ test("schema and sandbox checks are actionable warnings, bounded and never hide 
   assert.equal(many.length, 32);
   assert.equal(many[0].severity, "error");
 });
+
+test("warns about sandbox-incompatible controls at authoring time without flagging ordinary buttons", () => {
+  const page = '<form onsubmit="save()"><a href="#here">Here</a></form>\n<script type=module>\n' +
+    'form.onsubmit = save;\nform.addEventListener("submit", save);\nnavigator.clipboard.writeText("a");\n' +
+    'window.confirm("save?");\nlocation.reload();\nnew Worker("worker.js");\n</script>';
+  const items = inspect(page);
+  assert.deepEqual(items.map(item => [item.code, item.line]), [
+    ["BLOCKED_FORM", 1], ["BLOCKED_FORM", 3], ["BLOCKED_FORM", 4], ["BLOCKED_CLIPBOARD", 5],
+    ["BLOCKED_DIALOG", 6], ["BLOCKED_NAVIGATION", 7], ["BLOCKED_WORKER", 8],
+  ]);
+  assert.equal(blockers(items), "");
+  assert.deepEqual(inspect('<button type=button>Save</button><script>button.onclick = () => form.reportValidity() && save()</script>'), []);
+});

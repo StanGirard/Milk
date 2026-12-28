@@ -1,0 +1,14 @@
+tables:
+  ventes:
+    visibility: team
+    columns:
+      libelle: text
+      jour: text
+      canal: text
+      centimes: number
+  releves:
+    visibility: team
+    columns:
+      jour: text
+      total: number
+      volume: number

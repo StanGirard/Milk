@@ -296,7 +296,8 @@ control of a suffix once. App owners assign individual labels within that organi
 to the canonical player, which checks access. Owner-managed organization
 access grants the viewer role. A viewer can use in-app actions, including
 authorized writes. An app starts private, including when created from a
-bundled starter. An unavailable address returns HTTP 409 with `SLUG_TAKEN`.
+bundled starter (`comptoir`, `conges`, `dejeuner`, `stock`, `pistes`, `signal` or
+`point-du-matin`). An unavailable address returns HTTP 409 with `SLUG_TAKEN`.
 
 ## Storage
 

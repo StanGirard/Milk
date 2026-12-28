@@ -9,6 +9,10 @@ import "./starters.css";
 
 type Template = Input<"starter">["template"];
 const templates: Record<Template, { name: string; description: string; storage: string }> = {
+  comptoir: {
+    name: "Comptoir", description: "Ventes en direct, graphiques et relevés quotidiens.",
+    storage: "Les ventes sont partagées. Les exemples disparaissent dès la première saisie. Activez le relevé quotidien dans Studio pour conserver les cumuls.",
+  },
   conges: {
     name: "Congés", description: "Chacun pose ses jours, l’équipe voit le mois.",
     storage: "Toutes les personnes invitées voient le calendrier et y posent leurs jours.",

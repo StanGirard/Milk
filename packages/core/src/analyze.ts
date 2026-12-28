@@ -93,6 +93,12 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     }
   }
 
+  function blockedForm(at: Location) {
+    report(at, "BLOCKED_FORM", 'Use a button with type="button" and form.reportValidity() in its click handler. The player blocks form submission.');
+  }
+  function blockedNavigation(at: Location) {
+    report(at, "BLOCKED_NAVIGATION", "Navigating away closes the player. Keep views on one page and use fragment links.");
+  }
   const page = text(assets["index.html"]);
   let cursor = 0, line = 1, ignored = 0;
   let inline: { type: Script["type"]; offset: number; line: number } | undefined;
@@ -106,6 +112,11 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
       if (name === "template" || name === "noscript") ignored++;
       if (ignored) return;
       const at = { file: entry.file, line: lineAt(html.startIndex) };
+      if (name === "form" && ("onsubmit" in attrs || attrs.action)) blockedForm(at);
+      if (name === "a" && attrs.href && !attrs.href.startsWith("#")) {
+        if ("download" in attrs) report(at, "BLOCKED_DOWNLOAD", "Downloads are blocked. Offer a text area for copying data.");
+        else blockedNavigation(at);
+      }
       if (name === "script") {
         const mime = attrs.type?.split(";")[0].trim().toLowerCase();
         if (mime === "importmap") importMap = true;
@@ -135,6 +146,16 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     }
     if (target.type !== "MemberExpression") return;
     const method = property(target);
+    if ((method === "addEventListener" && literal(call.arguments[0]) === "submit") ||
+        method === "requestSubmit" || method === "submit") blockedForm(at);
+    if (target.object.type === "Identifier") {
+      const host = target.object.name;
+      if ((host === "window" && method === "open") ||
+          (host === "location" && ["reload", "assign", "replace"].includes(method ?? ""))) blockedNavigation(at);
+      if (host === "window" && ["alert", "confirm", "prompt", "print"].includes(method ?? "")) {
+        report(at, "BLOCKED_DIALOG", "Use an in-page dialog. Browser dialogs and printing are unavailable in the player.");
+      }
+    }
     if (target.object.type === "MemberExpression" && milk(target.object.object)) {
       const capability = property(target.object);
       if (capability === "email" || capability === "storage" || capability === "auth") usesSdk ??= at;
@@ -197,8 +218,25 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
         ExportNamedDeclaration(node) { module(node, node.source); },
         ExportAllDeclaration(node) { module(node, node.source); },
         CallExpression(node) { inspectCall(node, where(node)); },
+        AssignmentExpression(node) {
+          if (property(node.left) === "onsubmit") blockedForm(where(node));
+        },
+        ImportExpression(node) {
+          report(where(node), "LAZY_ASSET", "Signed files expire five minutes after launch. Load modules at startup.");
+        },
+        NewExpression(node) {
+          if (node.callee.type === "Identifier" && ["Worker", "SharedWorker"].includes(node.callee.name)) {
+            report(where(node), "BLOCKED_WORKER", "The player blocks workers. Use incremental in-page work or a scheduled database task.");
+          }
+        },
         MemberExpression(node) {
           if (milk(node.object)) usesSdk ??= where(node);
+          if (node.object.type === "Identifier" && node.object.name === "document" && property(node) === "cookie") {
+            report(where(node), "BROWSER_STORAGE", "Cookies are unavailable. Use memory or a personal Milk table.");
+          }
+          if (node.object.type === "Identifier" && node.object.name === "navigator" && property(node) === "clipboard") {
+            report(where(node), "BLOCKED_CLIPBOARD", "Clipboard access is unavailable. Offer a text area for copying.");
+          }
         },
         Identifier(node) {
           if (node.name === "localStorage" || node.name === "sessionStorage" || node.name === "indexedDB") {

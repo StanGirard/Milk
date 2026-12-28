@@ -1,11 +1,12 @@
 # Héberger et utiliser le registre Milk
 
-Le registre shadcn distribue des fichiers modifiables dans `src/milk-ui/`. Les blocs fonctionnent sans bibliothèque, CDN ni appel au registre à l’exécution. [Essayer les huit blocs avec des données fictives](../examples/registry/README.md).
+Le registre shadcn distribue des fichiers modifiables dans `src/milk-ui/`. Les blocs fonctionnent sans bibliothèque, CDN ni appel au registre à l’exécution. [Essayer les neuf blocs avec des données fictives](../examples/registry/README.md).
 
 | Entrée | Fichiers copiés | Usage |
 |---|---|---|
 | `@milk/data-table` | `data-table.js`, `data-table.css` | Rechercher, trier et paginer les données. |
 | `@milk/kanban` | `kanban.js`, `kanban.css` | Déplacer une tâche après enregistrement. |
+| `@milk/comparison` | `comparison.js`, `comparison.css` | Comparer deux périodes et visualiser une répartition. |
 | `@milk/dashboard` | `dashboard.js`, `dashboard.css` | Explorer des indicateurs quotidiens. |
 | `@milk/agent-chat` | `agent-chat.js`, `agent-chat.css` | Dialoguer avec une fonction de réponse locale ou distante. |
 | `@milk/file-explorer` | `file-explorer.js`, `file-explorer.css` | Parcourir les fichiers fournis par l’application. |
@@ -51,11 +52,11 @@ Pour le serveur temporaire à la racine, ouvrir un projet de test avec un `compo
 ```sh
 npx shadcn@4.24.1 registry add '@milk=http://127.0.0.1:8086/{name}.json'
 npx shadcn@4.24.1 search @milk --json
-npx shadcn@4.24.1 add @milk/brief @milk/triage @milk/connection-state @milk/data-table @milk/kanban @milk/dashboard @milk/agent-chat @milk/file-explorer --dry-run
-npx shadcn@4.24.1 add @milk/brief @milk/triage @milk/connection-state @milk/data-table @milk/kanban @milk/dashboard @milk/agent-chat @milk/file-explorer
+npx shadcn@4.24.1 add @milk/brief @milk/triage @milk/connection-state @milk/data-table @milk/kanban @milk/dashboard @milk/comparison @milk/agent-chat @milk/file-explorer --dry-run
+npx shadcn@4.24.1 add @milk/brief @milk/triage @milk/connection-state @milk/data-table @milk/kanban @milk/dashboard @milk/comparison @milk/agent-chat @milk/file-explorer
 ```
 
-La recherche renvoie neuf entrées. La simulation annonce dix-sept fichiers dans un projet vierge. Vérifier les différences avant de remplacer des fichiers personnalisés.
+La recherche renvoie dix entrées. La simulation annonce dix-neuf fichiers dans un projet vierge. Vérifier les différences avant de remplacer des fichiers personnalisés.
 
 Pour un hébergement sous `/r/`, adapter les origines dans la section `registries` de `components.json`. L’espace `@team` est facultatif et permet à une équipe de publier ses propres variantes. Garder `@milk` si ces variantes référencent `@milk/deadlines`.
 
@@ -116,6 +117,8 @@ Chaque fonction renvoie une section HTML et reçoit un objet avec `label: string
 |---|---|
 | `dataTable` | `columns: Record<string,string>`, `rows?: Row[]`, `pageSize?: number` (10 par défaut), `load?: () => PromiseLike<Row[] \| Result>` |
 | `kanban` | `columns: Record<string,string>`, `tasks: Task[]`, `onMove?: (id: string, next: string, previous: string) => Promise<void>` |
+| `comparison` | `points: Array<{ label, value, previous, previousLabel? }>`, 2 à 366 mesures positives ou nulles. `format` et `tick` règlent les formats des valeurs et graduations |
+| `breakdown` | Dans `comparison.js`, `items: Array<{ label, value }>`, jusqu’à 8 catégories. Voir le [tableau de bord Comptoir](../examples/comptoir/web/app.js) |
 | `dashboard` | `metrics: Record<string,string>`, `points: Array<{date: string, values: Record<string,number>}>` |
 | `agentChat` | `messages?: Message[]`, `onSend: (text: string, history: Message[]) => Promise<string>` |
 | `fileExplorer` | `entries: Entry[]`, `onOpen: (file: Entry) => Promise<void>` |

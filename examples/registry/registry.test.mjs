@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 import { pathToFileURL } from "node:url"
+import { tickStep } from "./src/comparison.js"
 import { dateRange } from "./src/dashboard.js"
 import { tablePage } from "./src/data-table.js"
 import { buildGallery, buildRegistry } from "./build.mjs"
@@ -18,6 +19,19 @@ test("both views share an inclusive two-day filter without reordering the input"
   assert.deepEqual([0, 1, 2].map(remaining), ["Aujourd’hui", "Demain", "J − 2"])
 })
 
+test("period chart scales and sources match the packaged starter", async () => {
+  for (const peak of [0, 0.003, .42, 59, 123, 123_987_000]) {
+    const step = tickStep(peak)
+    assert.ok(step > 0 && step * 4 >= peak)
+  }
+  assert.throws(() => tickStep(-1))
+  assert.throws(() => tickStep(Infinity))
+  for (const suffix of ["js", "css"]) {
+    assert.equal(await readFile(new URL("src/comparison." + suffix, import.meta.url), "utf8"),
+      await readFile(new URL("../comptoir/web/comparison." + suffix, import.meta.url), "utf8"))
+  }
+})
+
 test("each catalog entry ships editable sources at matching relative targets", async t => {
   const output = await mkdtemp(join(tmpdir(), "milk-registry-"))
   t.after(() => rm(output, { recursive: true, force: true }))
@@ -26,7 +40,7 @@ test("each catalog entry ships editable sources at matching relative targets", a
   const catalog = await read("registry")
   assert.equal(catalog.name, "milk")
   assert.deepEqual(catalog.items.map(item => item.name).sort(), [
-    "agent-chat", "brief", "connection-state", "dashboard", "data-table",
+    "agent-chat", "brief", "comparison", "connection-state", "dashboard", "data-table",
     "deadlines", "file-explorer", "kanban", "triage"
   ])
   for (const entry of catalog.items) {

@@ -178,7 +178,8 @@ const definitions = [
       name: z.string().min(1).max(120).optional().describe("Title shown to the team. Ignored when you send milk.yaml"),
       description: z.string().max(500).optional().describe("Ignored when you send milk.yaml"), files: files.min(1).optional(),
       template: routes.starter.input.shape.template.optional()
-        .describe("conges: team leave calendar. dejeuner: weekly vote for a lunch place. stock: parts inventory with movements. "
+        .describe("comptoir: live sales dashboard with charts, a journal and optional daily totals. "
+          + "conges: team leave calendar. dejeuner: weekly vote for a lunch place. stock: parts inventory with movements. "
           + "pistes: visual comparison and votes. signal: chart dashboard with shared notes. point-du-matin: deadline brief"),
     }),
     async run({ api, origin, token }, { slug, name, description, files, template, mode }) {

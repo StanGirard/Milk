@@ -1,6 +1,6 @@
 # Catalogue Milk
 
-[La galerie](./index.html) présente huit blocs en JavaScript et CSS, avec des données fictives. Les réponses du guide et les délais sont simulés dans [gallery.js](./gallery.js). Les modifications restent en mémoire jusqu’au rechargement. Chaque bloc peut être repris et adapté sous [licence MIT](./LICENSE).
+[La galerie](./index.html) présente neuf blocs en JavaScript et CSS, avec des données fictives. Les réponses du guide et les délais sont simulés dans [gallery.js](./gallery.js). Les modifications restent en mémoire jusqu’au rechargement. Chaque bloc peut être repris et adapté sous [licence MIT](./LICENSE).
 
 ## Essayer la galerie
 
@@ -15,6 +15,7 @@ python3 -m http.server 8086 --bind 127.0.0.1 --directory dist/web
 Ouvrir [la galerie locale](http://127.0.0.1:8086/registry/). Aucun paquet à installer pour la galerie. Pour travailler directement sur les sources, servir le dossier `examples` au lieu de `dist/web` et garder la même adresse.
 
 - **Tableau de bord** — choisir une période, puis un indicateur. Parcourir les jours au clavier.
+- **Comparaison** — parcourir deux périodes et consulter la répartition des inscriptions.
 - **Données** — trier sur le délai et chercher « Lille ». Cocher **Simuler une erreur**, actualiser, décocher et réessayer.
 - **Kanban** — déplacer une carte avec la liste de statuts. Vérifier qu’une erreur la laisse à sa place.
 - **Conversation** — demander les horaires. En cas d’échec, le brouillon reste disponible.

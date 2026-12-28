@@ -6,6 +6,7 @@
   <title>Milk · Catalogue de blocs</title>
   <link rel="stylesheet" href="./gallery.css">
   <link rel="stylesheet" href="./src/dashboard.css">
+  <link rel="stylesheet" href="./src/comparison.css">
   <link rel="stylesheet" href="./src/data-table.css">
   <link rel="stylesheet" href="./src/kanban.css">
   <link rel="stylesheet" href="./src/agent-chat.css">
@@ -29,6 +30,7 @@
   <div class="layout">
     <nav class="menu" aria-label="Blocs">
       <a href="#dashboard"><svg><path d="M4 19V9m6 10V4m6 15v-7M2 19h18"/></svg>Tableau de bord</a>
+      <a href="#comparison"><svg><path d="M2 5v13h17M4 13l5-6 4 3 6-7"/></svg>Comparaison</a>
       <a href="#data-table"><svg><path d="M2 4h16v14H2zM2 9h16M2 14h16M8 9v9"/></svg>Données</a>
       <a href="#kanban"><svg><path d="M3 4h14v14H3zM7 8v6m3-6v3m3-3v5"/></svg>Kanban</a>
       <a href="#agent-chat"><svg><path d="M3 4h15v11H9l-6 4zM7 8h7m-7 3h4"/></svg>Conversation</a>
@@ -61,6 +63,7 @@
           <label id="simulate" hidden><input type="checkbox" id="failure"> Simuler une erreur</label>
         </div>
         <div id="demo-dashboard"></div>
+        <div id="demo-comparison" hidden></div>
         <div id="demo-data-table" hidden></div>
         <div id="demo-kanban" hidden></div>
         <div id="demo-agent-chat" hidden></div>

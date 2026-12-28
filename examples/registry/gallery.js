@@ -1,3 +1,4 @@
+import { comparison, breakdown } from "./src/comparison.js"
 import { dashboard } from "./src/dashboard.js"
 import { dataTable } from "./src/data-table.js"
 import { kanban } from "./src/kanban.js"
@@ -48,6 +49,16 @@ async function simulate() {
   await new Promise(resolve => setTimeout(resolve, 600))
   if (fail) throw new Error("Erreur simulée")
 }
+
+const attendance = [4, 6, 9, 8, 11, 12, 14, 11, 18, 15, 20, 17, 18, 23]
+get("demo-comparison").append(
+  comparison({ label: "Inscriptions quotidiennes", points: attendance.slice(7).map((value, i) => ({
+    label: 8 + i + " juin", value, previousLabel: 1 + i + " juin", previous: attendance[i],
+  })) }),
+  breakdown({ label: "Inscriptions par atelier", totalLabel: "Inscriptions", items: [
+    { label: "Sérigraphie", value: 58 }, { label: "Céramique", value: 38 }, { label: "Gravure", value: 26 },
+  ] }),
+)
 
 get("demo-dashboard").append(dashboard({
   label: "Activité des ateliers",
@@ -143,6 +154,7 @@ function sourceLinks(name) {
 }
 
 const hints = {
+  comparison: "Suivez les inscriptions sur deux semaines avec le doigt, la souris ou les flèches du clavier.",
   dashboard: "Choisissez un indicateur et une période pour explorer l’activité des ateliers.",
   "data-table": "Filtrez les projets ou activez un en-tête pour trier les lignes.",
   kanban: "Changez le statut d’une carte pour la déplacer dans une autre colonne.",
@@ -163,7 +175,7 @@ function navigate() {
     } else link.removeAttribute("aria-current")
   }
   get("hint").textContent = hints[name]
-  get("simulate").hidden = ["dashboard", "connection-state", "brief"].includes(name)
+  get("simulate").hidden = ["dashboard", "comparison", "connection-state", "brief"].includes(name)
   get("failure").checked = false
   sourceLinks(name === "brief" && board.getAttribute("aria-pressed") === "true" ? "triage" : name)
   window.scrollTo(0, 0)

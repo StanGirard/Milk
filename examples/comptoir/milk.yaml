@@ -1,0 +1,19 @@
+app: comptoir
+name: Comptoir
+description: Ventes, panier moyen et chiffre d’affaires en direct.
+frontend: web
+design: DESIGN.md
+services:
+  database:
+    schema: milk/schema.yaml
+  jobs:
+    releve:
+      cron: "0 6 * * *"
+      timezone: Europe/Paris
+      action:
+        type: insert
+        table: releves
+        values:
+          jour: { clock: today }
+          total: { aggregate: sum, from: ventes, column: centimes }
+          volume: { aggregate: count, from: ventes }

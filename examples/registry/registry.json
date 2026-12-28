@@ -143,6 +143,29 @@
       }
     },
     {
+      "name": "comparison",
+      "type": "registry:block",
+      "title": "Comparaison et répartition",
+      "description": "Deux périodes sur une courbe interactive et un anneau avec légende chiffrée.",
+      "files": [
+        {
+          "type": "registry:file",
+          "path": "src/comparison.js",
+          "target": "src/milk-ui/comparison.js"
+        },
+        {
+          "type": "registry:file",
+          "path": "src/comparison.css",
+          "target": "src/milk-ui/comparison.css"
+        }
+      ],
+      "meta": {
+        "framework": "vanilla",
+        "access": [],
+        "input": "comparison({ label, points: [{ label, value, previous, previousLabel? }], format?, tick? }) or breakdown({ label, items: [{ label, value }], format? })"
+      }
+    },
+    {
       "name": "dashboard",
       "type": "registry:block",
       "title": "Tableau de bord",

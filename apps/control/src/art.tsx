@@ -1,5 +1,29 @@
 const series = (count: number) => Array.from({ length: count }, (_, i) => i);
 
+function Shop() {
+  return (
+    <>
+      <rect width="480" height="300" fill="#ffe2c4" />
+      <path d="M0 238h480v62H0z" fill="#fac79d" />
+      <g fill="#283893">
+        <path d="M101 69h278v181H101z" />
+        <path d="M81 242h318v17H81z" />
+      </g>
+      <path fill="#fff5df" d="M123 124h152v99H123zM292 124h65v118h-65z" />
+      <path fill="#2a3c95" d="M301 134h46v64h-46z" />
+      <g fill="#fb5c26">
+        <path d="M98 53h284l24 44H74z" />
+        {series(7).map(i => <path key={i} d={`M${74 + i * (332 / 7)} 97h47.5v5a23.75 23.75 0 0 1-47.5 0Z`} fill={i % 2 ? "#fff6e3" : "#fb5c26"} />)}
+        {series(3).map(i => <path key={i} d={`M${98 + (2*i+1)*284/7} 53h40.8L${74+(2*i+2)*332/7} 98h-47.6Z`} fill="#fff6e3" />)}
+        <path d="M145 184h20v25h-20zm34-13h20v38h-20zm34-16h20v54h-20z" />
+        <circle cx="305" cy="214" r="4" />
+      </g>
+      <path d="M146 166l39-13 18 2 35-18m-14-2 16 1-4 14" stroke="#283893" strokeWidth="5" strokeLinecap="round" fill="none" />
+      <g fill="#f35f2c"><path d="M108 52V33h264v19Z"/><circle cx="407" cy="50" r="11"/></g>
+    </>
+  );
+}
+
 function Morning() {
   return (
     <>
@@ -222,7 +246,9 @@ export function Cover({ slug: address, miniature = false }: { slug: string; mini
   const slug = address.replace(/-[0-9a-f]{8}$/, "");
   return (
     <svg className="cover" aria-hidden="true" viewBox="0 0 480 300">
-      {slug === "conges" ? (
+      {slug === "comptoir" ? (
+        <Shop />
+      ) : slug === "conges" ? (
         <Leave />
       ) : slug === "dejeuner" ? (
         <Lunch />

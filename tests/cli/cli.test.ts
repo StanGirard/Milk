@@ -281,7 +281,7 @@ test("installed milk CLI against the HTTP contract", async t => {
   });
 
   await t.test("default selection roundtrips every unmodified pilot", async () => {
-    for (const slug of ["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin"]) {
+    for (const slug of ["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin", "comptoir"]) {
       const original = resolve("examples", slug);
       const work = join(root, "work-" + slug);
       cpSync(original, work, { recursive: true });

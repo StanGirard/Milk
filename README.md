@@ -77,9 +77,10 @@ Le [guide d’exploitation](docs/operations.md) décrit les mises à jour, l’i
 | [Stock de l’atelier](examples/stock/) | Prendre ou remettre une pièce, repérer celles à commander | Pièces et mouvements de l’équipe |
 | [Point du matin](examples/point-du-matin/) | Passer du journal au tableau des appels d’offres | Notes personnelles, Crispy facultatif et exemples fictifs |
 | [Pistes](examples/pistes/) | Comparer deux affiches de festival et voter | Choix visibles par l’équipe |
+| [Comptoir](examples/comptoir/) | Suivre les ventes et comparer deux périodes en direct | Journal partagé, exemples séparés et relevé planifié |
 | [Signal](examples/signal/) | Explorer 48 heures de houle et annoter un relevé | Mesures fictives et journal collectif |
 
-Les trois premiers s’essaient sans compte sur la [page d’accueil](https://milk.thevibecompany.co). Ces [exemples](docs/pilots.md) sont aussi les modèles du portail. Pour composer votre propre interface, explorez les [huit blocs du registre](docs/registry.md), servis par votre instance sur `/registry/`.
+Les trois premiers s’essaient sans compte sur la [page d’accueil](https://milk.thevibecompany.co). Ces [exemples](docs/pilots.md) sont aussi les modèles du portail. Pour composer votre propre interface, explorez les [neuf blocs du registre](docs/registry.md), servis par votre instance sur `/registry/`.
 
 ## Documentation
 
