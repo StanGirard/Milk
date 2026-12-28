@@ -111,16 +111,22 @@ async function configure(pool: Pool, password: string) {
   });
 }
 
-async function ports() {
-  const sockets = [createServer(), createServer()];
+async function ports(httpPort?: number) {
+  const sockets = [];
+  const selected: string[] = [];
   try {
-    return await Promise.all(sockets.map(async socket => {
+    // All listeners stay reserved until we have two distinct ports. A host
+    // can provide an HTTP port in the OS ephemeral range, including in CI.
+    while (selected.length < 2) {
+      const socket = createServer();
+      sockets.push(socket);
       socket.listen(0, host);
       await once(socket, "listening");
       const address = socket.address();
       if (!address || typeof address === "string") throw unavailable();
-      return String(address.port);
-    }));
+      if (address.port !== httpPort) selected.push(String(address.port));
+    }
+    return selected;
   } finally {
     for (const socket of sockets) socket.close();
   }
@@ -135,7 +141,7 @@ function loginPassword(installationSecret?: string) {
   return Buffer.from(bytes).toString("hex");
 }
 
-export async function launch(pool: Pool, databaseUrl: string, bin: string, installationSecret?: string) {
+export async function launch(pool: Pool, databaseUrl: string, bin: string, installationSecret?: string, httpPort?: number) {
   const uri = new URL(databaseUrl);
   if (!["postgres:", "postgresql:"].includes(uri.protocol)) throw unavailable();
   uri.username = login;
@@ -147,13 +153,11 @@ export async function launch(pool: Pool, databaseUrl: string, bin: string, insta
   await configure(pool, uri.password);
   const jwtSecret = randomBytes(32).toString("hex");
   const key = new TextEncoder().encode(jwtSecret);
-  const [port, admin] = await ports();
+  let [port, admin] = await ports(httpPort);
   const env = {
     PATH: process.env.PATH,
     PGRST_SERVER_HOST: host,
-    PGRST_SERVER_PORT: port,
     PGRST_ADMIN_SERVER_HOST: host,
-    PGRST_ADMIN_SERVER_PORT: admin,
     PGRST_DB_URI: uri.href,
     // One sentinel row makes overflow distinguishable from an exact fit.
     PGRST_DB_MAX_ROWS: String(maxRows + 1),
@@ -170,7 +174,9 @@ export async function launch(pool: Pool, databaseUrl: string, bin: string, insta
   let supervised = false;
   let restart: NodeJS.Timeout | undefined;
   function start() {
-    child = spawn(bin, [], { stdio: "ignore", env });
+    child = spawn(bin, [], { stdio: "ignore",
+      env: { ...env, PGRST_SERVER_PORT: port, PGRST_ADMIN_SERVER_PORT: admin },
+    });
     running = true;
     // A failed spawn or signal must not end the server. Close follows.
     child.on("error", () => {});
@@ -205,7 +211,16 @@ export async function launch(pool: Pool, databaseUrl: string, bin: string, insta
     }
   }
   const deadline = Date.now() + 30_000;
+  let retried = false;
   while (!(await ready())) {
+    // A listener can disappear between port selection and the child's bind.
+    // Retry an early exit once with fresh ports, within the original timeout.
+    if (!running && !retried && Date.now() < deadline) {
+      retried = true;
+      [port, admin] = await ports(httpPort);
+      start();
+      continue;
+    }
     if (!running || Date.now() > deadline) {
       await close();
       throw unavailable();

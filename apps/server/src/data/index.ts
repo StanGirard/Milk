@@ -63,10 +63,11 @@ export async function startData(options: {
   pool: Pool;
   databaseUrl: string;
   postgrestBin?: string;
+  httpPort?: number;
   secret?: string;
 }): Promise<DataService> {
   const { pool, databaseUrl, postgrestBin = process.env.POSTGREST_BIN || "postgrest" } = options;
-  const rest = await safe(() => launch(pool, databaseUrl, postgrestBin, options.secret));
+  const rest = await safe(() => launch(pool, databaseUrl, postgrestBin, options.secret, options.httpPort));
   const feed = changeFeed(pool);
   return {
     ready: rest.ready,
