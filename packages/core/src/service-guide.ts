@@ -13,6 +13,8 @@ export const serviceGuide = `## Large tables and live dashboards
 ## Resend, files and scheduled jobs
 
 Request services in milk.yaml. The owner connects Resend and S3 in Studio → Services.
+They can select an organization sender or add an app-specific key. An admin can set
+up team senders in Connexions. Only team senders allowing external mail can send guest links.
 Never request keys from people in chat, add them to files or use fetch for these services.
 The declaration alone grants no live provider access. In previews, mail is simulated and
 files live in separate temporary storage. Jobs only run on a live release after activation.

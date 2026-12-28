@@ -179,6 +179,8 @@ export async function fixture(t, mobile = false, history = false) {
       }
       case "GET /api/connectors":
         return { connectors: state.connectors };
+      case "GET /api/senders":
+        return { senders: [] };
       case "GET /api/connections":
         return { connections: state.connections };
       case "PUT /api/connections/crispy%401":

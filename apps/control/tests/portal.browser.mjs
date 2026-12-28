@@ -105,6 +105,8 @@ function fixtures(origin) {
       }
       case "GET /api/connectors":
         return { connectors: [{ id: "crispy@1", name: "Crispy", tools: ["crispy_find_tenders"] }] };
+      case "GET /api/senders":
+        return { senders: [] };
       case "GET /api/connections":
         return { connections: [] };
       case "PUT /api/apps/signal/favorite":

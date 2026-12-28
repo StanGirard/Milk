@@ -2,8 +2,10 @@
 
 A manifest describes what the app uses. **Studio → Services** connects the
 providers for this app. An owner signs in through the browser to configure
-them. The server encrypts the keys with the installation secret and binds
-them to the organization, app, owner and settings. Keep the installation
+them. The server encrypts the keys with the installation secret. It binds
+per-app credentials to the organization, app, owner and settings. A shared
+Resend key is bound to the organization and sender, and the app stores
+an encrypted reference. Keep the installation
 secret in a separate backup. Transferring an app disconnects the previous
 owner’s keys and pauses schedules.
 
@@ -16,8 +18,24 @@ Publishing drops test files and leaves production data intact.
 
 ## Resend
 
-Declare `email: true` under `services`. In Studio, add a Resend API key,
-choose a verified sending domain and enter the local part and display name.
+Declare `email: true` under `services`. Choose an existing team sender or use a
+separate Resend API key in **Studio → Services**.
+
+**Team senders.** In **Connexions → Expéditeurs Resend**, an administrator
+can set up to 20 addresses for the organization. Choose a sending domain,
+local part, display name and recipient policy. Any app owner in this
+organization can select the address. They cannot change its identity,
+broaden its audience or read the key. A team sender defaults to app members
+only. Allow all addresses explicitly to enable external recipients and
+guest sign-in links. Every linked app shares a limit of 500 attempts per
+rolling day. Administrators can see how many apps use each sender and how
+much of the daily allowance is used. **Remplacer la clé** rotates it without
+changing the linked apps. **Retirer** disconnects them and invalidates their
+guest links and sessions. Adding the address again requires a fresh opt-in.
+
+**Per-app sender.** Provide a key, choose a verified sending domain and enter
+the local part and display name. Changing to a team sender replaces the
+app-specific credential. Disconnecting an app leaves the team sender intact.
 A [sending-only key](https://resend.com/docs/dashboard/api-keys/permissions)
 limits permissions. Enter the domain manually with this type of key and
 use **M’envoyer un test** to check the sender. A full key lets Studio

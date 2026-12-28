@@ -9,7 +9,8 @@ export const lifetime = 12 * 60 * 60;
 export const opaque = () => randomBytes(32).toString("base64url");
 export const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 export const ready = `a.version>0 and exists(select from milk.app_services provider
-  where provider.app_id=a.id and provider.service='email' and provider.enabled and provider.ciphertext is not null)
+  where provider.app_id=a.id and provider.service='email' and provider.enabled and provider.ciphertext is not null
+    and (provider.settings->>'senderId' is null or provider.settings->>'recipients'='any'))
   and exists(select from milk.workspace_members owner where owner.organization_id=a.organization_id
     and owner.user_id=a.owner_id and not owner.disabled)`;
 

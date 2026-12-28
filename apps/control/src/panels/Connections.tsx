@@ -5,6 +5,7 @@ import { routes, type Connector, type Tool } from "../../../../packages/core/src
 import type { PanelProps } from "../features.js";
 import { Dialog, Failure, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
+import { TeamSenders } from "./Resend.js";
 import { Confirm, date, useMutation } from "./shared.js";
 
 type Done = (notice: string) => void;
@@ -41,6 +42,7 @@ export function Connections({ isAdmin }: PanelProps) {
       </div>
       <p>Reliez vos comptes aux applications de l’équipe. Chaque membre gère ses connexions personnelles.</p>
       <small className="trust"><LockKeyhole /> Vos jetons restent sur le serveur. Seules les opérations autorisées par l’application sont accessibles.</small>
+      <TeamSenders admin={isAdmin} />
       {notice && <p role="status">{notice}</p>}
       {!data && <Loading error={error} retry={retry} />}
       {data && !data.connectors.length && (

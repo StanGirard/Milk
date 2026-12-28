@@ -100,3 +100,15 @@
 @media (max-width: 550px) {
   .job-pair, .job-field { grid-template-columns: minmax(0,1fr); gap: 10px; }
 }
+
+.team-senders { margin-top: 30px; scroll-margin-top: 100px; }
+.team-senders h2 { font-size: 20px; letter-spacing: -.025em; }
+.team-senders .connector-symbol { color: var(--accent); background: var(--accent-soft); }
+.team-senders small, .sender-card small { display: block; }
+.team-senders > p { font-size: 15px; margin-block: 16px 0; color: var(--muted); }
+.team-senders > [role=status] { color: var(--success); }
+.team-sender { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 18px; }
+.team-sender > div, .service-form select, .sender-card > div { min-width: 0; max-width: 100%; }
+.team-sender strong, .sender-card { overflow-wrap: anywhere; }
+.team-sender .actions { justify-content: flex-start; }
+.team-sender small + small { margin-top: 4px; font-variant-numeric: tabular-nums; }

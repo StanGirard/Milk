@@ -21,7 +21,7 @@ function Directory({ slug, configure }: { slug: string; configure(): void }) {
       <CopyLine label="la page de connexion des invités" value={location.origin + "/acces/" + slug} />
       <small>Partagez cette adresse. Resend envoie un lien de connexion individuel sur demande. Chaque lien fonctionne une fois pendant 15 minutes.</small>
     </> : <>
-      <p>Connectez et activez un expéditeur Resend pour les liens de connexion de cette app.</p>
+      <p>Pour envoyer les liens de connexion, activez une clé Resend propre à cette app ou un expéditeur d’équipe autorisé à écrire aux invités.</p>
       <button className="button" onClick={configure}>Ouvrir les services</button>
     </>}
     {notice && <p role="status">{notice}</p>}

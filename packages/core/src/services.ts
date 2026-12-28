@@ -4,12 +4,16 @@ import { MAX_FILE_BYTES } from "./project.js";
 const key = z.string().regex(/^re_[a-zA-Z0-9_-]{8,250}$/);
 const address = z.email().max(254).toLowerCase();
 const sender = z.string().trim().min(1).max(64).regex(/^[\p{L}\p{N}\p{M} ._’'-]+$/u);
-export const EmailConfigSchema = z.strictObject({
+const senderFields = z.strictObject({
   from: address, name: sender.optional(), recipients: z.enum(["members", "any"]),
 });
+export const SenderRefSchema = z.strictObject({ senderId: z.uuid() });
+export const EmailConfigSchema = senderFields.extend({ senderId: z.uuid().optional() });
+export const TeamSenderSchema = senderFields.extend({ senderId: z.uuid(), uses: z.int().nonnegative().optional(), attempts: z.int().nonnegative().optional() });
+export const AddSenderSchema = senderFields.extend({ key });
 export type EmailConfig = z.infer<typeof EmailConfigSchema>;
 export const ResendKeySchema = z.strictObject({ key: key.optional() });
-export const ConfigureEmailSchema = EmailConfigSchema.extend({ key: key.optional() });
+export const ConfigureEmailSchema = z.union([senderFields.extend({ key: key.optional() }), SenderRefSchema]);
 export const MailDomainsSchema = z.strictObject({
   restricted: z.boolean(), domains: z.array(z.strictObject({ name: z.string(), verified: z.boolean() })),
 });

@@ -19,6 +19,7 @@ import { open, problem, seal, ServiceError, stored, writeConfig, type ServiceCon
 import { mailKey, sendEmail } from "./mail.js";
 import { resend } from "./resend.js";
 import { s3 } from "./s3.js";
+import { linkSender, registerSenders, verifySender } from "./senders.js";
 import { quota, storage } from "./storage.js";
 
 type Dependencies = {
@@ -60,6 +61,7 @@ export async function overview(client: PoolClient, app: Access, privateSettings:
 export function registerServices(app: Hono, deps: Dependencies): ServiceHandler {
   const ctx = serviceContext(deps);
   registerGuests(app, ctx, deps);
+  registerSenders(app, ctx, deps);
   const store = new MetadataStore(deps.pool);
   // Only an owner's browser may configure providers. Read-only status stays
   // available to editors and to agents, without provider settings or secrets.
@@ -98,7 +100,7 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
     return run(async (client, a) => {
       if (key) return { a, key };
       const previous = await stored(client, a.id, "email");
-      if (!previous) problem(409, "NOT_CONFIGURED");
+      if (!previous || previous.settings.senderId) problem(409, "NOT_CONFIGURED");
       return { a, key: (await open(ctx, a, "email", previous, mailKey)).key, previous };
     });
   }
@@ -128,13 +130,15 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
     return ctx.resend.domains(key);
   }));
   app.put(routes.configureEmail.path, c => handle(c, async () => {
-    const { key, ...settings } = await body(c, routes.configureEmail.input);
+    const input = await body(c, routes.configureEmail.input);
+    if ("senderId" in input) {
+      const { run } = await scope(c, true);
+      return run((db, binding) => linkSender(ctx, db, binding, input.senderId));
+    }
+    const { key, ...settings } = input;
     const checked = await credential(c, key);
     const sender = EmailConfigSchema.parse(settings);
-    const { domains, restricted } = await ctx.resend.domains(checked.key);
-    if (!restricted && !domains.some(d => d.verified && d.name === sender.from.split("@")[1])) {
-      problem(400, "UNVERIFIED_DOMAIN");
-    }
+    await verifySender(ctx, checked.key, sender.from);
     const { run } = await scope(c, true);
     return run(async (client, a) => {
       if (a.id !== checked.a.id || a.owner_id !== checked.a.owner_id ||

@@ -79,6 +79,82 @@ test("Resend domains, owner settings, private credentials, idempotent delivery a
   await editor.request(path + "services", "PATCH", { service: "email", enabled: true }, 409);
 });
 
+test("organization Resend profiles keep recipient scope, rotate once, and revoke linked apps together", async t => {
+  const keys = ["re_" + random(), "re_" + random()];
+  const used: number[] = [];
+  const { app, owner, invite, pool } = await fixture(t, { resend: {
+    async domains(value) {
+      assert.ok(keys.includes(value));
+      return { restricted: false, domains: [{ name: "demo.example", verified: true }] };
+    },
+    async send(key, _id, from) {
+      assert.equal(from, "Team Milk <team@demo.example>");
+      used.push(keys.indexOf(key));
+    },
+  } });
+  const admin = owner.request;
+  const member = (await invite("member")).request;
+  const initial = { ...sender, key: keys[0] };
+  await member("senders", "POST", initial, 403);
+  await member("senders/domains", "POST", { key: keys[0] }, 403);
+  await admin("senders", "POST", { ...initial, from: "team@invalid.example" }, 400);
+  await admin("senders", "POST", initial);
+  await admin("senders", "POST", initial, 409);
+  const [profile] = (await member("senders")).senders;
+  const { senderId } = profile;
+  const route = "senders/" + senderId;
+  assert.deepEqual(profile, { senderId, ...sender });
+  const { token } = await admin("tokens", "POST", { name: "Build agent" });
+  const cli = await app.request("https://milk.example/api/senders", { headers: { authorization: "Bearer " + token } });
+  assert.equal(cli.status, 403);
+  await admin("organizations", "POST", { name: "Other workspace" });
+  assert.deepEqual((await admin("senders")).senders, []);
+  await admin("deploy", "POST", bundle("personal", "isolated"));
+  await admin("apps/isolated/email", "PUT", { senderId }, 404);
+  await admin(route, "DELETE", {}, 404);
+  await admin(route, "PUT", { key: keys[1] }, 404);
+  await admin("organizations/default/switch", "POST", {});
+  await member(route, "DELETE", {}, 403);
+  await admin("deploy", "POST", bundle("personal", "reports"));
+  const { revisionId } = await member("deploy", "POST", bundle());
+  const send = (args = mail) => member(path + "runtime", "POST", call(revisionId, "email.send", args));
+  await admin("apps/reports/email", "PUT", { senderId });
+  await member(path + "email", "PUT", { senderId, recipients: "any" }, 400);
+  await member(path + "email", "PUT", { senderId, ...initial }, 400);
+  await member(path + "email", "PUT", { senderId });
+  await member(path + "email/domains", "POST", {}, 409);
+  await member(path + "email", "PUT", { ...sender, recipients: "any" }, 409);
+  assert.equal((await member(path + "guests")).ready, false);
+  assert.equal((await send({ ...mail, to: "other@example.org" })).error.code, "RECIPIENT_DENIED");
+  await member(path + "email/test", "POST", {});
+  assert.deepEqual(used, [0]);
+  assert.deepEqual((await admin("senders")).senders, [{ ...profile, uses: 2, attempts: 1 }]);
+  await member(route, "PUT", { key: keys[1] }, 403);
+  await admin(route, "PUT", { key: keys[1] });
+  await admin("apps/reports/email/test", "POST", {});
+  await member(path + "email/test", "POST", {});
+  assert.deepEqual(used, [0, 1, 1]);
+  const all = JSON.stringify((await pool.query(`select settings,ciphertext from milk.team_senders
+    union all select settings,ciphertext from milk.app_services`)).rows);
+  for (const key of keys) assert.ok(!all.includes(key));
+  await pool.query("update milk.mail_events set attempts=498 where actor_id=$1", [owner.id]);
+  await member(path + "email/test", "POST", {}, 429);
+  await admin(route, "DELETE", {});
+  assert.equal((await member(path + "services")).email.configured, false);
+  assert.equal((await admin("apps/reports/services")).email.enabled, false);
+  await member(path + "email", "PUT", { senderId }, 404);
+  assert.equal((await send()).error.code, "SERVICE_DISABLED");
+  await admin("senders", "POST", { ...initial, recipients: "any" });
+  const replacement = (await member("senders")).senders[0].senderId;
+  assert.notEqual(replacement, senderId);
+  assert.equal((await member(path + "services")).email.configured, false);
+  await member(path + "email", "PUT", { senderId: replacement });
+  assert.equal((await member(path + "guests")).ready, true);
+  assert.equal((await send({ ...mail, to: "other@example.org" })).ok, true);
+  await admin("senders/" + replacement, "DELETE", {});
+  assert.equal((await member(path + "guests")).ready, false);
+});
+
 test("personal and team files, cursor, permissions, preview cleanup and private S3 rotation", async t => {
   const bucket = new Map<string, Buffer>();
   const credentials = { accessKeyId: random(), secretAccessKey: random() };

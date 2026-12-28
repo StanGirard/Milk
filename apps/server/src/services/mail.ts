@@ -3,7 +3,8 @@ import { ResendKeySchema, type SendEmail } from "../../../../packages/core/src/i
 import { MetadataStore } from "../base/index.js";
 import { activeMembers } from "../publisher/catalog.js";
 import type { Scope } from "../runtime/access.js";
-import { configured, open, problem, type ServiceContext } from "./common.js";
+import { sendingKey } from "./senders.js";
+import { configured, problem, type ServiceContext } from "./common.js";
 
 export const mailKey = ResendKeySchema.required();
 const digest = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
@@ -21,6 +22,7 @@ export async function sendEmail(ctx: ServiceContext, scope: Scope, mail: SendEma
     if (purpose !== "signin" && !(await activeMembers(client, scope.organizationId ?? "default", [actorId])).has(actorId)) problem(403, "FORBIDDEN");
     const { binding, config } = await configured(client, scope, "email", true);
     if (purpose === "signin") {
+      if (config.settings.senderId && config.settings.recipients !== "any") problem(403, "RECIPIENT_DENIED");
       const guest = await client.query("select from milk.app_guests where app_id=$1 and user_id=$2 and email=$3 for share",
         [appId, actorId, mail.to]);
       if (!guest.rowCount) problem(403, "FORBIDDEN");
@@ -30,7 +32,7 @@ export async function sendEmail(ctx: ServiceContext, scope: Scope, mail: SendEma
         (organization_access or exists(select from milk.app_members where app_id=$1 and user_id=$2))`, [appId, actorId]);
       if (!allowed.rowCount) problem(403, "FORBIDDEN");
     }
-    const { from, name, recipients } = config.settings;
+    const { from, name, recipients, senderId } = config.settings;
     if (purpose === "test" || (recipients === "members" && purpose === "app")) {
       const member = await client.query(`select from milk.apps a
         join milk.workspace_members w on w.organization_id=a.organization_id and not w.disabled
@@ -40,7 +42,7 @@ export async function sendEmail(ctx: ServiceContext, scope: Scope, mail: SendEma
       [appId, mail.to]);
       if (!member.rowCount) problem(403, "RECIPIENT_DENIED");
     }
-    const fingerprint = digest([from, name, mail.to, mail.subject, mail.text]);
+    const fingerprint = digest([from, name, mail.to, mail.subject, mail.text, ...(senderId ? [senderId] : [])]);
     const { rows: [prior] } = await client.query<Attempt>(`
       select id,state,fingerprint,updated_at > now()-interval '30 seconds' as recent,
       created_at < now()-interval '23 hours' as expired from milk.mail_events
@@ -55,11 +57,18 @@ export async function sendEmail(ctx: ServiceContext, scope: Scope, mail: SendEma
       coalesce(sum(attempts) filter(where actor_id=$2 and updated_at>=now()-interval '1 minute'),0)::int as recent
       from milk.mail_events where app_id=$1 and created_at>=now()-interval '24 hours'`, [appId, actorId]);
     if (usage.daily >= 500 || usage.recent >= 10) problem(429, "EMAIL_QUOTA");
-    const { key } = await open(ctx, binding, "email", config, mailKey);
+    if (senderId) {
+      // An organization sender shares its daily budget across linked apps.
+      await client.query("select pg_advisory_xact_lock(hashtext('milk.sender'),hashtext($1))", [senderId]);
+      const { rows: [total] } = await client.query(`select coalesce(sum(attempts),0)::int as daily from milk.mail_events
+        where sender_id=$1 and created_at>=now()-interval '24 hours'`, [senderId]);
+      if (total.daily >= 500) problem(429, "EMAIL_QUOTA");
+    }
+    const key = await sendingKey(ctx, client, binding, config);
     const { rows: [entry] } = await client.query<{ id: string }>(`
-      insert into milk.mail_events (app_id,actor_id,request_key,fingerprint,state) values ($1,$2,$3,$4,'pending')
+      insert into milk.mail_events (app_id,actor_id,request_key,fingerprint,state,sender_id) values ($1,$2,$3,$4,'pending',$5)
       on conflict (app_id,actor_id,request_key) do update set state='pending',attempts=milk.mail_events.attempts+1,updated_at=now() returning id`,
-    [appId, actorId, requestKey, fingerprint]);
+    [appId, actorId, requestKey, fingerprint, senderId]);
     return { id: entry.id, key, sender: name ? name + " <" + from + ">" : from };
   });
   const { id } = reservation;

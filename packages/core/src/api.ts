@@ -3,7 +3,7 @@ import { jsonObject, record } from "./records.js";
 import { connectionAlias, connectorId, DatabaseSchemaSchema, JobSchema, FilesSchema, identifier, ManifestSchema, SlugSchema, validateFiles, toolName } from "./project.js";
 import {
   ConfigureEmailSchema, ConfigureStorageSchema, MailDomainsSchema, ReceiptSchema, ResendKeySchema,
-  ServiceOverviewSchema, serviceSwitch,
+  AddSenderSchema, ServiceOverviewSchema, TeamSenderSchema, serviceSwitch,
 } from "./services.js";
 import { PortRequestSchema, PortResponseSchema } from "./port.js";
 import {
@@ -251,6 +251,11 @@ export const routes = {
     ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   }), OkSchema),
   guestLeave: route("POST", "/api/apps/:slug/guest/leave", empty, OkSchema),
+  senders: route("GET", "/api/senders", empty, z.strictObject({ senders: z.array(TeamSenderSchema) })),
+  senderDomains: route("POST", "/api/senders/domains", ResendKeySchema.required(), MailDomainsSchema),
+  addSender: route("POST", "/api/senders", AddSenderSchema, OkSchema),
+  rotateSender: route("PUT", "/api/senders/:sender", ResendKeySchema.required(), OkSchema),
+  deleteSender: route("DELETE", "/api/senders/:sender", empty, OkSchema),
   services: route("GET", "/api/apps/:slug/services", empty, ServiceOverviewSchema),
   toggleService: route("PATCH", "/api/apps/:slug/services", serviceSwitch, OkSchema),
   mailDomains: route("POST", "/api/apps/:slug/email/domains", ResendKeySchema, MailDomainsSchema),

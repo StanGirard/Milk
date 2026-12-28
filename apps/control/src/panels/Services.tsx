@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
-import { ArrowUpRight, CheckCircle2, Cloud, HardDrive, Image, LockKeyhole, Mail, Send, Settings2 } from "lucide-react";
-import type { EmailConfig, Output, ServiceOverview, StorageSettings } from "../../../../packages/core/src/index.js";
+import { useState } from "react";
+import { CheckCircle2, Cloud, HardDrive, Image, LockKeyhole, Mail, Send, Settings2 } from "lucide-react";
+import type { ServiceOverview, StorageSettings } from "../../../../packages/core/src/index.js";
 import { CopyLine, Dialog, Failure, Loading } from "../ui.js";
+import { Email } from "./Resend.js";
 import { DraftButton, type DraftProps } from "./Draft.js";
 import { call, useLoad } from "./api.js";
 import { Confirm, useMutation } from "./shared.js";
@@ -9,92 +10,6 @@ import "./services.css";
 
 type Setup = { slug: string; close(): void; saved(text: string): void };
 const value = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
-function Email({ slug, close, saved, settings }: Setup & { settings?: EmailConfig }) {
-  const { busy, error, run } = useMutation();
-  const key = useRef<HTMLInputElement>(null);
-  const [discovery, setDiscovery] = useState<Output<"mailDomains">>();
-  const [domain, setDomain] = useState(settings?.from.split("@")[1] ?? "");
-  const [local, setLocal] = useState(settings?.from.split("@")[0] ?? "bonjour");
-  const [external, setExternal] = useState(settings?.recipients === "any");
-  const credential = () => ({ key: key.current?.value.trim() || undefined });
-  function lookup() {
-    void run(async () => {
-      const result = await call("mailDomains", { slug }, credential());
-      setDiscovery(result);
-      if (!result.restricted && !result.domains.some(d => d.verified && d.name === domain)) {
-        setDomain(result.domains.find(d => d.verified)?.name ?? "");
-      }
-    });
-  }
-  return (
-    <Dialog title="Envoi avec Resend" close={close} busy={busy} stage={discovery}>
-      <form className="service-form" autoComplete="off" onSubmit={event => {
-        event.preventDefault();
-        if (!discovery && !settings) return lookup();
-        const form = new FormData(event.currentTarget);
-        void run(async () => {
-          await call("configureEmail", { slug }, {
-            ...credential(), from: local.trim() + "@" + domain.trim(), name: value(form, "name") || undefined,
-            recipients: external ? "any" : "members",
-          });
-          saved("Resend est connecté. Testez votre expéditeur en vous envoyant un message.");
-        });
-      }}>
-        <label>Clé API Resend
-          <input ref={key} type="password" autoComplete="new-password" spellCheck={false} required={!settings}
-            placeholder={settings ? "Clé enregistrée · saisir pour remplacer" : "re_…"}
-            maxLength={253} data-autofocus={!discovery || undefined} pattern="re_[a-zA-Z0-9_\-]{8,250}"
-            onChange={() => setDiscovery(undefined)} disabled={busy} />
-        </label>
-        <div className="provider-meta">
-          <a className="text-link" href="https://resend.com/api-keys" target="_blank" rel="noreferrer">Créer une clé <ArrowUpRight /></a>
-          <a className="text-link" href="https://resend.com/domains" target="_blank" rel="noreferrer">Vérifier un domaine <ArrowUpRight /></a>
-        </div>
-        {!discovery && !settings && <small>Une clé complète permet de choisir un domaine vérifié. Avec une clé limitée à l’envoi, indiquez le domaine manuellement.</small>}
-        {settings && !discovery && <button className="button" type="button" disabled={busy} onClick={lookup}>Charger mes domaines</button>}
-        {(discovery || settings) && <>
-          {discovery?.restricted && <small>Votre clé est limitée à l’envoi. Utilisez un domaine vérifié dans Resend.</small>}
-          <div className="sender-input">
-            <label>Adresse d’envoi
-              <input aria-label="Début de l’adresse" data-autofocus value={local} onChange={e => setLocal(e.target.value)}
-                maxLength={64} required autoCapitalize="none" spellCheck={false} placeholder="bonjour" />
-            </label>
-            <span>@</span>
-            <label>Domaine
-              {discovery && !discovery.restricted ?
-                <select required value={domain} onChange={e => setDomain(e.target.value)}>
-                  <option value="">Choisir…</option>
-                  {discovery.domains.map(d => <option key={d.name} value={d.name} disabled={!d.verified}>
-                    {d.name}{!d.verified && " · à vérifier"}
-                  </option>)}
-                </select>
-                : <input value={domain} onChange={e => setDomain(e.target.value)} placeholder="exemple.fr"
-                    autoCapitalize="none" spellCheck={false} required maxLength={253} />}
-            </label>
-          </div>
-          {discovery && !discovery.restricted && !discovery.domains.some(d => d.verified) &&
-            <p role="alert">Aucun domaine vérifié pour l’envoi. Vérifiez le DNS dans Resend puis <button type="button" className="text-link" onClick={lookup}>actualisez la liste</button>.</p>}
-          <label>Nom affiché <input name="name" placeholder="Équipe produit" maxLength={64} defaultValue={settings?.name} /></label>
-          <div className="sender-card">
-            <Mail aria-hidden="true" />
-            <span>{local || "…"}@{domain || "…"}</span>
-          </div>
-          <label>Destinataires
-            <select value={external ? "any" : "members"} onChange={e => setExternal(e.target.value === "any")}>
-              <option value="members">Membres ayant accès à l’app</option>
-              <option value="any">Toute adresse, y compris externe</option>
-            </select>
-          </label>
-          {external && <small className="danger">Chaque membre de l’app pourra envoyer des messages à toute adresse depuis votre domaine.</small>}
-        </>}
-        <Failure error={error} />
-        <small className="secret-hint"><LockKeyhole /> Clé chiffrée côté serveur, inaccessible aux apps et aux agents.</small>
-        <button className="button primary" disabled={busy}>{busy ? "Vérification…" : discovery || settings ? "Enregistrer et activer" : "Vérifier la clé"}</button>
-      </form>
-    </Dialog>
-  );
-}
-
 function Storage({ slug, close, saved, settings }: Setup & { settings?: StorageSettings }) {
   const { busy, error, run } = useMutation();
   const [remote, setRemote] = useState(settings?.provider === "s3");
@@ -167,6 +82,7 @@ export function Services({ app, drafted }: DraftProps) {
   function controls(service: keyof ServiceOverview, state: ServiceOverview[keyof ServiceOverview]) {
     const { enabled, configured } = state;
     if (!owner) return <small>Le propriétaire gère cette connexion.</small>;
+    const linked = service === "email" && email.settings?.senderId;
     const label = service === "email" ? "Resend" : "le stockage";
     return <div className="actions">
       <button className={configured ? "button" : "button primary"} disabled={action.busy} onClick={() => setSetup(service)}>
@@ -179,8 +95,8 @@ export function Services({ app, drafted }: DraftProps) {
       {configured && (service === "email" || storage.settings?.provider === "s3") &&
         <Confirm label="Déconnecter" title={"Déconnecter " + label + " ?"} danger action={async () => {
           await call(service === "email" ? "forgetEmail" : "forgetStorage", { slug }, {});
-          saved("Clés supprimées.");
-        }}><p>Les clés seront supprimées de Milk. {service === "storage" && "Pour retrouver vos fichiers, reconnectez le même bucket."}</p></Confirm>}
+          saved(linked ? "Expéditeur déconnecté de cette app." : "Clés supprimées.");
+        }}><p>{linked ? "L’expéditeur restera disponible pour les autres apps." : "Les clés seront supprimées de Milk."} {service === "storage" && "Pour retrouver vos fichiers, reconnectez le même bucket."}</p></Confirm>}
     </div>;
   }
   return (
@@ -195,7 +111,7 @@ export function Services({ app, drafted }: DraftProps) {
         <article className="sheet">
           <div className="row"><span className="service-icon"><Mail /></span><Status {...email} available={email.declared && !!app.version} /></div>
           <h3>E-mails avec Resend</h3>
-          <p>{email.settings ? <>{email.settings.name} · {email.settings.from}<small>{email.settings.recipients === "any" ? "Tous les destinataires" : "Membres de l’app uniquement"}</small></>
+          <p>{email.settings ? <>{email.settings.name && email.settings.name + " · "}{email.settings.from}<small>{email.settings.senderId && "Équipe · "}{email.settings.recipients === "any" ? "Tous les destinataires" : "Membres de l’app uniquement"}</small></>
             : "Envoyez des notifications ou des rapports depuis votre domaine."}</p>
           <div className="service-usage">
             <strong>{email.sent} envoi{email.sent !== 1 ? "s" : ""}</strong>

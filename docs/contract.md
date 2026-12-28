@@ -106,10 +106,15 @@ Never return stored token hashes or encrypted credentials.
 |guestRequest|POST /apps/:slug/guest/request|{email}|Ok|
 |guestEnter|POST /apps/:slug/guest/enter|{ticket}|Ok|
 |guestLeave|POST /apps/:slug/guest/leave|{}|Ok|
+|senders|GET /senders|{}|{senders:TeamSender[]}|
+|senderDomains|POST /senders/domains|{key}|{restricted,domains:{name,verified}[]}|
+|addSender|POST /senders|{key,from,name?,recipients}|Ok|
+|rotateSender|PUT /senders/:sender|{key}|Ok|
+|deleteSender|DELETE /senders/:sender|{}|Ok|
 |services|GET /apps/:slug/services|{}|ServiceOverview|
 |toggleService|PATCH /apps/:slug/services|{service,enabled}|Ok|
 |mailDomains|POST /apps/:slug/email/domains|{key?}|{restricted,domains:{name,verified}[]}|
-|configureEmail|PUT /apps/:slug/email|{key?,from,name?,recipients}|Ok|
+|configureEmail|PUT /apps/:slug/email|{key?,from,name?,recipients} or {senderId}|Ok|
 |testEmail|POST /apps/:slug/email/test|{}|{id,simulated}|
 |forgetEmail|DELETE /apps/:slug/email|{}|Ok|
 |configureStorage|PUT /apps/:slug/storage|{provider:"milk"} or {provider:"s3",endpoint,bucket,region,accessKeyId,secretAccessKey}|Ok|
@@ -247,6 +252,15 @@ entry point is /acces/:slug. A valid request form returns Ok regardless
 of eligibility. The server sends a single-use link through that app's Resend
 sender for authorized addresses. The ticket stays in a URL fragment until
 the page removes it. Confirmation creates a separate app cookie.
+TeamSender contains senderId (UUID), from, optional name, recipients
+(members or any) and, for administrators, the number of linked apps (uses)
+and attempts in the last 24 hours (attempts).
+Only active organization members in a browser see team senders. Only
+administrators may add, rotate or delete them. The app owner may select
+a sender by ID. The server fixes its identity and recipient policy and
+invalidates every linked app on removal. Only team senders configured for
+any recipient may deliver guest links. App-specific keys are separate.
+
 GuestSession contains user (Actor), name of the app, version and revisionId.
 The frame and runtime endpoints accept X-Milk-Guest: 1 to select this cookie
 instead of the portal identity. Guest sessions have viewer access to that
@@ -256,9 +270,10 @@ send mail, use connections, visit previews or call management endpoints.
 ## Application services
 
 The owner connects providers with a browser session. A bearer token cannot set
-or retrieve provider settings. Email settings are {from,name?,recipients}, where
+or retrieve provider settings. Email settings are {from,name?,recipients,senderId?}, where
 recipients is members (app audience) or any. The optional key replaces the saved
-Resend key. Domain discovery can return restricted=true for a send-only key.
+Resend key on an app-specific sender. A linked app stores an encrypted
+sender reference and uses the organization key without copying it. Domain discovery can return restricted=true for a send-only key.
 The test endpoint only sends to the current owner. Storage settings name the
 provider (milk, or s3 with endpoint, region, bucket). S3 setup also takes
 accessKeyId and secretAccessKey. Secrets are write-only. ServiceOverview carries

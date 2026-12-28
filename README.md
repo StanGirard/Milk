@@ -6,12 +6,12 @@
 
 *In English: Milk is a self-hosted home for the small internal apps your team builds with local coding agents. It serves static frontends behind team sign-in and gives each app versions, access control and PostgreSQL tables. The interface is in French. Operator and contributor guides are in English: [operations](docs/operations.md), [contributing](CONTRIBUTING.md).*
 
-[![Mes applications dans Milk avec Point du matin épinglé, Pistes et Signal](docs/images/milk.png)](docs/images/milk.png)
+[![Bibliothèque Milk avec Congés, Déjeuner du jeudi et Stock de l’atelier](docs/images/milk.png)](docs/images/milk.png)
 
 Un lundi, vous publiez un tableau de suivi. Le mardi, une collègue récupère les sources depuis Milk, ajoute un filtre avec son agent local et vous envoie un aperçu. Vous l’essayez, puis vous mettez la nouvelle version en ligne. Chacun retrouve ses données et ses accès.
 
-- **Publier** · Une commande envoie le site et ses sources. Chaque version se prévisualise, s’active et s’annule.
-- **Partager** · Vous seul voyez la première version. Vous ouvrez ensuite l’accès à des membres ou à toute l’organisation.
+- **Publier** · Commencez par un brouillon privé ou publiez directement. Le CLI et le serveur [vérifient le code](docs/contract.md) et signalent les erreurs à l’agent.
+- **Partager** · Vous seul voyez la première version. Ouvrez ensuite l’accès aux membres, à l’organisation ou à des invités par lien e-mail.
 - **Enregistrer** · Des tables PostgreSQL personnelles ou d’équipe, accessibles depuis le navigateur avec le [SDK](docs/sdk.md).
 - **Activer des services** · [Resend, fichiers, images, bucket S3 et tâches planifiées](docs/services.md) depuis le Studio de chaque app.
 - **Personnaliser les adresses** · Reliez une [zone DNS](docs/domains.md) à l’organisation, puis attribuez ses sous-domaines aux apps.
@@ -68,7 +68,7 @@ docker compose --profile https up -d --build --wait
 
 Le [guide d’exploitation](docs/operations.md) décrit les mises à jour, l’installation sur [Railway](docs/operations.md#standalone-image-and-railway), la [copie chiffrée planifiée](docs/operations.md#scheduled-off-site-copy) et la [restauration](docs/operations.md#restore-to-an-isolated-cluster). Les [inscriptions](docs/operations.md#optional-instance-settings), [Google et les e-mails](docs/identity.md) et les [sous-domaines](docs/domains.md) sont facultatifs.
 
-## Six exemples à reprendre
+## Sept exemples à reprendre
 
 | Projet | À essayer | Données |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ Le [guide d’exploitation](docs/operations.md) décrit les mises à jour, l’i
 | [Comptoir](examples/comptoir/) | Suivre les ventes et comparer deux périodes en direct | Journal partagé, exemples séparés et relevé planifié |
 | [Signal](examples/signal/) | Explorer 48 heures de houle et annoter un relevé | Mesures fictives et journal collectif |
 
-Les trois premiers s’essaient sans compte sur la [page d’accueil](https://milk.thevibecompany.co). Ces [exemples](docs/pilots.md) sont aussi les modèles du portail. Pour composer votre propre interface, explorez les [onze blocs du registre](docs/registry.md), servis par votre instance sur `/registry/`.
+Les trois premiers et Comptoir s’essaient sans compte sur la [page d’accueil](https://milk.thevibecompany.co). Ces [exemples](docs/pilots.md) sont aussi les modèles du portail. Pour composer votre propre interface, explorez les [onze blocs du registre](docs/registry.md), servis par votre instance sur `/registry/`.
 
 ## Documentation
 
