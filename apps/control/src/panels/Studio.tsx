@@ -1,5 +1,5 @@
 import "./panels.css";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { ArrowUpRight, Database, Globe, History, ListChecks, CircleCheck, FilePenLine, ShieldAlert, RefreshCw, Clock3, Blocks, Terminal, KeyRound, Users } from "lucide-react";
 import type { AppDetail, Diagnostic, Problem, RevisionSummary } from "../../../../packages/core/src/index.js";
 import type { StudioProps } from "../features.js";
@@ -39,6 +39,7 @@ const pages = [
   ["Journal", ListChecks, "journal"],
 ] as const;
 type Page = (typeof pages)[number][0];
+const pageFromHash = () => pages.find(([, , key]) => key === location.hash.slice(1))?.[0] ?? "Versions";
 
 function setRevision(id?: string) {
   const next = new URL(location.href);
@@ -64,14 +65,21 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
   const options = useOptions();
   const organization = useOrganization();
   const { data: app, error, retry } = useLoad(signal => workspace(slug, signal));
-  const [selected, select] = useState<Page>(() =>
-    pages.find(([, , key]) => key === location.hash.slice(1))?.[0] ?? "Versions");
+  const [selected, select] = useState<Page>(pageFromHash);
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    function followSection() {
+      select(pageFromHash());
+      setNotice("");
+    }
+    window.addEventListener("hashchange", followSection);
+    return () => window.removeEventListener("hashchange", followSection);
+  }, []);
   function setPage(next: Page) {
     const hash = pages.find(([label]) => label === next)?.[2];
     history.replaceState(history.state, "", location.pathname + location.search + (next === "Versions" ? "" : "#" + hash));
     select(next);
   }
-  const [notice, setNotice] = useState("");
   function transferred(text: string, revisionId?: string) {
     setRevision(revisionId);
     setPage("Versions");
@@ -201,7 +209,7 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
   );
 }
 
-type ChangesProps = { app: WorkingApp; refresh: (text: string) => void };
+type ChangesProps = { app: WorkingApp; refresh: (text: string, revisionId?: string) => void };
 
 function Diff({ revision }: { revision: RevisionSummary }) {
   if (!revision.changes.length) return <p>Aucun changement de données ou de droits déclaré.</p>;
@@ -309,7 +317,7 @@ function Versions({ app, refresh, choose, admin }: ChangesProps & { choose(id: s
               {app.role === "owner" && (!!app.version || pending.length > 1) && <div className="draft-dismiss">
                 <Confirm danger label="Écarter" title="Écarter ce brouillon ?" action={async () => {
                   await call("discard", { slug: app.slug, revisionId: r.id }, { version: app.version });
-                  refresh("Brouillon écarté.");
+                  refresh("Brouillon écarté.", focused ? undefined : app.review?.revisionId);
                 }}>
                   <p>L’aperçu <code>{r.id.slice(0, 8)}</code>, ses fichiers et ses données de test ne seront plus accessibles. Les autres versions resteront disponibles.</p>
                 </Confirm>

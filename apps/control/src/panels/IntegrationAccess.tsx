@@ -5,7 +5,7 @@ import {
 } from "../../../../packages/core/src/index.js";
 import { CopyLine, Dialog, Failure } from "../ui.js";
 import { call } from "./api.js";
-import { IntegrationEditor, Mark, SecretField, takeKey, type Setup } from "./IntegrationEditor.js";
+import { IntegrationEditor, Mark, SecretField, type Setup } from "./IntegrationEditor.js";
 import { useAccountCheck } from "./Secrets.js";
 import { Confirm, date, useMutation } from "./shared.js";
 
@@ -101,9 +101,9 @@ function Rotate({ service, slug, saved, close }: Setup & { service: IntegrationI
   const { busy, run, error } = useMutation();
   const account = useAccountCheck();
   return <Dialog title={"Remplacer la clé · " + service.label} close={close} busy={busy}>
-    <form autoComplete="off" onSubmit={event => {
+    <form autoComplete="off" onChange={account.edited} onSubmit={event => {
       event.preventDefault();
-      const key = takeKey(event.currentTarget);
+      const key = String(new FormData(event.currentTarget).get("key") ?? "").trim();
       void run(async () => {
         await account.verify(() => call("changeIntegration", { integration: service.id },
           { key, revision: service.revision, ...(slug && { app: slug }), ...account.input }));

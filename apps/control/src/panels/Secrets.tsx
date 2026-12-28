@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { KeyRound, LockKeyhole, RefreshCw, ShieldCheck } from "lucide-react";
 import type { ApiCatalog, ProviderId, SecretInfo, SecretRef } from "../../../../packages/core/src/index.js";
 import { RequestError } from "../api.js";
@@ -23,6 +23,12 @@ export function useAccountCheck() {
   const [confirmed, set] = useState(false);
   return {
     input: confirmed ? { confirmAccountChange: true as const } : {},
+    edited(event: FormEvent<HTMLFormElement>) {
+      if (event.target !== event.currentTarget.elements.namedItem("confirmAccountChange")) {
+        show(false);
+        set(false);
+      }
+    },
     async verify(work: () => Promise<unknown>) {
       try { await work(); } catch (reason) {
         if (reason instanceof RequestError && reason.code === "ACCOUNT_CHANGED") show(true);
@@ -30,7 +36,7 @@ export function useAccountCheck() {
       }
     },
     warning: changed && <label className="account-change api-warning">
-      <input type="checkbox" required checked={confirmed} onChange={event => set(event.target.checked)} />
+      <input type="checkbox" name="confirmAccountChange" required checked={confirmed} onChange={event => set(event.target.checked)} />
       <span>Je confirme le changement de compte ou de mode. Les accès partagés devront être autorisés de nouveau.</span>
     </label>,
   };
@@ -43,13 +49,12 @@ export function SecretEditor({ slug, projects, admin, initial, close, saved }: E
   const { busy, run, error } = useMutation();
   const account = useAccountCheck();
   return <Dialog title={initial ? "Remplacer " + name : "Ajouter un secret"} close={close} busy={busy}>
-    <form autoComplete="off" className="api-editor secret-editor" onSubmit={event => {
+    <form autoComplete="off" className="api-editor secret-editor" onChange={account.edited} onSubmit={event => {
       event.preventDefault();
       const form = event.currentTarget;
       const fields = new FormData(form);
       const raw = (key: string) => String(fields.get(key) ?? "");
       const value = kind === "s3" ? { accessKeyId: raw("accessKeyId").trim(), secretAccessKey: raw("value") } : raw("value");
-      (form.elements.namedItem("value") as HTMLInputElement).value = "";
       const scope = target ? { app: target } : {};
       void run(async () => {
         if (initial) {

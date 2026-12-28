@@ -24,6 +24,7 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   const bootstrap = random();
   const stripe = "rk_test_" + random();
   const slack = "xoxb-" + random();
+  const replacement = "xoxb-" + random();
   const calls: string[] = [];
   const notifications: object[] = [];
   const config = configuration({ PUBLIC_ORIGIN: origin, MILK_SECRET: random(), MILK_BOOTSTRAP_TOKEN: bootstrap,
@@ -38,6 +39,9 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
         return { object: "balance", available: [{ amount: 9900 }] };
       }
       assert.equal(definition.origin, "https://slack.com");
+      if (key === replacement && action.path === "/api/auth.test") {
+        return { ok: true, bot_id: "B5678", team_id: "T5678" };
+      }
       assert.ok(key === slack);
       if (action.path === "/api/auth.test") return { ok: true, bot_id: "B1234", team_id: "T1234" };
       assert.equal(action.path, "/api/chat.postMessage");
@@ -121,10 +125,11 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
       };
     } catch (e) { document.querySelector("h1").textContent = e.code; }
     </script>`;
-  const draft = await post("deploy", { manifest, mode: "draft", source: {
+  const proposal = { manifest, mode: "draft", source: {
     "milk.yaml": encode(manifest), "web/index.html": encode(html),
     "milk/fixtures.json": encode({ $api: { stripe_solde: { available: [{ amount: 200 }] }, slack_alerte: { sent: true, simulated: true } } }),
-  }, assets: { "index.html": encode(html) } });
+  }, assets: { "index.html": encode(html) } };
+  const draft = await post("deploy", proposal);
   await page.goto("/studio/finance#variables");
   await button("Ajouter une variable").click();
   await modal.getByLabel("Nom", { exact: true }).fill("site_title");
@@ -188,5 +193,45 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   const checkout = await (await page.request.get("/api/apps/finance/checkout")).text();
   const browserData = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.body.innerText]));
   assert.ok([stripe, slack].every(secret => !checkout.includes(secret) && !browserData.includes(secret)));
+  // Removing a different proposal must not switch the revision under review.
+  const a = await post("deploy", { ...proposal, version: 1 });
+  const b = await post("deploy", { ...proposal, version: 1 });
+  await page.goto("/studio/finance?revision=" + a.revisionId);
+  async function discard(id: string) {
+    await page.locator("article.sheet").filter({ hasText: id.slice(0, 8) })
+      .getByRole("button", { name: "Écarter" }).click();
+    await modal.getByRole("button", { name: "Écarter" }).click();
+    await expect(page.locator("article.sheet").filter({ hasText: id.slice(0, 8) })).toHaveCount(0);
+    await expect(page.getByText("Brouillon écarté.", { exact: true })).toBeVisible();
+  }
+  await discard(b.revisionId);
+  assert.equal(new URL(page.url()).searchParams.get("revision"), a.revisionId);
+  await expect(page.getByLabel("Révision de travail")).toHaveValue(a.revisionId);
+  await discard(a.revisionId);
+  assert.equal(new URL(page.url()).searchParams.has("revision"), false);
+  await expect(page.getByText("Aucun aperçu en attente")).toBeVisible();
+
+  // A new Slack workspace needs explicit confirmation. The retry must send
+  // the same replacement token, even when the previous key was a named one.
+  await page.goto("/studio/finance#variables");
+  await page.locator(".api-account").filter({ hasText: "Slack" }).getByRole("button", { name: "Modifier" }).click();
+  const token = modal.getByLabel("Jeton du bot Slack");
+  await token.fill(replacement);
+  await button("Enregistrer les modifications").click();
+  const confirm = modal.getByLabel(/Je confirme le changement/);
+  await expect(confirm).toBeVisible();
+  assert.ok(await token.inputValue() === replacement);
+  await confirm.check();
+  await token.fill(slack);
+  await expect(confirm).toHaveCount(0);
+  await token.fill(replacement);
+  await button("Enregistrer les modifications").click();
+  await expect(confirm).toBeVisible();
+  await expect(confirm).not.toBeChecked();
+  await confirm.check();
+  await button("Enregistrer les modifications").click();
+  await expect(page.getByText("Connexion mise à jour.", { exact: true })).toBeVisible();
+  assert.deepEqual(calls.slice(4), ["/api/auth.test", "/api/auth.test", "/api/auth.test"]);
+  await expect(page.locator("input[name=key]")).toHaveCount(0);
   assert.deepEqual(errors, []);
 });

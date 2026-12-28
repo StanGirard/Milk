@@ -43,13 +43,6 @@ export function SecretField({ required = true, mcp = false }) {
   </label>;
 }
 
-export function takeKey(form: HTMLFormElement) {
-  const field = form.elements.namedItem("key") as HTMLInputElement;
-  const value = field.value.trim();
-  field.value = "";
-  return value;
-}
-
 const field = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
 const headers = { bearer: "Authorization · Bearer", token: "Authorization · Token", "x-api-key": "X-API-Key",
   "api-key": "api-key", apikey: "apikey", "x-goog-api-key": "X-Goog-Api-Key", "x-auth-token": "X-Auth-Token" };
@@ -201,8 +194,7 @@ export function IntegrationEditor({ provider: kind, source, connectors, slug, sa
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!kind || busy) return;
-    const element = event.currentTarget;
-    const form = new FormData(element);
+    const form = new FormData(event.currentTarget);
     const parsed = IntegrationSchema.safeParse(parseDefinition(kind, form, previous));
     if (!parsed.success || (kind === "stripe" && !parsed.data.actions.length)) {
       setInvalid(kind === "slack" ? "Vérifiez les canaux et choisissez un identifiant unique par canal." : kind === "stripe" ? "Choisissez au moins une lecture Stripe." : kind === "mcp" ?
@@ -212,7 +204,13 @@ export function IntegrationEditor({ provider: kind, source, connectors, slug, sa
     }
     const label = field(form, "label");
     const definition = parsed.data;
-    const key = secret ? "" : takeKey(element);
+    // Keep an attempted replacement in the password input until the dialog
+    // closes. An empty field on retry means "keep the previous credential".
+    const key = secret ? "" : field(form, "key");
+    if (!secret && form.get("key") && !key) {
+      setInvalid("La clé ne peut pas contenir uniquement des espaces.");
+      return;
+    }
     const credential = secret ? { secret } : key ? { key } : {};
     const scope = slug ? { app: slug } : {};
     setInvalid("");
@@ -232,7 +230,7 @@ export function IntegrationEditor({ provider: kind, source, connectors, slug, sa
   return <Dialog title={title} close={close} busy={busy} stage={kind}>
     {kind === "mcp" && !available.length ?
       <p>Un administrateur doit d’abord importer un serveur dans <a href="/connections#comptes" className="text-link">Connexions</a>.</p> :
-      <form className="api-editor" autoComplete="off" onSubmit={submit}>
+      <form className="api-editor" autoComplete="off" onChange={account.edited} onSubmit={submit}>
         <small className="api-scope">{slug ? "Application · /" + slug : "Organisation"}</small>
         <label>Nom de la connexion
           <input name="label" required data-autofocus maxLength={88} disabled={!!source} pattern=".*\S.*"
