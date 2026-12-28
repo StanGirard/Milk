@@ -141,6 +141,14 @@ export async function deploy(ctx: Context, archive: ReturnType<typeof validateAr
     const app = await access(client, actor, ctx.organizationId, slug, true);
     authorize(app.role, preview ? "editor" : "owner");
     if (app.version !== base) conflict();
+    if (input.expectedRevisionId && input.expectedRevisionId !== app.revision_id) {
+      // An explicit proposal can be edited even after another draft is
+      // submitted. Never substitute a different app at a reused address.
+      const current = await client.query(`select from milk.revisions r where app_id=$1 and id=$2 and base_version=$3
+        and not exists(select from milk.activations h where h.app_id=r.app_id and h.revision_id=r.id)`,
+      [app.id, input.expectedRevisionId, base]);
+      if (!current.rowCount) conflict();
+    }
     appId = app.id;
     if (app.version) previous = await live(client, app);
   } else {

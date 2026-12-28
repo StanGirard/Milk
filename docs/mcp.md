@@ -36,7 +36,7 @@ Tout autre client doit accepter un serveur HTTP avec un en-tête `Authorization`
 
 > Avec Milk, crée une petite application pour suivre le matériel prêté par l’équipe : qui a emprunté quoi, depuis quand, rendu ou non. Publie-la et donne-moi le lien.
 
-L’agent lit d’abord le guide de construction fourni par le serveur. Par défaut, `create_app` crée une version privée et `update_app` prépare un aperçu avec sa propre base de test. Pour tester avant la toute première publication, indiquez `mode: "draft"` à la création. Utilisez `publish_update` pour mettre l’aperçu en ligne après vérification.
+L’agent lit d’abord le guide de construction fourni par le serveur. Par défaut, `create_app` et `update_app` préparent un brouillon privé avec sa propre base de test. Pour publier à la création sur demande explicite, indiquez `mode: "publish"`. Utilisez `publish_update` pour mettre l’aperçu en ligne après vérification.
 
 Milk contrôle les fichiers, le schéma et les droits. Ouvrez l’aperçu pour essayer les actions principales avant de partager l’application.
 
@@ -75,11 +75,12 @@ Le serveur accepte les révisions `2026-07-28`, `2025-11-25` et `2025-06-18` du 
 
 Utilisez `check_app` avec `slug` et les fichiers complets pour obtenir
 `canPublish` et des diagnostics localisés sans réserver d’adresse.
-`create_app` accepte `mode: "draft"`. La version 0 n’a aucune activation et
+`create_app` utilise désormais `mode: "draft"` par défaut. La version 0 n’a aucune activation et
 aucune base de production. Corrigez un brouillon avec `update_app`, vérifiez
 le lien et consultez `get_app` pour voir les contrôles et les erreurs du
 navigateur. Un brouillon peut contenir des erreurs bloquantes. La publication
-les refuse. Par défaut, `create_app` publie une première version privée et
-`update_app` reste un brouillon. Une demande explicite du propriétaire
+les refuse. Si plusieurs brouillons précèdent la première publication,
+indiquez précisément la révision examinée dans `basedOn`. Les automatisations
+qui publiaient dès la création doivent fournir `mode: "publish"`. Une demande explicite du propriétaire
 permet de publier directement avec `update_app`, `mode: "publish"` et
 `expectedVersion` égal à la version observée dans `get_app`.

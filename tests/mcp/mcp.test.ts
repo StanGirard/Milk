@@ -165,7 +165,7 @@ test("an agent creates, previews, publishes, shares and rolls back an app", asyn
   assert.match(guide, /https:\/\/milk\.example\/registry\//);
 
   const created = await call("create_app", {
-    slug: "repas", name: "Repas d’équipe", description: "Le choix du midi",
+    slug: "repas", mode: "publish", name: "Repas d’équipe", description: "Le choix du midi",
     files: [{ path: "./web/index.html", content: page }, { path: "milk/schema.yaml", content: schema },
       { path: "web/dot.png", content: "iVBORw0KGgo=", encoding: "base64" }],
   });
@@ -340,9 +340,9 @@ test("check, draft with blockers, fix, publish and safely replace a live version
   const checked = await call("check_app", { slug, files });
   assert.equal(checked.canPublish, false);
   assert.equal(checked.diagnostics[0].file, "web/app.js");
-  assert.match((await call("create_app", { slug, files })).error, /^CHECKS_FAILED: web\/app\.js:1 \[JS_SYNTAX\]/);
+  assert.match((await call("create_app", { slug, files, mode: "publish" })).error, /^CHECKS_FAILED: web\/app\.js:1 \[JS_SYNTAX\]/);
   assert.deepEqual((await call("list_apps")).apps, []);
-  const draft = await call("create_app", { slug, files, mode: "draft" });
+  const draft = await call("create_app", { slug, files });
   assert.deepEqual([draft.preview, draft.version], [true, 0]);
   assert.equal(draft.url, origin + "/apps/" + slug + "/preview/" + draft.revisionId);
   assert.deepEqual(draft.diagnostics, checked.diagnostics);
@@ -377,6 +377,8 @@ test("check, draft with blockers, fix, publish and safely replace a live version
   const fixed = await other("update_app", { slug, files: corrected });
   assert.deepEqual(fixed.diagnostics, []);
   assert.equal((await other("list_apps")).apps[0].draftCount, 2);
+  assert.match((await call("update_app", input)).error, /^AMBIGUOUS_DRAFT/);
+  assert.match((await other("update_app", { slug, files: corrected })).error, /^AMBIGUOUS_DRAFT/);
   assert.equal((await owner.request("apps/" + slug + "/checkout")).revisionId, fixed.revisionId);
   const live = await call("publish_update", { slug, revisionId: fixed.revisionId });
   assert.equal(live.version, 1);

@@ -48,5 +48,5 @@ export function prepareDraft(base: Awaited<ReturnType<typeof baseForDraft>>, cha
     manifest = result.data;
     source["milk.yaml"] = Buffer.from(doc.toString()).toString("base64");
   }
-  return { manifest, source, assets, version: change.version, mode: "draft" };
+  return { manifest, source, assets, version: change.version, expectedRevisionId: change.revisionId, mode: "draft" };
 }

@@ -180,9 +180,9 @@ const definitions = [
   }),
   tool({
     name: "create_app", title: "Create an app", annotations: create,
-    description: "Publish a new app at a stable URL. It is private to this person until shared. Send all project files, or start from a template. milk.yaml is generated when omitted, from name and description, with the database enabled if milk/schema.yaml is present.",
+    description: "Save a private draft by default. Use mode=publish only on explicit request. Send all project files, or start from a template. milk.yaml is generated when omitted, from name and description, with the database enabled if milk/schema.yaml is present.",
     input: z.strictObject({
-      slug, mode: z.enum(["draft", "publish"]).default("publish").describe("draft reserves a slug and uses isolated test data without publishing"),
+      slug, mode: z.enum(["draft", "publish"]).default("draft").describe("draft reserves a slug and uses isolated test data without publishing"),
       name: z.string().min(1).max(120).optional().describe("Title shown to the team. Ignored when you send milk.yaml"),
       description: z.string().max(500).optional().describe("Ignored when you send milk.yaml"), files: files.min(1).optional(),
       template: routes.starter.input.shape.template.optional()
@@ -215,6 +215,9 @@ const definitions = [
     }),
     async run(context, { slug, basedOn, mode, expectedVersion, ...changes }) {
       const { app, revision } = await editable(context, slug, basedOn);
+      if (!basedOn && !app.version && app.revisions.filter(r => r.preview && r.baseVersion === 0).length > 1) {
+        refuse("AMBIGUOUS_DRAFT", "Several drafts exist. Use get_app with revisionId and pass that exact revision as basedOn.");
+      }
       if (mode === "publish" && app.role !== "owner") refuse("FORBIDDEN", "Only the owner can publish this app");
       if ((mode === "publish" || expectedVersion !== undefined) && expectedVersion !== app.version) {
         refuse("VERSION_CONFLICT", "Use expectedVersion from get_app and confirm this is still the requested update");
@@ -224,7 +227,7 @@ const definitions = [
       }
       const { source, assets, manifest: { frontend } } = revision;
       const project = assemble({ source, assets, frontend }, changes, slug, context.token);
-      const result = await context.api("deploy", { ...project, mode, version: app.version });
+      const result = await context.api("deploy", { ...project, mode, version: app.version, expectedRevisionId: revision.id });
       if (!result.preview) return result;
       return { slug, diagnostics: result.diagnostics, previewUrl: result.url, revisionId: result.revisionId, basedOnVersion: app.version, changes: result.changes,
         next: "Ask the person to try the preview, which has its own test data. get_app then lists the errors their browser raised. Once they approve, the owner can use publish_update." };

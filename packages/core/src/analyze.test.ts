@@ -31,7 +31,7 @@ test("ignores inert markup, comments and non-JS script types, never evaluates us
     '<template><script src="template.js"></script></template><script nomodule src="old.js"></script>' +
     '<script type="module">/* import "./no.js" */ throw new Error("never run")</script>'), []);
   assert.equal(inspect('<script type="module">import x from "react"</script>')[0]?.code, "BARE_IMPORT");
-  assert.deepEqual(inspect('<script type=importmap>{"imports":{"x":"./x.js"}}</script><script type=module>import "x"</script>'), []);
+  assert.deepEqual(inspect('<script type=importmap>{"imports":{"x":"./x.js"}}</script><script type=module>import "x"</script>', { "x.js": "export {}" }), []);
 });
 
 test("schema and sandbox checks are actionable warnings, bounded and never hide blocking errors", () => {
@@ -103,4 +103,30 @@ test("explains unsupported calls and invalid analytics, writes and permissions t
     [6, "SDK_METHOD"], [7, "UNKNOWN_COLUMN"], [7, "UNKNOWN_COLUMN"], [8, "SDK_METHOD"], [9, "UNDECLARED_TOOL"],
   ]);
   assert.equal(blockers(findings), "");
+});
+
+test("blocking scripts cannot call the SDK before it executes, callbacks and modules may load later", () => {
+  const sdk = '<script src="/sdk.js"></script>';
+  const call = 'window.milk.auth.getUser()';
+  assert.match(blockers(inspect("<script>" + call + "</script>" + sdk)), /SDK_ORDER/);
+  assert.match(blockers(inspect('<script defer src="/sdk.js"></script><script src="run.js"></script>', { "run.js": call })), /SDK_ORDER/);
+  assert.deepEqual(inspect('<script type="module">' + call + "</script>" + sdk), []);
+  assert.deepEqual(inspect("<script>addEventListener('load', () => " + call + ")</script>" + sdk), []);
+  assert.deepEqual(inspect(sdk + "<script>" + call + "</script>"), []);
+  assert.deepEqual(inspect("<script>const milk = {}; milk.other()</script>" + sdk), []);
+  assert.deepEqual(inspect('<script src="/sdk.js" defer></script><script defer src="a.js"></script>', { "a.js": call }), []);
+  assert.equal(inspect('<script async src="/sdk.js"></script><script>' + call + "</script>")[0]?.severity, "warning");
+});
+
+test("import maps preserve checks for unaliased modules, mapped packages and scoped paths", () => {
+  const main = '<script type=module>import { missing } from "./mod.js"</script>';
+  const files = { "mod.js": "export const other = 1", "good.js": "export const missing = 1" };
+  const page = (map: object) => '<script type=importmap>' + JSON.stringify(map) + '</script>';
+  assert.match(blockers(inspect(page({}) + main, files)), /MISSING_EXPORT/);
+  assert.match(blockers(inspect(page({ imports: { dep: "./mod.js" } }) + main.replace("./mod.js", "dep"), files)), /MISSING_EXPORT/);
+  assert.match(blockers(inspect(page({}) + main.replace("./mod.js", "unknown"), files)), /BARE_IMPORT/);
+  assert.deepEqual(inspect(page({ imports: { "./mod.js": "./good.js" } }) + main, files), []);
+  assert.deepEqual(inspect(page({ imports: { dep: "./mod.js" }, scopes: { "./nested/": { dep: "./good.js" } } }) +
+    '<script type=module src="nested/main.js"></script>', { ...files, "nested/main.js": 'import { missing } from "dep"' }), []);
+  assert.match(blockers(inspect('<script type=importmap>[</script>')), /INVALID_IMPORT_MAP/);
 });

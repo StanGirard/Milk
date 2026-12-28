@@ -2,17 +2,19 @@
 // The CLI and the server use the same rules, including for compiled frontends.
 import { posix } from "node:path";
 import { parse, type AnyNode, type CallExpression, type Node } from "acorn";
-import { simple } from "acorn-walk";
+import { ancestor } from "acorn-walk";
 import { Parser } from "htmlparser2";
 import type { DeployInput, Diagnostic } from "./api.js";
 import { sensitiveVariable } from "./integrations.js";
 import { VariableNameSchema } from "./secrets.js";
+import { importMap } from "./import-map.js";
 import { moduleIndex } from "./modules.js";
 import { jobIssue } from "./schedules.js";
 import type { DatabaseSchema } from "./project.js";
 
 type Location = { file: string; line: number };
-type Script = Location & { type: "module" | "script"; inline?: string };
+type Execution = { order: number; timing: "sync" | "defer" | "async" };
+type Script = Location & { type: "module" | "script"; inline?: string; execution?: Execution };
 type Severity = Diagnostic["severity"];
 const text = (value: string) => Buffer.from(value, "base64").toString("utf8");
 const literal = (node?: AnyNode) => node?.type === "Literal" && typeof node.value === "string" ? node.value : undefined;
@@ -66,7 +68,8 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
   let budget = 3 * 1024 * 1024;
   let sdk = false;
   let usesSdk: Location | undefined;
-  let importMap = false;
+  const imports = importMap();
+  const sdkTags: Execution[] = [];
   const entry = { file: "index.html", line: 1 };
   function report(at: Location, code: string, message: string, severity: Severity = "warning") {
     const list = severity === "error" ? errors : warnings;
@@ -78,10 +81,12 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     const issue = jobIssue(job, schema);
     if (issue) errors.push({ file: "milk.yaml", line: 1, severity: "error", code: "INVALID_JOB", message: name + " · " + issue });
   }
-  function asset(at: Location, value: string, type?: Script["type"], imported = false) {
-    const url = value.trim().split(/[?#]/, 1)[0];
+  function asset(at: Location, value: string, type?: Script["type"], imported = false, execution?: Execution) {
+    const mapped = imported ? imports.resolve(at.file, value) : undefined;
+    const url = (mapped ?? value).trim().split(/[?#]/, 1)[0];
     if (url === "/sdk.js" && type) {
       sdk = true;
+      if (execution) sdkTags.push(execution);
       return;
     }
     const severity = type ? "error" : "warning";
@@ -96,12 +101,12 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
       return;
     }
     if (imported && !/^\.{1,2}\//.test(url)) {
-      if (!importMap) report(at, "BARE_IMPORT", "Bundle this package or import a relative file starting with ./ or ../.", severity);
+      report(at, "BARE_IMPORT", "Bundle this package or import a relative file starting with ./ or ../.", severity);
       return;
     }
     let file;
     try {
-      file = posix.join(posix.dirname(at.file), decodeURIComponent(url));
+      file = posix.join(mapped ? "." : posix.dirname(at.file), decodeURIComponent(url));
     } catch {
       report(at, "INVALID_URL", "Check the percent encoding in this path.", severity);
       return;
@@ -118,7 +123,7 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     const id = type + ":" + file;
     if (!seen.has(id)) {
       seen.add(id);
-      queue.push({ file, type, line: 1 });
+      queue.push({ file, type, line: 1, execution });
     }
     return file;
   }
@@ -131,7 +136,7 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
   }
   const page = text(assets["index.html"]);
   let cursor = 0, line = 1, ignored = 0;
-  let inline: { type: Script["type"]; offset: number; line: number } | undefined;
+  let inline: { type: Script["type"] | "map"; offset: number; line: number; execution: Execution } | undefined;
   // Offsets always advance. A long document with many tags takes one pass.
   function lineAt(index: number) {
     for (; cursor < index; cursor++) if (page[cursor] === "\n") line++;
@@ -149,11 +154,19 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
       }
       if (name === "script") {
         const mime = attrs.type?.split(";")[0].trim().toLowerCase();
-        if (mime === "importmap") importMap = true;
+        const execution: Execution = {
+          order: html.startIndex,
+          timing: "async" in attrs && (attrs.src !== undefined || mime === "module") ? "async"
+            : mime === "module" || (attrs.src !== undefined && "defer" in attrs) ? "defer" : "sync",
+        };
+        if (mime === "importmap") {
+          inline = { type: "map", execution, offset: html.endIndex + 1, line: at.line };
+          return;
+        }
         if ("nomodule" in attrs || (mime && mime !== "module" && !/^(?:text|application)\/(?:java|ecma)script$/.test(mime))) return;
         const type = mime === "module" ? "module" : "script";
-        if (attrs.src !== undefined) asset(at, attrs.src, type);
-        else inline = { type, offset: html.endIndex + 1, line: lineAt(html.endIndex + 1) };
+        if (attrs.src !== undefined) asset(at, attrs.src, type, false, execution);
+        else inline = { type, execution, offset: html.endIndex + 1, line: lineAt(html.endIndex + 1) };
       } else if (name === "link" && /\bstylesheet\b/i.test(attrs.rel) && attrs.href) asset(at, attrs.href);
       else if (name === "img" && attrs.src) asset(at, attrs.src);
       else if (name === "input" && ["item", "length", "namedItem"].includes(attrs.name)) {
@@ -163,7 +176,11 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     onclosetag(name) {
       if (name === "template" || name === "noscript") ignored--;
       if (name !== "script" || !inline) return;
-      queue.push({ file: entry.file, type: inline.type, line: inline.line, inline: page.slice(inline.offset, html.startIndex) });
+      const contents = page.slice(inline.offset, html.startIndex);
+      if (inline.type === "map") {
+        if (!imports.add(contents)) report({ file: entry.file, line: inline.line }, "INVALID_IMPORT_MAP",
+          "Use a JSON import map with local file aliases, or bundle the modules.", "error");
+      } else queue.push({ file: entry.file, type: inline.type, line: inline.line, inline: contents, execution: inline.execution });
       inline = undefined;
     },
   });
@@ -299,7 +316,14 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
         modules.record(tree, script.inline === undefined ? script.file : undefined, where,
           (node, path) => asset(where(node), path, "module", true));
       }
-      simple(tree, {
+      const time = script.execution;
+      const ready = !time || !sdkTags.length || sdkTags.some(tag =>
+        tag.timing === "sync" ? time.timing === "defer" || tag.order < time.order :
+        tag.timing === "defer" && time.timing === "defer" && tag.order < time.order);
+      const localMilk = tree.body.some(item =>
+        (item.type === "VariableDeclaration" && item.declarations.some(d => d.id.type === "Identifier" && d.id.name === "milk")) ||
+        (item.type === "ImportDeclaration" && item.specifiers.some(spec => spec.local.name === "milk")));
+      ancestor(tree, {
         CallExpression(node) { inspectCall(node, where(node)); },
         AwaitExpression(node) {
           const methods = query(node.argument)?.methods;
@@ -320,8 +344,17 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
             report(where(node), "BLOCKED_WORKER", "The player blocks workers. Use incremental in-page work or a scheduled database task.");
           }
         },
-        MemberExpression(node) {
-          if (milk(node.object)) usesSdk ??= where(node);
+        MemberExpression(node, _state, path) {
+          if (milk(node.object)) {
+            usesSdk ??= where(node);
+            // A callback or a guarded branch may deliberately wait for the SDK.
+            if (!ready && !(localMilk && node.object.type === "Identifier") && !node.optional &&
+                !path.some(parent => /Function|IfStatement|ConditionalExpression|LogicalExpression|TryStatement|ChainExpression|Class/.test(parent.type))) {
+              const race = time?.timing === "async" || sdkTags.some(tag => tag.timing === "async");
+              report(where(node), "SDK_ORDER",
+                'Load <script src="/sdk.js"></script> without async before using milk at startup.', race ? "warning" : "error");
+            }
+          }
           if (node.object.type === "Identifier" && node.object.name === "document" && property(node) === "cookie") {
             report(where(node), "BROWSER_STORAGE", "Cookies are unavailable. Use memory or a personal Milk table.");
           }
@@ -345,7 +378,7 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
       } else report(script, "ANALYSIS_LIMIT", "Script too complex to analyze. Test it in a preview.");
     }
   }
-  if (!importMap) modules.check((at, message) => report(at, "MISSING_EXPORT", message, "error"));
+  modules.check((at, message) => report(at, "MISSING_EXPORT", message, "error"));
   if (!sdk && (usesSdk || manifest.services?.database || manifest.services?.email || manifest.services?.api?.length || manifest.services?.storage || manifest.connections)) {
     report(usesSdk ?? entry, "MISSING_SDK", 'Load <script src="/sdk.js"></script> first in <head>.');
   }

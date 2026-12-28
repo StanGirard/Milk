@@ -110,9 +110,11 @@ const mode = z.enum(["draft", "publish"]);
 export const DeployInputSchema = z.strictObject({
   manifest: ManifestSchema, source: FilesSchema, assets: FilesSchema,
   preview: z.boolean().optional(), version: version.optional(), mode: mode.optional(),
+  expectedRevisionId: id.max(128).optional(),
 }).refine((d) => d.mode ? d.preview === undefined
     : !!d.preview === (d.version !== undefined) && d.version !== 0,
     "Use mode or the legacy preview flag with a positive base version")
+  .refine(d => d.expectedRevisionId === undefined || d.version !== undefined, "A revision requires a base version")
   .refine((d) => Object.hasOwn(d.source, "milk.yaml") && Object.hasOwn(d.assets, "index.html"),
     "Missing milk.yaml or index.html")
   .refine((d) => validateFiles(d.source, "source") && validateFiles(d.assets, "assets"),

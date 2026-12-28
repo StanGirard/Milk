@@ -112,7 +112,8 @@ export async function status() {
     request(origin, "appConfig", {}, slug).catch(() => undefined),
   ]);
   const base = local?.base;
-  const upToDate = !!base && base.version === version && !base.needsCheckout;
+  const upToDate = !!base && base.version === version && !base.needsCheckout &&
+    (base.revisionId === revisionId || (!version && app.revisions.some(r => r.preview && r.id === base.previewId)));
   const revisions = app.revisions.map(({ id, createdAt, authorName, preview, baseVersion, changes }) => ({
     revisionId: id, createdAt, authorName, changes,
     // A preview can only be promoted onto the version it was built from.
@@ -264,7 +265,7 @@ export async function deploy(options: DeployOptions) {
   if (!preview && failed) fail("CHECKS_FAILED", failed + "\nFix these errors or use milk deploy --draft.");
   const mode = options.draft || (options.preview && !link.base?.version) ? "draft" : options.publish ? "publish" : undefined;
   const result = await explained(link, request(link.origin, "deploy", {
-    ...payload, ...(link.base && { version: link.base.version }), ...(mode ? { mode } : preview && { preview: true }),
+    ...payload, ...(link.base && { version: link.base.version, expectedRevisionId: link.base.previewId ?? link.base.revisionId }), ...(mode ? { mode } : preview && { preview: true }),
   }), payload);
   return { ...notice, ...record(link, result, preview) };
 }
@@ -275,6 +276,10 @@ export async function activate(operation: "promote" | "rollback", id: string) {
   // The activation endpoint has no slug. Never act on a revision belonging
   // to another project, even when this user owns both.
   const detail = await request(link.origin, "detail", {}, link.slug);
+  if (link.base.version === detail.version && link.base.revisionId !== detail.revisionId &&
+      (detail.version || !detail.revisions.some(r => r.preview && r.id === link.base?.previewId))) {
+    fail("CHECKOUT_REQUIRED", "This address no longer points to the same project. " + refresh(link));
+  }
   if (detail.slug !== link.slug || !detail.revisions.some(revision => revision.id === id)) {
     fail("UNKNOWN_REVISION", "No such revision of " + link.slug + ". Use a revisionId from milk status --json, not a version number.");
   }

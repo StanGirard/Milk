@@ -222,7 +222,7 @@ unsafe paths, links, credentials and unscannable source before publishing.
 Use validateFiles(files, "source" or "assets") for size/count checks.
 
 DeployInput {manifest:Manifest,source:Files,assets:Files,preview?:boolean,
-version?:number,mode?:"draft" or "publish"}. Files = record of relative POSIX path to standard base64
+version?:number,expectedRevisionId?:string,mode?:"draft" or "publish"}. Files = record of relative POSIX path to standard base64
 bytes, source rooted at project including milk.yaml, assets rooted at
 frontend including index.html. Verify manifest against source. Checkout
 {manifest,source,revisionId,version} returns exact live editable tree.
@@ -230,7 +230,10 @@ DeployResult {slug,revisionId,version,url,preview:boolean,changes:string[]}.
 The original first deployment creates a private version 1 (baseVersion 0).
 Legacy updates require preview:true and a positive current version.
 With explicit mode, omit preview. Omit version to reserve a new address, or
-send the current version to update. Drafts are isolated proposals, including
+send the current version to update. Current CLI and MCP clients also send
+expectedRevisionId for updates. Under the same lock, it must belong to this
+app and identify its active version or a current draft. Older clients that
+omit it retain version-only checks. Drafts are isolated proposals, including
 before first publication (version 0, draft_id pointing to the latest draft,
 no revision_id or activation). Only editors may join a project at version 0.
 checkoutDraft returns the exact source of an unactivated draft based on

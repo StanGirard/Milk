@@ -310,12 +310,19 @@ export function snapshot(allow?: string[]) {
   const root = readdirSync(".").sort();
   const required = ["milk.yaml", ...references(manifest), ...root.filter(name => metadata.test(name))];
   // Without a build step the published directory is itself the source.
-  const optionalRoots = root.filter(name => defaults.test(name) || (!isBuilt && name === frontend && !/^(?:dist|build|out)$/.test(name)));
+  const optionalRoots = root.filter(name => defaults.test(name));
+  if (!isBuilt && !/^(?:dist|build|out)$/.test(frontend) &&
+      !optionalRoots.some(base => frontend === base || frontend.startsWith(base + "/"))) {
+    // Include the selected directory only. A parent such as "client" may
+    // also contain unrelated projects that must never enter the archive.
+    optionalRoots.push(frontend);
+  }
   const { files: source, skippedBinaryAssets, excluded } = collect([...required, ...(allow ?? []).map(selected)], {
     optionalRoots: allow ? [] : optionalRoots,
   });
   validateSource(manifest, source);
-  if (!Object.keys(source).some(path => !required.includes(path))) {
+  const metadataOnly = /^(?:(?:README|AGENTS|DESIGN)\.md|(?:ts|js)config(?:\.[\w-]+)?\.json|[\w.-]+\.config\.[cm]?[jt]s|components\.json|milk\/(?:fixtures\.json|.*\.d\.ts))$/i;
+  if (!Object.keys(source).some(path => !required.includes(path) && !metadataOnly.test(path))) {
     fail("MISSING_SOURCE", "No editable app files selected. Keep them in src/, public/ or web/, or name them with --source <path...>.");
   }
   const payload = DeployInputSchema.parse({ manifest, source, assets });

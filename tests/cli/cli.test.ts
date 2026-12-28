@@ -452,6 +452,26 @@ test("installed milk CLI against the HTTP contract", async t => {
     await run(app, ["deploy", "--dry-run"], { error: "SECRET" });
   });
 
+  await t.test("nested static frontend survives publish, checkout, edits and a second deployment without adjacent projects", async () => {
+    const app = join(root, "nested");
+    await run(root, ["init", "nested", "--frontend", "client/site"]);
+    const html = '<script src="/sdk.js"></script><script src="./page.js"></script>';
+    mkdirSync(join(app, "client/site"), { recursive: true });
+    writeFileSync(join(app, "client/site/index.html"), html);
+    writeFileSync(join(app, "client/site/page.js"), "document.title = 'First'");
+    writeFileSync(join(app, "client/another-app.js"), "// unrelated");
+    await run(app, ["check", "--strict"]);
+    const result = await run(app, ["deploy"]);
+    assert.ok(!Object.hasOwn(requests.at(-1)!.source, "client/another-app.js"));
+    const copy = join(root, "nested-copy");
+    await run(root, ["checkout", result.url, "--into", copy]);
+    assert.equal(read(join(copy, "client/site/index.html")), html);
+    writeFileSync(join(copy, "client/site/page.js"), "document.title = 'Second'");
+    await run(copy, ["deploy", "--preview"]);
+    assert.equal(requests.at(-1)!.source["client/site/page.js"], Buffer.from("document.title = 'Second'").toString("base64"));
+    await run(copy, ["deploy", "--dry-run", "--source", "AGENTS.md"], { error: "MISSING_SOURCE" });
+  });
+
   await t.test("supported binaries survive Vite build, checkout and preview byte for byte", async () => {
     const app = join(root, "media");
     await run(root, ["init", "media", "--frontend", "dist"]);

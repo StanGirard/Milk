@@ -406,3 +406,21 @@ test("rotating a shared Slack secret checks the provider first and changing work
   await admin(path, "PUT", { revision, value: next, confirmAccountChange: true });
   assert.deepEqual((await team(admin)).integrations[0].grants, []);
 });
+
+test("an old CLI checkout cannot replace a different application reusing a slug and version", async t => {
+  const { owner } = await fixture(t);
+  const admin = owner.request;
+  const slug = "rebuilt";
+  const first = await admin("deploy", "POST", bundle(slug));
+  await admin("apps/" + slug, "DELETE", { confirm: slug });
+  const second = await admin("deploy", "POST", bundle(slug));
+  assert.equal(first.version, second.version);
+  for (const mode of ["draft", "publish"]) {
+    const attempt = { ...bundle(slug), mode, version: 1, expectedRevisionId: first.revisionId };
+    assert.equal((await admin("deploy", "POST", attempt, 409)).error.code, "VERSION_CONFLICT");
+  }
+  assert.equal((await admin("apps/" + slug + "/checkout")).revisionId, second.revisionId);
+  const draft = await admin("deploy", "POST", { ...bundle(slug), mode: "draft", version: 1, expectedRevisionId: second.revisionId });
+  const release = await admin("deploy", "POST", { ...bundle(slug), mode: "publish", version: 1, expectedRevisionId: draft.revisionId });
+  assert.equal(release.version, 2);
+});
