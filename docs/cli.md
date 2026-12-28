@@ -47,6 +47,9 @@ publishes a private first version from `conges`, `dejeuner`, `stock`, `pistes`,
 `signal`, `comptoir` or `point-du-matin`.
 It returns the live URL and a checkout command. With CLI 1.3, use
 `milk create comptoir ventes --draft --json` for a first private preview.
+The returned `checkout` command pins that draft even if another editor
+creates a more recent one. Use the slug alone to retrieve the latest draft
+before the first publication.
 Each copy includes the
 editable project, its design notes and an independent database schema.
 Use `milk init` for a local project without publishing.

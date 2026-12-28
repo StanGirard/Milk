@@ -146,7 +146,9 @@ export async function create(template: string, slug: string, draft = false) {
       result.url !== stable + (draft ? "/preview/" + encodeURIComponent(result.revisionId) : "")) {
     fail("BAD_RESPONSE", "Unexpected deployment result. Check milk apps --json before retrying.");
   }
-  return { ...result, checkout: "milk checkout " + stable };
+  // A new proposal may appear before the command is used. Retain the
+  // validated preview URL so the original files remain the checkout target.
+  return { ...result, checkout: "milk checkout " + result.url };
 }
 
 export async function checkout(value: string, into?: string) {
@@ -155,7 +157,9 @@ export async function checkout(value: string, into?: string) {
   if (!SlugSchema.safeParse(slug).success) fail("INVALID_URL", "The address does not end with a valid app slug.");
   const target = localRoot(into ?? slug);
   if (!target || (directory(dirname(target)) && inspect(target))) {
-    fail("EXISTS", (into ?? "./" + slug) + " already exists. Name a new directory: milk checkout " + origin + "/apps/" + slug + " --into " + slug + "-live");
+    const url = origin + "/apps/" + slug + (previewId ? "/preview/" + previewId : "");
+    const suffix = previewId ? "-draft" : "-live";
+    fail("EXISTS", (into ?? "./" + slug) + " already exists. Name a new directory: milk checkout " + url + " --into " + slug + suffix);
   }
   const result = previewId ? await request(origin, "checkoutDraft", {}, { slug, revisionId: previewId })
     : await request(origin, "checkout", {}, slug);

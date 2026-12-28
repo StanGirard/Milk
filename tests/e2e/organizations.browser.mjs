@@ -67,12 +67,25 @@ test("organization signup, real starters, private checkout, sharing and a cross-
     const slug = "mon-" + template;
     const copy = cli(root, token, "create", template, slug);
     assert.equal(copy.url, origin + "/apps/" + slug);
+    assert.equal(copy.checkout, "milk checkout " + copy.url);
     cli(root, token, "checkout", copy.url);
     assert.equal(parse(readFileSync(join(root, slug, "milk.yaml"), "utf8")).app, slug);
     assert.ok(readFileSync(join(root, slug, "DESIGN.md"), "utf8").length);
     assert.equal(cli(join(root, slug), token, "access").organization, false);
   }
   assert.equal(cli(root, token, "apps").apps.length, 3);
+  // A second proposal must not change the checkout command from milk create.
+  const proposal = cli(root, token, "create", "stock", "atelier", "--draft");
+  assert.equal(proposal.checkout, "milk checkout " + proposal.url);
+  const updated = await api(owner, "apps/atelier/drafts", { version: 0, revisionId: proposal.revisionId, email: true });
+  assert.notEqual(updated.revisionId, proposal.revisionId);
+  const original = cli(root, token, ...proposal.checkout.split(" ").slice(1), "--into", "first");
+  const latest = cli(root, token, "checkout", "atelier", "--into", "latest");
+  assert.equal(original.revisionId, proposal.revisionId);
+  assert.equal(latest.revisionId, updated.revisionId);
+  const services = dir => parse(readFileSync(join(root, dir, "milk.yaml"), "utf8")).services;
+  assert.equal(services("first").email, undefined);
+  assert.equal(services("latest").email, true);
   // A slug that is also a YAML scalar must stay a string on checkout.
   assert.equal(cli(root, token, "create", "signal", "true").slug, "true");
   cli(root, token, "checkout", origin + "/apps/true");

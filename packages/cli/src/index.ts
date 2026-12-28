@@ -46,7 +46,7 @@ cli.command("whoami").description("Show the signed-in user and the organization 
   .action(() => run(whoami()));
 cli.command("apps").description("List apps available to this token in the current organization")
   .action(() => run(listApps()));
-cli.command("create <template> <slug>").description("Publish a new private copy of " + templates.join(", "))
+cli.command("create <template> <slug>").description("Start a private release or a draft from " + templates.join(", "))
   .option("--draft", "make a private draft without activating a live version")
   .action((template, slug, options) => run(create(template, slug, !!options.draft)));
 cli.command("status").description("Compare this directory with the live app, list revision IDs and errors met in browsers")

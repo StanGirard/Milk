@@ -670,6 +670,9 @@ test("installed milk CLI against the HTTP contract", async t => {
     assert.ok(!read(join(edit, ".milk/link.json")).includes(token));
     writeFileSync(join(edit, "web/index.html"), "new version");
     await run(root, ["checkout", url, "--into", "edit"], { error: "EXISTS" });
+    const wanted = url + "/preview/candidate";
+    const occupied = await run(root, ["checkout", wanted, "--into", "edit"], { error: "EXISTS" });
+    assert.ok(occupied.error.message.includes("milk checkout " + wanted + " --into sample-draft"));
     const preview = await run(edit, ["deploy", "--preview"]);
     assert.equal(preview.version, 1);
     assert.equal(requests.at(-1)!.assets["index.html"], Buffer.from("new version").toString("base64"));
