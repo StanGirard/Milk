@@ -76,25 +76,31 @@ function PageRows({ slug, table, state, set }: { slug: string; table: string; st
   const { data, error, retry } = useLoad((signal) => call("data", { slug, table }, state, signal));
   if (!data) return <Loading error={error} retry={retry} />;
   const { offset, limit, sort, direction } = state;
-  const total = data.total ?? data.rows.length;
-  if (!data.rows.length && !offset) return <p>Aucune ligne visible pour votre compte.</p>;
-  const columns = Array.from(new Set(data.rows.flatMap((row) => Object.keys(row))));
+  const { total, rows } = data;
+  if (!rows.length && !offset) return <p>Aucune ligne visible pour votre compte.</p>;
+  // A full page without a count may be followed by more rows. Keep Back
+  // available if an exact multiple or concurrent removal leaves an empty page.
+  const next = offset + limit;
+  const hasNext = next <= 10_000_000 && (total === undefined ? rows.length === limit : next < total);
+  const range = (offset + 1).toLocaleString("fr-FR") + "–" + (offset + rows.length).toLocaleString("fr-FR");
+  const caption = !rows.length ? "Aucune autre ligne." : total === undefined
+    ? "Lignes " + range : range + " sur " + total.toLocaleString("fr-FR") + " ligne" + (total === 1 ? "" : "s");
+  const columns = Array.from(new Set(rows.flatMap((row) => Object.keys(row))));
   return (
     <div className="db-results">
       <div className="row flow db-tools">
-        <small aria-live="polite">{data.rows.length ? (offset + 1) + "–" + (offset + data.rows.length) + " sur " : ""}
-          {total.toLocaleString("fr-FR")} ligne{total !== 1 ? "s" : ""}</small>
+        <small aria-live="polite">{caption}</small>
         <div className="actions">
           <select aria-label="Lignes par page" value={limit} onChange={event => set({ ...state, offset: 0, limit: Number(event.target.value) })}>
             {[25, 50, 100, 250].map(n => <option value={n} key={n}>{n} par page</option>)}
           </select>
           <button type="button" className="icon-button" disabled={!offset} aria-label="Page précédente"
             onClick={() => set({ ...state, offset: Math.max(0, offset - limit) })}><ChevronLeft /></button>
-          <button type="button" className="icon-button" disabled={offset + limit >= total} aria-label="Page suivante"
-            onClick={() => set({ ...state, offset: offset + limit })}><ChevronRight /></button>
+          <button type="button" className="icon-button" disabled={!hasNext} aria-label="Page suivante"
+            onClick={() => set({ ...state, offset: next })}><ChevronRight /></button>
         </div>
       </div>
-      <div className="table-scroll" tabIndex={0} role="region" aria-label={table}>
+      {!!rows.length && <div className="table-scroll" tabIndex={0} role="region" aria-label={table}>
       <table>
         <thead>
           <tr>
@@ -108,7 +114,7 @@ function PageRows({ slug, table, state, set }: { slug: string; table: string; st
           </tr>
         </thead>
         <tbody>
-          {data.rows.map((row, index) => (
+          {rows.map((row, index) => (
             <tr key={index}>
               {columns.map((name) => {
                 const value = Object.hasOwn(row, name) ? row[name] : undefined;
@@ -120,7 +126,7 @@ function PageRows({ slug, table, state, set }: { slug: string; table: string; st
           ))}
         </tbody>
       </table>
-      </div>
+      </div>}
     </div>
   );
 }

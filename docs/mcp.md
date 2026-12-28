@@ -48,13 +48,15 @@ Milk contrôle les fichiers, le schéma et les droits. Ouvrez l’aperçu pour e
 | `list_apps` | Lister les applications accessibles | membre |
 | `get_app` | Voir la version en ligne, les aperçus, les tables et les fichiers | lecteur |
 | `read_files` | Lire les sources de la version en ligne ou d’un aperçu en cours. Le propriétaire lit aussi les versions précédentes | éditeur |
-| `read_data` | Lire les lignes d’une table de l’application en ligne | éditeur |
+| `read_data` | Parcourir une table en ligne ou celle du dernier brouillon avant la première publication | éditeur |
 | `check_app` | Analyser un projet sans l’enregistrer | membre |
 | `create_app` | Publier en privé ou créer un premier brouillon, depuis des fichiers ou un modèle | membre |
 | `update_app` | Préparer un aperçu ou publier avec une version attendue | éditeur pour le brouillon, propriétaire pour la publication |
 | `publish_update` | Mettre un aperçu en ligne | propriétaire |
 | `rollback_app` | Revenir à une version déjà publiée, sans toucher aux données | propriétaire |
 | `share_app` | Ouvrir à l’organisation, ou régler l’accès d’un membre | propriétaire |
+
+`read_data` accepte `limit` (50 par défaut, 500 au maximum), `offset` (0 au départ), `sort` et `direction`. Si la réponse omet `total`, continuez par pas de `limit` tant que la page est pleine. Une page partielle ou vide marque la fin des résultats.
 
 Si l’application est compilée, avec Vite par exemple, l’agent doit envoyer les sources et le dossier produit. Milk ne lance aucune compilation. Pour un projet de ce type, la [CLI](cli.md) est plus pratique.
 

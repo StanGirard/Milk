@@ -71,6 +71,50 @@ test("owner review, typed reads, empty tables, copy, access, conflicts, activati
   await expect(page.getByText("Ouvrir la v4")).toBeVisible();
 });
 
+test("data pages remain navigable when the server omits the count", async t => {
+  const { page, button, shot } = await fixture(t, true);
+  let length = 52;
+  let counted = false;
+  await page.route("**/api/apps/signal/data/notes?*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    const start = Number(params.get("offset"));
+    const limit = Number(params.get("limit"));
+    const rows = Array.from({ length }, (_, i) => ({ id: String(i + 1), texte: "Note " + (i + 1) }))
+      .slice(start, start + limit);
+    return route.fulfill({ json: { rows, ...(counted && { total: length }) } });
+  });
+
+  await page.goto("/studio/signal#donnees");
+  const next = button("Page suivante");
+  const prev = button("Page précédente");
+  await expect(page.getByText("Note 50", { exact: true })).toBeVisible();
+  await expect(next).toBeEnabled();
+  await expect(prev).toBeDisabled();
+  await expect(page.getByText("Lignes 1–50", { exact: true })).toBeVisible();
+  await next.click();
+  await expect(page.getByText("Lignes 51–52", { exact: true })).toBeVisible();
+  await expect(page.getByText("Note 52", { exact: true })).toBeVisible();
+  await expect(next).toBeDisabled();
+  await shot("data-page");
+  // An exact multiple can end with an empty page when the count is unknown.
+  length = 50;
+  await prev.click();
+  await next.click();
+  await expect(page.getByText("Aucune autre ligne.")).toBeVisible();
+  await expect(next).toBeDisabled();
+  counted = true;
+  await prev.click();
+  await expect(page.getByText("1–50 sur 50 lignes")).toBeVisible();
+  await expect(next).toBeDisabled();
+  await page.getByLabel("Lignes par page").selectOption("25");
+  await next.click();
+  await expect(page.getByText("26–50 sur 50 lignes")).toBeVisible();
+  await expect(next).toBeDisabled();
+  await button("texte").click();
+  await expect(page.getByText("1–25 sur 50 lignes")).toBeVisible();
+  await expect(prev).toBeDisabled();
+});
+
 test("each version shows the errors met in browsers, ready to hand to an agent", async (t) => {
   const { page, state, button, shot } = await fixture(t);
   const seen = { lastSeenAt: "2026-03-06T09:30:00Z" };

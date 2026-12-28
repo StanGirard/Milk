@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Hono } from "hono";
+import { Pool } from "pg";
+import { registerMcp } from "../../apps/server/src/mcp/index.js";
 import { change, review } from "../../apps/server/src/mcp/project.js";
 import { fixture } from "../tenant-runtime/fixture.js";
 
@@ -39,6 +42,30 @@ async function setup(t: Parameters<typeof fixture>[0]) {
   const { token } = await owner.request("tokens", "POST", { name: "protocol" });
   return { ...context, post, agent, authorization: "Bearer " + token };
 }
+
+test("read_data forwards a page without inventing a total when the upstream count is unknown", async t => {
+  const app = new Hono();
+  const pool = new Pool();
+  t.after(() => pool.end());
+  const rows = [{ id: "3" }, { id: "4" }];
+  app.get("/api/apps/ventes/data/notes", c => {
+    assert.deepEqual({ ...c.req.query() }, { limit: "2", offset: "2", sort: "id", direction: "asc" });
+    return c.json({ rows });
+  });
+  registerMcp(app, { pool, publicOrigin: origin,
+    requireActor: async () => ({ id: "a", name: "Camille", email: "camille@example.org" }) });
+  const result = await app.request(origin + "/mcp", {
+    method: "POST",
+    headers: { authorization: "Bearer example", "content-type": "application/json",
+      accept: "application/json, text/event-stream", "MCP-Protocol-Version": revision,
+      "Mcp-Method": "tools/call", "Mcp-Name": "read_data" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
+      name: "read_data", arguments: { slug: "ventes", table: "notes", limit: 2, offset: 2, sort: "id", direction: "asc" }, _meta: meta,
+    } }),
+  });
+  assert.equal(result.status, 200);
+  assert.deepEqual(JSON.parse((await result.json()).result.content[0].text), { rows });
+});
 
 test("serves current and earlier MCP clients without a session", async t => {
   const { post, authorization, app, owner } = await setup(t);
