@@ -1,4 +1,5 @@
-import { invalidResponse, isRecord, MilkError, type Transport } from "./transport.js";
+import { toolInput } from "./values.js";
+import { invalidResponse, isJson, isRecord, MilkError, type Json, type JsonObject, type Transport } from "./transport.js";
 
 export type ServiceStatus = {
   environment: "development" | "preview" | "production";
@@ -31,6 +32,27 @@ export function services(transport: Transport) {
   }
 
   return {
+    env: {
+      async get(name: string): Promise<string | null> {
+        if (typeof name !== "string" || !/^[A-Z][A-Z0-9_]{0,62}$/.test(name)) {
+          throw new MilkError("VARIABLE_NAME", "Use an uppercase public variable name, e.g. SITE_TITLE.");
+        }
+        const value = await transport.request("env.get", { name });
+        if (value !== null && typeof value !== "string") throw invalidResponse();
+        return value;
+      },
+    },
+    api: {
+      async call(name: string, input: JsonObject = {}): Promise<Json> {
+        if (typeof name !== "string" || !/^[a-z][a-z0-9_]{0,62}$/.test(name) ||
+            ["then", "prototype", "constructor"].includes(name)) {
+          throw new MilkError("API_NAME", "Use an action name from milk integrations.");
+        }
+        const data = await transport.request("api.call", { name, input: toolInput(input) });
+        if (!isJson(data)) throw invalidResponse();
+        return data;
+      },
+    },
     services: {
       async status(): Promise<ServiceStatus> {
         const response = await transport.request("services.status", {});

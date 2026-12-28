@@ -2,14 +2,12 @@ import { randomUUID } from "node:crypto";
 import type { Context, Hono } from "hono";
 import type { PoolClient } from "pg";
 import {
-  EmailConfigSchema, ResendKeySchema, SenderRefSchema, routes, type Actor, type EmailConfig,
+  EmailConfigSchema, ResendKeySchema, SenderRefSchema, routes, type EmailConfig,
 } from "../../../../packages/core/src/index.js";
-import { body, param, requireBrowser } from "../auth/http.js";
-import { MetadataStore } from "../base/index.js";
+import { body, param } from "../auth/http.js";
+import { teamResource, type TeamDependencies } from "./team.js";
 import { expireGuests } from "../guests/session.js";
-import { fail } from "../publisher/errors.js";
-import { organization } from "../runtime/organization.js";
-import { open, problem, seal, ServiceError, writeConfig, type Binding, type ServiceContext, type Stored } from "./common.js";
+import { open, problem, seal, writeConfig, type Binding, type ServiceContext, type Stored } from "./common.js";
 
 const privateKey = ResendKeySchema.required();
 const identity = EmailConfigSchema.omit({ senderId: true });
@@ -61,32 +59,8 @@ export async function sendingKey(ctx: ServiceContext, db: PoolClient, binding: B
   }
 }
 
-export function registerSenders(app: Hono, ctx: ServiceContext, deps: {
-  publicOrigin: string; requireActor(c: Context): Promise<Actor>;
-}) {
-  const store = new MetadataStore(ctx.pool);
-
-  async function handle(c: Context, admin: boolean, work: (session: {
-    org: string; actor: string; run: <T>(fn: (db: PoolClient, admin: boolean) => Promise<T>) => Promise<T>;
-  }) => Promise<object>) {
-    requireBrowser(c, deps.publicOrigin);
-    const actor = (await deps.requireActor(c)).id;
-    const org = organization(c);
-    // Recheck the membership after any remote calls, in the same transaction
-    // as the write. Verification never holds a pooled connection.
-    const run = <T>(fn: (db: PoolClient, admin: boolean) => Promise<T>) => store.transaction(async db => {
-      const { rows: [member] } = await db.query<{ admin: boolean }>(`select is_admin as admin
-        from milk.workspace_members where organization_id=$1 and user_id=$2 and not disabled for share`, [org, actor]);
-      if (!member || (admin && !member.admin)) problem(403, "FORBIDDEN");
-      return fn(db, member.admin);
-    });
-    try {
-      return c.json(await work({ org, actor, run }));
-    } catch (error) {
-      if (error instanceof ServiceError) fail(error.status, error.code, "Check the sender and your organization settings.");
-      throw error;
-    }
-  }
+export function registerSenders(app: Hono, ctx: ServiceContext, deps: TeamDependencies) {
+  const handle = teamResource(ctx, deps);
 
   function id(c: Context) {
     const result = SenderRefSchema.safeParse({ senderId: param(c, "sender") });

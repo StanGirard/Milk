@@ -1,0 +1,154 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdir } from "node:fs/promises";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { test } from "node:test";
+import { getRequestListener } from "@hono/node-server";
+import { chromium, expect } from "@playwright/test";
+import { compose } from "../../apps/server/src/composition/app.js";
+import { configuration } from "../../apps/server/src/composition/config.js";
+import { cluster } from "../data/cluster.js";
+import { random } from "../tenant-runtime/fixture.js";
+
+const encode = (input: unknown) => Buffer.from(typeof input === "string" ? input : JSON.stringify(input)).toString("base64");
+
+test("organization Stripe + app Slack and public values from Studio to an isolated preview and a live dashboard", async t => {
+  const { owner: pool, api, databaseUrl } = await cluster(t);
+  const server = createServer().listen(0, "127.0.0.1");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  await once(server, "listening");
+  const info = server.address();
+  assert.ok(info && typeof info === "object");
+  const origin = "http://localhost:" + info.port;
+  const bootstrap = random();
+  const stripe = "rk_test_" + random();
+  const slack = "xoxb-" + random();
+  const calls: string[] = [];
+  const notifications: object[] = [];
+  const config = configuration({ PUBLIC_ORIGIN: origin, MILK_SECRET: random(), MILK_BOOTSTRAP_TOKEN: bootstrap,
+    DATABASE_URL: databaseUrl, PORT: String(info.port) });
+  process.env.MILK_DOMAINS_ENABLED = "true";
+  process.env.MILK_DOMAIN_TARGET = "ingress.example.org";
+  const app = compose(config, pool, api, undefined, {
+    async externalApi(definition, action, key, input) {
+      calls.push(action.path);
+      if (definition.origin === "https://api.stripe.com") {
+        assert.ok(key === stripe);
+        return { object: "balance", available: [{ amount: 9900 }] };
+      }
+      assert.equal(definition.origin, "https://slack.com");
+      assert.ok(key === slack);
+      if (action.path === "/api/auth.test") return { ok: true, bot_id: "B1234", team_id: "T1234" };
+      assert.equal(action.path, "/api/chat.postMessage");
+      notifications.push(input);
+      return { ok: true, channel: input.channel, ts: "1000.000100" };
+    },
+  });
+  server.on("request", getRequestListener(app.fetch));
+  const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"] });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ baseURL: origin, viewport: { width: 1360, height: 900 }, locale: "fr-FR", timezoneId: "Europe/Paris" });
+  page.setDefaultTimeout(7500);
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("console", event => { if (event.text().includes("regular expression")) errors.push(event.text()); });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const modal = page.getByRole("dialog");
+  const shot = async (name: string) => {
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await modal.evaluateAll(list => list.every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
+    if (!process.env.CONTROL_SCREENSHOTS) return;
+    await mkdir(process.env.CONTROL_SCREENSHOTS, { recursive: true, mode: 0o700 });
+    await page.screenshot({ path: join(process.env.CONTROL_SCREENSHOTS, name + ".png"), animations: "disabled",
+      fullPage: !(await modal.count()) });
+  };
+  async function post(path: string, data: object) {
+    const response = await page.request.post(origin + "/api/" + path, { data, headers: { origin } });
+    assert.equal(response.status(), 200, path);
+    return response.json();
+  }
+  await post("join", { token: bootstrap, name: "Camille", email: "camille@example.org", password: random() });
+  await page.goto("/connections");
+  await button("Ajouter une connexion").click();
+  await expect(modal.getByLabel("Disponible pour")).toHaveValue("");
+  await shot("catalog-picker");
+  await modal.getByRole("button", { name: /Stripe/ }).click();
+  await expect(modal.getByLabel(/Consulter le solde/)).toBeChecked();
+  await expect(modal.getByLabel(/Lister les virements/)).not.toBeChecked();
+  await shot("catalog-stripe");
+  await modal.getByLabel(/Clé secrète/).fill(stripe);
+  await button("Vérifier et connecter").click();
+  await expect(page.getByText(/Connexion ajoutée/)).toBeVisible();
+  assert.deepEqual(calls, ["/v1/balance"]);
+  const manifest = { app: "finance", name: "Trésorerie", frontend: "web", services: { api: ["stripe_solde", "slack_alerte"] } };
+  const html = `<!doctype html><meta charset="utf-8"><script src="/sdk.js"></script><h1>Chargement</h1>
+    <button disabled>Partager</button><output></output><script type="module">
+    try {
+      const title = await milk.env.get("SITE_TITLE");
+      const data = await milk.api.call("stripe_solde");
+      document.querySelector("h1").textContent = title + " · " + data.available[0].amount / 100;
+      const button = document.querySelector("button");
+      button.disabled = false;
+      button.onclick = async () => {
+        const receipt = await milk.api.call("slack_alerte", { text: "Rapport prêt" });
+        document.querySelector("output").textContent = receipt.simulated ? "Simulation" : "Envoyé";
+      };
+    } catch (e) { document.querySelector("h1").textContent = e.code; }
+    </script>`;
+  const draft = await post("deploy", { manifest, mode: "draft", source: {
+    "milk.yaml": encode(manifest), "web/index.html": encode(html),
+    "milk/fixtures.json": encode({ $api: { stripe_solde: { available: [{ amount: 200 }] }, slack_alerte: { sent: true, simulated: true } } }),
+  }, assets: { "index.html": encode(html) } });
+  await page.goto("/studio/finance#variables");
+  await button("Ajouter une variable").click();
+  await modal.getByLabel("Nom", { exact: true }).fill("site_title");
+  await modal.getByLabel("Valeur en production").fill("Trésorerie");
+  await modal.getByLabel("Valeur en aperçu").fill("Démo");
+  await shot("public-variable");
+  await button("Enregistrer la variable").click();
+  await expect(page.getByText(/SITE_TITLE enregistrée/)).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await button("Ajouter un secret").click();
+  await expect(modal.getByLabel("Disponible pour")).toHaveValue("finance");
+  await shot("catalog-picker-mobile");
+  await modal.getByRole("button", { name: /Slack/ }).click();
+  await modal.getByLabel("Identifiant du canal").fill("C000000001");
+  await shot("catalog-slack-mobile");
+  await modal.getByLabel("Jeton du bot Slack").fill(slack);
+  await button("Vérifier et connecter").click();
+  await expect(page.getByText(/Clé enregistrée/)).toBeVisible();
+  await expect(page.getByText("À publier", { exact: true })).toBeVisible();
+  await shot("app-variables-mobile");
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await shot("app-variables");
+  await page.goto(draft.url);
+  const frame = page.frameLocator("iframe");
+  await expect(frame.locator("h1")).toHaveText("Démo · 2");
+  await frame.getByRole("button").click();
+  await expect(frame.locator("output")).toHaveText("Simulation");
+  assert.deepEqual(calls, ["/v1/balance", "/api/auth.test"]);
+  await page.goto("/connections#api");
+  await expect(button("Examiner")).toBeVisible();
+  await shot("catalog-approval");
+  await button("Examiner").click();
+  await modal.getByLabel(/Consulter le solde/).check();
+  await shot("catalog-grant");
+  await button("Enregistrer les accès").click();
+  await expect(page.getByText(/Accès mis à jour/)).toBeVisible();
+  await page.goto("/studio/finance");
+  await button("Publier").click();
+  await modal.getByRole("button", { name: "Publier", exact: true }).click();
+  await expect(page.getByText("Version 1 en ligne.")).toBeVisible();
+  await page.goto("/apps/finance");
+  await expect(frame.locator("h1")).toHaveText("Trésorerie · 99");
+  await frame.getByRole("button").click();
+  await expect(frame.locator("output")).toHaveText("Envoyé");
+  assert.deepEqual(calls, ["/v1/balance", "/api/auth.test", "/v1/balance", "/api/chat.postMessage"]);
+  assert.deepEqual(notifications, [{ channel: "C000000001", text: "Rapport prêt", mrkdwn: false, unfurl_links: false, unfurl_media: false, parse: "none" }]);
+  const checkout = await (await page.request.get("/api/apps/finance/checkout")).text();
+  const browserData = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.body.innerText]));
+  assert.ok([stripe, slack].every(secret => !checkout.includes(secret) && !browserData.includes(secret)));
+  assert.deepEqual(errors, []);
+});

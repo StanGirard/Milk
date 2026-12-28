@@ -185,7 +185,7 @@ test("personal connection and guided, selective admin registration", async (t) =
   await page.getByRole("dialog").getByText("Révoquer", { exact: true }).click();
   await expect(button("Connecter")).toBeVisible();
   expect(state.connections).toEqual([]);
-  await button("Importer").click();
+  await button("Importer un serveur MCP").click();
   await page.getByLabel("Adresse HTTPS").fill("https://example.org/mcp");
   await password.fill(state.token);
   await button("Découvrir les opérations").click();
@@ -216,7 +216,7 @@ test("personal connection and guided, selective admin registration", async (t) =
   state.isAdmin = false;
   await page.reload();
   await expect(page.getByText("Recherche")).toBeVisible();
-  await expect(button("Importer")).toHaveCount(0);
+  await expect(button("Importer un serveur MCP")).toHaveCount(0);
 });
 
 test("mobile empty catalog and import", async (t) => {
@@ -229,7 +229,7 @@ test("mobile empty catalog and import", async (t) => {
   await button("Actualiser").tap();
   await expect(button("Connecter")).toBeVisible();
   await shot("connections");
-  await button("Importer").tap();
+  await button("Importer un serveur MCP").tap();
   await page.getByLabel("Adresse HTTPS").fill("http://example.org/mcp");
   await button("Découvrir les opérations").tap();
   await expect(page.getByRole("alert")).toBeVisible();

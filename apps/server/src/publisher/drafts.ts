@@ -28,11 +28,15 @@ export async function baseForDraft(client: PoolClient, app: Access, change: Inpu
 export function prepareDraft(base: Awaited<ReturnType<typeof baseForDraft>>, change: Input<"createDraft">): DeployInput {
   const { source, assets } = base;
   let manifest = base.manifest;
-  if (change.email || change.storage || change.job) {
+  if (change.email || change.storage || change.api || change.job) {
     // Change only the requested keys and keep the author's comments and layout.
     const doc = parseDocument(Buffer.from(source["milk.yaml"], "base64").toString("utf8"), { logLevel: "error" });
     if (change.email) doc.setIn(["services", "email"], true);
     if (change.storage) doc.setIn(["services", "storage"], change.storage);
+    if (change.api) {
+      const current = manifest.services?.api ?? [];
+      if (!current.includes(change.api)) doc.setIn(["services", "api"], [...current, change.api]);
+    }
     if (change.job) {
       const { name, definition } = change.job;
       const path = ["services", "jobs", name];

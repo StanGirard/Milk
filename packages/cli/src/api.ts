@@ -125,6 +125,7 @@ function reason(error: unknown) {
 
 function advice(origin: string, operation: Endpoint, status: number, code: unknown) {
   switch (code) {
+    case "API_NOT_CONNECTED": return "Run milk deploy --draft --json to keep a preview. Compare services.api with milk status --json and ask an admin to approve the app in " + origin + "/connections#api. The app owner can also connect an app-specific key in Studio.";
     case "CHECKS_FAILED": return "This revision contains blocking issues. See milk status --json or Studio for file names, lines and fixes.";
     case "SLUG_TAKEN": return "Choose another app address in milk.yaml, or check out your existing app.";
     case "INCOMPATIBLE_SCHEMA": return "Published tables and columns can be added, never removed, renamed, retyped or moved between personal and team.";
@@ -148,7 +149,7 @@ function advice(origin: string, operation: Endpoint, status: number, code: unkno
 }
 
 type Endpoint = "detail" | "me" | "deploy" | "checkout" | "checkoutDraft" | "promote" | "rollback" |
-  "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp" | "problems" | "checks" | "services" | "jobs";
+  "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp" | "problems" | "checks" | "services" | "jobs" | "integrations" | "appConfig";
 export async function request<K extends Endpoint>(
   origin: string, operation: K, input: Input<K>, id: string | { slug: string; revisionId: string } = "", token = tokenFor(origin),
 ): Promise<Output<K>> {

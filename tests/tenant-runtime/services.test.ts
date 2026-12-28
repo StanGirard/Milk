@@ -277,3 +277,70 @@ test("Resend transport pins endpoints, paginates, respects sending-only keys and
       (error: unknown) => error instanceof ServiceError && error.code === code && error.message === code);
   }
 });
+
+test("an organization S3 bucket shares keys, isolates objects per app and supports rotation and reconnection", async t => {
+  const keys = { accessKeyId: random(), secretAccessKey: random() };
+  const next = { accessKeyId: random(), secretAccessKey: random() };
+  const s3 = { provider: "s3", endpoint: "https://objects.example", bucket: "private-assets", region: "auto" };
+  const objects = new Map<string, Buffer>();
+  let last: string | undefined;
+  const { owner, invite, pool, app } = await fixture(t, { objects: async (_settings, keys, id, file, method, content) => {
+    const path = id + "/" + file;
+    last = keys.accessKeyId;
+    if (method === "PUT") objects.set(path, content!);
+    if (method === "GET") return objects.get(path)!;
+    if (method === "DELETE") objects.delete(path);
+    return Buffer.alloc(0);
+  } });
+  const admin = owner.request;
+  const editor = (await invite("builder")).request;
+  await editor("buckets", "POST", { ...s3, ...keys }, 403);
+  await admin("buckets", "POST", { ...s3, ...keys });
+  await admin("buckets", "POST", { ...s3, ...keys }, 409);
+  assert.equal(objects.size, 0);
+  const { buckets: [shared] } = await editor("buckets");
+  const { bucketId } = shared;
+  assert.deepEqual(shared, { ...s3, bucketId });
+  const ref = { provider: "team", bucketId };
+  const link = "buckets/" + bucketId;
+  const { token } = await admin("tokens", "POST", { name: "Agent" });
+  assert.equal((await app.request("https://milk.example/api/buckets", { headers: { authorization: "Bearer " + token } })).status, 403);
+  await editor(link, "PUT", next, 403);
+  await editor(link, "DELETE", {}, 403);
+  const { revisionId: a } = await admin("deploy", "POST", bundle("team", "one"));
+  const { revisionId: b } = await editor("deploy", "POST", bundle("team", "two"));
+  await admin("apps/one/storage", "PUT", ref);
+  await editor("apps/two/storage", "PUT", ref);
+  assert.equal((await admin("buckets")).buckets[0].uses, 2);
+  assert.equal((await editor("apps/two/services")).storage.settings.bucketId, bucketId);
+  const first = (await admin("apps/one/runtime", "POST", call(a, "storage.upload", image))).data;
+  assert.ok(last === keys.accessKeyId);
+  assert.equal((await editor("apps/two/runtime", "POST", call(b, "storage.get", { id: first.id }))).error.code, "FILE_NOT_FOUND");
+  const second = (await editor("apps/two/runtime", "POST", call(b, "storage.upload", image))).data;
+  assert.equal(new Set([...objects.keys()].map(s => s.split("/")[0])).size, 2);
+  await admin(link, "PUT", next);
+  const get = () => editor("apps/two/runtime", "POST", call(b, "storage.get", { id: second.id }));
+  last = undefined;
+  assert.deepEqual((await get()).data.base64, image.base64);
+  assert.ok(last === next.accessKeyId);
+  await admin("organizations", "POST", { name: "Other" });
+  assert.deepEqual((await admin("buckets")).buckets, []);
+  await admin("deploy", "POST", bundle("team", "three"));
+  await admin("apps/three/storage", "PUT", ref, 404);
+  await admin(link, "DELETE", {}, 404);
+  await admin("organizations/default/switch", "POST", {});
+  const metadata = JSON.stringify((await pool.query(`
+    select to_jsonb(t) from milk.team_buckets t union all select to_jsonb(s) from milk.app_services s
+    union all select to_jsonb(e) from milk.audit e`)).rows);
+  assert.ok([...Object.values(keys), ...Object.values(next)].every(secret => !metadata.includes(secret)));
+  await admin(link, "DELETE", {});
+  assert.equal((await get()).error.code, "SERVICE_DISABLED");
+  assert.equal(objects.size, 2);
+  await editor("apps/two/storage", "PUT", { provider: "milk" }, 409);
+  await admin("buckets", "POST", { ...s3, ...keys });
+  const replacement = (await editor("buckets")).buckets[0].bucketId;
+  assert.notEqual(replacement, bucketId);
+  await editor("apps/two/storage", "PUT", { ...ref, bucketId: replacement });
+  assert.equal((await get()).data.base64, image.base64);
+  assert.ok(last === keys.accessKeyId);
+});

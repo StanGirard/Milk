@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ApiNamesSchema } from "./integrations.js";
 import { jsonValue, record } from "./records.js";
 
 export const SlugSchema = z.string().max(63).regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/);
@@ -43,6 +44,7 @@ export const ManifestSchema = z.strictObject({
   services: z.strictObject({
     jobs: record(identifier, JobSchema).refine(map => Object.keys(map).length <= 12 &&
       !Object.hasOwn(map, "constructor") && !Object.hasOwn(map, "prototype")).optional(),
+    api: ApiNamesSchema.optional(),
     email: z.literal(true).optional(),
     storage: z.strictObject({ visibility: z.enum(["personal", "team"]) }).optional(),
     database: z.strictObject({ schema: path, seed: path.optional() }).optional(),

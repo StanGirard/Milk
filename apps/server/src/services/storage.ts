@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import {
-  MAX_FILE_BYTES, S3KeysSchema, StoredFileSchema, type Manifest, type PortRequest, type S3Settings,
+  MAX_FILE_BYTES, StoredFileSchema, type Manifest, type PortRequest, type S3Settings,
 } from "../../../../packages/core/src/index.js";
 import { MetadataStore } from "../base/index.js";
 import type { Scope } from "../runtime/access.js";
-import { configured, open, problem, type ServiceContext } from "./common.js";
+import { storageKeys } from "./buckets.js";
+import { configured, problem, type ServiceContext } from "./common.js";
 
 export const quota = { milk: 64 * 1024 ** 2, s3: 1024 ** 3, preview: 20 * 1024 ** 2 };
 type Request = Extract<PortRequest, { op: `storage.${string}` }>;
@@ -32,7 +33,7 @@ async function connection(ctx: ServiceContext, scope: Scope, db: PoolClient, wri
   }
   const { binding, config } = await configured(db, scope, "storage", write);
   if (config.settings.provider === "milk") return;
-  const keys = await open(ctx, binding, "storage", config, S3KeysSchema);
+  const keys = await storageKeys(ctx, db, binding, config);
   return { settings: config.settings as S3Settings, keys };
 }
 

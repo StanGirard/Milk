@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ApiCallSchema, VariableNameSchema } from "./integrations.js";
 import { record, isPortJson, portData, portInput, portJsonError, portValues } from "./records.js";
 import { FileIdSchema, ListFilesSchema, SendEmailSchema, UploadSchema } from "./services.js";
 import { connectionAlias, identifier, toolName } from "./project.js";
@@ -55,6 +56,8 @@ export const PortRequestSchema = z.discriminatedUnion("op", [
     table: identifier, cursor: z.union([z.literal("0"), z.uuid()]).optional(),
   }) }),
   z.strictObject({ id, op: z.literal("connections.call"), args: ConnectionCallSchema }),
+  z.strictObject({ id, op: z.literal("env.get"), args: z.strictObject({ name: VariableNameSchema }) }),
+  z.strictObject({ id, op: z.literal("api.call"), args: ApiCallSchema }),
   z.strictObject({ id, op: z.literal("services.status"), args: z.strictObject({}) }),
   z.strictObject({ id, op: z.literal("email.send"), args: SendEmailSchema }),
   z.strictObject({ id, op: z.literal("storage.upload"), args: UploadSchema }),

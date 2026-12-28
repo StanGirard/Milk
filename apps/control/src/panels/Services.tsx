@@ -1,61 +1,14 @@
 import { localDemo } from "./local.js";
 import { useState } from "react";
-import { CheckCircle2, Cloud, HardDrive, Image, LockKeyhole, Mail, Send, Settings2 } from "lucide-react";
-import type { ServiceOverview, StorageSettings } from "../../../../packages/core/src/index.js";
-import { CopyLine, Dialog, Failure, Loading } from "../ui.js";
+import { CheckCircle2, Image, KeyRound, Mail, Send, Settings2 } from "lucide-react";
+import { Storage } from "./Buckets.js";
+import type { ServiceOverview } from "../../../../packages/core/src/index.js";
+import { CopyLine, Failure, Loading } from "../ui.js";
 import { Email } from "./Resend.js";
 import { DraftButton, type DraftProps } from "./Draft.js";
 import { call, useLoad } from "./api.js";
 import { Confirm, useMutation } from "./shared.js";
 import "./services.css";
-
-type Setup = { slug: string; close(): void; saved(text: string): void };
-const value = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
-function Storage({ slug, close, saved, settings }: Setup & { settings?: StorageSettings }) {
-  const { busy, error, run } = useMutation();
-  const [remote, setRemote] = useState(settings?.provider === "s3");
-  const previous = settings?.provider === "s3" ? settings : undefined;
-  return (
-    <Dialog title="Stockage des fichiers" close={close} busy={busy}>
-      <form className="service-form" autoComplete="off" onSubmit={event => {
-        event.preventDefault();
-        const form = new FormData(event.currentTarget);
-        void run(async () => {
-          await call("configureStorage", { slug }, !remote ? { provider: "milk" } : {
-            provider: "s3", endpoint: value(form, "endpoint").replace(/\/+$/, ""), bucket: value(form, "bucket"),
-            region: value(form, "region"), accessKeyId: value(form, "accessKeyId"), secretAccessKey: value(form, "secretAccessKey"),
-          });
-          saved(remote ? "Bucket vérifié. Les nouveaux fichiers seront envoyés sur S3." : "Stockage Milk activé.");
-        });
-      }}>
-        {!localDemo && <div className="service-choice">
-          <button type="button" aria-pressed={!remote} onClick={() => setRemote(false)}>
-            <HardDrive /> Milk <small>64 Mio inclus</small>
-          </button>
-          <button type="button" aria-pressed={remote} onClick={() => setRemote(true)}>
-            <Cloud /> Mon bucket S3 <small>Jusqu’à 1 Gio</small>
-          </button>
-        </div>}
-        {remote ? <>
-          <small>Bucket privé compatible S3 avec adressage par chemin. Milk y écrit, lit et supprime un fichier temporaire pour vérifier vos droits.</small>
-          <label>Point d’accès HTTPS
-            <input name="endpoint" type="url" required autoCapitalize="none" spellCheck={false} defaultValue={previous?.endpoint}
-              placeholder="https://s3.eu-west-3.amazonaws.com" />
-          </label>
-          <div className="bucket-input">
-            <label>Bucket <input name="bucket" required autoCapitalize="none" defaultValue={previous?.bucket} placeholder="mes-images" /></label>
-            <label>Région <input name="region" required autoCapitalize="none" defaultValue={previous?.region} placeholder="eu-west-3" /></label>
-          </div>
-          <label>Access key ID <input name="accessKeyId" required spellCheck={false} autoCapitalize="none" maxLength={256} /></label>
-          <label>Secret access key <input name="secretAccessKey" required type="password" autoComplete="new-password" maxLength={1024} /></label>
-          <small className="secret-hint"><LockKeyhole /> Clés chiffrées. Les objets restent dans votre bucket après suppression de l’app.</small>
-        </> : <p>Les fichiers restent privés dans la base Milk, avec les droits de votre application. Aucune clé à fournir.</p>}
-        <Failure error={error} />
-        <button className="button primary" disabled={busy}>{busy ? "Vérification…" : remote ? "Tester et connecter" : "Activer le stockage Milk"}</button>
-      </form>
-    </Dialog>
-  );
-}
 
 function Status({ enabled, configured, available }: { enabled: boolean; configured: boolean; available: boolean }) {
   if (enabled && !available) return <span className="tag pending">À publier</span>;
@@ -65,7 +18,7 @@ function Status({ enabled, configured, available }: { enabled: boolean; configur
 const size = (n: number) => n >= 1024 ** 3 ? "1 Gio" : n >= 1024 ** 2 ? (n / 1024 ** 2).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " Mio"
   : n >= 1024 ? Math.ceil(n / 1024) + " Kio" : n + " o";
 
-export function Services({ app, drafted }: DraftProps) {
+export function Services({ app, drafted, variables }: DraftProps & { variables(): void }) {
   const { slug } = app;
   const owner = app.role === "owner";
   const { data, error, retry } = useLoad(signal => call("services", { slug }, {}, signal), { keep: true });
@@ -136,7 +89,7 @@ export function Services({ app, drafted }: DraftProps) {
         <article className="sheet">
           <div className="row"><span className="service-icon files"><Image /></span><Status {...storage} available={!!storage.visibility && !!app.version} /></div>
           <h3>Images et fichiers</h3>
-          <p>{localDemo ? "Fichiers privés dans la base de développement. Le bucket S3 se configure sur votre instance." : storage.settings?.provider === "s3" ? "S3 · " + storage.settings.bucket : "Stockage privé Milk ou bucket compatible S3."}
+          <p>{localDemo ? "Fichiers privés dans la base de développement. Le bucket S3 se configure sur votre instance." : storage.settings?.provider === "s3" ? (storage.settings.bucketId ? "S3 d’équipe · " : "S3 · ") + storage.settings.bucket : "Stockage privé Milk ou bucket compatible S3."}
             <small>5 Mio par fichier{storage.visibility && (storage.visibility === "team" ? " · partagé avec l’équipe" : " · personnel")}</small></p>
           <div className="service-usage">
             <strong>{storage.files} fichier{storage.files !== 1 ? "s" : ""}</strong>
@@ -154,6 +107,7 @@ export function Services({ app, drafted }: DraftProps) {
           </details>
         </article>
       </div>
+      <button className="button api-jump" onClick={variables}><KeyRound /> Variables, secrets et API de l’organisation</button>
       {setup === "email" && <Email {...common} settings={email.settings} />}
       {setup === "storage" && <Storage {...common} settings={storage.settings} />}
     </div>

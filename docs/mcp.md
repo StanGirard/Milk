@@ -45,6 +45,7 @@ Milk contrôle les fichiers, le schéma et les droits. Ouvrez l’aperçu pour e
 | Outil | Effet | Rôle nécessaire |
 | --- | --- | --- |
 | `read_guide` | Lire le guide de construction et les connecteurs disponibles | membre |
+| `list_integrations` | Découvrir les services de l’organisation et les actions disponibles avant de créer une app | membre |
 | `list_apps` | Lister les applications accessibles | membre |
 | `get_app` | Voir la version en ligne, les aperçus, les tables et les fichiers | lecteur |
 | `read_files` | Lire les sources de la version en ligne ou d’un aperçu en cours. Le propriétaire lit aussi les versions précédentes | éditeur |

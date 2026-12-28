@@ -98,7 +98,7 @@ Never return stored token hashes or encrypted credentials.
 |deploy|POST /deploy|DeployInput|DeployResult|
 |starter|POST /starters|{template,slug,mode?}|DeployResult|
 |schema|GET /apps/:slug/schema|{}|{revisionId,version,schema:DatabaseSchema or null}|
-|createDraft|POST /apps/:slug/drafts|{revisionId,version,email?,storage?,job?}|DeployResult|
+|createDraft|POST /apps/:slug/drafts|{revisionId,version,email?,storage?,api?,job?}|DeployResult|
 |guests|GET /apps/:slug/guests|{}|{ready,guests:Guest[]}|
 |addGuest|POST /apps/:slug/guests|{name,email}|Ok|
 |revokeGuest|DELETE /apps/:slug/guests/:guest|{}|Ok|
@@ -106,6 +106,18 @@ Never return stored token hashes or encrypted credentials.
 |guestRequest|POST /apps/:slug/guest/request|{email}|Ok|
 |guestEnter|POST /apps/:slug/guest/enter|{ticket}|Ok|
 |guestLeave|POST /apps/:slug/guest/leave|{}|Ok|
+|integrations|GET /integrations|{}|ApiCatalog|
+|newIntegration|POST /integrations|{app?,label,key,definition}|Ok|
+|changeIntegration|PUT /integrations/:integration|{app?,revision,key?,definition?,enabled?}|Ok|
+|removeIntegration|DELETE /integrations/:integration|{app?,revision}|Ok|
+|grantApi|PUT /integrations/:integration/apps/:slug|{revision,appId,allow:string[]}|Ok|
+|appConfig|GET /apps/:slug/config|{}|AppConfig|
+|setVariable|PUT /apps/:slug/variables/:name|{value,previewValue?,revision?}|Ok|
+|removeVariable|DELETE /apps/:slug/variables/:name|{revision}|Ok|
+|buckets|GET /buckets|{}|{buckets:TeamBucket[]}|
+|addBucket|POST /buckets|{provider:"s3",endpoint,region,bucket,accessKeyId,secretAccessKey}|Ok|
+|rotateBucket|PUT /buckets/:bucket|{accessKeyId,secretAccessKey}|Ok|
+|deleteBucket|DELETE /buckets/:bucket|{}|Ok|
 |senders|GET /senders|{}|{senders:TeamSender[]}|
 |senderDomains|POST /senders/domains|{key}|{restricted,domains:{name,verified}[]}|
 |addSender|POST /senders|{key,from,name?,recipients}|Ok|
@@ -117,7 +129,7 @@ Never return stored token hashes or encrypted credentials.
 |configureEmail|PUT /apps/:slug/email|{key?,from,name?,recipients} or {senderId}|Ok|
 |testEmail|POST /apps/:slug/email/test|{}|{id,simulated}|
 |forgetEmail|DELETE /apps/:slug/email|{}|Ok|
-|configureStorage|PUT /apps/:slug/storage|{provider:"milk"} or {provider:"s3",endpoint,bucket,region,accessKeyId,secretAccessKey}|Ok|
+|configureStorage|PUT /apps/:slug/storage|{provider:"milk"} or {provider:"team",bucketId} or {provider:"s3",endpoint,bucket,region,accessKeyId,secretAccessKey}|Ok|
 |forgetStorage|DELETE /apps/:slug/storage|{}|Ok|
 |jobs|GET /apps/:slug/jobs|{}|{jobs:JobStatus[],runs:JobRun[]}|
 |toggleJob|PATCH /apps/:slug/jobs/:job|{version,enabled}|Ok|
@@ -237,7 +249,7 @@ restore stale grants or drop data. Check policy and schema compatibility.
 
 Manifest mirrors milk.yaml with app (lowercase hyphenated slug), frontend,
 optional name, description, design, services.database {schema,seed?},
-services.email (true), services.storage {visibility}, services.jobs and
+services.email (true), services.storage {visibility}, services.api (distinct action names), services.jobs and
 connections record of alias to {connector:'name@1',identity:'viewer',allow:string[]}.
 DatabaseSchema {tables:{[name]:{visibility:'personal'|'team',columns:
 {[name]:'text'|'number'|'boolean'|'json'}}}}. Generated id, user_id,
@@ -275,6 +287,33 @@ instead of the portal identity. Guest sessions have viewer access to that
 one live app, including its shared data and files. Guest sessions cannot
 send mail, use connections, visit previews or call management endpoints.
 
+## Variables and integrations
+
+ApiCatalog returns providers (id, name, service, supported scopes and number
+available in this organization) and public action descriptors. Only an active
+member can list them. Browsers also receive projects they own. Management
+is restricted to administrators in a browser session. Each entry contains
+an id, a revision for conditional updates, its label, definition, enabled flag,
+update time, grants by app id and 24-hour call and failure counts.
+
+AppConfig returns public variable names, whether an override exists, available
+team or private actions, their authorization state and the declared and
+requested names. Only the owner's browser receives variable values, editing
+revisions and private connection settings. API keys are write-only. A missing
+app slug on a connection mutation selects the organization and requires an
+administrator. A slug selects one application and requires its owner.
+All writes require a browser session and a same-origin request.
+
+Integration definitions are strict. A fixed HTTPS origin and authentication
+strategy allow up to eight named GET or POST routes with allowed input fields.
+A key with no actions is inert. A Slack bot permits plain messages to fixed
+channels. An MCP service account uses a registered version and approved tools.
+Shared actions require a per-application grant and a declaration on the live
+revision. Disabling a service preserves the grants. Changing a destination or
+action invalidates the affected grants. Rotation keeps grants when the
+definition is unchanged. Ownership transfer disconnects private integrations
+and removes API grants. Reusing the same slug never restores an old grant.
+
 ## Application services
 
 The owner connects providers with a browser session. A bearer token cannot set
@@ -284,7 +323,10 @@ Resend key on an app-specific sender. A linked app stores an encrypted
 sender reference and uses the organization key without copying it. Domain discovery can return restricted=true for a send-only key.
 The test endpoint only sends to the current owner. Storage settings name the
 provider (milk, or s3 with endpoint, region, bucket). S3 setup also takes
-accessKeyId and secretAccessKey. Secrets are write-only. ServiceOverview carries
+accessKeyId and secretAccessKey. An organization can share a bucket.
+Owners link by bucketId. The actual object key uses the opaque app id as a
+prefix. Removing the shared bucket disconnects its apps and preserves existing
+objects and the destination required to reconnect. Secrets are write-only. ServiceOverview carries
 activation, declaration and usage, plus public settings for the owner browser.
 Preview sends are simulated, and preview files never enter the live bucket.
 
@@ -360,6 +402,13 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
   PK (organization_id,id). JSON array of Tool.
   Revisions, activations, connectors and audit are append-only. Deleting an
   app removes its own revisions and activations.
+- variables(app_id,name,value,preview_value,revision) PK (app_id,name).
+- integrations(id,organization_id,app_id,label,definition,ciphertext,enabled,revision,updated_at).
+  A null app_id denotes organization scope.
+- api_grants(organization_id,app_id,integration_id,name) PK (app_id,name).
+- api_events(id,integration_id,app_id,actor_id,created_at,success).
+- team_senders and team_buckets each store id, organization_id, settings,
+  ciphertext, created_at and updated_at.
 - user_connections(user_id,connector,ciphertext,updated_at,organization_id)
   PK (organization_id,user_id,connector).
   Ciphertext is a text envelope including encryption parameters.
@@ -389,6 +438,12 @@ PortRequest {id:string,op,args} is discriminated by op.
   establishes a baseline. Each later request waits at most 18 seconds
   for a different cursor. Only invalidation signals cross this port. The
   caller reads through the normal scoped SDK. Personal cursors are per actor.
+- env.get takes {name} and returns a public string or null. Development and
+  previews use the separate preview value or the $env fixture.
+- api.call takes {name,input} and returns JSON. Inputs are limited to 32 KiB.
+  Live calls require active, authenticated app members. Guest sessions and
+  bearer tokens cannot invoke them. Preview and development use $api in
+  milk/fixtures.json. No provider request, secret or live fallback is allowed.
 - services.status takes {} and returns {environment, email, storage}.
   environment is preview, development (the local CLI only) or production.
   Email is off, simulated, members

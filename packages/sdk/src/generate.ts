@@ -31,6 +31,7 @@ const findTenders = `(input: { deadline_within_days: number }) => Promise<{
 export function generateClient(
   tables: Tables = {},
   connections: Connections = {},
+  actions: readonly string[] = [],
 ): string {
   const rows = Object.entries(tables).map(([name, table]) => {
     const columns = Object.entries(table.columns).map(
@@ -138,7 +139,12 @@ export type ServiceStatus = {
 };
 export type StoredFile = { id: string; name: string; type: string; size: number; createdAt: string };
 export type Email = { to: string; subject: string; text: string; idempotencyKey?: string };
+export type ApiAction = ${actions.map(name => JSON.stringify(name)).join(" | ") || "never"};
 export interface MilkClient {
+  /** Public values for this environment. Undefined settings return null. */
+  env: { get(name: string): Promise<string | null> };
+  /** Calls only actions declared under services.api. Authentication stays on the server. */
+  api: { call(name: ApiAction, input?: Record<string, Json>): Promise<Json> };
   services: { status(): Promise<ServiceStatus> };
   /** In local development and previews, this returns a simulated receipt without contacting Resend. */
   email: { send(message: Email): Promise<{ id: string; simulated: boolean }> };

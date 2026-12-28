@@ -3,8 +3,12 @@ import { jsonObject, record } from "./records.js";
 import { connectionAlias, connectorId, DatabaseSchemaSchema, JobSchema, FilesSchema, identifier, ManifestSchema, SlugSchema, validateFiles, toolName } from "./project.js";
 import {
   ConfigureEmailSchema, ConfigureStorageSchema, MailDomainsSchema, ReceiptSchema, ResendKeySchema,
-  AddSenderSchema, ServiceOverviewSchema, TeamSenderSchema, serviceSwitch,
+  AddBucketSchema, S3KeysSchema, TeamBucketSchema, AddSenderSchema, ServiceOverviewSchema, TeamSenderSchema, serviceSwitch,
 } from "./services.js";
+import {
+  ApiCatalogSchema, ApiNameSchema, AppConfigSchema, ChangeIntegrationSchema, GrantApiSchema,
+  NewIntegrationSchema, PublicVariableSchema, RemoveIntegrationSchema,
+} from "./integrations.js";
 import { PortRequestSchema, PortResponseSchema } from "./port.js";
 import {
   AudienceSchema, MembershipsSchema, OrganizationNameSchema, OrganizationSchema, PortalOptionsSchema,
@@ -236,7 +240,7 @@ export const routes = {
   createDraft: route("POST", "/api/apps/:slug/drafts", z.strictObject({
     revisionId: id.max(128), version, email: z.literal(true).optional(),
     storage: z.strictObject({ visibility: z.enum(["personal", "team"]) }).optional(),
-    job: z.strictObject({ name: identifier, definition: JobSchema.nullable() }).optional(),
+    api: ApiNameSchema.optional(), job: z.strictObject({ name: identifier, definition: JobSchema.nullable() }).optional(),
   }), DeployResultSchema),
   guests: route("GET", "/api/apps/:slug/guests", empty, z.strictObject({
     ready: z.boolean(), guests: z.array(ActorSchema.extend({ lastLogin: time.nullable() })),
@@ -251,6 +255,18 @@ export const routes = {
     ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   }), OkSchema),
   guestLeave: route("POST", "/api/apps/:slug/guest/leave", empty, OkSchema),
+  integrations: route("GET", "/api/integrations", empty, ApiCatalogSchema),
+  newIntegration: route("POST", "/api/integrations", NewIntegrationSchema, OkSchema),
+  changeIntegration: route("PUT", "/api/integrations/:integration", ChangeIntegrationSchema, OkSchema),
+  removeIntegration: route("DELETE", "/api/integrations/:integration", RemoveIntegrationSchema, OkSchema),
+  grantApi: route("PUT", "/api/integrations/:integration/apps/:slug", GrantApiSchema, OkSchema),
+  appConfig: route("GET", "/api/apps/:slug/config", empty, AppConfigSchema),
+  setVariable: route("PUT", "/api/apps/:slug/variables/:name", PublicVariableSchema, OkSchema),
+  removeVariable: route("DELETE", "/api/apps/:slug/variables/:name", z.strictObject({ revision: z.uuid() }), OkSchema),
+  buckets: route("GET", "/api/buckets", empty, z.strictObject({ buckets: z.array(TeamBucketSchema) })),
+  addBucket: route("POST", "/api/buckets", AddBucketSchema, OkSchema),
+  rotateBucket: route("PUT", "/api/buckets/:bucket", S3KeysSchema, OkSchema),
+  deleteBucket: route("DELETE", "/api/buckets/:bucket", empty, OkSchema),
   senders: route("GET", "/api/senders", empty, z.strictObject({ senders: z.array(TeamSenderSchema) })),
   senderDomains: route("POST", "/api/senders/domains", ResendKeySchema.required(), MailDomainsSchema),
   addSender: route("POST", "/api/senders", AddSenderSchema, OkSchema),

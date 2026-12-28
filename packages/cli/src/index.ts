@@ -9,7 +9,7 @@ import { guide } from "./guide.js";
 import { init } from "./init.js";
 import { types } from "./project.js";
 import { destroy, transfer } from "./lifecycle.js";
-import { access, activate, check, checkout, create, deploy, link, listApps, status, templates, whoami } from "./workflow.js";
+import { access, activate, check, checkout, create, deploy, integrations, link, listApps, status, templates, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
 const cli = new Command().name("milk").version("1.3.0").description("Author and publish private Milk apps")
@@ -44,6 +44,8 @@ cli.command("link <origin>").description("Choose the server a new project will b
   .action(origin => run(link(origin)));
 cli.command("whoami").description("Show the signed-in user and the organization pinned to this token")
   .action(() => run(whoami()));
+cli.command("integrations").description("List your organization's reusable API actions, their methods and accepted fields")
+  .action(() => run(integrations()));
 cli.command("apps").description("List apps available to this token in the current organization")
   .action(() => run(listApps()));
 cli.command("create <template> <slug>").description("Start a private release or a draft from " + templates.join(", "))
@@ -59,7 +61,7 @@ cli.command("transfer <slug> <email>").description("Hand an app over to another 
 cli.command("delete <slug>").description("Permanently delete an app, its history and all its data")
   .option("--yes", "confirm the permanent deletion")
   .action((slug, options) => run(destroy(slug, !!options.yes)));
-cli.command("types").description("Generate milk/client.ts, the typed SDK module, from tables and connections")
+cli.command("types").description("Generate milk/client.ts, the typed SDK module, from tables, API actions and connections")
   .action(() => run(types()));
 cli.command("check").description("Check local files and report blocking errors before publication")
   .option("--strict", "also fail on warnings and skipped binary assets")

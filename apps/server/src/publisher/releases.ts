@@ -18,6 +18,7 @@ type Context = {
   organizationId: string;
   publicOrigin: string;
   provisionDatabase: ProvisionDatabase;
+  simulatedApis?: boolean;
 };
 type Action = "deploy" | "preview" | "promote" | "rollback";
 
@@ -33,6 +34,7 @@ function permissions(manifest: Manifest, db?: DatabaseSchema) {
   for (const [name, job] of Object.entries(manifest.services?.jobs ?? {})) {
     items.add("job " + name + " " + job.cron + " " + (job.timezone ?? "UTC") + " " + job.action.type + " " + job.action.table);
   }
+  for (const name of manifest.services?.api ?? []) items.add("api " + name);
   if (manifest.services?.email) items.add("email send");
   if (manifest.services?.storage) items.add("storage " + manifest.services.storage.visibility);
   if (db) {
@@ -73,6 +75,18 @@ async function publish(ctx: Context, action: Action, appId: string, release: Dep
                        db: ReturnType<typeof database>, digest: string, manifest: Manifest) {
   const { client, actor } = ctx;
   const { revisionId, version, preview } = release;
+  // A declaration is a request. Only an explicit grant on this app ID
+  // enables a live call. Local development renders synthetic fixtures.
+  const required = manifest.services?.api;
+  if (!preview && required?.length && !ctx.simulatedApis) {
+    const { rows } = await client.query<{ name: string }>(`select g.name from milk.api_grants g
+      join milk.integrations i on i.id=g.integration_id and i.organization_id=g.organization_id and i.enabled
+      where g.organization_id=$1 and g.app_id=$2 and g.name=any($3)
+        and (i.app_id is null or i.app_id=$2) for share of g,i`, [ctx.organizationId, appId, required]);
+    const missing = required.filter(name => !rows.some(row => row.name === name));
+    if (missing.length) fail(409, "API_NOT_CONNECTED", "Missing API access for " + missing.join(", ") +
+      ". Save a draft, then authorize the actions in " + ctx.publicOrigin + "/studio/" + manifest.app + "#variables");
+  }
   if (db) {
     try {
       await ctx.provisionDatabase(client, {

@@ -5,6 +5,7 @@ import { parse, type AnyNode, type CallExpression, type Node } from "acorn";
 import { simple } from "acorn-walk";
 import { Parser } from "htmlparser2";
 import type { DeployInput, Diagnostic } from "./api.js";
+import { sensitiveVariable, VariableNameSchema } from "./integrations.js";
 import { moduleIndex } from "./modules.js";
 import { jobIssue } from "./schedules.js";
 import type { DatabaseSchema } from "./project.js";
@@ -195,10 +196,22 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     if (target.object.type === "MemberExpression" && milk(target.object.object)) {
       const capability = property(target.object);
       const available = capability === "services" ? ["status"] : capability === "auth" ? ["getUser"] : capability === "email" ? ["send"]
+        : capability === "env" ? ["get"] : capability === "api" ? ["call"]
         : capability === "storage" ? ["upload", "list", "download", "image", "remove"] : undefined;
       if (available) {
         usesSdk ??= at;
         if (method && !available.includes(method)) report(at, "SDK_METHOD", "Available methods on milk." + capability + ": " + available.join(", ") + ".");
+      }
+      const key = literal(call.arguments[0]);
+      if (capability === "api" && method === "call" && key !== undefined && !manifest.services?.api?.includes(key)) {
+        report(at, "UNDECLARED_API", "Add this action to services.api in milk.yaml. Find names with milk integrations --json and request access from an admin.", "error");
+      }
+      if (capability === "env" && method === "get" && key !== undefined && !VariableNameSchema.safeParse(key).success) {
+        report(at, "VARIABLE_NAME", "Use an uppercase public variable name, for example SITE_TITLE.", "error");
+      }
+      if (capability === "secrets" || capability === "secret" ||
+          (capability === "env" && key !== undefined && sensitiveVariable.test(key))) {
+        report(at, "SECRET_ACCESS", "Use milk.api.call with a configured action. Secrets stay on the server. milk.env.get reads public values only.", "error");
       }
       if ((capability === "email" || capability === "storage") && !manifest.services?.[capability]) {
         const declaration = capability === "email" ? "email: true" : "storage: { visibility: personal }";
@@ -332,7 +345,7 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     }
   }
   if (!importMap) modules.check((at, message) => report(at, "MISSING_EXPORT", message, "error"));
-  if (!sdk && (usesSdk || manifest.services?.database || manifest.services?.email || manifest.services?.storage || manifest.connections)) {
+  if (!sdk && (usesSdk || manifest.services?.database || manifest.services?.email || manifest.services?.api?.length || manifest.services?.storage || manifest.connections)) {
     report(usesSdk ?? entry, "MISSING_SDK", 'Load <script src="/sdk.js"></script> first in <head>.');
   }
   return [...errors, ...warnings].slice(0, 32);

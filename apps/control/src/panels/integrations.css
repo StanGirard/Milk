@@ -1,0 +1,130 @@
+/* The same directory is available in the team workspace and each Studio. */
+.connectors .api-lead { max-width: 72ch; margin-bottom: 24px; }
+.team-api, .api-personal, .team-senders { scroll-margin-top: 96px; }
+.workbench .team-api > .row > h2 { font-size: 20px; letter-spacing: -.025em; }
+.workbench .team-api > p { font-size: 15px; margin-bottom: 0; }
+.api-mark {
+  display: grid; flex: none; place-items: center;
+  width: 44px; height: 44px; border-radius: 14px;
+}
+.api-mark svg { width: 22px; height: 22px; }
+.api-mark.stripe { color: #4a37b2; background: #e8e4ff; }
+.api-mark.http { color: #056b5b; background: #d7f4e9; }
+.api-mark.mcp { color: #a74c1d; background: #ffebd4; }
+.api-mark.slack { color: #912961; background: #ffe1ee; }
+.api-mark.resend { color: #163d9a; background: #deebff; }
+.api-mark.s3 { color: #88600b; background: #fbefbf; }
+.api-picks, .api-duo, .api-endpoint {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;
+}
+.team-api .api-picks { margin-top: 22px; grid-template-columns: repeat(3,minmax(0,1fr)); }
+.api-picks button {
+  display: flex; align-items: center; gap: 14px; padding: 18px; border-radius: 15px;
+  min-height: 84px; border: 1px solid var(--line); font-weight: 650;
+  text-align: left; background: var(--surface);
+  transition: background .16s, color .16s, border-color .16s;
+}
+.api-picks button > svg { margin-left: auto; width: 17px; color: var(--muted); transition: transform .18s; }
+.api-picks button:hover { color: var(--accent); border-color: var(--field); background: color-mix(in srgb, var(--accent-soft) 38%, var(--surface)); }
+.api-picks button:hover > svg { transform: translateX(3px); color: var(--accent); }
+.api-picks button small { font-size: 13px; font-weight: 440; margin-top: 3px; }
+.api-tags { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.api-personal { margin-top: 44px; padding-top: 30px; border-top: 1px solid var(--line); }
+.api-personal > .row small { margin-top: 7px; }
+.api-empty, .api-brand, .api-meta, .api-audience, .api-secret, .api-maintenance, .api-pending strong {
+  display: flex; align-items: center; gap: 12px;
+}
+.api-empty { margin-top: 22px; color: var(--muted); }
+.api-brand > div, .api-account > .row > div, .api-meta > div, .api-line > .row > div, .api-audience > div { min-width: 0; max-width: 100%; }
+.api-brand, .api-meta, .api-account, .api-line, .api-project code, .api-checks, .api-pending { overflow-wrap: anywhere; }
+.api-brand small, .api-meta small { margin-top: 3px; font-size: 13px; }
+.api-line, .api-account, .api-reference { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.workbench .api-line > .row .actions, .workbench .api-account > .row .actions { justify-content: flex-start; }
+.api-account > details, .api-line details { margin-top: 8px; }
+.api-line details > small { margin-top: 12px; }
+.api-account details[open] > small { margin-block: 14px; font-size: 13px; }
+.workbench .api-line summary svg, .api-reference summary svg { vertical-align: middle; margin-right: 5px; width: 16px; }
+.api-reference summary .tag { margin-left: 6px; padding: 2px 9px; }
+.api-reference article { margin: 12px 0 18px; border-bottom: 1px solid var(--line); padding-bottom: 18px; }
+.api-reference article > small { margin-top: 8px; }
+.api-meta { flex-wrap: wrap; justify-content: space-between; padding-block: 12px; border-top: 1px solid var(--line); font-size: 14px; }
+.api-meta > code { color: var(--accent); background: var(--accent-soft); padding: 4px 9px; border-radius: 7px; }
+.api-maintenance { gap: 12px; flex-wrap: wrap; }
+.api-maintenance > .button, .api-maintenance > .text-link {
+  display: inline-flex; align-items: center; gap: 6px; border: none; padding: 5px 0;
+  background: transparent; box-shadow: none; font-size: 13px; font-weight: 580;
+  min-height: 36px; border-radius: 6px;
+}
+.api-maintenance > .button:enabled:hover { background: transparent; text-decoration: underline; }
+.api-maintenance > .text-link svg { width: 15px; }
+.api-pending, .api-audience, .api-warning {
+  background: var(--warning-soft); color: var(--warning);
+  font-size: 14px; padding: 12px 16px; border-radius: 12px;
+}
+.api-pending { margin-top: 16px; }
+.api-pending small { color: inherit; margin-top: 3px; }
+.api-pending strong { gap: 6px; }
+.api-pending .button { color: var(--ink); }
+.api-audience { color: var(--ink); background: var(--soft); }
+.api-audience > svg { color: var(--accent); }
+.api-audience small { font-size: 13px; }
+.api-audience strong + small { margin-top: 5px; }
+.api-project > .sheet, .api-project > .api-duo + small, .api-jump { margin-top: 20px; }
+.api-project > .sheet > h3, .api-project > .sheet > .row > h3 { margin: 0; }
+.api-project > [role=status] { border-radius: 12px; background: var(--success-soft); color: var(--success); padding: 14px 18px; }
+.api-choice { display: flex; flex-direction: column; align-items: flex-start; }
+.api-choice h3 { margin-bottom: 0; }
+.api-choice .button { margin-top: auto; }
+.api-actions .text-link { font-size: 14px; display: inline-flex; align-items: center; gap: 4px; }
+.api-actions .text-link svg { width: 15px; }
+.api-actions > p + small { padding: 14px 16px; background: var(--soft); border-radius: 12px; }
+.api-actions .search { margin-bottom: 18px; }
+.workbench dialog:has(.api-editor, .api-choose) { width: min(660px, 100% - 28px); }
+.workbench dialog:has(.api-grant) { width: min(540px, 100% - 28px); }
+.api-choose .api-picks { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; gap: 10px; }
+.api-choose .api-picks button { padding: 14px; gap: 10px; }
+.api-choose .api-picks button > svg { display: none; }
+.api-editor .api-scope, .api-scope { color: var(--accent); font-weight: 600; }
+.api-editor small, .api-variable small, .api-checks small { font-weight: 450; font-size: 13px; }
+.api-editor select, .api-grant select, .api-choose select { width: 100%; min-width: 0; height: 47px; font-size: 15px; font-weight: 440; }
+.api-endpoint { grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); align-items: end; }
+.api-editor label, .api-grant label, .api-choose label { min-width: 0; }
+.api-secret { gap: 6px; }
+.api-secret svg { color: var(--success); width: 15px; }
+.api-route { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; }
+.api-route legend { color: var(--muted); font-weight: 600; font-size: 14px; padding-inline: 5px; }
+.api-verb { display: grid; grid-template-columns: 90px minmax(0,1fr) 40px; align-items: center; gap: 8px; }
+.api-checks { border-radius: 14px; border: 1px solid var(--line); overflow: clip; }
+.workbench dialog .api-checks label { display: flex; align-items: center; padding: 14px 16px; gap: 12px; cursor: pointer; }
+.api-checks label + label { border-top: 1px solid var(--line); }
+.api-checks label:has(input:checked) { background: var(--accent-soft); }
+.api-checks input { margin: 0; flex: none; box-shadow: none; }
+.api-checks small { font-size: 13px; margin-top: 2px; }
+.api-checks span { min-width: 0; }
+.api-variable textarea { width: 100%; border: 1px solid var(--field); resize: vertical; font: inherit; font-size: 16px; font-weight: 440; background: var(--surface); padding: 10px 12px; border-radius: 11px; }
+.api-variable .copy { margin-top: 0; }
+@media (max-width: 1100px) {
+  .team-api .api-picks { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+@media (max-width: 700px) {
+  .api-duo, .api-endpoint, .team-api .api-picks, .api-choose .api-picks { grid-template-columns: minmax(0,1fr); }
+  .api-picks button, .api-choose .api-picks button { padding: 12px; min-height: 68px; gap: 12px; }
+  .api-picks .api-mark { width: 38px; height: 38px; border-radius: 12px; }
+  .api-picks button small { margin: 0; }
+  .api-choose .api-picks button > svg { display: block; }
+  .api-line > .row, .api-account > .row { align-items: flex-start; }
+  .api-maintenance { gap: 4px 12px; }
+  .api-maintenance > .button, .api-maintenance > .text-link { min-height: 44px; }
+  .api-account .actions .button { font-size: 13px; }
+  .api-checks label { padding: 12px; }
+  .api-verb { grid-template-columns: 78px minmax(0,1fr) 32px; gap: 6px; }
+  .api-verb .icon-button { width: 32px; }
+  .api-personal { margin-top: 28px; padding-top: 22px; }
+  .api-mark { width: 38px; height: 38px; border-radius: 12px; }
+  .api-route { padding: 10px; }
+  .api-route input, .api-route select { padding-inline: 8px; }
+  .api-jump { text-align: left; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .api-picks button:hover > svg { transform: none; }
+}

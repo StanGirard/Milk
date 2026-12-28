@@ -2,10 +2,14 @@ import "./panels.css";
 import { localDemo } from "./local.js";
 import { useState, type FormEvent } from "react";
 import { KeyRound, Plus, RefreshCw, Unplug, Cable, LockKeyhole } from "lucide-react";
-import { routes, type Connector, type Tool } from "../../../../packages/core/src/index.js";
+import { routes, type Connector, type ProviderId, type Tool } from "../../../../packages/core/src/index.js";
 import type { PanelProps } from "../features.js";
 import { Dialog, Failure, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
+import { Providers } from "./IntegrationEditor.js";
+import { TeamBuckets } from "./Buckets.js";
+import { Install } from "./Install.js";
+import { Catalog, IntegrationCard } from "./IntegrationAccess.js";
 import { TeamSenders } from "./Resend.js";
 import { TeamZones } from "./Zones.js";
 import { Confirm, date, useMutation } from "./shared.js";
@@ -14,17 +18,29 @@ type Done = (notice: string) => void;
 
 export function Connections({ isAdmin }: PanelProps) {
   const { data, error, retry } = useLoad(async (signal) => {
-    const [{ connectors }, { connections, inactive = [] }] = await Promise.all([
+    const [{ connectors }, { connections, inactive = [] }, services] = await Promise.all([
       call("catalog", {}, {}, signal),
       call("connections", {}, {}, signal),
+      localDemo ? undefined : call("integrations", {}, {}, signal),
     ]);
-    return { connectors, connections, inactive };
+    return { connectors: connectors.filter(c => c.available !== false || inactive.includes(c.id) ||
+      connections.some(account => account.connector === c.id)), connections, inactive, services };
   }, { keep: true });
   const [notice, setNotice] = useState("");
   const [dialog, setDialog] = useState<Connector | "import">();
+  const [provider, begin] = useState<ProviderId | "select">();
+  const [generation, reload] = useState(0);
+  const management = data?.services?.management;
+  const hasMcp = !!data?.connectors.some(c => c.available !== false);
+  function importMcp() {
+    begin(undefined);
+    setDialog("import");
+  }
   function done(text: string) {
+    begin(undefined);
     setDialog(undefined);
     setNotice(text);
+    reload(i => i + 1);
     retry();
   }
   return (
@@ -35,31 +51,55 @@ export function Connections({ isAdmin }: PanelProps) {
           <button className="icon-button" aria-label="Actualiser" onClick={() => done("")}>
             <RefreshCw />
           </button>
-          {isAdmin && (
-            <button className="button primary" onClick={() => setDialog("import")}>
-              <Plus /> Importer
+          {(isAdmin || !!data?.services?.projects?.length) && !localDemo && (
+            <button className="button primary" disabled={!data?.services} onClick={() => begin("select")}>
+              <Plus /> Ajouter une connexion
             </button>
           )}
         </div>
       </div>
-      <p>{isAdmin ? "Configurez les services partagés de l’organisation. Chaque membre garde la main sur ses connexions personnelles." :
-        "Reliez vos comptes aux applications de l’équipe. Chaque membre gère ses connexions personnelles."}</p>
-      <small className="trust"><LockKeyhole /> Vos jetons restent sur le serveur. Seules les opérations autorisées par l’application sont accessibles.</small>
-      {localDemo ? <p>Les e-mails et les connexions sont simulés en local. Configurez les expéditeurs Resend sur votre instance.</p> :
-        <TeamSenders admin={isAdmin} />}
-      {isAdmin && <TeamZones />}
-      {notice && <p role="status">{notice}</p>}
+      <p className="api-lead">{isAdmin ? "Connectez les services de l’organisation une fois. Choisissez ensuite ce que chaque application peut faire." :
+        "Découvrez les services de votre organisation et gérez vos comptes personnels."}</p>
       {!data && <Loading error={error} retry={retry} />}
-      {data && !data.connectors.length && (
-        <div className="notice">
-          <Cable />
-          <h2>Aucun connecteur</h2>
-          <p>{isAdmin
-            ? "Importez un serveur MCP de confiance pour que vos applications puissent lire ses données."
-            : "Un administrateur peut en importer pour votre équipe."}</p>
+      {notice && <p role="status">{notice}</p>}
+      {localDemo ? <p>Les e-mails et les connexions sont simulés en local. Configurez les services sur votre instance.</p> :
+        <>
+          {data?.services && <section className="sheet team-api" id="api" aria-labelledby="team-api-heading">
+            <div className="row flow">
+              <h2 id="team-api-heading">Services de l’organisation</h2>
+              <small className="trust"><LockKeyhole /> Les clés restent sur le serveur.</small>
+            </div>
+            {management && !management.integrations.length && <Providers mcp={hasMcp} pick={kind => {
+              if (kind === "mcp" && !hasMcp) importMcp();
+              else begin(kind);
+            }} />}
+            {management?.integrations.map(service => <IntegrationCard key={service.id} service={service}
+              apps={management.apps} connectors={data.connectors} saved={done} />)}
+            {!management && !data.services.actions.length && <p>Un administrateur peut connecter Stripe, une API ou un serveur MCP pour vos applications.</p>}
+            {!management && data.services.actions.length > 0 && <div className="api-tags">
+              {data.services.actions.map(action => <span className="tag" key={action.name}>
+                {action.label} · {action.title}{!action.enabled && " · En pause"}
+              </span>)}
+            </div>}
+            <Catalog actions={data.services.actions} />
+          </section>}
+          <TeamSenders key={"email-" + generation} admin={isAdmin} />
+          <TeamBuckets key={"s3-" + generation} admin={isAdmin} />
+        </>}
+      {isAdmin && <TeamZones />}
+      {data && (data.connectors.length > 0 || isAdmin) && <section id="comptes" className="api-personal">
+        <div className="row flow">
+          <div>
+            <h2>Mes comptes personnels</h2>
+            <small>Chaque personne utilise son propre compte quand une app le demande.</small>
+          </div>
+          {isAdmin && !localDemo && <button className="button" onClick={importMcp}><Plus /> Importer un serveur MCP</button>}
         </div>
-      )}
-      {data && <div className="connector-list">
+        {!data.connectors.length && <div className="api-empty">
+          <Cable />
+          <small>Aucun connecteur personnel. Importez un serveur MCP si une app doit agir au nom de chaque membre.</small>
+        </div>}
+      <div className="connector-list">
         {data.connectors.map((connector) => {
           const disabled = connector.available === false;
           const account = data.connections.find((c) => c.connector === connector.id);
@@ -116,7 +156,11 @@ export function Connections({ isAdmin }: PanelProps) {
             </article>
           );
         })}
-      </div>}
+      </div>
+      </section>}
+      {provider && data?.services && <Install connectors={data.connectors} initial={provider === "select" ? undefined : provider}
+        projects={data.services.projects ?? []} admin={!!management}
+        close={() => begin(undefined)} importMcp={management ? importMcp : undefined} saved={done} />}
       {dialog === "import"
         ? isAdmin && <Import close={() => setDialog(undefined)} done={done} />
         : dialog && (
@@ -204,7 +248,7 @@ function Import({ close, done }: Modal) {
     };
     void run(async () => {
       await call("registerConnector", {}, request);
-      done("Connecteur ajouté à l’espace. Connectez votre compte pour l’utiliser.");
+      done("Serveur importé. Ajoutez une connexion pour l’équipe ou connectez votre compte personnel.");
     });
   }
 

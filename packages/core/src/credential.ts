@@ -7,6 +7,7 @@ const secretPatterns = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|xox[baprs]-|AKIA|ASIA)[\w-]{12,}/,
   /\bre_[A-Za-z0-9_-]{24,}/,
+  /\b[rs]k_(?:test|live)_[A-Za-z0-9_-]{12,}/,
   /\bmilk_(?:cli_)?[\w-]{24,}/i,
   /eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/i,
   /Bearer\s+[\w.~+/=-]{8,}|:\/\/[^/\s:]+:[^/\s]+@/i,

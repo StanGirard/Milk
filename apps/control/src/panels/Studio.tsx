@@ -1,6 +1,6 @@
 import "./panels.css";
 import { lazy, Suspense, useState } from "react";
-import { ArrowUpRight, Database, Globe, History, ListChecks, CircleCheck, FilePenLine, ShieldAlert, RefreshCw, Clock3, Blocks, Terminal, Users } from "lucide-react";
+import { ArrowUpRight, Database, Globe, History, ListChecks, CircleCheck, FilePenLine, ShieldAlert, RefreshCw, Clock3, Blocks, Terminal, KeyRound, Users } from "lucide-react";
 import type { AppDetail, Diagnostic, Problem, RevisionSummary } from "../../../../packages/core/src/index.js";
 import type { StudioProps } from "../features.js";
 import { Poster } from "../art.js";
@@ -15,6 +15,7 @@ import { DraftButton } from "./Draft.js";
 
 const Domains = lazy(() => import("./Domains.js").then(m => ({ default: m.Domains })));
 const Services = lazy(() => import("./Services.js").then(m => ({ default: m.Services })));
+const Variables = lazy(() => import("./Variables.js").then(m => ({ default: m.Variables })));
 const Jobs = lazy(() => import("./Jobs.js").then(m => ({ default: m.Jobs })));
 const Data = lazy(() => import("./Data.js").then(m => ({ default: m.Data })));
 
@@ -29,6 +30,7 @@ const pages = [
   ["Versions", History, "versions"],
   ["Données", Database, "donnees"],
   ["Services", Blocks, "services"],
+  ["Variables", KeyRound, "variables"],
   ["Tâches", Clock3, "taches"],
   ["Code", Terminal, "code"],
   ["Accès", Users, "acces"],
@@ -125,7 +127,8 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
             {app.ownerDisabled && <Lifecycle app={app} transferred={transferred} />}
             {page === "Versions" && <Versions app={app} refresh={refresh} />}
             {page === "Données" && <Data app={app} />}
-            {page === "Services" && <Services app={app} drafted={transferred} />}
+            {page === "Services" && <Services app={app} drafted={transferred} variables={() => setPage("Variables")} />}
+            {page === "Variables" && <Variables app={app} drafted={transferred} admin={isAdmin} />}
             {page === "Tâches" && <Jobs app={app} drafted={transferred} />}
             {page === "Code" && <Code app={app} />}
             {owner && page === "Accès" && (

@@ -177,8 +177,12 @@ export async function fixture(t, mobile = false, history = false) {
           changes: [],
         };
       }
+      case "GET /api/integrations":
+        return { providers: [], projects: [], actions: [], ...(state.isAdmin && { management: { integrations: [], apps: [] } }) };
       case "GET /api/connectors":
         return { connectors: state.connectors };
+      case "GET /api/buckets":
+        return { buckets: [] };
       case "GET /api/senders":
         return { senders: [] };
       case "GET /api/connections":

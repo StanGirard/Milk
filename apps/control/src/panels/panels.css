@@ -191,3 +191,8 @@
 .db-results th button { display: flex; align-items: center; gap: 6px; min-height: 28px; font-size: inherit; }
 .db-results th .lucide { height: 15px; width: 15px; }
 .db-results [aria-sort="none"] .lucide { color: var(--muted); opacity: .65; }
+@media (max-width: 850px) {
+  .workbench .sections:is(:has(> button:nth-child(9):last-child),:has(> button:nth-child(6):last-child)) {
+    grid-template-columns: repeat(3, minmax(0,1fr));
+  }
+}

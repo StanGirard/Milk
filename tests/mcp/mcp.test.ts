@@ -395,3 +395,42 @@ test("check, draft with blockers, fix, publish and safely replace a live version
   await owner.request("apps/" + slug + "/members/" + member.id, "PUT", { role: "viewer" });
   await member.request("apps/" + slug + "/checks", "GET", undefined, 403);
 });
+
+test("agents can discover the team catalog before creation, declare an action, inspect app grants and fix mistakes", async t => {
+  const { owner, agent } = await setup(t);
+  const call = await agent(owner);
+  const name = "commandes";
+  const key = "service-credential-example-only";
+  const definition = { kind: "http", origin: "https://provider.example", auth: "x-api-key",
+    actions: [{ name, title: "Commandes", method: "GET", path: "/v1/orders", fields: ["page"] }] };
+  await owner.request("integrations", "POST", { label: "Boutique", key, definition });
+  const result = await call("list_integrations");
+  assert.equal(result.providers.find((item: { id: string }) => item.id === "http").available, 1);
+  assert.equal(result.actions[0].name, name);
+  assert.deepEqual(result.actions[0].fields, ["page"]);
+  assert.equal(result.management, undefined);
+  const slug = "order-book";
+  const files = [
+    { path: "web/index.html", content: '<script src="/sdk.js"></script><script type="module" src="./app.js"></script>' },
+    { path: "web/app.js", content: 'await milk.api.call("commandes", {page: 1})' },
+  ];
+  const checked = await call("check_app", { slug, files });
+  assert.equal(checked.canPublish, false);
+  assert.equal(checked.diagnostics[0].code, "UNDECLARED_API");
+  files[1].content = 'await milk.env.get("API_KEY")';
+  assert.equal((await call("check_app", { slug, files })).diagnostics[0].code, "SECRET_ACCESS");
+  files[1].content = 'await milk.api.call("commandes", {page: 1})';
+  files.push({ path: "milk.yaml", content: "app: order-book\nfrontend: web\nservices: {api: [commandes]}" },
+    { path: "milk/fixtures.json", content: JSON.stringify({ $api: { commandes: [] } }) });
+  const draft = await call("create_app", { slug, mode: "draft", files });
+  assert.equal(draft.preview, true);
+  await owner.request("apps/" + slug + "/variables/SITE_TITLE", "PUT", { value: "Sample public value" });
+  const state = await call("get_app", { slug });
+  assert.deepEqual(state.config.variables, [{ name: "SITE_TITLE", preview: false }]);
+  assert.deepEqual(state.config.requested, [name]);
+  assert.equal(state.config.actions[0].authorized, false);
+  assert.equal(state.config.integrations, undefined);
+  for (const hidden of [key, definition.origin, "Sample public value"]) {
+    assert.ok(!JSON.stringify([result, state, draft]).includes(hidden));
+  }
+});

@@ -31,11 +31,19 @@ test("generated client compiles standalone and rejects each invalid usage", (t) 
       unrelated: { connector: "other@1", allow: ["crispy_find_tenders"] },
       offline: { allow: ["crispy_find_tenders"] },
     },
+    ["solde", "avertir"],
   );
   writeFileSync(join(dir, "client.ts"), source);
   const valid = `import milk, { milk as named, type Row, type Values } from "./client.js";
 const notes = named.from("notes");
 async function report() {
+  const title: string | null = await milk.env.get("SITE_TITLE");
+  const balance = await milk.api.call("solde");
+  await milk.api.call("avertir", { text: title });
+  // @ts-expect-error only actions declared for this app can be called
+  await milk.api.call("inconnu");
+  // @ts-expect-error action input must be an object
+  await milk.api.call("avertir", "example");
   const { data } = await notes.aggregate({ total: { op:"sum", column:"score" }, rows:"count" }, { groupBy:"done" }).eq("texte","today");
   if (data) {
     const total: number = data[0].total;

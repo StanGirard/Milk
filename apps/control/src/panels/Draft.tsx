@@ -29,19 +29,19 @@ export async function makeDraft({ app, drafted }: DraftProps, form: FormData, ch
     ? "Consultez les points bloquants avant publication." : "Ouvrez l’aperçu pour le tester."));
 }
 
-export function DraftButton({ app, drafted, service }: DraftProps & { service?: "email" | "storage" }) {
+export function DraftButton({ app, drafted, service, api }: DraftProps & { service?: "email" | "storage"; api?: string }) {
   const [open, setOpen] = useState(false);
   const { busy, error, run } = useMutation();
   return <>
     <button className="button" onClick={() => setOpen(true)}>
-      <FilePlus2 /> {service ? service === "email" ? "Ajouter l’envoi à un brouillon" : "Ajouter le stockage à un brouillon" : "Nouveau brouillon"}
+      <FilePlus2 /> {api ? "Ajouter au brouillon" : service ? service === "email" ? "Ajouter l’envoi à un brouillon" : "Ajouter le stockage à un brouillon" : "Nouveau brouillon"}
     </button>
     {open && <Dialog title="Créer un brouillon" close={() => setOpen(false)} busy={busy}>
       <form onSubmit={event => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
         void run(async () => {
-          await makeDraft({ app, drafted }, form, service === "email" ? { email: true }
+          await makeDraft({ app, drafted }, form, api ? { api } : service === "email" ? { email: true }
             : service === "storage" ? { storage: { visibility: form.get("visibility") === "team" ? "team" : "personal" } } : {});
           setOpen(false);
         });
@@ -50,6 +50,7 @@ export function DraftButton({ app, drafted, service }: DraftProps & { service?: 
         {service === "storage" && <label>Visibilité des nouveaux fichiers
           <select name="visibility"><option value="personal">Personnels</option><option value="team">Équipe</option></select>
         </label>}
+        {api && <p>L’action <code>{api}</code> sera déclarée dans <code>services.api</code>. L’agent pourra l’utiliser avec le SDK. L’autorisation et la publication restent nécessaires pour appeler le service.</p>}
         <p>{service && <>Milk ajoutera la déclaration du service dans <code>milk.yaml</code>. Votre agent pourra ensuite utiliser le SDK pour l’intégrer. </>}
           L’aperçu utilise des données de test isolées. La version en ligne restera inchangée.</p>
         <Failure error={error} />

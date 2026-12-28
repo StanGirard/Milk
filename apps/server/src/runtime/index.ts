@@ -52,7 +52,7 @@ function serviceFailure(error: unknown) {
 
 async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest: Manifest, request: PortRequest, signal: AbortSignal) {
   const denied = { error: { code: "FORBIDDEN", message: "Opération non autorisée." } };
-  if (scope.guestSession && (request.op === "connections.call" || request.op === "email.send")) return denied;
+  if (scope.guestSession && (request.op === "connections.call" || request.op === "email.send" || request.op === "api.call")) return denied;
   switch (request.op) {
     case "auth.user":
       return { data: { id: actor.id, name: actor.name, email: actor.email } };
@@ -68,6 +68,8 @@ async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest:
       if (!entries || !Object.hasOwn(entries, alias) || !entries[alias].allow.includes(tool)) return denied;
       return { data: await deps.connections.call({ ...scope, call: request.args }) };
     }
+    case "api.call":
+    case "env.get":
     case "services.status":
     case "storage.list":
     case "storage.get":
@@ -87,6 +89,7 @@ async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest:
 function rejection(request: PortRequest, code: string) {
   if (request.op === "db.query") return `Database ${request.args.action} on "${request.args.table}" rejected: ${code}`;
   if (request.op === "email.send" || request.op.startsWith("storage.")) return `Service ${request.op} rejected: ${code}`;
+  if (request.op === "api.call") return `API action ${request.args.name} rejected: ${code}`;
   if (request.op === "connections.call") return `Connector call ${request.args.alias}.${request.args.tool} rejected: ${code}`;
 }
 
@@ -125,6 +128,8 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
     const selected = await selectRevision(deps.pool, c.req.param("slug"), actor.id, org, revisionId, null, session);
     checkPlayer(c, selected);
     const { id } = request;
+    // An agent token can inspect capabilities but cannot spend a shared key.
+    if (request.op === "api.call" && c.req.header("Authorization") !== undefined) fail(403);
     async function reject(error: { code: string; message: string }) {
       const message = rejection(request, error.code);
       // Diagnostics must never change the answer the app receives.

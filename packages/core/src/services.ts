@@ -42,10 +42,15 @@ export const S3KeysSchema = z.strictObject({
 export type S3Settings = z.infer<typeof S3SettingsSchema>;
 export type S3Keys = z.infer<typeof S3KeysSchema>;
 const local = z.strictObject({ provider: z.literal("milk") });
-export const StorageSettingsSchema = z.discriminatedUnion("provider", [local, S3SettingsSchema]);
+export const BucketRefSchema = z.strictObject({ bucketId: z.uuid() });
+export const TeamBucketSchema = S3SettingsSchema.extend({ ...BucketRefSchema.shape, uses: z.int().nonnegative().optional() });
+export const AddBucketSchema = S3SettingsSchema.extend(S3KeysSchema.shape);
+export const StorageSettingsSchema = z.discriminatedUnion("provider", [
+  local, S3SettingsSchema.extend({ bucketId: z.uuid().optional() }),
+]);
 export type StorageSettings = z.infer<typeof StorageSettingsSchema>;
 export const ConfigureStorageSchema = z.discriminatedUnion("provider", [
-  local, S3SettingsSchema.extend({ ...S3KeysSchema.shape }),
+  local, AddBucketSchema, BucketRefSchema.extend({ provider: z.literal("team") }),
 ]);
 export const serviceSwitch = z.strictObject({ service: z.enum(["email", "storage"]), enabled: z.boolean() });
 export const ServiceOverviewSchema = z.strictObject({

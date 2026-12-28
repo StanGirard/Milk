@@ -23,6 +23,7 @@ export type PublisherDependencies = {
   requireAdmin(c: Context): Promise<Actor>;
   provisionDatabase: ProvisionDatabase;
   connectionStatus?: ConnectionStatusReader;
+  simulatedApis?: boolean;
 };
 
 async function body(c: Context, limit = 16384): Promise<unknown> {

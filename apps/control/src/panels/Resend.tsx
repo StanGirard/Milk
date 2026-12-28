@@ -66,6 +66,7 @@ export function Email({ slug, close, saved, settings }: Setup & { slug?: string;
           }
         });
       }}>
+        {slug && <small className="api-scope">Application · /{slug}</small>}
         {slug && team.error && <small>Expéditeurs d’équipe indisponibles. <button type="button" className="text-link" onClick={team.retry}>Réessayer</button></small>}
         {slug && !senders.length && !settings && !team.error && <small>
           Utilisez votre clé pour cette app ou ajoutez un expéditeur d’équipe dans <a href="/connections#resend" className="text-link">Connexions</a>.

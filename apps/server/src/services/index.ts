@@ -1,4 +1,3 @@
-import { randomBytes, randomUUID } from "node:crypto";
 import type { Context, Hono } from "hono";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -8,8 +7,11 @@ import {
 import { body, param, requireBrowser } from "../auth/http.js";
 import { registerGuests } from "../guests/index.js";
 import { expireGuests } from "../guests/session.js";
+import { externalApi } from "../integrations/http.js";
+import { registerIntegrations } from "../integrations/routes.js";
+import { apiCall, readVariable } from "../integrations/runtime.js";
 import { MetadataStore } from "../base/index.js";
-import { endpoint } from "../connections/network.js";
+import { findBucket, registerBuckets, verifyBucket } from "./buckets.js";
 import { vault } from "../connections/vault.js";
 import { access, activeMembers, authorize, type Access } from "../publisher/catalog.js";
 import { fail } from "../publisher/errors.js";
@@ -22,15 +24,18 @@ import { s3 } from "./s3.js";
 import { linkSender, registerSenders, verifySender } from "./senders.js";
 import { quota, releaseStaleUploads, storage } from "./storage.js";
 
+export const simulatedApis = false;
+
 type Dependencies = {
   pool: Pool; publicOrigin: string; secret: string;
   requireActor(c: Context): Promise<Actor>;
-} & Partial<Pick<ServiceContext, "resend" | "objects">>;
-export type ServiceRequest = Extract<PortRequest, { op: "services.status" | "email.send" | `storage.${string}` }>;
+} & Partial<Pick<ServiceContext, "resend" | "objects" | "externalApi" | "mcp" | "simulation">>;
+export type ServiceRequest = Extract<PortRequest, { op: "services.status" | "env.get" | "api.call" | "email.send" | `storage.${string}` }>;
 export type ServiceHandler = (scope: Scope, manifest: Manifest, request: ServiceRequest) => Promise<unknown>;
 
 export function serviceContext(deps: Dependencies): ServiceContext {
-  return { pool: deps.pool, vault: vault(deps.secret), resend: deps.resend ?? resend(), objects: deps.objects ?? s3() };
+  return { pool: deps.pool, vault: vault(deps.secret), resend: deps.resend ?? resend(), objects: deps.objects ?? s3(),
+    externalApi: deps.externalApi ?? externalApi(), mcp: deps.mcp, simulation: deps.simulation };
 }
 
 export async function overview(client: PoolClient, app: Access, privateSettings: boolean): Promise<ServiceOverview> {
@@ -60,8 +65,10 @@ export async function overview(client: PoolClient, app: Access, privateSettings:
 
 export function registerServices(app: Hono, deps: Dependencies): ServiceHandler {
   const ctx = serviceContext(deps);
+  registerIntegrations(app, ctx, deps);
   registerGuests(app, ctx, deps);
   registerSenders(app, ctx, deps);
+  registerBuckets(app, ctx, deps);
   const store = new MetadataStore(deps.pool);
   // Only an owner's browser may configure providers. Read-only status stays
   // available to editors and to agents, without provider settings or secrets.
@@ -166,27 +173,21 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
     const initial = await run(async (_client, a) => a);
     const input = await body(c, routes.configureStorage.input);
     let encrypted: string | null = null;
-    const settings = input.provider === "milk" ? input : StorageSettingsSchema.parse({
+    const privateBucket = input.provider === "s3" ? StorageSettingsSchema.parse({
       provider: input.provider, endpoint: input.endpoint, region: input.region, bucket: input.bucket,
-    });
-    if (input.provider === "s3" && settings.provider === "s3") {
+    }) : undefined;
+    if (input.provider === "s3" && privateBucket?.provider === "s3") {
       const keys = S3KeysSchema.parse({ accessKeyId: input.accessKeyId, secretAccessKey: input.secretAccessKey });
-      try { endpoint(settings.endpoint); } catch { problem(400, "INVALID_ENDPOINT"); }
-      // Prove all three object permissions without requesting bucket-wide List.
-      const id = randomUUID();
-      const test = randomBytes(32);
-      await ctx.objects(settings, keys, initial.id, id, "PUT", test);
-      try {
-        const actual = await ctx.objects(settings, keys, initial.id, id, "GET");
-        if (!actual.equals(test)) problem(400, "S3_ACCESS");
-      } finally {
-        await ctx.objects(settings, keys, initial.id, id, "DELETE");
-      }
-      encrypted = await seal(ctx, initial, "storage", settings, keys);
+      await verifyBucket(ctx, privateBucket, keys, initial.id);
+      encrypted = await seal(ctx, initial, "storage", privateBucket, keys);
     }
     const after = await scope(c, true);
     return after.run(async (client, a) => {
-      if (a.id !== initial.id || initial.owner_id !== a.owner_id) problem(409, "CONFIG_CHANGED");
+      if (initial.id !== a.id || initial.owner_id !== a.owner_id) problem(409, "CONFIG_CHANGED");
+      const settings = input.provider === "team" ? {
+        ...(await findBucket(client, a.organization_id, input.bucketId, true)).settings, bucketId: input.bucketId,
+      } : privateBucket ?? { provider: "milk" as const };
+      if (input.provider === "team") encrypted = await seal(ctx, a, "storage", settings, { bucketId: input.bucketId });
       const previous = (await stored(client, a.id, "storage"))?.settings;
       if (previous?.provider === "s3" && (settings.provider !== "s3" ||
           previous.endpoint !== settings.endpoint || previous.bucket !== settings.bucket)) {
@@ -213,6 +214,8 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
     }));
   }
   return async (scope, manifest, request) => {
+    if (request.op === "env.get") return readVariable(ctx, scope, request.args.name);
+    if (request.op === "api.call") return apiCall(ctx, scope, manifest, request.args);
     if (request.op === "services.status") {
       const environment = scope.environment;
       const files = manifest.services?.storage?.visibility ?? "off";

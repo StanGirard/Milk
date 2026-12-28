@@ -74,6 +74,12 @@ export async function whoami() {
   return { origin, ...await request(origin, "context", {}) };
 }
 
+export async function integrations() {
+  const origin = currentOrigin();
+  const { actions, providers } = await request(origin, "integrations", {});
+  return { origin, actions, providers, next: "Declare needed actions in services.api and save a draft. An admin approves each action per app in " + origin + "/connections#api." };
+}
+
 export async function listApps() {
   const origin = currentOrigin();
   const { apps } = await request(origin, "apps", {});
@@ -98,11 +104,12 @@ export async function status() {
   const url = origin + "/apps/" + slug + (app.version ? "" : "/preview/" + app.revisionId);
   const { version, revisionId, role } = app;
   // Older servers do not record problems. The rest of the answer still helps.
-  const [problems, checks, services, tasks] = role === "viewer" ? [] : await Promise.all([
+  const [problems, checks, services, tasks, config] = role === "viewer" ? [] : await Promise.all([
     request(origin, "problems", {}, slug).then(result => result.problems, () => undefined),
     request(origin, "checks", {}, slug).then(result => result.checks, () => undefined),
     request(origin, "services", {}, slug).catch(() => undefined),
     request(origin, "jobs", {}, slug).catch(() => undefined),
+    request(origin, "appConfig", {}, slug).catch(() => undefined),
   ]);
   const base = local?.base;
   const upToDate = !!base && base.version === version && !base.needsCheckout;
@@ -114,7 +121,7 @@ export async function status() {
   return {
     slug, origin, published: version > 0, url, studio: origin + "/studio/" + slug, role, version, revisionId,
     checkout: base && { version: base.version, revisionId: base.revisionId, previewId: base.previewId },
-    upToDate, revisions, problems, checks, services, jobs: tasks?.jobs, recentRuns: tasks?.runs.slice(0, 10),
+    upToDate, revisions, problems, checks, services, config, jobs: tasks?.jobs, recentRuns: tasks?.runs.slice(0, 10),
     next: !base ? "This directory is not a checkout of the published app. " + refresh({ origin, slug })
       : !upToDate ? "The live version changed since this checkout. " + refresh({ origin, slug })
       : role === "viewer" ? "Your account can use this app but not change it."

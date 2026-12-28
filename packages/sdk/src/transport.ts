@@ -1,5 +1,5 @@
 // Structural equivalents of core's JSON request fields keep this entry standalone.
-type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type JsonObject = Record<string, Json>;
 
 export type Metric = "count" | { op: "sum" | "avg" | "min" | "max"; column: string };
@@ -21,6 +21,8 @@ type Operations = {
   "db.query": QueryArgs;
   "db.watch": { table: string; cursor?: string };
   "connections.call": { alias: string; tool: string; input: JsonObject };
+  "env.get": { name: string };
+  "api.call": { name: string; input: JsonObject };
   "services.status": Record<string, never>;
   "email.send": { to: string; subject: string; text: string; idempotencyKey?: string };
   "storage.upload": { name: string; type: string; base64: string };
@@ -53,7 +55,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 // MessagePort can carry more than the JSON values allowed on the wire.
 // Walk iteratively so a cyclic or deeply nested reply cannot exhaust the stack.
-function isJson(value: unknown) {
+export function isJson(value: unknown): value is Json {
   const stack: { item: unknown; leaving?: boolean }[] = [{ item: value }];
   // Only a reference to an active ancestor forms a cycle. A completed
   // subtree can be shared, and only needs to be validated once.
