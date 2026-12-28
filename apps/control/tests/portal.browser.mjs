@@ -92,6 +92,9 @@ function fixtures(origin) {
         return { checks: [] };
       case "GET /api/apps/signal/problems":
         return { problems: [] };
+      case "POST /api/apps/signal/observation/r-1":
+        expect(["opened", "ready", "used"]).toContain(body.event);
+        return ok;
       case "POST /api/apps/point-du-matin/frame":
       case "POST /api/apps/pistes/frame":
       case "POST /api/apps/signal/frame": {
@@ -105,6 +108,10 @@ function fixtures(origin) {
       }
       case "GET /api/connectors":
         return { connectors: [{ id: "crispy@1", name: "Crispy", tools: ["crispy_find_tenders"] }] };
+      case "GET /api/buckets":
+        return { buckets: [] };
+      case "GET /api/integrations":
+        return { providers: [], projects: [], actions: [], ...(state.isAdmin && { management: { apps: [], integrations: [], secrets: [] } }) };
       case "GET /api/senders":
         return { senders: [] };
       case "GET /api/connections":

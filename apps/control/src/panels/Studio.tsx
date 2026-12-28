@@ -376,7 +376,7 @@ function Versions({ app, refresh, choose, admin }: ChangesProps & { choose(id: s
             </small>
           </p>
         ))}
-        <a className="text-link" href="/connections">
+        <a className="text-link" href={"/connections?" + new URLSearchParams(app.connections.map(c => ["personal", c.connector])) + "#comptes"}>
           Mes connexions
         </a>
       </aside>

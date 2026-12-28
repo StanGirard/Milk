@@ -121,8 +121,12 @@ test("live posters, publication guide and Studio on the signed-in shelf", async 
     await shot(`guide-${width}`);
     await page.keyboard.press("Escape");
     await studio.click();
-    await expect(page.getByRole("navigation", { name: "Studio" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Versions" })).toBeVisible();
+    if (width === 320) {
+      await expect(page.getByLabel("Section du Studio")).toHaveValue("Versions");
+    } else {
+      await expect(page.getByRole("navigation", { name: "Studio" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Versions" })).toBeVisible();
+    }
   }
   expect(new Set(requests)).toEqual(new Set([url]));
   await page.route("**" + url, route => route.abort());

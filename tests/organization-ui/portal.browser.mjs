@@ -53,6 +53,8 @@ async function fixture(t, mobile = false) {
       case "GET /api/apps": return { apps: state.apps };
       case "GET /api/connectors": return { connectors: [] };
       case "GET /api/connections": return { connections: [] };
+      case "GET /api/buckets": return { buckets: [] };
+      case "GET /api/integrations": return { providers: [], projects: [], actions: [] };
       case "GET /api/senders": return { senders: [] };
       case "GET /api/tokens": return state.expired ? 401 : { tokens: state.tokens };
       case "POST /api/tokens":
@@ -210,7 +212,7 @@ test("pages change in place and Back restores the search, the position and focus
   await expect(page.locator("#content")).toBeFocused();
   await expect(link("Connexions")).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Expéditeurs Resend" })).toBeVisible();
-  await expect.poll(() => state.requests.slice(before).toSorted()).toEqual(["GET /api/connections", "GET /api/connectors", "GET /api/senders"]);
+  await expect.poll(() => state.requests.slice(before).toSorted()).toEqual(["GET /api/buckets", "GET /api/connections", "GET /api/connectors", "GET /api/integrations", "GET /api/senders"]);
   await page.goBack();
   await expect(cards).toHaveCount(34);
   const search = page.getByLabel("Rechercher une application");
@@ -400,7 +402,7 @@ test("an owner can release an inactive alias when only managed addresses are ena
   state.managedOnly = true;
   state.domains.push({ host: "signal.example.test" });
   await page.goto("/studio/signal");
-  await click("Domaines");
+  await page.getByLabel("Section du Studio").selectOption("Domaines");
   await expect(page.getByText("signal.example.test", { exact: true })).toBeVisible();
   await expect(button("Ajouter")).toHaveCount(0);
   await expect(button("Vérifier le DNS")).toHaveCount(0);
@@ -440,7 +442,9 @@ for (const mobile of [false, true]) {
     await click("Atelier Indigo Administration");
     await expect(active("Atelier Indigo")).toBeVisible();
     await page.goto("/studio/signal");
-    await click("Accès");
+    const section = page.getByLabel("Section du Studio");
+    const choose = name => mobile ? section.selectOption(name) : click(name);
+    await choose("Accès");
     const toggle = page.getByRole("switch");
     await expect(toggle).not.toBeChecked();
     await toggle.click();
@@ -449,7 +453,7 @@ for (const mobile of [false, true]) {
     await shot("access");
     await toggle.click();
     await expect(toggle).not.toBeChecked();
-    await click("Domaines");
+    await choose("Domaines");
     await expect(page.getByText(/Aucun domaine/)).toBeVisible();
     await fill("Sous-domaine", "https://bad.invalid/");
     await click("Ajouter");
@@ -471,7 +475,10 @@ for (const mobile of [false, true]) {
     await expect(page.getByText(/Aucun domaine/)).toBeVisible();
     state.role = "editor";
     await page.reload();
-    await expect(button("Versions")).toBeVisible();
+    if (mobile) {
+      await expect(section).toHaveValue("Versions");
+      await expect(section.locator("option").filter({ hasText: /Accès|Domaines/ })).toHaveCount(0);
+    } else await expect(button("Versions")).toBeVisible();
     await expect(button("Accès")).toHaveCount(0);
     await expect(button("Domaines")).toHaveCount(0);
     await page.goto("/members");

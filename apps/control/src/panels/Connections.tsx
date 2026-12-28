@@ -24,7 +24,10 @@ export function Connections({ isAdmin }: PanelProps) {
       call("connections", {}, {}, signal),
       localDemo ? undefined : call("integrations", {}, {}, signal),
     ]);
-    return { connectors: connectors.filter(c => c.available !== false || inactive.includes(c.id) ||
+    // A project may still reference a connector disabled by its operator.
+    // Explain the status on that link without advertising it to new users.
+    const referenced = new URLSearchParams(location.search).getAll("personal");
+    return { connectors: connectors.filter(c => c.available !== false || referenced.includes(c.id) || inactive.includes(c.id) ||
       connections.some(account => account.connector === c.id)), connections, inactive, services };
   }, { keep: true });
   const [notice, setNotice] = useState("");

@@ -7,7 +7,7 @@ import { expect } from "@playwright/test";
 import { chromium } from "playwright";
 import { consoleGuard } from "./console.ts";
 import { installation } from "../composition/installation.mjs";
-import { button, confirm, grant, joinWorkspace, link } from "./clients.mjs";
+import { button, confirm, grant, joinWorkspace, link, studioSection } from "./clients.mjs";
 
 const pilots = ["point-du-matin", "pistes", "signal"];
 const evidence = mkdtempSync(join(tmpdir(), "milk-e2e-"));
@@ -141,12 +141,12 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       step("Inspect live data and source instructions as editor");
       const studio = editor.page;
       await studio.goto("/studio/pistes");
-      await button(studio, "Données").click();
+      await studioSection(studio, "Données");
       const voter = studio.getByText("Claire", { exact: true });
       await expect(voter).toBeVisible();
       await expect(studio.getByText("bloom", { exact: true })).toBeVisible();
       await capture(studio, "data", voter);
-      await button(studio, "Code").click();
+      await studioSection(studio, "Code");
       await expect(studio.getByText("milk deploy --preview --json")).toBeVisible();
       await capture(studio, "code");
 
@@ -165,7 +165,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       // state before switching back to the draft they just uploaded.
       await studio.reload();
       await expect(studio.getByText("milk deploy --preview --json")).toBeVisible();
-      await button(studio, "Versions").click();
+      await studioSection(studio, "Versions");
       await expect(link(studio, "Voir l’aperçu")).toBeVisible();
       for (const name of ["Accès", "Journal", "Publier", "Restaurer"]) {
         await expect(button(studio, name)).toHaveCount(0);
@@ -198,7 +198,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       await capture(reader, "published");
 
       step("Revoke the viewer during playback and reject the next SDK request");
-      await button(admin, "Accès").click();
+      await studioSection(admin, "Accès");
       const member = admin.getByRole("listitem").filter({ hasText: viewer.email });
       await confirm(member, admin, "Retirer");
       await expect(admin.getByText("Accès retiré.")).toBeVisible();
@@ -206,10 +206,10 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       await capture(reader, "revoked");
 
       step("Restore the original code and verify audit, data and revocation after restart");
-      await button(admin, "Versions").click();
+      await studioSection(admin, "Versions");
       await confirm(admin, admin, "Restaurer");
       await expect(admin.getByText("Version 3 en ligne.")).toBeVisible();
-      await button(admin, "Journal").click();
+      await studioSection(admin, "Journal");
       for (const action of ["Aperçu publié", "Version restaurée"]) {
         await expect(admin.getByText(action, { exact: true })).toBeVisible();
       }

@@ -193,7 +193,7 @@ exit 1
     assert.ok(bounds.y >= 24 && bounds.y + bounds.height <= 740);
     await page.goto(origin + "/studio/notes");
     await page.getByRole("heading", { name: "notes", exact: true }).first().waitFor();
-    await page.getByRole("button", { name: "Services", exact: true }).click();
+    await page.getByLabel("Section du Studio").selectOption("Services");
     await page.getByText("Simulé", { exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: /Resend/ }).count(), 0);
   } catch {
