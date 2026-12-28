@@ -1,3 +1,4 @@
+import { cover } from "./cover.js";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { analyze, blockers } from "../../../../packages/core/src/analyze.js";
@@ -137,9 +138,10 @@ export async function deploy(ctx: Context, archive: ReturnType<typeof validateAr
     if (!created.rowCount) fail(409, "SLUG_TAKEN", "This app address is unavailable. Choose a different slug.");
   }
   const diff = changes(previous, manifest, db?.schema, !!previous);
-  await client.query(`insert into milk.revisions(id,app_id,author_id,base_version,manifest,source,assets,changes,diagnostics)
-    values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-  [revisionId, appId, actor, base, manifest, source, assets, JSON.stringify(diff), JSON.stringify(diagnostics)]);
+  const hasCover = !!cover({ png: assets["milk-cover.png"], webp: assets["milk-cover.webp"] });
+  await client.query(`insert into milk.revisions(id,app_id,author_id,base_version,manifest,source,assets,changes,diagnostics,has_cover,db_schema)
+    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+  [revisionId, appId, actor, base, manifest, source, assets, JSON.stringify(diff), JSON.stringify(diagnostics), hasCover, db?.schema ?? null]);
   const release = result(ctx.publicOrigin, slug, revisionId, preview ? base : base + 1, preview, diff);
   if (input.mode) release.diagnostics = diagnostics;
   await publish(ctx, preview ? "preview" : "deploy", appId, release, db, digest, manifest);

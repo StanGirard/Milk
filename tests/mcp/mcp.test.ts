@@ -302,7 +302,7 @@ test("explains project mistakes and keeps compiled files out of the source", () 
 });
 
 test("check, draft with blockers, fix, publish and safely replace a live version", async t => {
-  const { agent, owner, invite, pool } = await setup(t);
+  const { app, agent, owner, invite, pool, authorization } = await setup(t);
   const call = await agent(owner);
   const slug = "preflight";
   const files = [
@@ -319,6 +319,12 @@ test("check, draft with blockers, fix, publish and safely replace a live version
   assert.deepEqual([draft.preview, draft.version], [true, 0]);
   assert.equal(draft.url, origin + "/apps/" + slug + "/preview/" + draft.revisionId);
   assert.deepEqual(draft.diagnostics, checked.diagnostics);
+  assert.equal((await call("list_apps")).apps[0].draftCount, 1);
+  const legacy = () => app.request(origin + "/api/apps", { headers: { authorization } });
+  assert.deepEqual(await (await legacy()).json(), { apps: [] });
+  const info = await pool.query("select db_schema,has_cover from milk.revisions where id=$1", [draft.revisionId]);
+  assert.equal(info.rows[0].db_schema.tables.notes.columns.body, "text");
+  assert.equal(info.rows[0].has_cover, false);
   const initial = await call("get_app", { slug });
   assert.equal(initial.liveRevisionId, null);
   assert.equal(initial.database, "ready");
@@ -343,9 +349,14 @@ test("check, draft with blockers, fix, publish and safely replace a live version
   assert.match((await other("update_app", input)).error, /^FORBIDDEN/);
   const fixed = await other("update_app", { slug, files: corrected });
   assert.deepEqual(fixed.diagnostics, []);
+  assert.equal((await other("list_apps")).apps[0].draftCount, 2);
   assert.equal((await owner.request("apps/" + slug + "/checkout")).revisionId, fixed.revisionId);
   const live = await call("publish_update", { slug, revisionId: fixed.revisionId });
   assert.equal(live.version, 1);
+  assert.equal((await call("list_apps")).apps[0].draftCount, undefined);
+  const released = await (await legacy()).json() as { apps: { slug: string; version: number }[] };
+  assert.equal(released.apps[0].version, 1);
+  assert.ok(!("draftCount" in released.apps[0]));
   assert.deepEqual((await call("read_data", { slug, table: "notes" })).rows, []);
   assert.match((await call("update_app", input)).error, /^VERSION_CONFLICT/);
   assert.match((await call("update_app", { slug, files: corrected, mode: "publish" })).error, /^VERSION_CONFLICT/);

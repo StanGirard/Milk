@@ -7,6 +7,10 @@ const maxSide = 2048;
 // Only project the two candidate assets. Keep one extra character to detect truncation.
 export const coverFields = `left(r.assets->>'milk-cover.png', ${maxEncoded + 1}) as png,
   left(r.assets->>'milk-cover.webp', ${maxEncoded + 1}) as webp`;
+// CASE avoids detoasting either asset for releases with checked metadata.
+export const legacyCoverFields = `r.has_cover as checked,
+  case when r.has_cover is null then left(r.assets->>'milk-cover.png', ${maxEncoded + 1}) end as png,
+  case when r.has_cover is null then left(r.assets->>'milk-cover.webp', ${maxEncoded + 1}) end as webp`;
 export type CoverFields = { png: string | null; webp: string | null };
 
 function fits(width: number, height: number) {

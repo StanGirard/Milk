@@ -103,8 +103,8 @@ const definitions = [
     async run({ api, origin }) {
       const { organization } = await api("context", {});
       const { apps } = await api("apps", {});
-      return { organization: organization.name, apps: apps.map(({ slug, name, description, role, version, revisionId, ownerName, updatedAt }) =>
-        ({ slug, name, description, role, version, ownerName, updatedAt, url: appUrl(origin, slug) + (version ? "" : "/preview/" + revisionId) })) };
+      return { organization: organization.name, apps: apps.map(({ slug, name, description, role, version, revisionId, ownerName, updatedAt, draftCount }) =>
+        ({ slug, name, description, role, version, ownerName, updatedAt, draftCount, url: appUrl(origin, slug) + (version ? "" : "/preview/" + revisionId) })) };
     },
   }),
   tool({

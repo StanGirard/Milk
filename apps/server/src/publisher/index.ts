@@ -72,7 +72,10 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
 
   app.get(routes.apps.path, async c => {
     const { id } = await deps.requireActor(c);
-    return c.json(await run(c, id, (client, org) => catalog(client, id, org)));
+    const drafts = c.req.header("X-Milk-Drafts") === "1";
+    // Old CLIs require a positive version and reject extra summary keys.
+    const legacy = !drafts && !!c.req.header("Authorization");
+    return c.json(await run(c, id, (client, org) => catalog(client, id, org, drafts, legacy)));
   });
   app.get(routes.cover.path, async (c, next) => {
     // A grant or rollback can make a 404 valid again. Include Hono's error responses.

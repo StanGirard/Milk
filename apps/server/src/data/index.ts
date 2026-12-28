@@ -34,10 +34,10 @@ async function resolveScope(pool: Pool | PoolClient, request: Omit<DataRequest, 
   const principal = guestSession ? guestJoin("$4") :
     "JOIN milk.workspace_members w ON w.organization_id = a.organization_id AND w.user_id = $4 AND NOT w.disabled";
   // A rollback can leave more columns installed than are visible to the
-  // active code. Read only that revision's schema file, never its entire tree.
+  // active code. Use the checked revision schema, with a file fallback for older releases.
   const { rows } = await pool.query(`
-    SELECT e.schema_name, e.role_name, e.definition,
-      r.source ->> (r.manifest #>> '{services,database,schema}') AS file
+    SELECT e.schema_name, e.role_name, e.definition, r.db_schema,
+      CASE WHEN r.db_schema IS NULL THEN r.source ->> (r.manifest #>> '{services,database,schema}') END AS file
     FROM milk.apps a
     ${principal}
     LEFT JOIN milk.app_members m ON m.app_id = a.id AND m.user_id = w.user_id
@@ -53,8 +53,8 @@ async function resolveScope(pool: Pool | PoolClient, request: Omit<DataRequest, 
         AND (a.owner_id = w.user_id OR m.role = 'editor'))
     ) ${lock ? "for share of a,e,w" : ""}`, [appId, environment, revisionId, actorId, request.organizationId ?? "default", ...(guestSession ? [guestSession] : [])]);
   const scope = rows[0];
-  if (!scope?.file) throw new DataError(404, "NO_DATABASE", "Database not available");
-  const schema = revisionSchema(scope.file);
+  if (!scope?.file && !scope?.db_schema) throw new DataError(404, "NO_DATABASE", "Database not available");
+  const schema = scope.db_schema ? definition(scope.db_schema) : revisionSchema(scope.file);
   extendsSchema(schema, definition(scope.definition));
   return { actorId, schema, role: scope.role_name, profile: scope.schema_name };
 }

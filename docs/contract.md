@@ -157,11 +157,14 @@ relay. The list never returns invitation secrets. Revocation invalidates
 the link for both password and Google enrollment.
 
 AppSummary {slug,name,description,role,revisionId,version,updatedAt,ownerName,
-favorite:boolean,hasCover?:true}. Only app members can fetch cover bytes
+favorite:boolean,hasCover?:true,draftCount?:number}. With X-Milk-Drafts: 1
+the list includes a positive current-base draftCount for owners and editors
+when there are drafts. For compatibility, bearer clients without this header
+only see published apps in the list. Only app members can fetch cover bytes
 for the current live revisionId. Missing covers and other revisions return
 404. The server sets hasCover only for an eligible live image and sends
 it as private, no-store binary data. InventoryItem omits role, favorite
-and hasCover. InventoryItem and AppDetail carry ownerDisabled:true, for
+and hasCover and draftCount. InventoryItem and AppDetail carry ownerDisabled:true, for
 administrators only, while the owner has no active membership. AppDetail adds
 members:AppMember[] (Actor + role), revisions:RevisionSummary[],
 connections:ConnectionStatus[], database:ServiceStatus, tables:string[]. RevisionSummary
@@ -322,7 +325,7 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
 - app_domains(host,app_id,challenge,verified_at,created_at)
 - app_members(app_id,user_id,role) and favorites(app_id,user_id) composite PK.
   Owner lives only in apps.owner_id. Other roles editor or viewer.
-- revisions(id,app_id,author_id,base_version,manifest,source,assets,changes,created_at,diagnostics)
+- revisions(id,app_id,author_id,base_version,manifest,source,assets,changes,created_at,diagnostics,has_cover,db_schema)
   unique (app_id,id). JSON manifest, source, assets, changes.
 - activations(app_id,version,revision_id,actor_id,created_at) PK (app_id,version).
   Unique (app_id,version,revision_id). Insert app, revision and activation

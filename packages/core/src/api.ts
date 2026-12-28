@@ -72,7 +72,7 @@ export const InventoryItemSchema = z.strictObject({
 export type InventoryItem = z.infer<typeof InventoryItemSchema>;
 // Released CLIs reject unknown summary keys. Only administrators get ownerDisabled.
 export const AppSummarySchema = InventoryItemSchema.omit({ ownerDisabled: true }).extend({
-  role: RoleSchema, favorite: z.boolean(), hasCover: z.literal(true).optional(),
+  role: RoleSchema, favorite: z.boolean(), hasCover: z.literal(true).optional(), draftCount: z.int().positive().optional(),
 });
 export type AppSummary = z.infer<typeof AppSummarySchema>;
 export const AppDetailSchema = AppSummarySchema.extend({

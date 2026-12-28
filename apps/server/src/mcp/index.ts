@@ -38,7 +38,7 @@ export function registerMcp(app: Hono, { pool, publicOrigin, requireActor }: Mcp
         ? new URLSearchParams(Object.entries(input).map(([k, v]) => [k, String(v)])).toString() : "";
       const response = await app.request(publicOrigin + target + (search ? "?" + search : ""), {
         method,
-        headers: { Host: new URL(publicOrigin).host, Authorization: authorization, "Content-Type": "application/json" },
+        headers: { Host: new URL(publicOrigin).host, Authorization: authorization, "Content-Type": "application/json", "X-Milk-Drafts": "1" },
         ...(method !== "GET" && { body: JSON.stringify(input) }),
       });
       const value: unknown = await response.json();
