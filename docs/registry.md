@@ -1,6 +1,6 @@
 # Héberger et utiliser le registre Milk
 
-Le registre shadcn distribue des fichiers modifiables dans `src/milk-ui/`. Les blocs fonctionnent sans bibliothèque, CDN ni appel au registre à l’exécution. [Essayer les onze blocs avec des données fictives](../examples/registry/README.md).
+Le registre shadcn distribue des fichiers modifiables dans `src/milk-ui/`. Les blocs fonctionnent sans bibliothèque, CDN ni appel au registre à l’exécution. [Découvrir les douze entrées avec des données fictives](../examples/registry/README.md).
 
 | Entrée | Fichiers copiés | Usage |
 |---|---|---|

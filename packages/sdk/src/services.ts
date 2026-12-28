@@ -43,12 +43,17 @@ export function services(transport: Transport) {
       },
     },
     api: {
-      async call(name: string, input: JsonObject = {}): Promise<Json> {
+      async call(name: string, input: JsonObject = {}, options?: { method: "GET" | "POST" | "MCP" | "SLACK" }): Promise<Json> {
         if (typeof name !== "string" || !/^[a-z][a-z0-9_]{0,62}$/.test(name) ||
             ["then", "prototype", "constructor"].includes(name)) {
           throw new MilkError("API_NAME", "Use an action name from milk integrations.");
         }
-        const data = await transport.request("api.call", { name, input: toolInput(input) });
+        if (options !== undefined && (!options || !["GET", "POST", "SLACK", "MCP"].includes(options.method))) {
+          throw new MilkError("API_METHOD", "Choose GET, POST, MCP or SLACK as the expected method.");
+        }
+        const data = await transport.request("api.call", {
+          name, input: toolInput(input), ...(options && { method: options.method }),
+        });
         if (!isJson(data)) throw invalidResponse();
         return data;
       },

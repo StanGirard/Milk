@@ -53,6 +53,14 @@ creates a more recent one. Use the slug alone to retrieve the latest draft
 before the first publication.
 Each copy includes the
 editable project, its design notes and an independent database schema.
+
+CLI 1.4 also ships a draft-only starter for the available EUR balance.
+Check `milk integrations --json` for the public action names. Run
+`milk create tresorerie treso --json` to request `stripe_solde` with manual
+copy. For custom names or a Slack delivery option, use
+`milk create tresorerie treso --balance-action solde_eur --slack-action bilan --json`.
+Review each grant, publish, and enable the schedule in Studio. No scheduled
+task sends messages.
 Use `milk init` for a local project without publishing.
 
 The owner can run `milk access organization --json` inside a linked checkout

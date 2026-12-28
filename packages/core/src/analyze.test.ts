@@ -144,3 +144,14 @@ test("report tables block known browser mutations and keep reads available", () 
   }
   assert.equal(blockers(scan("select()")), "");
 });
+
+test("expected API methods keep a proposed Slack notification tied to the selected provider", () => {
+  const script = '<script src="/sdk.js"></script><script>milk.api.call("alerts", {text: "Bilan"}, {method:"SLACK"})</script>';
+  const files = { "index.html": Buffer.from(script).toString("base64") };
+  const manifest: Manifest = { app: "acme", frontend: "web", services: { api: ["alerts"] } };
+  const check = (method: "SLACK" | "POST") => analyze({ manifest, assets: files }, undefined, [
+    { name: "alerts", method, fields: ["text"] },
+  ]);
+  assert.equal(check("POST")[0]?.code, "API_METHOD");
+  assert.deepEqual(check("SLACK"), []);
+});

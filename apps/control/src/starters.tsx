@@ -14,6 +14,10 @@ const templates: Record<Template, { name: string; description: string; storage: 
     name: "Comptoir", description: "Ventes en direct, graphiques et bilans quotidiens.",
     storage: "Les ventes sont partagées. Les exemples disparaissent dès la première saisie. Activez le relevé quotidien dans Studio pour conserver les cumuls.",
   },
+  tresorerie: {
+    name: "Trésorerie", description: "Solde Stripe à 8 h, historique et bilan à partager.",
+    storage: "Suivez le solde disponible en euros. Essayez le brouillon avec des données fictives, puis autorisez Stripe et activez le relevé quotidien dans Studio.",
+  },
   conges: {
     name: "Congés", description: "Chacun pose ses jours, l’équipe voit le mois.",
     storage: "Toutes les personnes invitées voient le calendrier et y posent leurs jours.",

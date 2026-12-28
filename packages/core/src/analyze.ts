@@ -238,6 +238,14 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
       if (capability === "api" && method === "call" && key !== undefined && manifest.services?.api?.includes(key)) {
         const action = signatures ? signatures.get(key) : standardAction(key);
         const input = call.arguments[1];
+        const options = call.arguments[2];
+        if (options?.type === "ObjectExpression") {
+          const method = fields(options).find(([key]) => key === "method")?.[1];
+          if (method?.type === "Literal" && (!["SLACK", "MCP", "GET", "POST"].includes(String(method.value)) ||
+              (action && action.method !== method.value))) {
+            report(at, "API_METHOD", "The requested method does not match " + key + ". Check the action in Milk.", "error");
+          }
+        }
         if (action && (!input || input.type === "ObjectExpression")) {
           const entries = fields(input).map(([field, value]) => [field, value.type === "Literal" ? value.value :
             value.type === "ObjectExpression" ? {} : value.type === "ArrayExpression" ? [] : dynamic]);

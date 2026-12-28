@@ -1,0 +1,21 @@
+app: tresorerie
+name: Trésorerie
+description: Solde Stripe disponible en euros et relevé du matin.
+frontend: web
+design: DESIGN.md
+services:
+  database:
+    schema: milk/schema.yaml
+  api:
+    - stripe_solde
+  jobs:
+    matin:
+      cron: "0 8 * * *"
+      timezone: Europe/Paris
+      action:
+        type: stripe_balance
+        api: stripe_solde
+        table: releves
+        amountColumn: centimes
+        currencyColumn: devise
+        currency: eur

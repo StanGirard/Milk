@@ -4,7 +4,7 @@ import { standardAction } from "../../core/src/actions.js";
 function argumentsFor(name: string, contracts?: readonly ActionSignature[]) {
   const descriptor = contracts ? contracts.find(item => item.name === name) : standardAction(name);
   const target = "name: " + JSON.stringify(name);
-  if (!descriptor) return "[" + target + ", input?: Record<string, Json>]";
+  if (!descriptor) return "[" + target + ', input?: Record<string, Json>, options?: { method: "GET" | "POST" | "MCP" | "SLACK" }]';
   const required = new Set(descriptor.required ?? []);
   const fields = [...new Set([...descriptor.fields, ...required])].map(field => {
     const kind = descriptor.types && Object.hasOwn(descriptor.types, field) ? descriptor.types[field] : undefined;
@@ -15,7 +15,8 @@ function argumentsFor(name: string, contracts?: readonly ActionSignature[]) {
   });
   const input = fields.length ? "{ " + fields.join("; ") + " }" + (descriptor.additional ? " & Record<string, Json>" : "")
     : descriptor.additional ? "Record<string, Json>" : "Record<string, never>";
-  return "[" + target + (required.size ? ", input: " : ", input?: ") + input + "]";
+  return "[" + target + (required.size ? ", input: " : ", input?: ") + input +
+    ", options?: { method: " + JSON.stringify(descriptor.method) + " }]";
 }
 
 const columnTypes = {

@@ -255,7 +255,8 @@ export const routes = {
   transfer: route("POST", "/api/apps/:slug/transfer", z.strictObject({ userId: id.regex(/^[^\0]+$/) }), OkSchema),
   deploy: route("POST", "/api/deploy", DeployInputSchema, DeployResultSchema),
   starter: route("POST", "/api/starters", z.strictObject({
-    template: z.enum(["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin", "comptoir"]), slug: SlugSchema, mode: mode.optional(),
+    template: z.enum(["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin", "comptoir", "tresorerie"]),
+    slug: SlugSchema, mode: mode.optional(), balanceAction: ApiNameSchema.optional(), slackAction: ApiNameSchema.optional(),
   }), DeployResultSchema),
   schema: route("GET", "/api/apps/:slug/schema", empty, z.strictObject({
     revisionId: id, version, schema: DatabaseSchemaSchema.nullable(),

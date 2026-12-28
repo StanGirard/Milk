@@ -333,7 +333,7 @@ test("public environment and API calls validate arguments and convey only names 
     ["env.get", { name: "EMPTY" }, null],
     ["env.get", { name: "WRONG" }, { value: 1 }],
     ["api.call", { name: "stripe_solde", input: {} }, { amount: 10 }],
-    ["api.call", { name: "notification", input: { text: "Rapport" } }, { sent: true }],
+    ["api.call", { name: "notification", method: "SLACK", input: { text: "Rapport" } }, { sent: true }],
   ];
   parent.onmessage = ({ data: { id, op, args } }) => {
     const [expected, values, data] = responses.shift()!;
@@ -346,7 +346,7 @@ test("public environment and API calls validate arguments and convey only names 
   await assert.rejects(milk.env.get("WRONG"), { code: "INVALID_RESPONSE" });
   await assert.rejects(milk.env.get("title"), { code: "VARIABLE_NAME" });
   assert.deepEqual(await milk.api.call("stripe_solde"), { amount: 10 });
-  assert.deepEqual(await milk.api.call("notification", { text: "Rapport" }), { sent: true });
+  assert.deepEqual(await milk.api.call("notification", { text: "Rapport" }, { method: "SLACK" }), { sent: true });
   await assert.rejects(milk.api.call("constructor"), { code: "API_NAME" });
   await assert.rejects(milk.api.call("bad", { n: Number.NaN }), { code: "INVALID_VALUE" });
   assert.equal(responses.length, 0);

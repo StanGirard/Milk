@@ -188,5 +188,8 @@ test("a custom HTTP action with the same name and path cannot be used as a backg
   const scope = { appId, actorId: owner.id, environment: "production" as const,
     organizationId: org, revisionId: draft.revisionId };
   await assert.rejects(readBalance(jobContext, scope, ManifestSchema.parse(manifest), action.api, "eur"), { code: "API_NOT_CONNECTED" });
+  const result = await admin("apps/finance/runtime", "POST", { revisionId: draft.revisionId,
+    request: { id: "send", op: "api.call", args: { name: action.api, input: {}, method: "SLACK" } } });
+  assert.equal(result.error.code, "API_CONTRACT_CHANGED");
   assert.equal(calls, 0);
 });

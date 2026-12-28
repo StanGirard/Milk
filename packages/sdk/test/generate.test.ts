@@ -50,7 +50,9 @@ async function report() {
   const title: string | null = await milk.env.get("SITE_TITLE");
   const balance = await milk.api.call("solde");
   await milk.api.call("avertir", { text: title });
-  await milk.api.call("slack_alerte", { text: "OK" });
+  await milk.api.call("slack_alerte", { text: "OK" }, { method: "SLACK" });
+  // @ts-expect-error Slack cannot be called as an HTTP GET
+  await milk.api.call("slack_alerte", { text: "OK" }, { method: "GET" });
   await milk.api.call("stripe_solde");
   await milk.api.call("stripe_virements", { limit: 5 });
   // @ts-expect-error missing Slack text

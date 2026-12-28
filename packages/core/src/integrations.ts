@@ -11,8 +11,9 @@ const validField = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/)
   .refine(name => !["constructor", "prototype"].includes(name));
 const distinct = (names: string[]) => new Set(names).size === names.length;
 export const ApiNamesSchema = z.array(ApiNameSchema).max(32).refine(distinct);
+const method = z.enum(["GET", "POST", "MCP", "SLACK"]);
 export const ApiCallSchema = z.strictObject({
-  name: ApiNameSchema, input: portInput.refine(value => isJson(value, 32 * 1024)),
+  name: ApiNameSchema, method: method.optional(), input: portInput.refine(value => isJson(value, 32 * 1024)),
 });
 export type ApiCall = z.infer<typeof ApiCallSchema>;
 
@@ -93,7 +94,7 @@ export const ProviderSummarySchema = z.strictObject({
 // The public SDK contract excludes the service host, channel and credential.
 const parameter = z.enum(["string", "boolean", "number", "integer", "array", "object", "json"]);
 export const ActionSignatureSchema = z.strictObject({
-  name: ApiNameSchema, method: z.enum(["GET", "POST", "MCP", "SLACK"]), fields: z.array(z.string()),
+  name: ApiNameSchema, method, fields: z.array(z.string()),
   required: z.array(z.string()).optional(), types: z.record(z.string(), parameter).optional(),
   additional: z.boolean().optional(), response: z.enum(["balance", "payouts", "receipt"]).optional(),
 });

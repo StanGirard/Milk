@@ -58,6 +58,7 @@ test("enforce count and decoded per-file and total byte limits", () => {
 
 test("accept complete static pilots including JS modules, tests, design, and SVG posters", () => {
   const pilots = {
+    tresorerie: ["balance.js", "chart.js", "delivery.js"],
     comptoir: ["comparison.js", "comparison.css", "ledger.js", "format.js", "report.js"],
     conges: ["holidays.js"],
     dejeuner: [],
@@ -71,6 +72,7 @@ test("accept complete static pilots including JS modules, tests, design, and SVG
     const tree: Files = {};
     const web: Files = {};
     const paths = ["milk.yaml", "milk/schema.yaml", "DESIGN.md", "browser.spec.mjs"];
+    if (slug === "tresorerie") paths.push("balance.test.mjs", "milk/fixtures.json");
     if (slug === "point-du-matin") paths.push("deadlines.test.mjs");
     for (const path of paths) tree[path] = readFileSync(root + "/" + path).toString("base64");
     for (const path of ["index.html", "app.js", ...(slug === "point-du-matin" ? [] : ["style.css"]), ...extras]) {

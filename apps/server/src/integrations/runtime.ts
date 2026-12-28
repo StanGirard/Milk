@@ -100,6 +100,7 @@ export async function apiCall(ctx: ServiceContext, scope: Scope, manifest: Manif
     const known = ctx.simulation ? undefined : (await contracts(ctx, ctx.pool, scope.organizationId ?? "default",
       scope.appId, [call.name])).get(call.name);
     const contract = known?.signature ?? standardAction(call.name);
+    if (contract && call.method && contract.method !== call.method) problem(409, "API_CONTRACT_CHANGED");
     if (contract && inputIssue(contract, call.input)) problem(400, "API_INPUT");
     if (contract?.method === "MCP") {
       if (!known?.tool) problem(403, "PREVIEW_DENIED");
@@ -142,6 +143,7 @@ async function connected(ctx: ServiceContext, scope: Scope, call: ApiCall, balan
   if (!action || (balanceOnly && (
     !isStripePreset(definition) || action.method !== "GET" || action.path !== "/v1/balance"
   ))) problem(403, "API_NOT_CONNECTED");
+  if (call.method && action.method !== call.method) problem(409, "API_CONTRACT_CHANGED");
   const target = await resolveTarget(ctx, binding.organization_id, definition);
   const tool = action.method === "MCP" ? target.mcp?.tools.find(t => t.name === action.tool) : undefined;
   const contract = signature(definition, action, tool?.inputSchema);

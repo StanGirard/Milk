@@ -96,7 +96,7 @@ Never return stored token hashes or encrypted credentials.
 |deleteApp|DELETE /apps/:slug|{confirm:slug}|Ok|
 |transfer|POST /apps/:slug/transfer|{userId}|Ok|
 |deploy|POST /deploy|DeployInput|DeployResult|
-|starter|POST /starters|{template,slug,mode?}|DeployResult|
+|starter|POST /starters|{template,slug,mode?,balanceAction?,slackAction?}|DeployResult|
 |schema|GET /apps/:slug/schema|{}|{revisionId,version,schema:DatabaseSchema or null}|
 |createDraft|POST /apps/:slug/drafts|{revisionId,version,email?,storage?,api?,job?}|DeployResult|
 |guests|GET /apps/:slug/guests|{}|{ready,guests:Guest[]}|
@@ -465,7 +465,11 @@ to the canonical player, which checks access. Owner-managed organization
 access grants the viewer role. A viewer can use in-app actions, including
 authorized writes. An app starts private, including when created from a
 bundled starter (`comptoir`, `conges`, `dejeuner`, `stock`, `pistes`, `signal` or
-`point-du-matin`). An unavailable address returns HTTP 409 with `SLUG_TAKEN`.
+`point-du-matin`, plus `tresorerie` for a draft). The treasury starter only
+accepts draft mode and defaults to it. Its optional balanceAction replaces
+`stripe_solde`. An explicit slackAction adds a reviewed manual send to that
+action. Both parameters are public API names, never URLs or keys. Other
+templates reject these parameters. An unavailable address returns HTTP 409 with `SLUG_TAKEN`.
 
 ## Storage
 
@@ -553,7 +557,10 @@ PortRequest {id:string,op,args} is discriminated by op.
   caller reads through the normal scoped SDK. Personal cursors are per actor.
 - env.get takes {name} and returns a public string or null. Development and
   previews use the separate preview value or the $env fixture.
-- api.call takes {name,input} and returns JSON. Inputs are limited to 32 KiB.
+- api.call takes {name,input,method?} and returns JSON. With an optional
+  third argument to the SDK such as `{ method: "SLACK" }`, Milk requires that
+  method on the configured action (GET, POST, MCP or SLACK) before dispatch.
+  It cannot change the approved method. Inputs are limited to 32 KiB.
   Live calls require active, authenticated app members. Guest sessions and
   bearer tokens cannot invoke them. Preview and development use $api in
   milk/fixtures.json. No provider request, secret or live fallback is allowed.

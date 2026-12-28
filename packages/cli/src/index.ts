@@ -50,7 +50,11 @@ cli.command("apps").description("List apps available to this token in the curren
   .action(() => run(listApps()));
 cli.command("create <template> <slug>").description("Start a private release or a draft from " + templates.join(", "))
   .option("--draft", "make a private draft without activating a live version")
-  .action((template, slug, options) => run(create(template, slug, !!options.draft)));
+  .option("--balance-action <name>", "Stripe balance action for tresorerie (draft only)")
+  .option("--slack-action <name>", "optional reviewed Slack delivery for tresorerie")
+  .action((template, slug, options) => run(create(template, slug, !!options.draft, {
+    balanceAction: options.balanceAction, slackAction: options.slackAction,
+  })));
 cli.command("status").description("Compare this directory with the live app, list revision IDs and errors met in browsers")
   .action(() => run(status()));
 cli.command("access [mode]").description("Show or change organization access (private or organization). Individual grants stay active")

@@ -1,0 +1,6 @@
+tables:
+  releves:
+    visibility: report
+    columns:
+      centimes: number
+      devise: text

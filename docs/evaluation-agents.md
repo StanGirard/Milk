@@ -36,6 +36,8 @@ Cette demande fait intervenir une seule application, deux fournisseurs et trois 
 
 ## Parcours à essayer
 
+Pour essayer directement le cas des experts, choisir **Trésorerie** ou exécuter `milk create tresorerie treso --json`. Le modèle demande une lecture de solde Stripe. Le partage Slack est facultatif. En production, la base reste vide jusqu’au premier relevé. Le brouillon ne déclenche aucun appel financier.
+
 1. Dans Applications, choisir **Décrire mon application**. Sélectionner une action réellement disponible et copier la consigne. Si aucune connexion n’existe, l’administrateur peut en configurer une dans **Connexions**, ou le propriétaire dans **Studio → Variables**.
 2. Préparer un brouillon avec `create_app` ou `milk deploy --draft --json`. Utiliser son identifiant pour `get_app`, `read_files` et `read_data`. Tester une écriture dans la base d’aperçu puis vérifier qu’elle reste isolée.
 3. Vérifier le bilan. Une action Slack attend `text`. Une réponse fictive ne rend pas une entrée invalide acceptable. Si l’accès manque, utiliser le lien d’examen. Vérifier le projet, le canal ou l’opération et les membres concernés avant de cocher la permission.
@@ -50,7 +52,9 @@ Avec Node 22.22+ ou 24, PostgreSQL natif et les dépendances décrites dans le g
 npm ci
 npm run check
 npm run build
-node --import tsx --test tests/e2e/integrations.browser.ts tests/e2e/services.browser.ts
+node --import tsx --test tests/e2e/{integrations,services,treasury}.browser.ts
+node --test examples/tresorerie/balance.test.mjs
+npx --no-install playwright test examples/tresorerie/browser.spec.mjs
 node --import tsx --test tests/tenant-runtime/{integrations,problems,jobs,snapshots,services}.test.ts
 node --import tsx --test packages/sdk/test/{generate,transport}.test.ts
 ```
