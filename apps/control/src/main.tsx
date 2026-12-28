@@ -289,5 +289,5 @@ function renderVisit() {
 }
 
 if (entry === "/join" || entry === "/reset") window.addEventListener("hashchange", renderVisit);
-initAnalytics();
 renderVisit();
+initAnalytics();

@@ -13,6 +13,7 @@ COPY scripts ./scripts
 COPY apps ./apps
 COPY packages ./packages
 COPY examples ./examples
+ARG VITE_POSTHOG_KEY
 RUN npm run build && chmod -R a+rX LICENSE dist apps/server/migrations examples/registry
 
 # npm keeps React as an optional peer of Better Auth. The server never loads it.

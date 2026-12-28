@@ -51,8 +51,8 @@ test("GET /api/stats returns 200 with expected JSON shape when authorized", asyn
     total_users: 42,
     new_users_1d: 2,
     new_users_7d: 7,
-    active_users_1d: 5,
-    active_users_7d: 19,
+    active_users_1d: null,
+    active_users_7d: null,
   };
   const app = createTestApp({ STATS_TOKEN: "secret-stats-token" }, expected);
 
