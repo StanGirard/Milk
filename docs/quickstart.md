@@ -2,13 +2,23 @@
 
 Un navigateur suffit pour rejoindre une équipe et utiliser ses applications. Sur une instance ouverte, **Créer mon organisation** donne accès à un espace indépendant. Vous pouvez aussi ouvrir une invitation et choisir **J’ai déjà un compte Milk** pour rejoindre une autre équipe. La liste en haut de la page permet de créer, sélectionner ou renommer une organisation.
 
-Pour démarrer sans terminal, choisissez un modèle dans **Mes applications**, saisissez une adresse libre et cliquez sur **Créer et ouvrir**. Retrouvez le code modifiable dans **Studio → Code**. Pour créer votre propre interface avec un agent, suivez le parcours ci-dessous.
+Depuis **Mes applications**, choisissez un modèle et une adresse libre. **Version privée → Créer et ouvrir** vous donne une application qui conserve déjà vos données. **Brouillon → Créer le brouillon** réserve l’adresse et ouvre une base de test. Retrouvez les sources dans **Studio → Code**.
 
 Pour installer votre propre serveur, commencez par [Héberger Milk](#héberger-milk).
 
 ## Rejoindre l’équipe
 
 Ouvrez le lien privé à usage unique dans les 24 heures. Utilisez l’adresse invitée et choisissez votre mot de passe. Lors des visites suivantes, connectez-vous sur `/login`. La page **Applications** affiche vos accès. Épinglez une carte pour la retrouver dans **Épinglées**. Si la liste est vide, demandez au propriétaire de vous ajouter dans **Studio → Accès**.
+
+## Essayer un tableau de bord sans terminal
+
+1. Créez un **Brouillon** à partir de **Comptoir**. Dans **Vue d’ensemble**, changez de période et sélectionnez une journée ou un canal de vente pour retrouver les opérations correspondantes.
+2. Enregistrez une **Nouvelle vente** fictive. Les exemples restent séparés de votre saisie. Choisissez **Préparer le bilan**, relisez les chiffres puis **Simuler l’envoi**. Aucun destinataire n’est contacté.
+3. Dans **Studio → Versions**, lisez les contrôles du brouillon. Choisissez **Publier** pour ouvrir la version privée. La première base en ligne démarre vide. Les ventes d’essai, les fichiers de test et les exemples ne sont pas copiés.
+4. Dans **Studio → Services**, utilisez un expéditeur d’équipe ou renseignez une clé Resend réservée à l’application. Choisissez le domaine vérifié et l’adresse d’envoi. Avec une clé limitée à l’envoi, saisissez le domaine vous-même. Avec votre propre clé, gardez **Membres ayant accès à l’app** pour les bilans internes. **M’envoyer un test** envoie un vrai message à votre adresse.
+5. Ajoutez une vente à la version publiée. **Préparer le bilan → M’envoyer le bilan** vous envoie les totaux affichés. Dans **Studio → Tâches**, vérifiez le fuseau et activez `releve` pour enregistrer les cumuls chaque matin à 6 h, heure de Paris. Cette tâche écrit dans la table `releves`. L’envoi du bilan reste manuel.
+
+Pour ouvrir Comptoir à des invités, lisez les [conditions d’accès par e-mail](services.md#guest-access) avant d’autoriser les envois externes. Le domaine d’expédition Resend et [l’adresse web de l’application](domains.md) se règlent séparément.
 
 ## Créer un projet
 
@@ -48,13 +58,13 @@ Ouvrez le portail de votre équipe à l’adresse `https://milk.example.org` et 
 milk login https://milk.example.org
 ```
 
-Dans le projet, contrôlez hors ligne les listes `source` (fichiers récupérables) et `assets` (site servi). Corrigez les `warnings`. Vérifiez les omissions (`excluded`, `notIncluded` et `skippedBinaryAssets`), les fichiers nécessaires à la reconstruction et l’absence de secrets. La [CLI](cli.md) détaille la sélection et les limites. Pour fixer explicitement la destination d’un nouveau projet, utilisez `milk link https://milk.example.org`.
+Dans le projet compilé, lancez `milk check --json`. Examinez `diagnostics` et corrigez les erreurs signalées avec le fichier et la ligne. Pour faire échouer la vérification dès le premier avertissement en intégration continue, utilisez `milk check --strict --json`. Contrôlez ensuite hors ligne les listes `source` (fichiers récupérables) et `assets` (site servi). Corrigez les `warnings`. Vérifiez les omissions (`excluded`, `notIncluded` et `skippedBinaryAssets`), les fichiers nécessaires à la reconstruction et l’absence de secrets. La [CLI](cli.md) détaille la sélection et les limites. Pour fixer explicitement la destination d’un nouveau projet, utilisez `milk link https://milk.example.org`.
 
 ```sh
 milk deploy --dry-run --json
 ```
 
-Une fois la sélection vérifiée, lancez `milk deploy --json`. Ouvrez `url`. La v1 est privée et ses tables sont vides. Le jeu de données `seed` ne remplit que la base locale et les aperçus.
+Utilisez `milk deploy --draft --json` pour essayer la version avant publication. Ouvrez `url`, vérifiez les données et les erreurs remontées dans **Studio → Versions**, puis publiez le brouillon choisi. Si vous voulez mettre immédiatement en ligne vos fichiers locaux, utilisez `milk deploy --publish --json`. La v1 est privée. Le jeu de données `seed` ne remplit que la base locale et les aperçus.
 
 1. Pour une nouvelle personne, un administrateur choisit **Équipe → Inviter**, saisit son adresse et crée un lien valable 24 heures. Il peut le copier ou choisir **Envoyer par e-mail** si la [messagerie](identity.md) est configurée. **Équipe → Invitations** permet de révoquer un lien avant son utilisation.
 2. Après inscription, le propriétaire choisit **Studio → Accès**, le membre et son rôle, puis **Appliquer** et confirme. **Lecteur** permet d’utiliser la version en ligne, y compris de saisir des données. **Éditeur** permet aussi de récupérer le code et de proposer un aperçu.
@@ -63,7 +73,9 @@ Une fois la sélection vérifiée, lancez `milk deploy --json`. Ouvrez `url`. La
 
 ## Reprendre et réviser
 
-Depuis **Studio → Code**, copiez les commandes de connexion et de récupération. Voici l’exemple pour la v1, depuis le dossier parent, avec un répertoire de destination neuf.
+Pour reprendre un brouillon précis, choisissez **Studio → Versions → Reprendre ce brouillon avec un agent**. Copiez la commande avec l’URL complète de l’aperçu. Elle s’applique uniquement à un brouillon encore valable.
+
+Pour repartir de la version publiée, copiez la commande de **Studio → Code**. Exemple pour la v1 dans un répertoire neuf depuis le dossier parent.
 
 ```sh
 milk checkout https://milk.example.org/apps/mon-app --into mon-app-v1
@@ -74,8 +86,9 @@ milk types
 Inspectez les sources avant toute exécution. Changez le titre en « Revue du mardi », reconstruisez si nécessaire et relancez `milk dev` pour tester la nouvelle page. Après contrôle du premier résultat, envoyez la proposition.
 
 ```sh
+milk check --json
 milk deploy --dry-run --json
-milk deploy --preview --json
+milk deploy --draft --json
 ```
 
 Ouvrez `url` avec un compte éditeur ou propriétaire. L’aperçu utilise des données isolées. Les connecteurs y utilisent des réponses fictives autorisées de `milk/fixtures.json` ou refusent l’appel. Examinez `changes` et retrouvez le détail dans **Studio → Versions**, notamment les colonnes et les opérations autorisées.

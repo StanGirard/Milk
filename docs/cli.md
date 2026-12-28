@@ -29,7 +29,7 @@ deploy creates a private app. Open the returned `url` as a signed-in member.
 
 ## Choose an organization and start from a template
 
-Version 1.1 uses the organization selected when a CLI token was created.
+Since version 1.1, the CLI uses the organization selected when a CLI token was created.
 Changing the portal selection leaves that token in its original organization.
 Check the account and organization before publishing, especially on a shared workstation.
 
@@ -42,10 +42,12 @@ cd festival
 milk access --json
 ```
 
-Replace the origin and use an available slug. `milk create` immediately
+Replace the origin and use an available slug. By default, `milk create` immediately
 publishes a private first version from `conges`, `dejeuner`, `stock`, `pistes`,
 `signal`, `comptoir` or `point-du-matin`.
-It returns the live URL and a checkout command. Each copy includes the
+It returns the live URL and a checkout command. With CLI 1.3, use
+`milk create comptoir ventes --draft --json` for a first private preview.
+Each copy includes the
 editable project, its design notes and an independent database schema.
 Use `milk init` for a local project without publishing.
 

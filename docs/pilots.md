@@ -1,11 +1,11 @@
-# Six applications Milk en français
+# Sept applications Milk en français
 
 Chaque dossier contient un projet autonome. Depuis le dossier choisi, lancez
 `milk dev` pour l’essayer avec le SDK local. Le manifeste pointe sur `web/`,
 qui contient les fichiers prêts à servir. Il n’y a ni compilation du frontend
 ni dépendance distante. Le SDK est fourni par Milk à l’adresse `/sdk.js`.
-Les tables sont vides à la création. Congés, Déjeuner du jeudi et Stock de
-l’atelier tournent aussi sur la page d’accueil, avec des lignes fictives
+Les tables sont vides à la création. Congés, Déjeuner du jeudi, Stock de
+l’atelier et Comptoir tournent aussi sur la page d’accueil, avec des lignes fictives
 gardées en mémoire par la page.
 
 Une application créée depuis un modèle est une copie indépendante. Elle ne suit
@@ -40,6 +40,25 @@ Dans `examples/stock`, **−** et **+** changent la quantité de la pièce dans
 s’est servie entre-temps, l’application relit la quantité et recommence. Chaque
 geste ajoute une ligne datée dans `movements`, pour savoir qui a pris quoi. Sous
 le minimum, les cases vides indiquent combien commander.
+
+## Comptoir
+
+Le [parcours guidé](quickstart.md#essayer-un-tableau-de-bord-sans-terminal)
+montre comment essayer le tableau de bord, simuler un e-mail et publier
+l’application. Le modèle garde les données d’exemple en mémoire. Les ventes
+de l’équipe restent séparées dans `ventes`. Les montants sont en centimes.
+
+Comparez le chiffre d’affaires, le nombre de ventes ou le panier moyen sur
+7, 14 ou 30 jours avec la période précédente. Sélectionnez une date ou un
+canal pour ouvrir le journal filtré. Modifiez une ligne avec un collègue.
+Si sa correction a été enregistrée entre-temps, rechargez la ligne avant de
+reprendre votre saisie.
+
+Le bilan reprend les totaux de la période choisie au moment de sa préparation.
+L’action d’envoi utilise [Resend](services.md#resend). La tâche `releve`
+prend chaque matin une photographie de l’ensemble des ventes, toutes dates
+confondues, après activation par le propriétaire dans **Studio → Tâches**.
+Retrouvez ces cumuls dans **Relevés**.
 
 ## Point du matin
 
@@ -93,8 +112,8 @@ npx --no-install playwright test examples/*/browser.spec.mjs --workers=1
 Les scénarios Chromium utilisent une **fixture SDK** locale, hors de `web/`.
 Elle intercepte les requêtes et conserve des lignes synthétiques le temps du
 test, y compris lors d’un rechargement. Les scénarios couvrent les vues
-tactiles à 390 px et de bureau à 1280 px, et 280 px pour les applications de la
-page d’accueil, qui s’y affichent dans un cadre étroit. L’authentification, les droits des
+tactiles à 390 px et de bureau à 1280 px, et 280 px pour les trois modèles affichés dans les cadres étroits de la
+page d’accueil. Comptoir est aussi testé à 320 px. L’authentification, les droits des
 tables, le stockage durable et l’accès réel au connecteur restent à vérifier
 sur une instance Milk.
 

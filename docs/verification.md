@@ -66,6 +66,24 @@ demonstration and fails if the content policy blocks anything. These engines sen
 Chromium sends with the page origin, and the server only accepts its own. Set
 `MILK_ENGINES=firefox` when WebKit is unavailable on the host.
 
+## Studio, services and dashboard journeys
+
+After `npm run build`, the following subset also runs inside the built suite.
+
+```sh
+node --import tsx --test --test-concurrency=2 tests/e2e/loading.browser.mjs tests/e2e/comptoir.browser.mjs tests/e2e/services.browser.ts
+```
+
+- The loading budget uses cold Chromium contexts for sign-in and the
+  library, then reloads the populated library to verify immutable scripts.
+- Comptoir exercises two live sessions, aggregate totals, stale edits,
+  filtering from the chart, version zero and the first publication.
+- Services uses local DNS and Resend substitutes, a real PostgreSQL server
+  and the sandboxed SDK. It tests team senders, key selection, guest entry
+  and revocation, provider receipts, file access, jobs and DNS forms.
+  No email is delivered to an external address. For signed S3 operations,
+  use the [separate disposable MinIO check](services.md#verification).
+
 ## Continuous integration
 
 [The workflow](../.github/workflows/ci.yml) runs on pull requests and on `main`,
