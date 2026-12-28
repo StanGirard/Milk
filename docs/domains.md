@@ -114,7 +114,9 @@ Unset `MILK_PREVIOUS_ORIGIN` and remove the old site when migration ends.
 
 ## Connect a zone once per organization
 
-An administrator opens **Studio → Domaines** and enters a root such as
+An administrator opens **Connexions → Gérer les domaines** before creating
+the first app, or uses **Studio → Domaines** in an app they own.
+Enter a root such as
 `example.org` or a dedicated suffix such as `tools.example.org`. Prefer
 a dedicated suffix. A wildcard at the apex routes every otherwise unmatched
 name, including names outside Milk.

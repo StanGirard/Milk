@@ -69,6 +69,21 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
     return response.json();
   }
   await post("join", { token: bootstrap, name: "Camille", email: "camille@example.org", password: random() });
+  // An administrator can prepare a root before there is an app to own.
+  await page.goto("/connections");
+  await button("Gérer les domaines").click();
+  const zone = page.getByLabel("Domaine racine ou zone dédiée");
+  await zone.fill("https://outils.example.org/");
+  assert.equal(await zone.evaluate(input => (input as HTMLInputElement).checkValidity()), false);
+  await zone.fill("outils.example.org");
+  await button("Connecter le domaine").click();
+  await expect(page.getByText("_milk-zone.outils.example.org")).toBeVisible();
+  await shot("team-zone");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await shot("team-zone-mobile");
+  await button("Vérifier le domaine").click();
+  await expect(page.getByText("DNS vérifié", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1360, height: 900 });
   const manifest = { app: "studio", name: "Rapports", frontend: "web", services: { database: { schema: "schema.yaml" } } };
   const png = project("studio").assets["milk-cover.png"];
   const gallery = encode(await readFile("examples/registry/src/media-library.js", "utf8"));
@@ -151,12 +166,11 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await button("Données").click();
   await expect(page.locator("table tbody")).toContainText("job/nouveau_jour");
   await button("Domaines").click();
-  await page.getByLabel("Domaine racine ou zone dédiée").fill("outils.example.org");
-  await button("Connecter le domaine").click();
-  await button("Vérifier le domaine").click();
+  await expect(page.getByRole("combobox", { name: "Domaine vérifié", exact: true })).toHaveValue("outils.example.org");
   await page.getByLabel("Nom de l’application").fill("rapport");
   await button("Attribuer").click();
   await expect(page.getByText("Adresse attribuée · rapport.outils.example.org")).toBeVisible();
+  await expect(page.getByText("1 adresse", { exact: true })).toBeVisible();
   await shot("domains");
   await page.setViewportSize({ width: 360, height: 800 });
   await shot("domains-mobile");

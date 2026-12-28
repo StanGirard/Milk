@@ -6,6 +6,7 @@ import type { PanelProps } from "../features.js";
 import { Dialog, Failure, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
 import { TeamSenders } from "./Resend.js";
+import { TeamZones } from "./Zones.js";
 import { Confirm, date, useMutation } from "./shared.js";
 
 type Done = (notice: string) => void;
@@ -40,9 +41,11 @@ export function Connections({ isAdmin }: PanelProps) {
           )}
         </div>
       </div>
-      <p>Reliez vos comptes aux applications de l’équipe. Chaque membre gère ses connexions personnelles.</p>
+      <p>{isAdmin ? "Configurez les services partagés de l’organisation. Chaque membre garde la main sur ses connexions personnelles." :
+        "Reliez vos comptes aux applications de l’équipe. Chaque membre gère ses connexions personnelles."}</p>
       <small className="trust"><LockKeyhole /> Vos jetons restent sur le serveur. Seules les opérations autorisées par l’application sont accessibles.</small>
       <TeamSenders admin={isAdmin} />
+      {isAdmin && <TeamZones />}
       {notice && <p role="status">{notice}</p>}
       {!data && <Loading error={error} retry={retry} />}
       {data && !data.connectors.length && (

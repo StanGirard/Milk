@@ -19,8 +19,26 @@
 @media (max-width: 660px) {
   .dns { grid-template-columns: minmax(0, 1fr); }
 }
-.zones h3 { display: flex; align-items: center; gap: .55rem; }
+.zones h3 { margin-top: 0; display: flex; align-items: center; gap: .55rem; }
 .zones select { display: block; width: 100%; margin-top: 6px; min-height: 48px; }
 .zone-preview { overflow-wrap: anywhere; display: block; margin-top: .5rem; }
 .zone-records { padding-block: 14px; border-top: 1px solid var(--line); }
 .zone-records + form { margin-top: 12px; }
+.zone-records summary > * { margin-right: 12px; vertical-align: middle; overflow-wrap: anywhere; }
+.zone-records summary strong { color: var(--ink); font-size: 15px; }
+.team-zones { margin-top: 16px; }
+.team-zones h2 { font-size: 20px; letter-spacing: -.025em; }
+.team-zones .connector-symbol { color: var(--success); background: var(--success-soft); }
+.team-zones [aria-expanded=true] svg { transform: rotate(180deg); }
+.team-zones .zone-guide {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px;
+  list-style: none; padding: 18px; margin-block: 20px;
+  color: var(--muted); font-size: 14px; line-height: 1.55; background: var(--soft); border-radius: 12px;
+}
+.zone-guide strong { display: block; color: var(--ink); margin-bottom: 5px; font-size: 15px; }
+.zone-guide code { font-size: .94em; overflow-wrap: anywhere; }
+.team-zones small { display: block; }
+.team-zones .zones p { margin-block: 14px; max-width: 80ch; font-size: 15px; }
+@media (max-width: 800px) {
+  .team-zones .zone-guide { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
