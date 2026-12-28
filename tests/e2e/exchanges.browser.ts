@@ -125,6 +125,17 @@ test("share two operations, try them on a private draft, publish the cards and r
     await submit.getByLabel("Centimes").fill("720");
     await submit.getByRole("button", { name: "Envoyer" }).click();
   }
+  await page.goto(draft("equipe", targetDraft) + "#editeur");
+  await expect(total.getByRole("heading")).toHaveText("Ventes · Boutique");
+  await expect(total.locator("strong")).toHaveText(/85,00\s*€/);
+  await expect(total.getByText("Valeur fictive")).toBeVisible();
+  await expect(total.getByRole("button", { name: "Actualiser" })).toBeDisabled();
+  await expect(submit.getByLabel("Libelle")).toBeDisabled();
+  await expect(submit.getByLabel("Centimes")).toHaveAttribute("type", "number");
+  await expect(submit.getByRole("button", { name: "Envoyer" })).toBeDisabled();
+  await expect(frame.locator("script")).toHaveCount(0);
+  assert.deepEqual((await catalog("caisse")).events, []);
+  await button("Fermer l’éditeur").click();
   await page.goto("/apps/equipe/preview/" + targetDraft);
   await expect(total.locator("strong")).toHaveText(/0,85\s*€/);
   await expect(total.getByRole("status")).toHaveText("Valeur d’exemple");
@@ -148,6 +159,11 @@ test("share two operations, try them on a private draft, publish the cards and r
   await page.setViewportSize(desktop);
   await page.goto("/studio/equipe#taches");
   await expect(button("Activer")).toBeVisible();
+  await button("Modifier la tâche").click();
+  await expect(modal.getByLabel("Fréquence")).toHaveValue("daily");
+  await expect(modal.getByLabel("Heure d’exécution")).toHaveValue("07:35");
+  await expect(modal.getByLabel("Fuseau horaire")).toHaveValue("Europe/Paris");
+  await modal.getByRole("button", { name: "Fermer", exact: true }).click();
   await button("Exécuter maintenant").click();
   await modal.getByRole("button", { name: "Exécuter maintenant" }).click();
   await expect(page.getByText("releve_ventes_magasin · 1 ligne", { exact: true })).toBeVisible();

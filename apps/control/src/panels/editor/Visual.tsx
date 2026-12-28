@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AlignCenter, AlignLeft, AlignRight, Bold, Check, CodeXml, Minus, Monitor, MousePointer2, Palette,
   ChartSpline, Plus, RotateCcw, Smartphone, Type } from "lucide-react";
+import type { AppImport } from "../../../../../packages/core/src/exchanges.js";
 import { Charts, type ChartsProps } from "./Charts.js";
 import { mountCanvas, plain, skeleton } from "./canvas.js";
 import { colorKey, label, locate, styleKey, textKey, validColor, type Field, type Page, type Range, type Rule } from "./design.js";
@@ -62,6 +63,7 @@ const nameOf = (field: Field) => /^h[1-6]$/.test(field.tag) ? "Titre " + field.t
 
 type Props = {
   charts: ChartsProps;
+  imports?: Record<string, AppImport>;
   page: Page;
   source: Files;
   visual: Files;
@@ -78,11 +80,12 @@ const colorNames = new Map([
 ]);
 const priority = (name: string) => name === "--accent" ? 0 : name.startsWith("--") ? 1 : 2;
 
-export function Visual({ page, source, visual, update, openFile, charts }: Props) {
+export function Visual({ page, source, visual, update, openFile, charts, imports }: Props) {
   const [narrow, resize] = useState(false);
   const [tab, show] = useState<"field" | "palette" | "charts">("field");
   const [selection, select] = useState<number>();
-  const [pointed, point] = useState<{ index: number }>();
+  // Canvas clicks and dropdown changes share one selection across tool tabs.
+  const [plot, setPlot] = useState(0);
   const [scene, setScene] = useState<Document>();
   const [format, style] = useState(plain);
   const canvas = useRef<ReturnType<typeof mountCanvas>>(null);
@@ -98,25 +101,27 @@ export function Visual({ page, source, visual, update, openFile, charts }: Props
     if (matchMedia("(pointer:fine)").matches) requestAnimationFrame(() => area.current?.select());
   }, []);
   const selectPlot = useCallback((index: number) => {
-    point({ index });
+    setPlot(index);
     show("charts");
     if (inspector.current) inspector.current.scrollTop = 0;
   }, []);
   useLayoutEffect(() => {
     if (!scene) return;
-    const painted = mountCanvas(scene, page, source, pick, selectPlot);
+    const painted = mountCanvas(scene, page, source, pick, selectPlot, imports);
     canvas.current = painted;
     return () => { painted.remove(); canvas.current = null; };
-  }, [scene, page, source, pick, selectPlot]);
+  }, [scene, page, source, pick, selectPlot, imports]);
   useLayoutEffect(() => {
     const current = canvas.current;
     if (!current) return;
-    function refresh() { style(current!.refresh(visual, tab === "charts" ? undefined : active)); }
+    function refresh() {
+      style(tab === "charts" ? current!.refresh(visual, undefined, plot) : current!.refresh(visual, active));
+    }
     refresh();
     const observer = new ResizeObserver(refresh);
     if (scene?.defaultView?.frameElement) observer.observe(scene.defaultView.frameElement);
     return () => observer.disconnect();
-  }, [scene, page, visual, active, narrow, tab]);
+  }, [scene, page, source, imports, visual, active, narrow, tab, plot]);
   function set(key: string, value: string) { update({ ...visual, [key]: value }, key); }
   function change(rule: Rule, value: string) { set(styleKey(active, rule), value); }
   const relevant = (key: string) => usePalette ? key.startsWith("color-")
@@ -149,7 +154,7 @@ export function Visual({ page, source, visual, update, openFile, charts }: Props
         <button type="button" aria-pressed={tab === "charts"} onClick={() => show("charts")}><ChartSpline />Courbes</button>
       </div>
       <div className="ed-controls" ref={inspector} key={tab}>
-        {tab === "charts" ? <Charts {...charts} scene={scene} pointed={pointed} /> : <>
+        {tab === "charts" ? <Charts {...charts} scene={scene} index={plot} select={setPlot} /> : <>
         {usePalette ? <>
           <h3>Couleurs de la page</h3>
           {!active && <small>L’interface peut être créée par JavaScript. Modifiez le texte dynamique dans les fichiers.</small>}

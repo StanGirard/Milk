@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { JobStatus } from "../../../../packages/core/src/index.js";
+import { dailyTime } from "./job-draft.js";
 import "./services.css";
 
 const zones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
@@ -10,7 +11,10 @@ const frequencies = [
 ];
 export function JobClock({ current }: { current?: JobStatus }) {
   const pattern = current?.definition.cron ?? frequencies[0][0];
-  const [frequency, setFrequency] = useState(frequencies.some(([key]) => key === pattern) ? pattern : "");
+  const clock = dailyTime(pattern);
+  const [frequency, setFrequency] = useState(frequencies.some(([key]) => key === pattern) ? pattern : clock ? "daily" : "");
+  const [time, setTime] = useState(clock ?? "08:00");
+  const [expression, setExpression] = useState(pattern);
   return <>
     <div className="job-pair">
       <label>Fréquence
@@ -27,10 +31,11 @@ export function JobClock({ current }: { current?: JobStatus }) {
       </label>
     </div>
     {frequency === "daily" && <label>Heure d’exécution
-      <input type="time" name="dailyTime" required defaultValue="08:00" />
+      <input type="time" name="dailyTime" required value={time} onChange={event => setTime(event.target.value)} />
     </label>}
     {!frequency && <label>Expression cron à cinq champs
-      <input name="cron" placeholder="30 7 * * 1-5" defaultValue={pattern} required maxLength={128} />
+      <input name="cron" placeholder="30 7 * * 1-5" value={expression} onChange={event => setExpression(event.target.value)}
+        required maxLength={128} />
       <small>Minutes · heures · jour du mois · mois · jour de la semaine</small>
     </label>}
   </>;

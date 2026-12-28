@@ -84,6 +84,13 @@ function readAction(form: FormData, tables: Tables): Action {
   return { table, values, type: "update", where };
 }
 
+// Only reverse the exact notation written by the daily picker. Leave other
+// valid cron spellings intact so a no-op edit cannot pause a running task.
+export function dailyTime(cron: string) {
+  const match = /^(0|[1-9]|[1-5]\d) (0|[1-9]|1\d|2[0-3]) \* \* \*$/.exec(cron);
+  return match ? match[2].padStart(2, "0") + ":" + match[1].padStart(2, "0") : undefined;
+}
+
 export function jobFromForm(form: FormData, tables: Tables, current?: Job): Job {
   const timezone = get(form, "timezone").trim();
   let cron = get(form, "preset") || get(form, "cron");

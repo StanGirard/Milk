@@ -12,7 +12,7 @@ Les éditeurs et le propriétaire peuvent modifier une application depuis leur n
 6. Choisissez **Enregistrer un brouillon**, puis **Essayer le brouillon**. L’application fonctionne dans un nouvel onglet avec ses données de test isolées. Vérifiez le titre et enregistrez une vente fictive pour tester le parcours réel.
 7. Revenez dans l’éditeur. **Continuer à modifier** repart du brouillon enregistré. **Examiner le brouillon** sélectionne cette révision dans **Versions**, où vous pouvez consulter les contrôles avant publication.
 
-La maquette affiche le HTML statique avec les styles et images locales pris en charge. Elle ne charge aucune ressource distante et n’exécute aucun script de l’application. Les graphiques, les contenus issus de la base et les textes écrits par JavaScript peuvent manquer ou rester à leur état initial. Vérifiez-les dans le brouillon. Les cartes créées dans **Studio → Échanges** apparaissent avec leur libellé et se configurent dans cet onglet. Pour une page trop complexe à représenter, utilisez **Fichiers**.
+La maquette affiche le HTML statique avec les styles et images locales pris en charge. Elle ne charge aucune ressource distante et n’exécute aucun script de l’application. Les graphiques, les contenus issus de la base et les textes écrits par JavaScript peuvent manquer ou rester à leur état initial. Vérifiez-les dans le brouillon. La maquette montre aussi les cartes de **Studio → Échanges** avec une valeur fictive ou des champs désactivés. Pour les configurer, ouvrez **Échanges**. Pour essayer les envois simulés, ouvrez le brouillon. Pour une page trop complexe à représenter, utilisez **Fichiers**.
 
 ## Ajouter une courbe à un tableau de bord
 

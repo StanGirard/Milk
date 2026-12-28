@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { jobFromForm, JobFormError, simulateJob, type Tables } from "../../apps/control/src/panels/job-draft.js";
+import { dailyTime, jobFromForm, JobFormError, simulateJob, type Tables } from "../../apps/control/src/panels/job-draft.js";
 import type { Job } from "../../packages/core/src/index.js";
 
 const tables: Tables = {
@@ -113,5 +113,9 @@ test("a daily picker creates an exact local cron and rejects malformed clock val
   assert.equal(daily("00:00").cron, "0 0 * * *");
   assert.equal(daily("07:05").cron, "5 7 * * *");
   assert.equal(daily("23:59").timezone, "Europe/Paris");
+  for (const time of ["00:00", "07:05", "10:12", "20:20", "23:59"]) assert.equal(dailyTime(daily(time).cron), time);
+  for (const cron of ["0 9 * * 1", "*/15 * * * *", "05 07 * * *", "0 24 * * *", "60 12 * * *"]) {
+    assert.equal(dailyTime(cron), undefined);
+  }
   for (const invalid of ["7:00", "", "24:00", "12:60", "00:00:00"]) assert.throws(() => daily(invalid), JobFormError);
 });

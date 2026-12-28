@@ -10,7 +10,7 @@ import { workingTables } from "../tables.js";
 import { chartLayout, chartMarkup } from "./graphs.js";
 
 export type ChartsProps = { app: WorkingApp; html: string; replace(html: string): void };
-type Panel = ChartsProps & { scene?: Document; pointed?: { index: number } };
+type Panel = ChartsProps & { scene?: Document; index: number; select(index: number): void };
 type Tables = DatabaseSchema["tables"];
 const colors = { blue: "Bleu", purple: "Violet", green: "Vert", orange: "Orange" };
 const readable = (key: string) => key[0].toUpperCase() + key.slice(1).replaceAll("_", " ");
@@ -22,13 +22,8 @@ export function Charts({ app, ...props }: Panel) {
   return <Settings {...props} tables={data} />;
 }
 
-function Settings({ tables, html, scene, replace, pointed }: Omit<Panel, "app"> & { tables: Tables }) {
+function Settings({ tables, html, scene, replace, index, select }: Omit<Panel, "app"> & { tables: Tables }) {
   const layout = useMemo(() => chartLayout(html), [html]);
-  const [selected, select] = useState<number | undefined>(layout.plots[0]?.start);
-  useLayoutEffect(() => {
-    if (pointed) select(layout.plots[pointed.index]?.start);
-  }, [pointed]);
-  const index = layout.plots.findIndex(item => item.start === selected);
   const current = layout.plots[index];
   useLayoutEffect(() => {
     if (!scene || !current) return;
@@ -51,9 +46,9 @@ function Settings({ tables, html, scene, replace, pointed }: Omit<Panel, "app"> 
   if (!layout.sdk || layout.bottom < 0 || layout.top < 0) return <small>Pour ajouter une courbe, chargez /sdk.js et fermez la balise body dans index.html.</small>;
   if (!choices.length) return <small>Ajoutez d’abord une colonne numérique dans Données. Vous pouvez aussi planifier un relevé depuis Échanges.</small>;
   return <>
-    {!!layout.plots.length && <select aria-label="Graphique de la maquette" value={current?.start ?? ""}
-      onChange={event => select(event.target.value ? Number(event.target.value) : undefined)}>
-      {layout.plots.map(({ spec, start }) => <option key={start} value={start}>{spec.label}</option>)}
+    {!!layout.plots.length && <select aria-label="Graphique de la maquette" value={current ? index : ""}
+      onChange={event => select(event.target.value === "" ? -1 : Number(event.target.value))}>
+      {layout.plots.map(({ spec, start }, i) => <option key={start} value={i}>{spec.label}</option>)}
       <option value="">+ Nouvelle courbe</option>
     </select>}
     <Form key={current ? chartMarkup(current.spec) + current.start : "new"}
@@ -62,11 +57,12 @@ function Settings({ tables, html, scene, replace, pointed }: Omit<Panel, "app"> 
         const block = chartMarkup(spec);
         const newline = html.includes("\r\n") ? "\r\n" : "\n";
         replace(html.slice(0, insert) + block + (current ? "" : newline) + html.slice(current?.end ?? insert));
-        select(insert);
+        if (!current) select(layout.plots.filter(plot => plot.start < insert).length);
       }} />
     {current && <button className="button" type="button" onClick={() => {
       const after = html.slice(current.end).replace(/^\r?\n/, "");
       replace(html.slice(0, current.start) + after);
+      if (index > 0 && index === layout.plots.length - 1) select(index - 1);
     }}><Trash2 />Retirer la courbe</button>}
   </>;
 }

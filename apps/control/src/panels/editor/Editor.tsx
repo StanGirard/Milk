@@ -202,7 +202,8 @@ function Workspace({ app, project, close, drafted }: Props & { project: Project 
       </div>
       {error && <div role="alert" className="ed-alert"><CircleAlert />{error}</div>}
       <div className="ed-main" inert={busy}>
-        {design ? page ? <Visual page={page} source={images} visual={visual} update={changeVisual} openFile={openFile}
+        {design ? page ? <Visual page={page} source={images} visual={visual} update={changeVisual}
+          openFile={openFile} imports={project.manifest.services?.imports}
           charts={{ app, html: files[index], replace: html => write(index, html, true) }} />
           : <div className="ed-fallback"><h3>Maquette indisponible</h3>
             <p>Cette page est vide ou trop complexe pour la maquette. Vous pouvez l’ouvrir dans les fichiers.</p>

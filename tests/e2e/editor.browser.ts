@@ -112,7 +112,7 @@ test("manual Studio editing follows the selected revision, isolates the canvas a
   // Author-provided scripts and resources belong only to the actual draft.
   const encode = (value: string) => Buffer.from(value).toString("base64");
   const demo = { app: "revue", name: "Revue", frontend: "web" };
-  const pageSource = encode('<!doctype html><style>body{background-image:url("./editor-example.png")}milk-exchange[name=ventes]{grid-column:2}</style>' +
+  const pageSource = encode('<!doctype html><style>body{background-image:url("./editor-example.png")}milk-exchange[name=ventes]{display:block;grid-column:2}</style>' +
     '<h1>Maquette</h1><img src="./editor-example.png"><script>document.querySelector("h1").textContent="Active"</script>' +
     '<milk-exchange name="ventes" data-label="Ventes &amp; achats"><script type="module"></script></milk-exchange>');
   await post("deploy", { manifest: demo, mode: "draft", source: {
@@ -125,6 +125,7 @@ test("manual Studio editing follows the selected revision, isolates the canvas a
   await expect(mock.locator("script,img[src]")).toHaveCount(0);
   await expect(mock.getByText("Ventes & achats")).toBeVisible();
   await expect(mock.locator("milk-exchange")).toHaveCSS("grid-column-start", "2");
+  assert.equal(await mock.locator("milk-exchange").evaluate(el => getComputedStyle(el, "::after").display), "block");
   await field("Texte").fill("Revue de projet");
   await page.evaluate(() => { location.hash = "versions"; });
   await expect(quit).toBeVisible();
@@ -211,6 +212,25 @@ test("draw a curve without code, edit and undo it, then read the selected draft'
   await sheet.getByLabel("Texte", { exact: true }).fill("Le suivi de la boutique");
   await card.locator("h2").click();
   await expect(button("Courbes")).toHaveAttribute("aria-pressed", "true");
+  // Select a second plot, switch tools and return. A stale canvas click
+  // must not change the chart we are about to rename or remove.
+  const charts = sheet.getByLabel("Graphique de la maquette");
+  const caption = sheet.getByLabel("Titre du graphique");
+  await charts.selectOption("");
+  await caption.fill("Activité du jour");
+  await sheet.getByLabel("Emplacement").selectOption("top");
+  await button("Ajouter la courbe").click();
+  const selected = mock.locator("milk-trend[data-milk-selection] h2");
+  await expect(selected).toHaveText("Activité du jour");
+  await selected.click();
+  await charts.selectOption({ label: "Évolution des ventes" });
+  await button("Palette").click();
+  await button("Courbes").click();
+  await expect(caption).toHaveValue("Évolution des ventes");
+  await expect(selected).toHaveText("Évolution des ventes");
+  await charts.selectOption({ label: "Activité du jour" });
+  await button("Retirer la courbe").click();
+  await expect(mock.locator("milk-trend")).toHaveCount(1);
   await page.setViewportSize(mobile);
   await expect(sheet.getByLabel("Titre du graphique")).toHaveValue("Évolution des ventes");
   await expect(card.locator("polyline")).toBeInViewport();

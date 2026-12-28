@@ -1,6 +1,8 @@
+import type { AppImport } from "../../../../../packages/core/src/exchanges.js";
 import { parseTrend } from "../../../../../packages/core/src/trends.js";
 import { trendView } from "../../../../../packages/sdk/src/trend.js";
 import { elementStyle, label, localFile, stylesheet, type Field, type Node, type Page } from "./design.js";
+import { exchangeMock } from "./exchange.js";
 import type { Files } from "./project.js";
 
 // The frame contains a trusted, fixed skeleton. Its sandbox grants the editor
@@ -42,7 +44,7 @@ input, textarea, select { pointer-events: none !important; }
   overflow-wrap: anywhere; color: #172f5b; font: 650 18px/1.35 system-ui, sans-serif; text-align: left;
 }
 [data-milk-card]::after {
-  content: "Échange · À essayer dans le brouillon";
+  display: block; content: "Échange · À essayer dans le brouillon";
   font: 500 14px/1.4 system-ui, sans-serif; color: #465f8a;
 }
 [data-milk-choice] { cursor: pointer !important; }
@@ -84,8 +86,9 @@ function format(style: CSSStyleDeclaration): Format {
 // Copy a small vocabulary of presentational nodes, never executable markup,
 // navigable URLs, IDs on forms that can shadow DOM properties or event handlers.
 export function mountCanvas(doc: Document, page: Page, source: Files, pick: (field: Field) => void,
-  selectPlot: (index: number) => void) {
+  selectPlot: (index: number) => void, imports?: Record<string, AppImport>) {
   const fields = new Map(page.fields.map(f => [f.origin, f]));
+  const plots = new Map<number, HTMLElement>();
   const texts = new Map<Field, { text: Text; before: string; after: string }>();
   const targets = new Map<Element, Field>();
   const styles = page.sheets.map(sheet => {
@@ -101,13 +104,13 @@ export function mountCanvas(doc: Document, page: Page, source: Files, pick: (fie
   // The trusted skeleton has an empty element registry and no executable scripts.
   function placeholder(name: "milk-trend" | "milk-exchange", attrs: Record<string, string>) {
     const host = doc.createElement(name);
-    for (const key of ["name", "table", "column", "label", "tone", "format", "points", "class", "id", "data-label"]) {
+    for (const key of ["name", "table", "column", "label", "tone", "format", "points", "class", "id", "data-label", "data-format"]) {
       if (Object.hasOwn(attrs, key)) host.setAttribute(key, attrs[key]);
     }
     if (attrs.style) host.setAttribute("style", offlineCss(attrs.style));
     return host;
   }
-  let trends = 0;
+  let trends = 0, exchanges = 0;
   function paint(current: Element, nodes: Node[], svg = false) {
     for (const node of nodes) {
       if (node.type === "text") {
@@ -132,6 +135,7 @@ export function mountCanvas(doc: Document, page: Page, source: Files, pick: (fie
         // A text edit can shift source offsets, but does not reorder charts.
         const index = page.plotStarts.indexOf(node.startIndex);
         if (index >= 0) {
+          plots.set(index, card);
           card.setAttribute("data-milk-plot", String(index));
           card.setAttribute("data-milk-choice", "");
         }
@@ -144,8 +148,12 @@ export function mountCanvas(doc: Document, page: Page, source: Files, pick: (fie
       }
       if (!svg && name === "milk-exchange") {
         const card = placeholder(name, attribs);
-        card.setAttribute("data-milk-card", "");
-        card.textContent = (attribs["data-label"] || attribs.name || "Échange entre applications").slice(0, 80);
+        const definition = imports && Object.hasOwn(imports, attribs.name) ? imports[attribs.name] : undefined;
+        if (definition?.interactive && ++exchanges <= 32) exchangeMock(card, definition);
+        else {
+          card.setAttribute("data-milk-card", "");
+          card.textContent = (attribs["data-label"] || attribs.name || "Échange entre applications").slice(0, 80);
+        }
         current.append(card);
         continue;
       }
@@ -187,7 +195,8 @@ export function mountCanvas(doc: Document, page: Page, source: Files, pick: (fie
 
   let selected: Field | undefined;
   return {
-    refresh(visual: Files, active: Field | undefined) {
+    refresh(visual: Files, active: Field | undefined, plot?: number) {
+      for (const [index, card] of plots) card.toggleAttribute("data-milk-selection", index === plot);
       page.sheets.forEach((s, i) => {
         const css = offlineCss(stylesheet(page, s, visual));
         if (styles[i].textContent !== css) styles[i].textContent = css;
