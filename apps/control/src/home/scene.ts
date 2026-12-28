@@ -183,6 +183,8 @@ function createSet(place: Place, environment: Texture, soft: Texture, anisotropy
     },
     before() {
       stream.clear();
+      landed = 0;
+      tank.settle(1, 0);
       pose(0);
       tank.update();
     },
@@ -209,7 +211,6 @@ function dispose(object: Object3D, soft?: Texture) {
 
 // One renderer serves every stage. It leaves a picture behind when it moves on.
 export async function createStudio(places: Place[], still: boolean, lost: () => void) {
-  await document.fonts.load('700 30px "Bricolage Grotesque Variable"').catch(() => {});
   const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
   renderer.toneMapping = NeutralToneMapping;
   renderer.shadowMap.enabled = true;
@@ -220,7 +221,8 @@ export async function createStudio(places: Place[], still: boolean, lost: () => 
   canvas.addEventListener("webglcontextlost", fail);
   const environment = surroundings(renderer), soft = blot();
   const sets = places.map(place => createSet(place, environment, soft, renderer.capabilities.getMaxAnisotropy()));
-  const played = new Set<number>();
+  // The hero opens as a working calendar, with pouring available on demand.
+  const played = new Set<number>([0]);
   let sharpness = Math.min(2, devicePixelRatio);
   let live = -1, frame = 0, done: (() => void) | undefined;
   let swing = 0, gone = false;
@@ -277,10 +279,13 @@ export async function createStudio(places: Place[], still: boolean, lost: () => 
     await new Promise(resolve => setTimeout(resolve));
   }
 
+  enter(0);
+
   // Without a graphics card the show would crawl. Skip to its last picture.
-  function play(i: number, filled: () => void) {
-    if (gone || played.has(i)) return;
+  function play(i: number, filled: () => void, replay = false) {
+    if (gone || (played.has(i) && !replay)) return;
     finish();
+    if (replay) sets[i]!.before();
     played.add(i);
     enter(i);
     if (still) {
@@ -296,7 +301,7 @@ export async function createStudio(places: Place[], still: boolean, lost: () => 
       if (passed > .045) slow += Math.min(passed, .25);
       if (slow > .5 && sharpness > 1) { sharpness = 1; slow = 0; }
       if (slow > 1) return finish();
-      const dt = Math.min(.034, passed);
+      const dt = Math.min(.045, passed * 1.35);
       time += dt;
       sets[i]!.advance(time, dt);
       draw(i);

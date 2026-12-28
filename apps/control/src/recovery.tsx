@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from "react";
-import "./policy.js";
 import { request, useAction } from "./api.js";
 import { Brand, Entry, Failure, PasswordInput } from "./ui.js";
 
@@ -16,7 +15,7 @@ export function Recovery({ token, email, back }: { token?: string; email?: strin
       const result = resetting
         ? await request("/password/reset", "POST", { newPassword: fields.newPassword, token })
         : await request("/password/request", "POST", { email: fields.email });
-      const { OkSchema } = await import("../../../packages/core/src/api.js");
+      const { OkSchema } = await import("./account-validation.js");
       OkSchema.parse(result);
       setDone(true);
     }, resetting

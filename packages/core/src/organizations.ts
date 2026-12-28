@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { maxOrganizationName, organizationId, organizationName } from "./membership.js";
 
 // Keep the v1 identity response stable. Optional services and membership
 // selection evolve independently of the CLI and the embedded player.
@@ -10,8 +11,8 @@ export const PortalOptionsSchema = z.strictObject({
 });
 export type PortalOptions = z.infer<typeof PortalOptionsSchema>;
 
-export const OrganizationNameSchema = z.string().trim().min(1).max(120).regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u);
-const id = z.string().regex(/^[a-zA-Z0-9_-]+$/);
+export const OrganizationNameSchema = z.string().trim().min(1).max(maxOrganizationName).regex(organizationName);
+const id = z.string().regex(organizationId);
 export const OrganizationSchema = z.strictObject({ id, name: OrganizationNameSchema, isAdmin: z.boolean() });
 export type Organization = z.infer<typeof OrganizationSchema>;
 export const MembershipsSchema = z.strictObject({

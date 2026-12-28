@@ -46,7 +46,7 @@ When `/options` reports open signup, a visitor without a session sees
 and expired sessions show sign-in there instead. The page loads in its own
 chunk and three.js in another, after the text.
 
-Each of the three demonstrations is an app from `examples/`, unchanged, with the
+The three examples and the on-demand Comptoir dashboard are apps from `examples/`, unchanged, with the
 real SDK in an iframe sandboxed with `allow-scripts`. The server reads its files
 from `dist/starters` at `/demo/:slug/:file`. `demos.ts` answers the app's requests
 from rows kept in memory, so a visit writes nothing and a reload starts over.
@@ -61,12 +61,14 @@ fades in.
 The scene draws only while a carton is moving or milk is flowing. On a machine
 that cannot keep up it goes straight to the last picture. With reduced motion,
 without WebGL, after a lost context or if the chunk fails to load, the app shows
-beside the sentence at once.
+beside the sentence at once. The first example, Congés, is interactive while
+the scene loads. Its carton pours on demand. A metered browser requesting
+reduced data can use the examples without downloading the WebGL scene.
 
 `portal.webp` is a capture of **Mes applications** with fictional people, and
 `public/preview.jpg` one of the front page for link previews (1200×630). Replace
 them when those screens change. The server adds the image's absolute address to
-the page.
+the page. To capture both screens on a temporary local installation after a build, run `PRODUCT_CAPTURES=/tmp/milk-product node --import tsx --test tests/e2e/loading.browser.mjs`. It writes a 1200×630 JPEG and a 1888×992 PNG. Encode the latter with `ffmpeg -i /tmp/milk-product/portal.png -c:v libwebp -quality 91 -compression_level 6 -frames:v 1 /tmp/milk-product/portal.webp` before replacing the assets.
 
 An unknown address answers 404. Browsers get the portal, which says so, and
 other clients get the JSON error.

@@ -68,3 +68,14 @@ footer button { min-height: 40px; padding: 0 16px; border: 1px solid; border-rad
   .bar { line-height: 15px; }
   footer { min-height: 32px; padding-top: 4px; }
 }
+@media (max-height: 425px) {
+  main { padding-block: 4px; }
+  header { margin-bottom: 0; }
+  h1 { font-size: 19px; }
+  nav button { height: 34px; }
+  .days { padding-bottom: 2px; }
+  .week { grid-template-rows: 20px repeat(var(--lines), 14px) minmax(0, 1fr); row-gap: 1px; }
+  .day { font-size: 13px; padding-block: 2px; }
+  .bar { font-size: 11px; line-height: 12px; }
+  footer { min-height: 24px; font-size: 13px; }
+}

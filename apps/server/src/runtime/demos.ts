@@ -6,7 +6,7 @@ import { mime, opaqueResource } from "./static.js";
 
 // The front page runs these starters with rows it keeps in memory. They are
 // public source files, isolated like any app and never tied to an account.
-const demos = new Set(["conges", "dejeuner", "stock"]);
+const demos = new Set(["conges", "dejeuner", "stock", "comptoir"]);
 
 export function registerDemos(app: Hono, origin: string) {
   app.get("/demo/:slug/:file", async c => {

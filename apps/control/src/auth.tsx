@@ -1,4 +1,3 @@
-import "./policy.js";
 import { appRoute } from "./routes.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight } from "lucide-react";
@@ -66,7 +65,7 @@ function AuthForm({ invitation, signedIn, expired, onSuccess }: AuthProps) {
         const path = register ? "/register" : create ? "/join" : "/login";
         const body = joining && create ? { ...fields, token: invitation } : fields;
         const [response, { MeSchema }] = await Promise.all([
-          request(path, "POST", body), import("../../../packages/core/src/api.js"),
+          request(path, "POST", body), import("./account-validation.js"),
         ]);
         const me = MeSchema.parse(response);
         if (!me.user) throw new Error();

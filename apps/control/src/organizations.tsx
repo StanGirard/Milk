@@ -1,7 +1,7 @@
-import "./policy.js";
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { Building2, Check, ChevronsUpDown, Pencil, Plus } from "lucide-react";
-import { MembershipsSchema, type Organization } from "../../../packages/core/src/organizations.js";
+import type { Organization } from "../../../packages/core/src/organizations.js";
+import { parseMemberships } from "../../../packages/core/src/membership.js";
 import { expectOrganization, leave, request, RequestError, sessionEvents, useAction } from "./api.js";
 import { useLoad } from "./load.js";
 import { appRoute } from "./routes.js";
@@ -9,14 +9,17 @@ import { Brand, Entry, Dialog, Failure, Loading } from "./ui.js";
 
 export { useOptions } from "./options.js";
 
-const selection = MembershipsSchema.transform(({ current, organizations, destination, loginProvider }) => ({
-  loginProvider,
-  active: organizations.find((org) => org.id === current),
-  target: organizations.find((org) => org.id === destination && org.id !== current),
-  organizations,
-}));
+function selection(value: unknown) {
+  const { current, organizations, destination, loginProvider } = parseMemberships(value);
+  return {
+    loginProvider,
+    active: organizations.find(org => org.id === current)!,
+    target: organizations.find(org => org.id === destination && org.id !== current),
+    organizations,
+  };
+}
 
-type Selection = ReturnType<typeof selection.parse>;
+type Selection = ReturnType<typeof selection>;
 const Organizations = createContext<Selection | null>(null);
 
 export function useLoginProvider() {
@@ -30,7 +33,7 @@ export function useOrganization() {
 async function memberships(signal?: AbortSignal) {
   const link = appRoute(location.pathname.replace(/\/+$/, ""));
   const path = "/organizations" + (link ? "?app=" + encodeURIComponent(link.slug) : "");
-  return selection.parse(await request(path, "GET", {}, signal, false));
+  return selection(await request(path, "GET", {}, signal, false));
 }
 
 export function OrganizationScope({ children }: { children: ReactNode }) {
@@ -81,13 +84,13 @@ export function OrganizationScope({ children }: { children: ReactNode }) {
 }
 
 async function switchTo(id: string) {
-  const switched = MembershipsSchema.parse(await request("/organizations/" + encodeURIComponent(id) + "/switch", "POST"));
+  const switched = parseMemberships(await request("/organizations/" + encodeURIComponent(id) + "/switch", "POST"));
   if (switched.current !== id) throw new Error();
 }
 
 function Moved({ shown, selection }: { shown: Organization; selection: Selection }) {
   const { run, pending, error } = useAction();
-  const active = selection.active!;
+  const active = selection.active;
   return (
     <Dialog title="Organisation changée" busy={pending}>
       <p>Un autre onglet a ouvert <strong>{active.name}</strong>. Cette page affiche encore{" "}
@@ -133,7 +136,7 @@ function OpenLinkedApp({ active, target }: { active: Organization; target: Organ
 }
 
 export async function selectOrganization(path: string, body: object, method = "POST") {
-  selection.parse(await request(path, method, body));
+  selection(await request(path, method, body));
   return leave(() => location.replace(method === "PATCH" ? location.pathname : "/"));
 }
 
