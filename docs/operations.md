@@ -110,6 +110,8 @@ an administrator renames them. Startup preserves the stored names.
 | `MILK_DOMAIN_TARGETS` | Optional JSON mapping of alias to provider-specific CNAME, alongside `MILK_DOMAIN_TARGET` |
 | `MILK_APP_DOMAIN` | Managed app suffix, without `*.`, after wildcard DNS and TLS are live |
 | `MILK_PREVIOUS_ORIGIN` | Exact previous HTTPS origin during a portal move |
+| `STATS_TOKEN` | Bearer token for the read-only `GET /api/stats`. Unset or empty, the endpoint always answers 401 |
+| `VITE_POSTHOG_KEY` | PostHog project key for portal pageviews. Read when the image is built, so rebuild after a change |
 
 For example, append `MILK_SIGNUP_ENABLED=true` to `.env`, then run
 `docker compose up -d --wait milk`. `GET /api/options` should show
