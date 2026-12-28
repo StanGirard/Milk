@@ -34,8 +34,10 @@ const safe = new Set(["class", "id", "style", "lang", "dir", "hidden", "width", 
 const decorations = `
 *, *::before, *::after { animation: none !important; transition: none !important; }
 input, textarea, select { pointer-events: none !important; }
+/* Give the page's own grid rules precedence, as in the actual shadow hosts. */
+:where([data-milk-card]) { display: grid; margin: 22px 0; grid-column: 1 / -1; }
 [data-milk-card] {
-  display: grid; min-width: 0; gap: 5px; margin: 22px 0; grid-column: 1 / -1;
+  min-width: 0; gap: 5px;
   background: #f5f8ff; border: 1px dashed #8499c3; border-radius: 16px; padding: 18px;
   overflow-wrap: anywhere; color: #172f5b; font: 650 18px/1.35 system-ui, sans-serif; text-align: left;
 }
@@ -81,7 +83,8 @@ function format(style: CSSStyleDeclaration): Format {
 
 // Copy a small vocabulary of presentational nodes, never executable markup,
 // navigable URLs, IDs on forms that can shadow DOM properties or event handlers.
-export function mountCanvas(doc: Document, page: Page, source: Files, pick: (field: Field) => void) {
+export function mountCanvas(doc: Document, page: Page, source: Files, pick: (field: Field) => void,
+  selectPlot: (index: number) => void) {
   const fields = new Map(page.fields.map(f => [f.origin, f]));
   const texts = new Map<Field, { text: Text; before: string; after: string }>();
   const targets = new Map<Element, Field>();
@@ -94,6 +97,16 @@ export function mountCanvas(doc: Document, page: Page, source: Files, pick: (fie
   const marks = doc.createElement("style");
   marks.textContent = decorations;
   doc.head.append(marks);
+  // Keep the host selector intact so a page's grid and ordering still apply.
+  // The trusted skeleton has an empty element registry and no executable scripts.
+  function placeholder(name: "milk-trend" | "milk-exchange", attrs: Record<string, string>) {
+    const host = doc.createElement(name);
+    for (const key of ["name", "table", "column", "label", "tone", "format", "points", "class", "id", "data-label"]) {
+      if (Object.hasOwn(attrs, key)) host.setAttribute(key, attrs[key]);
+    }
+    if (attrs.style) host.setAttribute("style", offlineCss(attrs.style));
+    return host;
+  }
   let trends = 0;
   function paint(current: Element, nodes: Node[], svg = false) {
     for (const node of nodes) {
@@ -115,8 +128,13 @@ export function mountCanvas(doc: Document, page: Page, source: Files, pick: (fie
       if (!svg && name === "milk-trend") {
         const spec = parseTrend(attribs);
         if (!spec || ++trends > 32) continue;
-        const card = doc.createElement("div");
-        card.setAttribute("data-milk-plot", String(node.startIndex));
+        const card = placeholder(name, attribs);
+        // A text edit can shift source offsets, but does not reorder charts.
+        const index = page.plotStarts.indexOf(node.startIndex);
+        if (index >= 0) {
+          card.setAttribute("data-milk-plot", String(index));
+          card.setAttribute("data-milk-choice", "");
+        }
         current.append(card);
         const sample = [27, 38, 29, 42, 48, 41, 47, 59, 56, 64, 71, 66, 75, 85].slice(-spec.points);
         trendView(card, spec).show(sample.map((value, i) => ({
@@ -125,7 +143,7 @@ export function mountCanvas(doc: Document, page: Page, source: Files, pick: (fie
         continue;
       }
       if (!svg && name === "milk-exchange") {
-        const card = doc.createElement("div");
+        const card = placeholder(name, attribs);
         card.setAttribute("data-milk-card", "");
         card.textContent = (attribs["data-label"] || attribs.name || "Échange entre applications").slice(0, 80);
         current.append(card);
@@ -158,6 +176,8 @@ export function mountCanvas(doc: Document, page: Page, source: Files, pick: (fie
     event.preventDefault();
     let target: Element | null = event.target as Element;
     while (target) {
+      const plot = target.getAttribute("data-milk-plot");
+      if (plot !== null) return selectPlot(Number(plot));
       const match = targets.get(target);
       if (match) return pick(match);
       target = target.parentElement;

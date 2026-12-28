@@ -30,9 +30,12 @@ export function resumeGoogle() {
       return saved.invitation;
     }
     const path = destination(saved.path);
-    if (path === "/" && "demo" in saved && typeof saved.demo === "string" && location.pathname === "/") {
+    if (path === "/" && "demo" in saved && typeof saved.demo === "string" && (googleFailed || location.pathname === "/")) {
       const selection = demoQuery(saved.demo);
-      if (selection) history.replaceState(null, "", "/" + selection);
+      if (selection) {
+        history.replaceState(null, "", (googleFailed ? "/login" : "/") + selection);
+        return;
+      }
     }
     if (googleFailed || (path.includes("/preview/") && location.pathname === "/")) {
       history.replaceState(null, "", path);

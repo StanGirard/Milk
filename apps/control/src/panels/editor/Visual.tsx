@@ -82,6 +82,7 @@ export function Visual({ page, source, visual, update, openFile, charts }: Props
   const [narrow, resize] = useState(false);
   const [tab, show] = useState<"field" | "palette" | "charts">("field");
   const [selection, select] = useState<number>();
+  const [pointed, point] = useState<{ index: number }>();
   const [scene, setScene] = useState<Document>();
   const [format, style] = useState(plain);
   const canvas = useRef<ReturnType<typeof mountCanvas>>(null);
@@ -96,12 +97,17 @@ export function Visual({ page, source, visual, update, openFile, charts }: Props
     if (inspector.current) inspector.current.scrollTop = 0;
     if (matchMedia("(pointer:fine)").matches) requestAnimationFrame(() => area.current?.select());
   }, []);
+  const selectPlot = useCallback((index: number) => {
+    point({ index });
+    show("charts");
+    if (inspector.current) inspector.current.scrollTop = 0;
+  }, []);
   useLayoutEffect(() => {
     if (!scene) return;
-    const painted = mountCanvas(scene, page, source, pick);
+    const painted = mountCanvas(scene, page, source, pick, selectPlot);
     canvas.current = painted;
     return () => { painted.remove(); canvas.current = null; };
-  }, [scene, page, source, pick]);
+  }, [scene, page, source, pick, selectPlot]);
   useLayoutEffect(() => {
     const current = canvas.current;
     if (!current) return;
@@ -143,7 +149,7 @@ export function Visual({ page, source, visual, update, openFile, charts }: Props
         <button type="button" aria-pressed={tab === "charts"} onClick={() => show("charts")}><ChartSpline />Courbes</button>
       </div>
       <div className="ed-controls" ref={inspector} key={tab}>
-        {tab === "charts" ? <Charts {...charts} scene={scene} /> : <>
+        {tab === "charts" ? <Charts {...charts} scene={scene} pointed={pointed} /> : <>
         {usePalette ? <>
           <h3>Couleurs de la page</h3>
           {!active && <small>L’interface peut être créée par JavaScript. Modifiez le texte dynamique dans les fichiers.</small>}

@@ -19,7 +19,7 @@ La maquette affiche le HTML statique avec les styles et images locales pris en c
 1. Dans **Studio → Données**, préparez une table avec une colonne numérique. Pour suivre un chiffre provenant d’une autre application, utilisez plutôt **Échanges → Planifier un relevé**. Conservez ce dernier brouillon comme révision de travail.
 2. Ouvrez **Modifier l’application → Visuel → Courbes**. Sélectionnez la table et la colonne. Pour un relevé créé par Échanges, choisissez `valeur`.
 3. Choisissez un titre, un format, le nombre de lignes récentes à lire, l’emplacement et la couleur. **Centimes en euros** affiche 7,20 € pour une valeur de 720. La valeur stockée ne change pas.
-4. Cliquez sur **Ajouter la courbe**. La maquette utilise des exemples fictifs. Sélectionnez la courbe pour **Appliquer les réglages** ou **Retirer la courbe**. Enlever une courbe laisse les données et sa tâche intactes.
+4. Cliquez sur **Ajouter la courbe**. La maquette utilise des exemples fictifs. Touchez la courbe dans la maquette ou sélectionnez-la dans la liste pour **Appliquer les réglages** ou **Retirer la courbe**. Enlever une courbe laisse les données et sa tâche intactes.
 5. Enregistrez puis essayez le brouillon. Une première ligne donne une valeur datée. La courbe apparaît après deux valeurs numériques. Dépliez **Voir les mesures** pour lire le détail. Les relevés réels commenceront après publication et exécution de la tâche.
 
 Le graphique présente les valeurs dans l’ordre de création, à intervalles visuels réguliers. Il lit uniquement la date et la colonne choisie, avec les droits de la personne qui ouvre la page. Pour un projet compilé ou une balise personnalisée dans les fichiers, utilisez le [composant HTML du SDK](sdk.md#show-a-trend).

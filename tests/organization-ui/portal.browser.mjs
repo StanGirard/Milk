@@ -601,3 +601,30 @@ test("disabled options hide controls and avoid domain requests", async t => {
   await expect(button("Continuer avec Google")).toHaveCount(0);
   await expect(button("Créer mon organisation")).toHaveCount(0);
 });
+
+
+test("a failed Google callback preserves only the chosen demo through a retry and opens its form once", async t => {
+  const { page, state, click } = await fixture(t);
+  state.signedIn = false;
+  state.googleUrl = "https://accounts.google.com/o/oauth2/v2/auth";
+  let retry = false;
+  await page.route("https://accounts.google.com/**", route => {
+    state.signedIn = retry;
+    const target = new URL(retry ? "/" : "/login?error=google", page.url());
+    return route.fulfill({ status: 302, headers: { location: target.href } });
+  });
+  await page.goto("/login?modele=stock&extra=test");
+  await click("Continuer avec Google");
+  await expect(page.getByRole("alert")).toContainText("Google");
+  await expect(page).toHaveURL(/\/login\?modele=stock$/);
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+  retry = true;
+  await click("Continuer avec Google");
+  await expect(page.getByLabel("Adresse de l’application")).toHaveValue(/^stock-/);
+  expect(new URL(page.url()).search).toBe("");
+  expect(state.returns).toEqual(["/", "/"]);
+  expect(state.requests).not.toContain("POST /api/starters");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Partir d’un modèle" })).toBeVisible();
+  await expect(page.getByLabel("Adresse de l’application")).toHaveCount(0);
+});

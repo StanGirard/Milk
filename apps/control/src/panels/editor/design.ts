@@ -1,4 +1,5 @@
 import { Parser } from "htmlparser2";
+import { chartLayout } from "./graphs.js";
 import type { Files } from "./project.js";
 
 type Tag = { type: "tag"; name: string; attribs: Record<string, string>; children: Node[]; startIndex: number };
@@ -11,6 +12,7 @@ type Color = Range & { name: string; hex: string };
 export type Page = {
   index: string;
   root: Node[];
+  plotStarts: number[];
   fields: Field[];
   sheets: Sheet[];
   colors: Map<string, { name: string; count: number }>;
@@ -117,7 +119,8 @@ export function inspect(index: string, files: Files, editable: Set<string>): Pag
   if (!parsed) return;
   const { root, inline } = parsed;
   const page: Page = {
-    index, root, fields: [], sheets: [], colors: new Map(), inline, palette: new Map(),
+    index, root, plotStarts: html.includes("<milk-trend") ? chartLayout(html).plots.map(p => p.start) : [],
+    fields: [], sheets: [], colors: new Map(), inline, palette: new Map(),
   };
   function addSheet(sheet: Sheet) {
     if (!editable.has(sheet.path) || sheet.css.length > 1024 * 1024) return;

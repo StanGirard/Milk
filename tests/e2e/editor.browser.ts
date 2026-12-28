@@ -112,7 +112,7 @@ test("manual Studio editing follows the selected revision, isolates the canvas a
   // Author-provided scripts and resources belong only to the actual draft.
   const encode = (value: string) => Buffer.from(value).toString("base64");
   const demo = { app: "revue", name: "Revue", frontend: "web" };
-  const pageSource = encode('<!doctype html><style>body{background-image:url("./editor-example.png")}</style>' +
+  const pageSource = encode('<!doctype html><style>body{background-image:url("./editor-example.png")}milk-exchange[name=ventes]{grid-column:2}</style>' +
     '<h1>Maquette</h1><img src="./editor-example.png"><script>document.querySelector("h1").textContent="Active"</script>' +
     '<milk-exchange name="ventes" data-label="Ventes &amp; achats"><script type="module"></script></milk-exchange>');
   await post("deploy", { manifest: demo, mode: "draft", source: {
@@ -124,6 +124,7 @@ test("manual Studio editing follows the selected revision, isolates the canvas a
   await expect(title).toHaveText("Maquette");
   await expect(mock.locator("script,img[src]")).toHaveCount(0);
   await expect(mock.getByText("Ventes & achats")).toBeVisible();
+  await expect(mock.locator("milk-exchange")).toHaveCSS("grid-column-start", "2");
   await field("Texte").fill("Revue de projet");
   await page.evaluate(() => { location.hash = "versions"; });
   await expect(quit).toBeVisible();
@@ -192,7 +193,7 @@ test("draw a curve without code, edit and undo it, then read the selected draft'
   await button("Vert").click();
   await shot("editor-curve-form");
   await button("Ajouter la courbe").click();
-  const card = mock.locator("[data-milk-plot]");
+  const card = mock.locator('milk-trend[data-milk-plot][table="bilans"]');
   await expect(card.locator("h2")).toHaveText('Évolution & "suivi" <2026>');
   await expect(card.getByRole("status")).toContainText("fictives");
   await expect(mock.locator("h1")).toHaveText("Suivi de la boutique");
@@ -204,6 +205,12 @@ test("draw a curve without code, edit and undo it, then read the selected draft'
   await expect(card).toHaveCount(0);
   await button("Annuler la modification").click();
   await expect(card.locator("h2")).toHaveText("Évolution des ventes");
+  // A preceding text edit moves source offsets. Clicking the curve still
+  // finds that exact element before saving the two changes together.
+  await mock.locator("h1").click();
+  await sheet.getByLabel("Texte", { exact: true }).fill("Le suivi de la boutique");
+  await card.locator("h2").click();
+  await expect(button("Courbes")).toHaveAttribute("aria-pressed", "true");
   await page.setViewportSize(mobile);
   await expect(sheet.getByLabel("Titre du graphique")).toHaveValue("Évolution des ventes");
   await expect(card.locator("polyline")).toBeInViewport();
@@ -218,7 +225,7 @@ test("draw a curve without code, edit and undo it, then read the selected draft'
   await page.goto("/apps/courbes/preview/" + revisionId);
   const app = page.frameLocator("iframe");
   const trend = app.locator("milk-trend");
-  await expect(app.locator("h1")).toHaveText("Suivi de la boutique");
+  await expect(app.locator("h1")).toHaveText("Le suivi de la boutique");
   await trend.scrollIntoViewIfNeeded();
   await expect(trend.getByRole("heading")).toHaveText("Évolution des ventes");
   await expect(trend.locator("strong")).toHaveText(/0,[123]0\s*€/);

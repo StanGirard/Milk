@@ -10,20 +10,24 @@ import { workingTables } from "../tables.js";
 import { chartLayout, chartMarkup } from "./graphs.js";
 
 export type ChartsProps = { app: WorkingApp; html: string; replace(html: string): void };
+type Panel = ChartsProps & { scene?: Document; pointed?: { index: number } };
 type Tables = DatabaseSchema["tables"];
 const colors = { blue: "Bleu", purple: "Violet", green: "Vert", orange: "Orange" };
 const readable = (key: string) => key[0].toUpperCase() + key.slice(1).replaceAll("_", " ");
 const numbers = (table: Tables[string]) => Object.keys(table.columns).filter(c => table.columns[c] === "number");
 
-export function Charts({ app, ...props }: ChartsProps & { scene?: Document }) {
+export function Charts({ app, ...props }: Panel) {
   const { data, error, retry } = useLoad<Tables>(signal => workingTables(app, signal));
   if (!data) return <Loading error={error} retry={retry} />;
   return <Settings {...props} tables={data} />;
 }
 
-function Settings({ tables, html, scene, replace }: Omit<ChartsProps, "app"> & { tables: Tables; scene?: Document }) {
+function Settings({ tables, html, scene, replace, pointed }: Omit<Panel, "app"> & { tables: Tables }) {
   const layout = useMemo(() => chartLayout(html), [html]);
   const [selected, select] = useState<number | undefined>(layout.plots[0]?.start);
+  useLayoutEffect(() => {
+    if (pointed) select(layout.plots[pointed.index]?.start);
+  }, [pointed]);
   const index = layout.plots.findIndex(item => item.start === selected);
   const current = layout.plots[index];
   useLayoutEffect(() => {
@@ -33,7 +37,7 @@ function Settings({ tables, html, scene, replace }: Omit<ChartsProps, "app"> & {
     function center() {
       cancelAnimationFrame(handle);
       handle = requestAnimationFrame(() => {
-        const card = scene?.querySelector('[data-milk-plot="' + current.start + '"]');
+        const card = scene?.querySelector('[data-milk-plot="' + index + '"]');
         card?.scrollIntoView({ block: "center" });
       });
     }
@@ -41,7 +45,7 @@ function Settings({ tables, html, scene, replace }: Omit<ChartsProps, "app"> & {
     const observer = new ResizeObserver(center);
     if (scene.defaultView?.frameElement) observer.observe(scene.defaultView.frameElement);
     return () => { observer.disconnect(); cancelAnimationFrame(handle); };
-  }, [scene, current]);
+  }, [scene, current, index]);
   const choices = Object.keys(tables).filter(t => numbers(tables[t]).length).sort((a, b) =>
     Number(tables[b].visibility === "report") - Number(tables[a].visibility === "report"));
   if (!layout.sdk || layout.bottom < 0 || layout.top < 0) return <small>Pour ajouter une courbe, chargez /sdk.js et fermez la balise body dans index.html.</small>;
