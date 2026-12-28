@@ -1,5 +1,6 @@
 .home {
   --ink: #0f1b45;
+  --accent: #173da4;
   --side: clamp(20px, 5vw, 80px);
   color-scheme: light;
   color: var(--ink);

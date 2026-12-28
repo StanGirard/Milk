@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { routes } from "../../../packages/core/src/index.js";
+import "./policy.js";
 import { request, useAction } from "./api.js";
-import { Brand, Failure, PasswordInput } from "./ui.js";
+import { Brand, Entry, Failure, PasswordInput } from "./ui.js";
 
 export function Recovery({ token, email, back }: { token?: string; email?: string; back?: () => void }) {
   const [renewing, setRenewing] = useState(false);
@@ -16,7 +16,8 @@ export function Recovery({ token, email, back }: { token?: string; email?: strin
       const result = resetting
         ? await request("/password/reset", "POST", { newPassword: fields.newPassword, token })
         : await request("/password/request", "POST", { email: fields.email });
-      routes.resetPassword.output.parse(result);
+      const { OkSchema } = await import("../../../packages/core/src/api.js");
+      OkSchema.parse(result);
       setDone(true);
     }, resetting
       ? "Ce lien est invalide, expiré ou déjà utilisé. Demandez un nouveau lien."
@@ -24,7 +25,7 @@ export function Recovery({ token, email, back }: { token?: string; email?: strin
   }
 
   return (
-    <main className="auth">
+    <Entry>
       <title>{heading + " · Milk"}</title>
       <Brand />
       <h1>{heading}</h1>
@@ -67,6 +68,6 @@ export function Recovery({ token, email, back }: { token?: string; email?: strin
       {!(resetting && done) && (back
         ? <button className="text-link auth-link" disabled={pending} onClick={back}>Retour à la connexion</button>
         : <a className="text-link" href="/login">Retour à la connexion</a>)}
-    </main>
+    </Entry>
   );
 }

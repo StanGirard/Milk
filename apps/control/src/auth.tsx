@@ -1,13 +1,13 @@
+import "./policy.js";
 import { appRoute } from "./routes.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight } from "lucide-react";
 import { leave, request, useAction } from "./api.js";
 import { Recovery } from "./recovery.js";
-import { Cover } from "./art.js";
-import { Brand, Failure, Loading, PasswordInput } from "./ui.js";
-import { MeSchema, type Me } from "../../../packages/core/src/index.js";
+import { Brand, Entry, Failure, Loading, PasswordInput } from "./ui.js";
+import type { Me } from "../../../packages/core/src/index.js";
 import { googleFailed, googleSignIn } from "./google.js";
-import { selectOrganization, useOptions, useOrganization } from "./organizations.js";
+import { OrganizationScope, selectOrganization, useOptions, useOrganization } from "./organizations.js";
 
 interface AuthProps {
   invitation?: string;
@@ -29,7 +29,12 @@ function GoogleMark() {
   );
 }
 
-export function Auth({ invitation, signedIn, expired, onSuccess }: AuthProps) {
+export function Auth(props: AuthProps) {
+  const form = <AuthForm {...props} />;
+  return props.signedIn ? <OrganizationScope>{form}</OrganizationScope> : form;
+}
+
+function AuthForm({ invitation, signedIn, expired, onSuccess }: AuthProps) {
   const application = appRoute(location.pathname);
   const joining = invitation !== undefined;
   const options = useOptions();
@@ -60,7 +65,10 @@ export function Auth({ invitation, signedIn, expired, onSuccess }: AuthProps) {
       async () => {
         const path = register ? "/register" : create ? "/join" : "/login";
         const body = joining && create ? { ...fields, token: invitation } : fields;
-        const me = MeSchema.parse(await request(path, "POST", body));
+        const [response, { MeSchema }] = await Promise.all([
+          request(path, "POST", body), import("../../../packages/core/src/api.js"),
+        ]);
+        const me = MeSchema.parse(response);
         if (!me.user) throw new Error();
         if (joining && create) return leave(() => location.replace("/"));
         await onSuccess(me);
@@ -77,15 +85,16 @@ export function Auth({ invitation, signedIn, expired, onSuccess }: AuthProps) {
   if (options === undefined) return <Loading page error="" retry={() => {}} />;
   if (forgot !== undefined) return <Recovery email={forgot} back={() => setForgot(undefined)} />;
   return (
-    <main className="auth">
+    <Entry>
       <title>{(joining ? "Invitation" : register ? heading : "Connexion") + " · Milk"}</title>
       <Brand href={ownPage && options?.signup ? "/" : undefined} />
-      <div className="fan" aria-hidden="true">
-        <Cover slug="conges" />
-        <Cover slug="dejeuner" />
-        <Cover slug="stock" />
-      </div>
       <h1>{heading}</h1>
+      {!signedIn && invitation !== "" && (
+        <p className="intro">{joining
+          ? "Utilisez l’adresse qui a reçu votre invitation."
+          : register ? "Donnez un nom à votre espace. Vous pourrez ensuite y inviter votre équipe."
+            : application ? "Connectez-vous pour ouvrir cette application." : "Retrouvez les applications de votre équipe."}</p>
+      )}
       {expired && !signedIn && !joining && !register && !error && (
         <p role="alert" className="callout">Votre session a expiré. Reconnectez-vous pour reprendre où vous en étiez.</p>
       )}
@@ -133,18 +142,18 @@ export function Auth({ invitation, signedIn, expired, onSuccess }: AuthProps) {
           )}
           {register && (
             <label>Nom de l’organisation
-              <input name="organization" maxLength={120} required autoComplete="organization" pattern=".*\S.*" />
+              <input name="organization" maxLength={120} required autoComplete="organization" placeholder="Studio Lumière" pattern=".*\S.*" />
             </label>
           )}
           {create && (
             <label>
               Pseudo
-              <input name="name" maxLength={120} required autoComplete="nickname" pattern=".*\S.*" />
+              <input name="name" maxLength={120} required autoComplete="nickname" placeholder="Camille" pattern=".*\S.*" />
             </label>
           )}
           <label>
             Adresse e-mail
-            <input name="email" type="email" autoComplete="username" required />
+            <input name="email" type="email" placeholder="camille@exemple.fr" autoComplete="username" required />
           </label>
           <div className="password-field">
             <label htmlFor="password">Mot de passe</label>
@@ -159,7 +168,7 @@ export function Auth({ invitation, signedIn, expired, onSuccess }: AuthProps) {
               autoComplete={create ? "new-password" : "current-password"}
             />
           </div>
-          {create && <small id="password-help">Choisissez un mot de passe de 8 à 128 caractères.</small>}
+          {create && <small id="password-help">De 8 à 128 caractères.</small>}
           <button disabled={pending} className="button primary">
             {pending ? "Un instant…" : register ? "Créer mon organisation" : joining && create ? "Créer mon compte" : "Se connecter"} <ArrowRight />
           </button>
@@ -177,7 +186,7 @@ export function Auth({ invitation, signedIn, expired, onSuccess }: AuthProps) {
         <a className="text-link" href={"/acces/" + application.slug}>Je suis invité par e-mail</a>
       )}
       {!signedIn && invitation !== "" && (joining || options?.signup) && (
-        <button className="text-link auth-link" disabled={pending} onClick={toggle}>
+        <button className="text-link auth-link alternate" disabled={pending} onClick={toggle}>
           {create ? "J’ai déjà un compte Milk" : joining ? "Créer un compte avec cette invitation" : "Créer mon organisation"}
         </button>
       )}
@@ -189,6 +198,6 @@ export function Auth({ invitation, signedIn, expired, onSuccess }: AuthProps) {
         <p>{register ? "Vous serez administrateur de votre organisation."
           : "Pour rejoindre une équipe, ouvrez le lien d’invitation envoyé par votre administrateur."}</p>
       )}
-    </main>
+    </Entry>
   );
 }

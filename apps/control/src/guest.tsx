@@ -3,7 +3,7 @@ import { ArrowRight, MailCheck } from "lucide-react";
 import { useAction } from "./api.js";
 import { call, useLoad } from "./panels/api.js";
 import { Player } from "./panels/Player.js";
-import { Brand, Failure, Loading } from "./ui.js";
+import { Brand, Entry, Failure, Loading } from "./ui.js";
 
 export default function Guest({ slug, ticket }: { slug: string; ticket?: string }) {
   const { data, error, retry } = useLoad(signal => call("guestSession", { slug }, {}, signal));
@@ -15,7 +15,7 @@ export default function Guest({ slug, ticket }: { slug: string; ticket?: string 
     return <Player slug={slug} guest={data.session} user={data.session.user}
       isAdmin={false} navigate={url => location.assign(url)} refresh={retry} />;
   }
-  return <main className="auth guest-entry">
+  return <Entry guest>
     <title>{slug + " · Accès invité"}</title>
     <Brand />
     <small>Accès invité · {slug}</small>
@@ -57,5 +57,5 @@ export default function Guest({ slug, ticket }: { slug: string; ticket?: string 
     </>}
     <Failure error={change.error} />
     <a className="text-link" href={"/apps/" + slug}>Utiliser mon compte Milk</a>
-  </main>;
+  </Entry>;
 }

@@ -1,3 +1,5 @@
+import { lazy } from "react";
+import { appRoute } from "./routes.js";
 import type { Actor } from "./model.js";
 
 export interface PanelProps {
@@ -16,7 +18,28 @@ export interface PlayerProps extends StudioProps {
   guest?: import("../../../packages/core/src/index.js").GuestSession;
 }
 
-import "./panels/panels.css";
-export { Player } from "./panels/Player.js";
-export { Studio } from "./panels/Studio.js";
-export { Connections } from "./panels/Connections.js";
+const load = {
+  Shelf: () => import("./shelf.js"),
+  Player: () => import("./panels/Player.js"),
+  Studio: () => import("./panels/Studio.js"),
+  Connections: () => import("./panels/Connections.js"),
+  workspace: () => import("./workspace.js"),
+};
+
+export const routes = {
+  Shelf: lazy(() => load.Shelf().then(m => ({ default: m.Shelf }))),
+  Player: lazy(() => load.Player().then(m => ({ default: m.Player }))),
+  Studio: lazy(() => load.Studio().then(m => ({ default: m.Studio }))),
+  Connections: lazy(() => load.Connections().then(m => ({ default: m.Connections }))),
+  Members: lazy(() => load.workspace().then(m => ({ default: m.Members }))),
+  Tokens: lazy(() => load.workspace().then(m => ({ default: m.Tokens }))),
+};
+
+export async function warm(path: string) {
+  const panel = appRoute(path)?.panel;
+  if (panel === "player") await load.Player();
+  else if (panel === "studio") await load.Studio();
+  else if (path === "/connections") await load.Connections();
+  else if (path === "/tokens" || path === "/members") await load.workspace();
+  else if (path === "/") await load.Shelf();
+}

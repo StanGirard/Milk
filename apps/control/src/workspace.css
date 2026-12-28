@@ -1,0 +1,26 @@
+.members li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(max-content, 16%) 268px; }
+.members li > span { min-width: 0; }
+.members .actions { flex-wrap: nowrap; }
+
+/* Connect an agent */
+.connect p code { white-space: nowrap; }
+.connect {
+  margin-block: 28px;
+  padding: clamp(18px, 2.6vw, 28px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.connect .switcher { margin-top: 16px; max-width: 100%; }
+.connect p { font-size: 15px; margin-block: 14px; }
+.connect .copy { margin-top: 8px; }
+.connect .hint { margin-bottom: 0; font-size: 14px; }
+
+.team-sections { max-width: 100%; flex-wrap: wrap; }
+@media (max-width: 740px) {
+  .members li { display: flex; }
+  .members .actions { flex-wrap: wrap; }
+}
+@media (max-width: 420px) {
+  .team-sections button { font-size: 13px; padding-inline: 8px; }
+}

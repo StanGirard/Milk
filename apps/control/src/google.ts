@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { request } from "./api.js";
 import { appRoute } from "./routes.js";
 
@@ -22,11 +21,11 @@ export function resumeGoogle() {
     const raw = sessionStorage.getItem(storageKey);
     sessionStorage.removeItem(storageKey);
     if (!raw) return;
-    const saved = z.object({
-      expires: z.number(), path: z.string(), invitation: z.string().optional(),
-    }).parse(JSON.parse(raw));
-    if (saved.expires < Date.now()) return;
-    if (saved.invitation && (googleFailed || location.pathname === "/join")) {
+    const saved: unknown = JSON.parse(raw);
+    if (!saved || typeof saved !== "object" || !("expires" in saved) || typeof saved.expires !== "number" ||
+        !Number.isFinite(saved.expires) || saved.expires < Date.now() ||
+        !("path" in saved) || typeof saved.path !== "string") return;
+    if ("invitation" in saved && typeof saved.invitation === "string" && saved.invitation && (googleFailed || location.pathname === "/join")) {
       history.replaceState(null, "", "/join");
       return saved.invitation;
     }
@@ -45,7 +44,8 @@ export async function googleSignIn(invitation?: string) {
   // preview link can never open production by mistake.
   const returnTo = path.includes("/preview/") ? "/" : path;
   const result = await request<unknown>("/auth/google", "POST", { returnTo, invitation });
-  const url = new URL(z.object({ url: z.string() }).parse(result).url);
+  if (!result || typeof result !== "object" || !("url" in result) || typeof result.url !== "string") throw new Error();
+  const url = new URL(result.url);
   if (url.origin !== "https://accounts.google.com" || url.protocol !== "https:" || url.username || url.password) {
     throw new Error();
   }

@@ -1,3 +1,4 @@
+import "./panels.css";
 import { useState } from "react";
 import { ArrowUpRight, Database, Globe, History, ListChecks, RefreshCw, Clock3, Blocks, Terminal, Users } from "lucide-react";
 import type { AppDetail, Diagnostic, Problem, RevisionSummary } from "../../../../packages/core/src/index.js";
@@ -74,7 +75,7 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
       <div className="row heading">
         <div className="app-identity">
           <div className="print">
-            <Cover slug={slug} miniature />
+            <Cover slug={slug} />
           </div>
           <div>
             <small>Studio · {roles[app.role]}</small>

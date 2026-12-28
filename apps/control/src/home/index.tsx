@@ -8,14 +8,6 @@ import "./home.css";
 const portal = new URL("./portal.webp", import.meta.url).href;
 const repository = "https://github.com/StanGirard/Milk";
 
-// The headline is part of the picture. Give its font a moment to arrive.
-export async function lettering() {
-  await Promise.race([
-    document.fonts.load('800 1em "Bricolage Grotesque Variable"').catch(() => {}),
-    new Promise(resolve => setTimeout(resolve, 1200)),
-  ]);
-}
-
 function Start({ children = "Créer mon organisation" }: { children?: ReactNode }) {
   return <a className="start" href="/register">{children} <ArrowRight /></a>;
 }

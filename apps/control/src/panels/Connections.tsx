@@ -1,3 +1,4 @@
+import "./panels.css";
 import { useState, type FormEvent } from "react";
 import { KeyRound, Plus, RefreshCw, Unplug } from "lucide-react";
 import { routes, type Connector, type Tool } from "../../../../packages/core/src/index.js";

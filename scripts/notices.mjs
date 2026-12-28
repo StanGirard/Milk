@@ -18,6 +18,7 @@ const reviewed = new Map([
   ["acorn-walk", "c2d8184ea9becd063aa40be243e8c6ec2c4f72828fdfe4b0752664ef73e96ed3"],
   ["htmlparser2", "204cfa747341660e4da64cd23e8c876c6b20279d247f48564993d3fc4a2eab47"],
   ["entities", "cb992345949ccd6e8394b2cd6c465f7b897c864f845937dbf64e8997f389e164"],
+  ["@fontsource-variable/dm-sans", "2af94f4fb533be8fa23282eb33e08ca311ddf47c2f32777e2040b282deeec65c"],
   ["@fontsource-variable/bricolage-grotesque", "4b5a7d8f37f5602621c8a8d7358a6a2e71317e6c231c661e15aef0275d3e07ba"],
   ["Milk", "f962c016d902821dba1ef82df0db0b94168ae65b042b23235de029268a6b6eb9"],
   ["commander", "04512a63dce4d2d506ad612dc0bd7681ccf6e3655f7b6eaef7dfac8323d1ec0b"],

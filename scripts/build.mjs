@@ -61,7 +61,19 @@ if (existsSync("apps/control/index.html")) {
   await viteBuild({
     root: "apps/control",
     plugins: [portalNotices, packed],
-    build: { outDir: resolve("dist/web"), emptyOutDir: true },
+    build: {
+      outDir: resolve("dist/web"), emptyOutDir: true,
+      // Reuse the renderer through portal updates. A shared icon file also
+      // avoids dozens of requests and duplicate notices in lazy pages.
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes("/node_modules/lucide-react/")) return "icons";
+            if (/\/node_modules\/(?:react|react-dom|scheduler)\//.test(id)) return "react";
+          },
+        },
+      },
+    },
   });
 }
 

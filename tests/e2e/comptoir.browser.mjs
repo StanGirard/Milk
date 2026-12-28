@@ -46,7 +46,11 @@ test("Comptoir uses a real isolated draft, live chart, concurrent edits and cumu
   await add(buyer, "Test isolé", "90.20");
   const draft = await call(owner, "apps/caisse");
   assert.equal(draft.version, 0);
-  await owner.goto("/studio/caisse");
+  await owner.goto("/");
+  await button(owner, "Brouillons").click();
+  await expect(owner.locator(".card")).toHaveCount(1);
+  await expect(owner.locator(".card .launch")).toHaveAttribute("href", "/apps/caisse/preview/" + draft.revisionId);
+  await owner.getByRole("link", { name: "Studio de Comptoir" }).click();
   await owner.locator("article").getByRole("button", { name: "Publier", exact: true }).click();
   await button(owner.getByRole("dialog"), "Publier").click();
   await expect(owner.getByText("Version 1 en ligne.")).toBeVisible();

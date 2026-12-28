@@ -1,33 +1,13 @@
+import "./policy.js";
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { Building2, Check, ChevronsUpDown, Pencil, Plus } from "lucide-react";
-import { MembershipsSchema, PortalOptionsSchema, type Organization, type PortalOptions } from "../../../packages/core/src/index.js";
+import { MembershipsSchema, type Organization } from "../../../packages/core/src/organizations.js";
 import { expectOrganization, leave, request, RequestError, sessionEvents, useAction } from "./api.js";
-import { useLoad } from "./panels/api.js";
+import { useLoad } from "./load.js";
 import { appRoute } from "./routes.js";
-import { Brand, Dialog, Failure, Loading } from "./ui.js";
+import { Brand, Entry, Dialog, Failure, Loading } from "./ui.js";
 
-// The installation's options are the same for every panel in this document.
-// Undefined while loading, null when the server cannot provide them.
-let known: PortalOptions | null | undefined;
-let loading: Promise<void> | undefined;
-
-export function loadOptions() {
-  return loading ??= request<unknown>("/options").then(
-    (result) => { known = PortalOptionsSchema.safeParse(result).data ?? null; },
-    () => { loading = undefined; },
-  );
-}
-
-export function useOptions() {
-  const [options, setOptions] = useState(known);
-  useEffect(() => {
-    if (options) return;
-    let mounted = true;
-    void loadOptions().then(() => { if (mounted) setOptions(known ?? null); });
-    return () => { mounted = false; };
-  }, []);
-  return options;
-}
+export { useOptions } from "./options.js";
 
 const selection = MembershipsSchema.transform(({ current, organizations, destination, loginProvider }) => ({
   loginProvider,
@@ -135,7 +115,7 @@ function Moved({ shown, selection }: { shown: Organization; selection: Selection
 function OpenLinkedApp({ active, target }: { active: Organization; target: Organization }) {
   const { run, pending, error } = useAction();
   return (
-    <main className="auth">
+    <Entry>
       <Brand />
       <h1>Changer d’organisation ?</h1>
       <p>Cette application appartient à <strong>{target.name}</strong>.
@@ -148,7 +128,7 @@ function OpenLinkedApp({ active, target }: { active: Organization; target: Organ
       </button>
       <Failure error={error} />
       <a className="text-link" href="/">Retour à mes applications</a>
-    </main>
+    </Entry>
   );
 }
 

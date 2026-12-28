@@ -34,6 +34,7 @@
   },
   "devDependencies": {
     "@fontsource-variable/bricolage-grotesque": "^6.0.1",
+    "@fontsource-variable/dm-sans": "^6.0.0",
     "@playwright/test": "^1.66.1",
     "@types/aws4": "^1.11.6",
     "@types/node": "^22.20.8",

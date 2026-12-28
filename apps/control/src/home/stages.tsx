@@ -21,7 +21,15 @@ export function useStudio() {
       if (!gone) setScene("flat");
     };
     async function load() {
-      const { createStudio } = await import("./scene.js");
+      // Wait for the printed label font while loading Three. The HTML
+      // headline and the real interactive examples can render immediately.
+      const [{ createStudio }] = await Promise.all([
+        import("./scene.js"),
+        Promise.race([
+          document.fonts.load('800 1em "Bricolage Grotesque Variable"').catch(() => {}),
+          new Promise(resolve => setTimeout(resolve, 1200)),
+        ]),
+      ]);
       if (gone) return;
       const places = stages.map((stage): Place => {
         const find = <T extends HTMLElement>(name: string) => stage.querySelector<T>(name)!;

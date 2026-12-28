@@ -1,0 +1,77 @@
+.top {
+  --bar: 74px;
+  background: color-mix(in srgb, var(--surface) 92%, var(--paper));
+  border-bottom: 1px solid var(--line);
+}
+.top .wrap { display: flex; align-items: center; gap: clamp(12px, 1.75vw, 26px); min-height: var(--bar); }
+.top .wrap > a:first-child { display: flex; align-items: center; flex: none; }
+.top .organization {
+  border-radius: 9px;
+  min-width: 0;
+  padding: 7px 10px;
+  font-size: 14px;
+  box-shadow: none;
+  background: transparent;
+  border-color: var(--line);
+}
+.organization span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 22ch; }
+.organization .lucide { color: var(--muted); width: 16px; }
+.top nav { display: flex; align-self: stretch; gap: 4px; align-items: center; }
+.top nav a { min-height: 39px; color: var(--muted); padding: 8px 13px; font-weight: 565; }
+.top nav a:hover { color: var(--ink); background: var(--soft); }
+.top nav a[aria-current] { color: var(--accent); background: var(--accent-soft); }
+.top nav a[aria-current] svg { stroke-width: 2; }
+.top .components { margin-left: auto; }
+.account { gap: 9px; padding: 4px 0; flex: none; }
+.account span:nth-child(2) { max-width: 15ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.account .lucide { width: 15px; color: var(--muted); }
+.avatar::before { content: attr(data-initials); }
+.avatar {
+  display: grid; place-items: center; flex: none;
+  background: #d7e3ff; color: #233e97; text-transform: uppercase;
+  border-radius: 50%; width: 36px; height: 36px; font-size: 14px; font-weight: 710;
+}
+.account:hover .avatar { box-shadow: 0 0 0 3px var(--accent-soft); }
+.org-list button { width: 100%; text-align: left; border-radius: 12px; padding: 12px; font-weight: 600; }
+.org-list button:hover, .org-list button[aria-current=true] { background: var(--accent-soft); color: var(--accent); }
+.org-list button[aria-current=true] { opacity: 1; cursor: default; }
+.org-list small { font-weight: 400; }
+@media (max-width: 1190px) {
+  .account span:nth-child(2) { display: none; }
+  .top nav a { padding-inline: 9px; }
+}
+@media (max-width: 1030px) {
+  .top nav { gap: 0; }
+  .top .wrap { gap: 12px; }
+  .top .organization > svg:first-child, .account svg { display: none; }
+  .top .organization span { max-width: 15ch; }
+  .top nav a { gap: 6px; }
+}
+@media (max-width: 940px) and (min-width: 841px) {
+  .top nav svg { display: none; }
+}
+@media (max-width: 840px) {
+  .top { --bar: 66px; }
+  .top .organization { margin-left: auto; padding-inline: 9px; }
+  .top nav {
+    position: fixed;
+    z-index: 8;
+    bottom: 0;
+    inset-inline: 0;
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    justify-content: space-around;
+    padding: 7px 8px calc(7px + env(safe-area-inset-bottom));
+  }
+  .top nav a { flex: 1; flex-direction: column; min-height: 54px; gap: 4px; font-size: 12px; padding: 6px 0; }
+  .top nav a[aria-current] { font-weight: 640; }
+  .top nav svg { width: 21px; height: 21px; }
+  .organization + nav + .components { margin-left: 0; }
+}
+@media (max-width: 550px) {
+  .top .wrap { gap: 10px; }
+  .account { margin-left: auto; }
+  .top .components { display: none; }
+  .top .organization ~ .account { margin-left: 0; }
+  .top .organization { font-size: 13px; }
+}

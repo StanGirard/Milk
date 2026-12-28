@@ -65,7 +65,7 @@ function Morning() {
   );
 }
 
-function Signal({ miniature }: { miniature: boolean }) {
+function Signal() {
   const trace =
     "M0 169l32 0 7 -5 8 12 6 -7 19 0 5 -13 7 36 8 -50 5 27 33 0 8 -7 9 7 11 0 10 -39 9 67 9 -31 23 0 8 -8 8 11 9 0 13 -102 12 149 9 -84 9 45 8 -9 23 0 11 -9 8 9 28 0 7 -23 7 38 9 -17 23 0 7 -12 8 12 32 0 7 -9 8 9 30 0";
   return (
@@ -77,7 +77,7 @@ function Signal({ miniature }: { miniature: boolean }) {
         ))}
       </g>
       <text
-        x={miniature ? 140 : 26}
+        x="26"
         y="70"
         fill="#f6f8f0"
         fontSize="54"
@@ -241,7 +241,7 @@ function Pattern({ slug }: { slug: string }) {
   );
 }
 
-export function Cover({ slug: address, miniature = false }: { slug: string; miniature?: boolean }) {
+export function Cover({ slug: address }: { slug: string }) {
   // A copy of a starter keeps the poster of its model, whatever its generated suffix.
   const slug = address.replace(/-[0-9a-f]{8}$/, "");
   return (
@@ -257,7 +257,7 @@ export function Cover({ slug: address, miniature = false }: { slug: string; mini
       ) : slug === "point-du-matin" ? (
         <Morning />
       ) : slug === "signal" ? (
-        <Signal miniature={miniature} />
+        <Signal />
       ) : slug === "pistes" ? (
         <Tracks />
       ) : (

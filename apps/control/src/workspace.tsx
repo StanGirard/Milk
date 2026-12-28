@@ -1,3 +1,4 @@
+import "./workspace.css";
 import { useState, type FormEvent } from "react";
 import { routes, type Output } from "../../../packages/core/src/index.js";
 import { ConnectAgent, type FreshToken } from "./agents.js";
