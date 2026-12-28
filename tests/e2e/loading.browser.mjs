@@ -38,6 +38,11 @@ test("a cold sign-in and library only load their own scripts and reuse immutable
   await login.close();
 
   const page = await open({ viewport: { width: 1180, height: 620 }, deviceScaleFactor: 1.6 });
+  const blocked = [];
+  await page.exposeFunction("recordBlockedResource", directive => blocked.push(directive));
+  await page.addInitScript(() => document.addEventListener("securitypolicyviolation", event => {
+    void window.recordBlockedResource(event.effectiveDirective + " " + event.blockedURI);
+  }));
   const api = async (path, data, method = "POST") => {
     const response = await page.request.fetch(origin + "/api/" + path, { method, data, headers: { origin }, maxRedirects: 0 });
     assert.equal(response.status(), 200, path);
@@ -71,4 +76,9 @@ test("a cold sign-in and library only load their own scripts and reuse immutable
   const warm = await resources(page);
   assert.ok(warm.some(r => r.name === "shelf" && r.cached));
   assert.equal(summarize(t, "Library (warm)", warm), 0);
+  await page.goto("/studio/conges");
+  await expect(page.getByRole("button", { name: "Services", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Services", exact: true }).click();
+  await expect(page.getByText("E-mails avec Resend", { exact: true })).toBeVisible();
+  assert.deepEqual(blocked, []);
 });

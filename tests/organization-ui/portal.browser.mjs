@@ -53,6 +53,7 @@ async function fixture(t, mobile = false) {
       case "GET /api/apps": return { apps: state.apps };
       case "GET /api/connectors": return { connectors: [] };
       case "GET /api/connections": return { connections: [] };
+      case "GET /api/senders": return { senders: [] };
       case "GET /api/tokens": return state.expired ? 401 : { tokens: state.tokens };
       case "POST /api/tokens":
         state.tokens = [{ id: "cli", name: body.name, createdAt: now, expiresAt: now }];
@@ -208,7 +209,8 @@ test("pages change in place and Back restores the search, the position and focus
   await expect(page).toHaveTitle("Connexions · Milk");
   await expect(page.locator("#content")).toBeFocused();
   await expect(link("Connexions")).toHaveAttribute("aria-current", "page");
-  expect(state.requests.slice(before).toSorted()).toEqual(["GET /api/connections", "GET /api/connectors"]);
+  await expect(page.getByRole("heading", { name: "Expéditeurs Resend" })).toBeVisible();
+  await expect.poll(() => state.requests.slice(before).toSorted()).toEqual(["GET /api/connections", "GET /api/connectors", "GET /api/senders"]);
   await page.goBack();
   await expect(cards).toHaveCount(34);
   const search = page.getByLabel("Rechercher une application");

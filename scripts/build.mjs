@@ -69,6 +69,9 @@ if (existsSync("apps/control/index.html")) {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            // The CSP-safe Zod configuration must run before ANY schema is
+            // constructed, even if a lazy page shares one with the player.
+            if (id.includes("/node_modules/zod/") || id.endsWith("/apps/control/src/policy.ts")) return "zod";
             if (id.includes("/node_modules/lucide-react/")) return "icons";
             if (/\/node_modules\/(?:react|react-dom|scheduler)\//.test(id)) return "react";
           },

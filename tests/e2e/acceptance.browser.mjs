@@ -161,7 +161,11 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       const preview = editor.cli(project, ["deploy", "--preview"]);
       assert.equal(preview.url, url + "/preview/" + preview.revisionId);
       editor.cli(project, ["promote", preview.revisionId], "FORBIDDEN");
+      // A refresh preserves the editor's deep link to Code. Check that
+      // state before switching back to the draft they just uploaded.
       await studio.reload();
+      await expect(studio.getByText("milk deploy --preview --json")).toBeVisible();
+      await button(studio, "Versions").click();
       await expect(link(studio, "Voir l’aperçu")).toBeVisible();
       for (const name of ["Accès", "Journal", "Publier", "Restaurer"]) {
         await expect(button(studio, name)).toHaveCount(0);
