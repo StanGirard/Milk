@@ -112,3 +112,31 @@
 .team-sender strong, .sender-card { overflow-wrap: anywhere; }
 .team-sender .actions { justify-content: flex-start; }
 .team-sender small + small { margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+.resource-scope { display: grid; min-width: 0; gap: 12px; border: 0; margin: 0; padding: 0; }
+.resource-scope legend { font-weight: 650; font-size: 15px; padding: 0 0 10px; }
+.resource-scope .service-choice { gap: 10px; }
+.resource-scope .service-choice button { padding: 12px; font-size: 14px; align-content: start; }
+.resource-scope .service-choice small { font-size: 12px; }
+.resource-scope .service-choice [aria-pressed=true] > svg { color: var(--accent); }
+.resource-filter { position: relative; }
+.resource-filter svg { position: absolute; left: 12px; top: calc(50% - 8px); color: var(--muted); }
+.resource-scope .resource-filter input { padding-left: 36px; }
+.resource-projects { border: 1px solid var(--line); border-radius: 12px; max-height: min(30vh, 220px); overflow: auto; }
+.resource-projects label, .resource-removal label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; }
+.resource-projects label + label { border-top: 1px solid var(--line); }
+.resource-projects label:has(input:checked) { background: var(--accent-soft); }
+.resource-projects label:hover { background: var(--soft); }
+.resource-scope input[type=checkbox], .resource-removal input[type=checkbox] {
+  flex: 0 0 17px; width: 17px; height: 17px; padding: 0; margin: 0; accent-color: var(--accent);
+}
+.resource-projects label span { min-width: 0; flex: 1; }
+.resource-projects label small { display: block; font-size: 12px; font-weight: 400; }
+.resource-projects span, .resource-title, .resource-removal { overflow-wrap: anywhere; }
+.resource-removal { border-radius: 12px; padding: 14px; background: var(--soft); font-size: 14px; }
+.resource-removal p { font-size: 14px; margin-block: 4px; }
+.resource-removal label { padding: 8px 0 0; }
+@media (max-width: 520px) {
+  .team-sender .actions { display: grid; width: 100%; }
+  .team-sender .actions .button { width: 100%; }
+}

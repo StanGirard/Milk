@@ -24,6 +24,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   const bootstrap = random();
   const key = "re_" + random();
   const deliveries: string[] = [];
+  const objects = new Map<string, Buffer>();
   let signIn: string | undefined;
   let report = "";
   const config = configuration({ PUBLIC_ORIGIN: origin, MILK_SECRET: random(), MILK_BOOTSTRAP_TOKEN: bootstrap,
@@ -34,6 +35,13 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
     async resolveTxt() { return [[(await pool.query("select challenge from milk.domain_zones")).rows[0].challenge]]; },
     async resolveCname() { return ["ingress.example.org"]; },
   }, {
+    async objects(_settings, _keys, prefix, file, method, content) {
+      const key = prefix + "/" + file;
+      if (method === "PUT") objects.set(key, content!);
+      if (method === "GET") return objects.get(key)!;
+      if (method === "DELETE") objects.delete(key);
+      return Buffer.alloc(0);
+    },
     resend: {
       async domains(input) {
         assert.equal(input, key);
@@ -231,8 +239,11 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await button("Vérifier la clé").click();
   await modal.getByLabel("Nom affiché").fill("Rapports");
   await expect(modal.getByRole("combobox", { name: "Domaine", exact: true })).toHaveValue("example.org");
+  await expect(modal.getByText("Aucun projet", { exact: true })).toBeVisible();
+  const projectChoice = modal.getByRole("checkbox", { name: /\/studio/ });
+  await projectChoice.check();
   await shot("sender-form");
-  await button("Partager avec l’organisation").click();
+  await button("Enregistrer l’expéditeur").click();
   await expect(page.getByText("0 app", { exact: false }).first()).toBeVisible();
   await page.goto("/studio/studio#services");
   await button("Modifier Resend").click();
@@ -253,9 +264,35 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await modal.getByLabel("Nouvelle clé API Resend").fill(key);
   await modal.getByRole("button", { name: "Remplacer la clé" }).click();
   await expect(page.getByText("Nouvelle clé active sur toutes les apps liées.")).toBeVisible();
+  await button("Accès des projets").click();
+  await expect(projectChoice).toBeChecked();
+  await projectChoice.uncheck();
+  await expect(modal.getByText("Déconnexion immédiate")).toBeVisible();
+  await shot("restricted-sender");
+  await button("Enregistrer les accès").click();
+  await expect(modal).toBeVisible();
+  await modal.getByLabel("Je confirme la déconnexion").check();
+  await button("Enregistrer les accès").click();
+  await expect(page.getByText("Aucun projet autorisé", { exact: true })).toBeVisible();
   await button("Retirer").click();
   await modal.getByRole("button", { name: "Retirer" }).click();
   await expect(page.getByText("Expéditeur retiré et apps déconnectées.")).toBeVisible();
+  await button("Ajouter un bucket").click();
+  await modal.getByLabel("Point d’accès HTTPS").fill("https://objects.example");
+  await modal.getByLabel("Bucket", { exact: true }).fill("photos");
+  await modal.getByLabel("Région").fill("auto");
+  await modal.getByLabel("Access key ID").fill(random());
+  await modal.getByLabel("Secret access key").fill(random());
+  await modal.getByRole("button", { name: /Tous les projets/ }).click();
+  await button("Vérifier et enregistrer").click();
+  await expect(page.getByText("Tous les projets", { exact: true })).toBeVisible();
+  assert.equal(objects.size, 0);
+  await button("Accès des projets").click();
+  await modal.getByRole("button", { name: /Sur sélection/ }).click();
+  await projectChoice.check();
+  await shot("restricted-bucket");
+  await button("Enregistrer les accès").click();
+  await expect(page.getByText("1 projet autorisé", { exact: true })).toBeVisible();
   await page.goto("/studio/studio#services");
   await expect(button("Configurer Resend")).toBeVisible();
   await post("starters", { template: "comptoir", slug: "ventes" });

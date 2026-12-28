@@ -3,6 +3,7 @@ import { jsonObject, record } from "./records.js";
 import { connectionAlias, connectorId, DatabaseSchemaSchema, JobSchema, FilesSchema, identifier, ManifestSchema, SlugSchema, validateFiles, toolName } from "./project.js";
 import {
   ConfigureEmailSchema, ConfigureStorageSchema, MailDomainsSchema, ReceiptSchema, MailKeyInput, SenderKeyInput,
+  ResourceQuery, ResourceProjects, GrantResourceSchema,
   AddBucketSchema, BucketKeyInput, TeamBucketSchema, AddSenderSchema, ServiceOverviewSchema, TeamSenderSchema, serviceSwitch,
 } from "./services.js";
 import {
@@ -288,11 +289,13 @@ export const routes = {
   appConfig: route("GET", "/api/apps/:slug/config", empty, AppConfigSchema),
   setVariable: route("PUT", "/api/apps/:slug/variables/:name", PublicVariableSchema, OkSchema),
   removeVariable: route("DELETE", "/api/apps/:slug/variables/:name", z.strictObject({ revision: z.uuid() }), OkSchema),
-  buckets: route("GET", "/api/buckets", empty, z.strictObject({ buckets: z.array(TeamBucketSchema) })),
+  buckets: route("GET", "/api/buckets", ResourceQuery, z.strictObject({ buckets: z.array(TeamBucketSchema), projects: ResourceProjects.optional() })),
+  grantBucket: route("PUT", "/api/buckets/:bucket/access", GrantResourceSchema, OkSchema),
   addBucket: route("POST", "/api/buckets", AddBucketSchema, OkSchema),
   rotateBucket: route("PUT", "/api/buckets/:bucket", BucketKeyInput, OkSchema),
   deleteBucket: route("DELETE", "/api/buckets/:bucket", empty, OkSchema),
-  senders: route("GET", "/api/senders", empty, z.strictObject({ senders: z.array(TeamSenderSchema) })),
+  senders: route("GET", "/api/senders", ResourceQuery, z.strictObject({ senders: z.array(TeamSenderSchema), projects: ResourceProjects.optional() })),
+  grantSender: route("PUT", "/api/senders/:sender/access", GrantResourceSchema, OkSchema),
   senderDomains: route("POST", "/api/senders/domains", SenderKeyInput, MailDomainsSchema),
   addSender: route("POST", "/api/senders", AddSenderSchema, OkSchema),
   rotateSender: route("PUT", "/api/senders/:sender", SenderKeyInput, OkSchema),

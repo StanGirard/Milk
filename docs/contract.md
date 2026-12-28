@@ -117,13 +117,15 @@ Never return stored token hashes or encrypted credentials.
 |appConfig|GET /apps/:slug/config|{}|AppConfig|
 |setVariable|PUT /apps/:slug/variables/:name|{value,previewValue?,revision?}|Ok|
 |removeVariable|DELETE /apps/:slug/variables/:name|{revision}|Ok|
-|buckets|GET /buckets|{}|{buckets:TeamBucket[]}|
-|addBucket|POST /buckets|{provider:"s3",endpoint,region,bucket,(accessKeyId,secretAccessKey) or secret}|Ok|
+|buckets|GET /buckets|app? or manage=1 (query)|{buckets:TeamBucket[],projects?:ResourceProject[]}|
+|grantBucket|PUT /buckets/:bucket/access|{revision,allowed}|Ok|
+|addBucket|POST /buckets|{allowed?,provider:"s3",endpoint,region,bucket,(accessKeyId,secretAccessKey) or secret}|Ok|
 |rotateBucket|PUT /buckets/:bucket|{accessKeyId,secretAccessKey} or {secret}|Ok|
 |deleteBucket|DELETE /buckets/:bucket|{}|Ok|
-|senders|GET /senders|{}|{senders:TeamSender[]}|
+|senders|GET /senders|app? or manage=1 (query)|{senders:TeamSender[],projects?:ResourceProject[]}|
+|grantSender|PUT /senders/:sender/access|{revision,allowed}|Ok|
 |senderDomains|POST /senders/domains|{key} or {secret}|{restricted,domains:{name,verified}[]}|
-|addSender|POST /senders|{key or secret,from,name?,recipients}|Ok|
+|addSender|POST /senders|{allowed?,key or secret,from,name?,recipients}|Ok|
 |rotateSender|PUT /senders/:sender|{key} or {secret}|Ok|
 |deleteSender|DELETE /senders/:sender|{}|Ok|
 |services|GET /apps/:slug/services|{}|ServiceOverview|
@@ -298,6 +300,30 @@ createDraft copies the current release or a current-base preview into an
 isolated draft. Optional email (true), storage ({visibility}), api (action name) and job
 ({name,definition}, null definition removes a task) update milk.yaml in
 the copied sources. The same analysis and promotion rules apply.
+
+## Sharing a sender or a bucket
+
+Only a browser with an active membership can list these resources. With
+`?app=slug`, the owner sees resources authorized for that project. Without
+parameters, administrators see the whole organization. Other members see
+unrestricted resources and those available to a project they own.
+
+Only administrators can use `?manage=1`. Its response also includes projects
+with id, slug, name, ownerId and ownerName. Each resource includes access
+with a revision, allowed (app IDs or null), and linked (app IDs). A null
+allowed value covers current and future projects. An empty list grants none.
+Writes take null or a list of distinct {id,ownerId} pairs. Older create
+requests with no allowed field retain the previous organization-wide
+behavior. The Studio sends an explicit selection. An access update requires
+the revision seen by the administrator. Changes to the linked list, owner
+of a selected project, or resource configuration invalidate stale decisions.
+
+Authorization permits a fresh link. It never reconnects a previously
+disconnected project. Revocation disconnects affected projects immediately.
+The email service invalidates guest links and sessions. S3 retains file
+metadata and the original bucket destination. Already submitted external
+requests cannot be recalled. Transfer clears explicit grants for that app.
+Deletion also removes its grants, including when a slug is reused.
 
 ## Guest access
 
@@ -488,7 +514,9 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
 - dismissals(app_id,revision_id,discarded_at). The open_previews view
   excludes activated, stale and discarded drafts.
 - team_senders and team_buckets each store id, organization_id, settings,
-  ciphertext, created_at and updated_at.
+  ciphertext, all_apps, created_at and updated_at.
+- service_grants(organization_id,app_id,sender_id?,bucket_id?) references
+  one resource and one app in the same organization.
 - user_connections(user_id,connector,ciphertext,updated_at,organization_id)
   PK (organization_id,user_id,connector).
   Ciphertext is a text envelope including encryption parameters.

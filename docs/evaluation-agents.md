@@ -63,7 +63,7 @@ node --import tsx --test packages/sdk/test/{generate,transport}.test.ts
 ## Limites à garder visibles
 
 - Les contrôles statiques et les réponses simulées ne garantissent pas la disponibilité du fournisseur, la délivrabilité d’un e-mail ou le bon fonctionnement de tous les parcours. Pour la première utilisation réelle, tester avec un destinataire et un compte maîtrisés.
-- Une connexion API partagée a des autorisations par action et par projet. Les ressources natives Resend et S3 d’équipe suivent leur propre politique de rattachement. Pour une ressource réservée à un seul projet, choisir le périmètre du projet.
+- Les autorisations d’une API se règlent par action. Celles de Resend et S3 se règlent par expéditeur ou par bucket dans **Connexions → Accès des projets**. Les ressources existantes restent disponibles pour toute l’organisation tant qu’un administrateur ne restreint pas leur usage. Un retrait ne peut pas annuler un envoi déjà transmis.
 - Le rôle « Utilisateur » donne accès aux fonctionnalités de l’app. Une vraie lecture seule devrait être imposée par le serveur pour toutes les écritures et les actions externes. Le code d’une page ne constitue pas un contrôle d’autorisation métier.
 - Le relevé Stripe conserve le montant disponible dans une seule devise, en unités mineures. Un solde bancaire global demanderait d’autres sources. Un échec laisse la date et le montant précédents intacts. Les messages Slack restent déclenchés par une personne, car une interruption après l’envoi ne permet pas toujours de savoir si le message est arrivé.
 

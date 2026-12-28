@@ -201,7 +201,7 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
     return after.run(async (client, a) => {
       if (initial.id !== a.id || initial.owner_id !== a.owner_id) problem(409, "CONFIG_CHANGED");
       const settings = input.provider === "team" ? {
-        ...(await findBucket(client, a.organization_id, input.bucketId, true)).settings, bucketId: input.bucketId,
+        ...(await findBucket(client, a.organization_id, input.bucketId, a.id, true)).settings, bucketId: input.bucketId,
       } : privateBucket ?? { provider: "milk" as const };
       if (input.provider === "team") encrypted = await seal(ctx, a, "storage", settings, { bucketId: input.bucketId });
       const previous = (await stored(client, a.id, "storage"))?.settings;

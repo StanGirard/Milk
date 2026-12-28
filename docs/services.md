@@ -86,6 +86,20 @@ the user acts. [Comptoir](../examples/comptoir/web/report.js) shows how
 to preview a fixed set of totals, send it on an explicit click and reuse
 the same idempotency key on retry.
 
+## Project access to shared services
+
+In **Connexions**, create a sender or bucket and select the projects whose
+owners may use it. A new selection starts empty. **Tous les projets** includes
+future projects. Existing organization-wide resources keep this setting.
+A project owner connects the authorized resource in **Studio → Services**.
+
+Use **Accès des projets** to review linked projects and make changes.
+Removing a linked project immediately disconnects the service, including
+the guest sessions that rely on a removed sender. S3 objects stay in the
+original bucket. Restoring access lets the owner reconnect explicitly.
+Transferring ownership clears project-specific grants. Previously dispatched
+requests can still complete.
+
 ## Resend
 
 Declare `email: true` under `services`. Choose an existing team sender or use a
@@ -93,8 +107,8 @@ separate Resend API key in **Studio → Services**.
 
 **Team senders.** In **Connexions → Expéditeurs Resend**, an administrator
 can set up to 20 addresses for the organization. Choose a sending domain,
-local part, display name and recipient policy. Any app owner in this
-organization can select the address. They cannot change its identity,
+local part, display name and recipient policy. Owners of authorized
+projects can select the address. They cannot change its identity,
 broaden its audience or read the key. A team sender defaults to app members
 only. Allow all addresses explicitly to enable external recipients and
 guest sign-in links. Every linked app shares a limit of 500 attempts per

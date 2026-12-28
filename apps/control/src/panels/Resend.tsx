@@ -3,17 +3,20 @@ import { ArrowUpRight, KeyRound, LockKeyhole, Mail, Plus, Users } from "lucide-r
 import type { EmailConfig, Output, SecretRef } from "../../../../packages/core/src/index.js";
 import { Dialog, Failure, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
+import { EditAccess, ProjectPicker, scopeText } from "./ProjectAccess.js";
+import type { Input, ResourceProject } from "../../../../packages/core/src/index.js";
 import { SecretPicker } from "./Secrets.js";
 import { Confirm, useMutation } from "./shared.js";
 import "./services.css";
 
-type Setup = { close(): void; saved(text: string): void };
+type Setup = { projects?: ResourceProject[]; close(): void; saved(text: string): void };
 type Sender = Output<"senders">["senders"][number];
 const access = (sender: Sender) => sender.recipients === "any"
   ? "Toute adresse, y compris les liens invités" : "Membres de l’app uniquement · sans liens invités";
 
-export function Email({ slug, close, saved, settings }: Setup & { slug?: string; settings?: EmailConfig }) {
+export function Email({ slug, close, saved, settings, projects = [] }: Setup & { slug?: string; settings?: EmailConfig }) {
   const { busy, error, run } = useMutation();
+  const [allowed, change] = useState<Input<"grantSender">["allowed"]>([]);
   const [secret, choose] = useState<SecretRef>();
   const key = useRef<HTMLInputElement>(null);
   const [discovery, setDiscovery] = useState<Output<"mailDomains">>();
@@ -22,7 +25,7 @@ export function Email({ slug, close, saved, settings }: Setup & { slug?: string;
   const [external, setExternal] = useState(!settings?.senderId && settings?.recipients === "any");
   const [choice, setChoice] = useState(settings ? settings.senderId ?? "key" : undefined);
   const team = useLoad<Output<"senders">>(signal =>
-    slug ? call("senders", {}, {}, signal) : Promise.resolve({ senders: [] }));
+    slug ? call("senders", {}, { app: slug }, signal) : Promise.resolve({ senders: [] }));
   const senders = team.data?.senders ?? [];
   const selected = choice ? senders.find(d => d.senderId === choice) : senders[0];
   const savedKey = !!settings && !settings.senderId;
@@ -41,7 +44,7 @@ export function Email({ slug, close, saved, settings }: Setup & { slug?: string;
     });
   }
   const action = selected ? "Utiliser cet expéditeur" : discovery || savedKey
-    ? slug ? "Enregistrer et activer" : "Partager avec l’organisation" : "Vérifier la clé";
+    ? slug ? "Enregistrer et activer" : "Enregistrer l’expéditeur" : "Vérifier la clé";
   return (
     <Dialog title={title} close={close} busy={busy} stage={discovery ?? selected ?? team.data}>
       {!team.data && !team.error ? <Loading error="" retry={team.retry} /> :
@@ -65,8 +68,8 @@ export function Email({ slug, close, saved, settings }: Setup & { slug?: string;
             await call("configureEmail", { slug }, { ...sender, ...source() });
             saved("Resend est connecté. Testez votre expéditeur en vous envoyant un message.");
           } else {
-            await call("addSender", {}, { ...sender, ...shared() });
-            saved("Expéditeur disponible dans les services de chaque app.");
+            await call("addSender", {}, { ...sender, ...shared(), allowed });
+            saved(allowed?.length === 0 ? "Expéditeur enregistré sans accès." : "Expéditeur disponible pour les projets autorisés.");
           }
         });
       }}>
@@ -137,7 +140,8 @@ export function Email({ slug, close, saved, settings }: Setup & { slug?: string;
           </label>
           {external && <small className="danger">{slug ? "Chaque membre de l’app pourra envoyer des messages à toute adresse depuis votre domaine." : "Toutes les apps qui utilisent cet expéditeur pourront contacter des adresses externes et inviter des personnes par e-mail."}</small>}
         </>}
-          {!slug && <small>Tous les propriétaires d’apps de l’organisation pourront choisir cette adresse. Les envois sont limités à 500 tentatives par jour, toutes apps confondues.</small>}
+          {!slug && discovery && <ProjectPicker projects={projects} allowed={allowed} change={change} />}
+          {!slug && <small>500 tentatives d’envoi par jour, toutes apps confondues.</small>}
           <small className="secret-hint"><LockKeyhole /> Clé chiffrée côté serveur, inaccessible aux apps et aux agents.</small>
         </>}
         <Failure error={error} />
@@ -173,7 +177,7 @@ function Rotation({ sender, close, saved }: Setup & { sender: Sender }) {
 }
 
 export function TeamSenders({ admin }: { admin: boolean }) {
-  const { data, error, retry } = useLoad(signal => call("senders", {}, {}, signal), { keep: true });
+  const { data, error, retry } = useLoad(signal => call("senders", {}, admin ? { manage: "1" } : {}, signal), { keep: true });
   const [dialog, setDialog] = useState<"new" | Sender>();
   const [notice, setNotice] = useState("");
   const setup = { close: () => setDialog(undefined), saved: (text: string) => {
@@ -188,7 +192,7 @@ export function TeamSenders({ admin }: { admin: boolean }) {
         <div><h2 id="team-senders-heading">Expéditeurs Resend</h2>
           <small>Adresses partagées dans l’organisation</small></div>
       </div>
-      {admin && <button className="button" onClick={() => setDialog("new")}><Plus /> Ajouter un expéditeur</button>}
+      {admin && <button className="button" disabled={!data?.projects} onClick={() => setDialog("new")}><Plus /> Ajouter un expéditeur</button>}
     </div>
     {!data && <Loading error={error} retry={retry} />}
     {notice && <p role="status">{notice}</p>}
@@ -199,9 +203,12 @@ export function TeamSenders({ admin }: { admin: boolean }) {
       <div>
         <strong>{sender.name && sender.name + " · "}{sender.from}</strong>
         <small>{access(sender)}</small>
+        {sender.access && <small>{scopeText(sender.access)}</small>}
         {admin && <small>{sender.uses} app{sender.uses === 1 ? "" : "s"} · {sender.attempts} / 500 tentatives sur 24 h</small>}
       </div>
       {admin && <div className="actions">
+        {sender.access && data.projects && <EditAccess key={sender.access.revision} access={sender.access} projects={data.projects}
+          title={sender.from} resource={{ sender: sender.senderId }} saved={setup.saved} />}
         <button className="button" onClick={() => setDialog(sender)}><KeyRound /> Remplacer la clé</button>
         <Confirm title="Retirer cet expéditeur ?" label="Retirer" danger action={async () => {
           await call("deleteSender", { sender: sender.senderId }, {});
@@ -209,6 +216,6 @@ export function TeamSenders({ admin }: { admin: boolean }) {
         }}><p>Cette action retire {sender.from} de l’organisation. Les envois et les accès invités seront désactivés dans chaque app liée.</p></Confirm>
       </div>}
     </div>)}
-    {dialog === "new" ? <Email {...setup} /> : dialog && <Rotation sender={dialog} {...setup} />}
+    {dialog === "new" ? <Email {...setup} projects={data?.projects} /> : dialog && <Rotation sender={dialog} {...setup} />}
   </section>;
 }

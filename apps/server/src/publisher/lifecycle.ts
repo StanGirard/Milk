@@ -29,6 +29,7 @@ export async function transfer(client: PoolClient, app: App, actor: string, targ
     where app_id=$1 and ciphertext is not null`, [app.id]);
   await client.query("delete from milk.app_guests where app_id=$1", [app.id]);
   await client.query("delete from milk.api_grants where app_id=$1", [app.id]);
+  await client.query("delete from milk.service_grants where app_id=$1", [app.id]);
   await client.query("delete from milk.integrations where app_id=$1", [app.id]);
   await client.query("delete from milk.secrets where app_id=$1", [app.id]);
   await client.query("update milk.jobs set enabled=false,next_run=null,claim=null,claim_until=null where app_id=$1", [app.id]);

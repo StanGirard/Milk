@@ -45,7 +45,7 @@ export async function call<K extends Operation>(
   const parsed = route.input.safeParse(input);
   if (!parsed.success) throw new FailureResponse(400);
   const scope = organizationHeaders();
-  const search = operation === "data"
+  const search = operation === "data" || operation === "senders" || operation === "buckets"
     ? new URLSearchParams(Object.entries(parsed.data).map(([k, v]) => [k, String(v)])).toString() : "";
   const response = await fetch(path + (search ? "?" + search : ""), {
     method: route.method,
