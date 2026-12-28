@@ -146,6 +146,8 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await expect(version).toHaveCount(1);
   const path = await version.getByRole("link", { name: /Voir l’aperçu/ }).getAttribute("href");
   assert.ok(path);
+  await version.getByText("Reprendre ce brouillon avec un agent").click();
+  await expect(version.locator(".draft-checkout code")).toContainText("milk checkout " + origin + path);
   await page.goto(path);
   await expect(page.frameLocator("iframe").locator("main")).toHaveText("Simulation · 1 image");
   assert.equal(deliveries.length, 1);

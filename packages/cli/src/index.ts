@@ -77,7 +77,7 @@ cli.command("deploy").description("Publish a new private app, save a draft or ex
   .option("--artifact", "with --dry-run, save the payload to .milk/artifact.json")
   .option("--source <path...>", "replace the default choice of editable source files")
   .action(options => run(deploy(options)));
-cli.command("checkout <url>").description("Copy the live source of an app, given its URL or slug, to a new directory")
+cli.command("checkout <url>").description("Copy the source from a live URL, a current preview URL or an app slug to a new directory")
   .option("--into <directory>", "use a new directory instead of ./<slug>")
   .action((url, options) => run(checkout(url, options.into)));
 for (const op of ["promote", "rollback"] as const) {

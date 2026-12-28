@@ -150,14 +150,19 @@ export async function create(template: string, slug: string, draft = false) {
 }
 
 export async function checkout(value: string, into?: string) {
-  const { origin, slug } = SlugSchema.safeParse(value).success ? { origin: currentOrigin(), slug: value } : appUrl(value);
+  const { origin, slug, previewId } = SlugSchema.safeParse(value).success
+    ? { origin: currentOrigin(), slug: value, previewId: undefined } : appUrl(value);
   if (!SlugSchema.safeParse(slug).success) fail("INVALID_URL", "The address does not end with a valid app slug.");
   const target = localRoot(into ?? slug);
   if (!target || (directory(dirname(target)) && inspect(target))) {
     fail("EXISTS", (into ?? "./" + slug) + " already exists. Name a new directory: milk checkout " + origin + "/apps/" + slug + " --into " + slug + "-live");
   }
-  const { manifest, source, revisionId, version } = await request(origin, "checkout", {}, slug);
-  if (manifest.app !== slug) fail("BAD_RESPONSE", "Unexpected checkout slug.");
+  const result = previewId ? await request(origin, "checkoutDraft", {}, { slug, revisionId: previewId })
+    : await request(origin, "checkout", {}, slug);
+  const { manifest, source, revisionId, version } = result;
+  if (manifest.app !== slug || (previewId && revisionId !== previewId)) fail("BAD_RESPONSE", "Unexpected checkout slug or revision.");
+  const baseId = "baseRevisionId" in result && typeof result.baseRevisionId === "string" ? result.baseRevisionId : revisionId;
+  const draft = !!previewId || version === 0;
   validateSource(manifest, source);
   directory(dirname(target), true);
   mkdirSync(target, { mode: 0o700 });
@@ -166,12 +171,13 @@ export async function checkout(value: string, into?: string) {
       save(join(target, path), Buffer.from(data, "base64"));
     }
     protectState(target);
-    writeLink({ origin, slug, base: { revisionId, version, ...(!version && { previewId: revisionId }) } }, target);
+    writeLink({ origin, slug, base: { revisionId: baseId, version, ...(draft && { previewId: revisionId }) } }, target);
   } catch (error) {
     rmSync(target, { recursive: true, force: true });
     throw error;
   }
-  return { slug, version, revisionId, url: origin + "/apps/" + slug + (version ? "" : "/preview/" + revisionId), directory: into ?? slug };
+  return { slug, version, revisionId, url: origin + "/apps/" + slug + (draft ? "/preview/" + revisionId : ""),
+    directory: into ?? slug, ...(draft && { preview: true }) };
 }
 
 function record(link: Link, result: DeployResult, preview: boolean, needsCheckout = false) {

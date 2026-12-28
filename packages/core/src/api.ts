@@ -273,6 +273,8 @@ export const routes = {
     checks: z.array(z.strictObject({ revisionId: id, diagnostics })),
   })),
   checkout: route("GET", "/api/apps/:slug/checkout", empty, CheckoutSchema),
+  checkoutDraft: route("GET", "/api/apps/:slug/checkout/:revisionId", empty,
+    CheckoutSchema.extend({ baseRevisionId: id })),
   promote: route("POST", "/api/revisions/:revisionId/promote", change, DeployResultSchema),
   rollback: route("POST", "/api/revisions/:revisionId/rollback", change, DeployResultSchema),
   catalog: route("GET", "/api/connectors", empty, z.strictObject({ connectors: z.array(ConnectorSchema) })),

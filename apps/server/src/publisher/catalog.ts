@@ -123,6 +123,18 @@ export async function checkout(client: PoolClient, app: Access): Promise<Checkou
   return { ...await live(client, app), revisionId: app.revision_id, version: app.version };
 }
 
+// A copied preview URL names an immutable proposal, including when several
+// proposals coexist before the first publication. Never fall back to live.
+export async function checkoutDraft(client: PoolClient, app: Access, revisionId: string) {
+  authorize(app.role, "editor");
+  const { rows: [revision] } = await client.query<Pick<Checkout, "manifest" | "source">>(`
+    select manifest,source from milk.revisions r where app_id=$1 and id=$2 and base_version=$3
+      and not exists(select from milk.activations h where h.app_id=r.app_id and h.revision_id=r.id)`,
+  [app.id, revisionId, app.version]);
+  if (!revision) hidden();
+  return { ...revision, version: app.version, baseRevisionId: app.revision_id, revisionId };
+}
+
 export type ConnectionStatusReader = (
   actor: string, manifest: Manifest, client: PoolClient, organizationId: string,
 ) => Promise<AppDetail["connections"]>;

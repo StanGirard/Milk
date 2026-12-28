@@ -175,16 +175,27 @@ test("isolated Milk installation from bootstrap through rollback and restart", a
   writeFileSync(join(review, "web/index.html"), "<main>Données fictives</main>");
   const draft = cli(review, key.token, "deploy", "--preview");
   await frame(viewer, draft, 403);
+  await api("apps/notes/checkout/" + draft.revisionId, viewer, undefined, 403);
+  const resume = cli(root, key.token, "checkout", draft.url, "--into", "proposal");
+  assert.equal(resume.url, draft.url);
+  assert.equal(resume.preview, true);
+  assert.equal(resume.revisionId, draft.revisionId);
+  const proposal = join(root, "proposal");
+  assert.equal(readFileSync(join(proposal, "web/index.html"), "utf8"), "<main>Données fictives</main>");
+  assert.deepEqual(cli(proposal, key.token, "status").checkout, {
+    version: 1, revisionId: live.revisionId, previewId: draft.revisionId,
+  });
   assert.equal((await notes(owner, draft))[0].body, "sample");
   const crispy = revision => runtime(owner, revision, "connections.call", {
     alias: "crispy", tool: "crispy_find_tenders", input: { deadline_within_days: 7 },
   });
   assert.deepEqual((await crispy(draft)).data, { count: 0, tenders: [] });
-  const promoted = cli(review, key.token, "promote", draft.revisionId);
+  const promoted = cli(proposal, key.token, "promote", draft.revisionId);
+  await api("apps/notes/checkout/" + draft.revisionId, owner, undefined, 404);
   assert.equal(promoted.version, 2);
   assert.equal((await crispy(promoted)).error.code, "DISCONNECTED");
   assert.deepEqual(await notes(owner, promoted), updated);
-  const rolled = cli(review, key.token, "rollback", live.revisionId);
+  const rolled = cli(proposal, key.token, "rollback", live.revisionId);
   assert.equal(rolled.version, 3);
   await frame(owner, draft, 409);
   const activeUrl = await frame(viewer, rolled);

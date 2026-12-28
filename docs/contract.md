@@ -124,6 +124,7 @@ Never return stored token hashes or encrypted credentials.
 |runJob|POST /apps/:slug/jobs/:job/run|{version}|JobRun|
 |checks|GET /apps/:slug/checks|{}|{checks:{revisionId,diagnostics:Diagnostic[]}[]}|
 |checkout|GET /apps/:slug/checkout|{}|Checkout|
+|checkoutDraft|GET /apps/:slug/checkout/:revisionId|{}|Checkout plus baseRevisionId|
 |promote|POST /revisions/:revisionId/promote|{version:number}|DeployResult|
 |rollback|POST /revisions/:revisionId/rollback|{version:number}|DeployResult|
 |catalog|GET /connectors|{}|{connectors:Connector[]}|
@@ -217,6 +218,10 @@ With explicit mode, omit preview. Omit version to reserve a new address, or
 send the current version to update. Drafts are isolated proposals, including
 before first publication (version 0, draft_id pointing to the latest draft,
 no revision_id or activation). Only editors may join a project at version 0.
+checkoutDraft returns the exact source of an unactivated draft based on
+the current version to an editor or owner, plus baseRevisionId for the
+app's current pointer. It never substitutes the live source. Stale, foreign
+or activated revisions return 404. Viewers cannot read either checkout.
 A direct publish or promotion requires the owner, locks the app and advances
 its version atomically. Only a draft can contain static errors. Mode responses
 include diagnostics, also available through checks for the current version

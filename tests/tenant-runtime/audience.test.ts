@@ -29,6 +29,11 @@ test("organization audience grants live viewing only and revokes on the next req
   await editor.request(audience, "PUT", { organization: true }, 403);
   const draft = await editor.request("deploy", "POST", { ...input, preview: true, version: 1 });
 
+  const source = path + "/checkout/" + draft.revisionId;
+  assert.deepEqual(await editor.request(source), {
+    source: input.source, manifest: input.manifest, baseRevisionId: revisionId, version: 1, revisionId: draft.revisionId,
+  });
+  await admin(path + "/checkout/" + revisionId, "GET", undefined, 404);
   assert.deepEqual(await admin(audience, "PUT", { organization: true }), { organization: true });
   assert.equal((await editor.request(path)).role, "editor");
   assert.equal((await viewer("apps")).apps[0].role, "viewer");
@@ -38,6 +43,7 @@ test("organization audience grants live viewing only and revokes on the next req
   for (const suffix of ["checkout", "audit", "audience", "data/notes"]) {
     await viewer(path + "/" + suffix, "GET", undefined, 403);
   }
+  await viewer(source, "GET", undefined, 403);
   await viewer(frame, "POST", { revisionId: draft.revisionId }, 403);
   const { url } = await viewer(frame, "POST", { revisionId });
   assert.equal((await app.request(url)).status, 200);
@@ -50,6 +56,10 @@ test("organization audience grants live viewing only and revokes on the next req
   assert.equal((await app.request(url)).status, 404);
   await assert.rejects(api.query(direct), { status: 404 });
   await editor.request(path + "/checkout");
+  const alternate = await admin("deploy", "POST", { ...input, version: 1, mode: "draft" });
+  await admin("revisions/" + alternate.revisionId + "/promote", "POST", { version: 1 });
+  await editor.request(source, "GET", undefined, 404);
+  await admin(source, "GET", undefined, 404);
   const events = (await admin(path + "/audit")).events;
   assert.deepEqual(events.filter((e: { action: string }) => e.action === "audience.update")
     .map((e: { details: object }) => e.details), [{ organization: false }, { organization: true }]);

@@ -18,7 +18,8 @@ version of these notes, \`milk <command> --help\` describes a command.
 5. Run \`milk check --json\` offline and fix diagnostics. Add \`--strict\` to fail on warnings too.
    With \`milk deploy --dry-run --json\`, review the actual file lists, including
    \`source\`, \`assets\`, \`excluded\` and \`notIncluded\`.
-6. Use \`milk deploy --draft --json\` to save a first draft or an update. The owner promotes
+6. To resume an existing draft, pass its exact preview URL to \`milk checkout <url> --into review\`.
+   Use \`milk deploy --draft --json\` to save a first draft or an update. The owner promotes
    a reviewed draft with \`milk promote <revision>\`. For an explicitly requested immediate release
    use \`milk deploy --publish --json\`. Review checks, service usage, jobs, recentRuns and problems
    with \`milk status --json\`.

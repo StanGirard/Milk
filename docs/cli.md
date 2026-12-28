@@ -243,6 +243,14 @@ cd review
 milk deploy --preview --json
 ```
 
+To continue a specific proposal from Studio or MCP, pass its complete
+preview URL to `milk checkout`. In **Studio → Versions**, expand
+**Reprendre ce brouillon avec un agent** to copy the command. The source
+and revision ID match that proposal even if a newer draft exists. An
+obsolete or already activated draft fails the checkout. Use a new directory
+so existing work stays untouched. `milk status --json` shows the base version
+and `checkout.previewId`. Use `milk deploy --draft` to save a new proposal.
+
 An absolute checkout path or XDG config home may have symlink ancestors.
 The checkout destination itself, the Milk configuration directory and paths
 inside either must be free of symlinks. Relative checkout paths retain

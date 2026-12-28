@@ -179,6 +179,9 @@ test("installed milk CLI against the HTTP contract", async t => {
     for (const name of readdirSync(directory)) assert.equal(statSync(join(directory, name)).mode & 0o777, 0o600);
     await run(root, ["checkout", origin + "/apps/unknown"], { error: "NOT_FOUND" });
     await run(root, ["checkout", "unknown"], { error: "NOT_FOUND" });
+    for (const invalid of ["..", "test?x=1", "%2e", "test/nested", "test#frag"]) {
+      await run(root, ["checkout", origin + "/apps/unknown/preview/" + invalid], { error: "INVALID_URL" });
+    }
     const studio = await run(root, ["checkout", origin + "/studio/unknown"], { error: "INVALID_URL" });
     assert.ok(studio.error.message.includes(origin + "/apps/unknown"));
     await run(root, ["checkout", origin + "/apps/unknown"], {

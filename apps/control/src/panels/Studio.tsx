@@ -263,6 +263,12 @@ function Versions({ app, refresh }: ChangesProps) {
                 </a>
                 {activate(r)}
               </div>
+              <details className="draft-checkout">
+                <summary>Reprendre ce brouillon avec un agent</summary>
+                <p>Cette commande copie les fichiers de ce brouillon dans un nouveau dossier.</p>
+                <CopyLine label="la commande du brouillon" value={"milk checkout " + location.origin + preview(r) +
+                  " --into " + app.slug + "-" + r.id.slice(0, 8).replace(/[^a-zA-Z0-9_-]/g, "")} />
+              </details>
             </article>
           );
         })}

@@ -10,7 +10,7 @@ import { audience } from "./audience.js";
 import { validateArchive } from "./archive.js";
 import { fail } from "./errors.js";
 import {
-  access, audit, catalog, checkout, detail, favorite, inventory, liveCover, type ConnectionStatusReader,
+  access, audit, catalog, checkout, checkoutDraft, detail, favorite, inventory, liveCover, type ConnectionStatusReader,
 } from "./catalog.js";
 import { control, remove, transfer } from "./lifecycle.js";
 import { activate, deploy } from "./releases.js";
@@ -97,7 +97,7 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
     const { id } = await deps.requireAdmin(c);
     return c.json(await run(c, id, inventory, true));
   });
-  for (const operation of ["detail", "checkout", "audit", "schema"] as const) {
+  for (const operation of ["detail", "checkout", "checkoutDraft", "audit", "schema"] as const) {
     app.get(routes[operation].path, async c => {
       const { id } = await deps.requireActor(c);
       const slug = parameter(c, "slug");
@@ -107,6 +107,7 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
         if (operation === "schema") return activeSchema(client, scope);
         if (operation === "audit") return audit(client, scope);
         if (operation === "checkout") return checkout(client, scope);
+        if (operation === "checkoutDraft") return checkoutDraft(client, scope, parameter(c, "revisionId"));
         return detail(client, scope, id, deps.connectionStatus);
       });
       return c.json(data);
