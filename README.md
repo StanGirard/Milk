@@ -80,7 +80,7 @@ Le [guide d’exploitation](docs/operations.md) décrit les mises à jour, l’i
 | [Comptoir](examples/comptoir/) | Suivre les ventes et comparer deux périodes en direct | Journal partagé, exemples séparés et relevé planifié |
 | [Signal](examples/signal/) | Explorer 48 heures de houle et annoter un relevé | Mesures fictives et journal collectif |
 
-Les trois premiers s’essaient sans compte sur la [page d’accueil](https://milk.thevibecompany.co). Ces [exemples](docs/pilots.md) sont aussi les modèles du portail. Pour composer votre propre interface, explorez les [neuf blocs du registre](docs/registry.md), servis par votre instance sur `/registry/`.
+Les trois premiers s’essaient sans compte sur la [page d’accueil](https://milk.thevibecompany.co). Ces [exemples](docs/pilots.md) sont aussi les modèles du portail. Pour composer votre propre interface, explorez les [onze blocs du registre](docs/registry.md), servis par votre instance sur `/registry/`.
 
 ## Documentation
 

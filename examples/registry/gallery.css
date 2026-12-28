@@ -1,61 +1,75 @@
 body {
-  background:#f6f7f3;
-  color:#172f2a;
+  background:#f8f8f5;
+  color:#162249;
   font:15px/1.5 system-ui,sans-serif;
   margin:0 auto;
   max-width:1120px;
   padding:0 clamp(14px,4vw,60px) 48px;
 }
-.mast, .mast strong, .source, .bar, .tools, #demo-brief footer, .scenario {
+.mast, .mast .wordmark, .source, .bar, .tools, #demo-brief footer, .scenario {
   display:flex;
   align-items:center;
   flex-wrap:wrap;
   gap:12px;
 }
-.mast { padding:22px 0; border-bottom:1px solid #d6e0da; gap:18px; }
-.mast strong { font:900 36px/1 Arial,sans-serif; letter-spacing:-2.8px; gap:6px; }
-.mast span { color:#52665f; border-left:1px solid #c9d5ce; padding-left:18px; }
-.mast a, .source a { font-size:13px; font-weight:600; color:#145849; text-underline-offset:4px; }
-.mast a { margin-left:auto; }
+.mast { padding:22px 0; border-bottom:1px solid #dbdfe6; gap:18px; }
+.mast .wordmark { font:900 36px/1 Arial,sans-serif; letter-spacing:-2.8px; gap:6px; color:#193ea8; text-decoration:none; }
+.mast span { color:#536180; border-left:1px solid #d5dbea; padding-left:18px; }
+.mast a:not(.wordmark), .source a { font-size:13px; font-weight:600; color:#183fae; text-underline-offset:4px; }
+.mast a:not(.wordmark) { margin-left:auto; }
 .layout { display:grid; grid-template-columns:210px minmax(0,1fr); gap:clamp(28px,6vw,86px); margin-top:44px; }
-.menu a { display:flex; align-items:center; gap:12px; padding:12px; border-radius:10px; color:#465952; font-weight:550; text-decoration:none; margin-bottom:5px; }
-.menu a:hover { background:#eaece6; }
-.menu [aria-current] { background:#dff0d9; color:#174b3d; }
+.menu { align-self:start; }
+.menu a { display:flex; align-items:center; gap:12px; padding:12px; border-radius:10px; color:#455372; font-weight:550; text-decoration:none; margin-bottom:5px; }
+.menu a:hover { background:#eceef5; }
+.menu [aria-current] { background:#e2eafe; color:#143fae; font-weight:650; }
 .menu svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
-.install { font-size:13px; color:#34584c; margin-bottom:20px; }
-.command { display:flex; align-items:center; gap:10px; padding:5px 5px 5px 14px; background:#e8eee7; border-radius:12px; }
+.install { font-size:13px; color:#415172; margin-bottom:20px; }
+.command { display:flex; align-items:center; gap:10px; padding:5px 5px 5px 14px; color:#edf3ff; background:#172349; border-radius:12px; }
 .command code { font:13px/1.6 ui-monospace,monospace; overflow-wrap:anywhere; user-select:all; }
-.command button { margin-left:auto; border:0; border-radius:8px; padding:10px 14px; font:600 13px/1.5 system-ui; cursor:pointer; background:#145849; color:white; }
-.command button:hover { background:#103e34; }
+.command button { margin-left:auto; border:0; border-radius:8px; padding:10px 14px; font:600 13px/1.5 system-ui; cursor:pointer; background:#e5edff; color:#143fae; }
+.command button:hover { background:#fff; }
 .install details { margin-top:8px; }
 .install summary { cursor:pointer; width:fit-content; padding:4px 0; font-weight:600; }
 .install p { margin:6px 0 10px; }
 #copy-status { font-weight:600; }
 #heading { margin:4px 0; font-size:clamp(32px,4vw,48px); line-height:1.2; letter-spacing:-.055em; }
-#hint { color:#52665f; margin:8px 0 16px; }
-.preview { background:white; border:1px solid #d8e2dc; border-radius:22px; box-shadow:0 9px 24px #15382a07; padding:clamp(14px,3vw,32px); }
+#hint { color:#536180; margin:8px 0 16px; }
+.preview { background:white; border:1px solid #dddfe6; border-radius:22px; box-shadow:0 9px 24px #112a6509; padding:clamp(14px,3vw,32px); }
 .bar, .tools, #demo-brief footer { justify-content:space-between; }
-.bar { padding-bottom:16px; margin-bottom:22px; border-bottom:1px solid #e2e8e4; color:#52665f; font-size:13px; }
+.bar { padding-bottom:16px; margin-bottom:22px; border-bottom:1px solid #e4e6ed; color:#536180; font-size:13px; }
 .bar span::before { content:""; display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:50%; background:#298366; }
-.source { margin-top:20px; color:#52665f; font-size:13px; }
-#opened:not(:empty) { display:block; background:#eff5f3; border-radius:8px; padding:14px; margin-top:12px; }
+.source { margin-top:20px; color:#536180; font-size:13px; }
+#opened:not(:empty), #demo-media-library > output:not(:empty), #demo-pivot > output:not(:empty) { display:block; background:#e9f0ff; color:#163b99; font-size:14px; font-weight:600; overflow-wrap:anywhere; border-radius:8px; padding:14px; margin-top:12px; }
 .tools, .scenario { margin-bottom:16px; font-size:14px; }
 #demo-brief footer { font-size:12px; margin-top:10px; }
-.choices button, .scenario select { font:inherit; cursor:pointer; border:1px solid #b5c7bf; border-radius:8px; color:inherit; padding:9px; background:white; }
-.choices button[aria-pressed=true] { background:#172f2a; color:white; }
+.choices button, .scenario select { font:inherit; cursor:pointer; border:1px solid #b8bfd3; border-radius:8px; color:inherit; padding:9px; background:white; }
+.choices button[aria-pressed=true] { background:#162249; color:white; }
 @media(max-width:780px) {
   .layout { display:block; margin-top:18px; }
   .mast { gap:10px; padding:14px 0; }
-  .mast strong { font-size:31px; }
-  .mast strong svg { width:26px; }
+  .mast .wordmark { font-size:31px; }
+  .mast .wordmark svg { width:26px; }
   .command { gap:6px; padding-left:9px; }
   .command button { padding-inline:9px; }
   .command code { font-size:12px; text-wrap:balance; }
   .mast span { font-size:12px; padding-left:10px; }
   .menu { display:flex; flex-wrap:wrap; margin-bottom:18px; gap:4px; }
-  .menu a { font-size:13px; margin:0; padding:9px 8px; gap:5px; }
+  .menu a { font-size:13px; margin:0; min-height:42px; box-sizing:border-box; padding:6px 9px; gap:7px; }
   .menu svg { width:18px; }
   #hint { font-size:14px; margin-bottom:18px; }
 }
 
-#demo-comparison:not([hidden]) { display: grid; gap: 30px; padding: 18px; }
+#demo-comparison:not([hidden]) { display:grid; gap:30px; padding:clamp(0px,1vw,18px); }
+@media(min-width:781px) and (min-height:720px) { .menu { position:sticky; top:24px; } }
+@media(max-width:500px) {
+  .mast .wordmark { font-size:27px; }
+  .mast a:not(.wordmark) { font-size:12px; }
+  .menu { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px; }
+  .menu a { letter-spacing:-.02em; }
+  .menu svg { flex:none; }
+  .preview { border-radius:17px; }
+}
+@media(max-width:350px) {
+  .mast span { max-width:76px; line-height:1.2; }
+  .menu a { font-size:12px; padding:4px 5px; gap:5px; }
+}

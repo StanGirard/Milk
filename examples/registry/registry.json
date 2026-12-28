@@ -233,6 +233,52 @@
         "access": [],
         "input": "{ label: string, entries: Entry[], onOpen: (file: Entry) => Promise<void> }"
       }
+    },
+    {
+      "name": "pivot",
+      "type": "registry:block",
+      "title": "Tableau croisé",
+      "description": "Regroupe les observations par ligne et colonne, colore les cellules et calcule les totaux, effectifs, moyennes et parts.",
+      "files": [
+        {
+          "type": "registry:file",
+          "path": "src/pivot.js",
+          "target": "src/milk-ui/pivot.js"
+        },
+        {
+          "type": "registry:file",
+          "path": "src/pivot.css",
+          "target": "src/milk-ui/pivot.css"
+        }
+      ],
+      "meta": {
+        "framework": "vanilla",
+        "access": [],
+        "input": "{ label: string, rowName: string, columnName: string, entries: Array<{row: string, column: string, value: number}>, format?: Function, onSelect?: Function }"
+      }
+    },
+    {
+      "name": "media-library",
+      "type": "registry:block",
+      "title": "Photothèque",
+      "description": "Parcourt, ajoute et sélectionne des images du stockage de l’application. Suppression facultative avec confirmation.",
+      "files": [
+        {
+          "type": "registry:file",
+          "path": "src/media-library.js",
+          "target": "src/milk-ui/media-library.js"
+        },
+        {
+          "type": "registry:file",
+          "path": "src/media-library.css",
+          "target": "src/milk-ui/media-library.css"
+        }
+      ],
+      "meta": {
+        "framework": "vanilla",
+        "access": [],
+        "input": "{ label: string, storage: typeof milk.storage, allowDelete?: boolean, onSelect?: (file: StoredFile) => void | Promise<void> }"
+      }
     }
   ]
 }

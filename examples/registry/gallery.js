@@ -1,3 +1,5 @@
+import { pivot } from "./src/pivot.js"
+import { mediaLibrary } from "./src/media-library.js"
 import { comparison, breakdown } from "./src/comparison.js"
 import { dashboard } from "./src/dashboard.js"
 import { dataTable } from "./src/data-table.js"
@@ -9,6 +11,12 @@ import { triage } from "./src/triage.js"
 import { connectionState } from "./src/connection-state.js"
 
 const get = id => document.getElementById(id)
+
+if (location.pathname.startsWith("/registry/")) {
+  const logo = document.querySelector(".wordmark")
+  logo.href = "/"
+  logo.setAttribute("aria-label", "Revenir à Milk")
+}
 
 const rows = [
   { title: "Identité des musées", client: "Ville de Lille", days: 1 },
@@ -125,6 +133,98 @@ get("demo-file-explorer").prepend(fileExplorer({
   }
 }))
 
+function renderPivot() {
+  const days = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"]
+  const series = [
+    ["Céramique", [8, 6, 12, 4, 8, 14]], ["Sérigraphie", [7, 13, 9, 8, 10, 4]],
+    ["Dessin", [6, 9, 12, 3, 5, 6]], ["Gravure", [2, 8, 7, 6, 4, 10]],
+    ["Reliure", [3, 1, 2, 4, 7, 12]],
+  ]
+  const detail = document.createElement("output")
+  const entries = series.flatMap(([row, values]) => values.flatMap((value, i) => [
+    { row, value, column: days[i] }, { row, value: (value * 3 + i) % 8, column: days[i] },
+  ]))
+  get("demo-pivot").append(pivot({
+    label: "Inscriptions par atelier", rowName: "Atelier", columnName: "Jour", entries,
+    onSelect({ row, column }) {
+      const [am, pm] = entries.filter(entry => entry.row === row && entry.column === column)
+      detail.textContent = row + " · " + column + " — Matin " + am.value + " · Après-midi " + pm.value
+    }
+  }), detail)
+}
+
+// Six prints drawn locally. The gallery never sends visitors’ files anywhere.
+function renderMedia() {
+  const files = []
+  const images = new Map()
+  function remember(name, type, size, data) {
+    const file = { id: crypto.randomUUID(), name, size, type, createdAt: new Date().toISOString() }
+    files.unshift(file)
+    images.set(file.id, data)
+    return file
+  }
+  const colors = [
+    ["#ffe1cf", "#a52b23", "#ff8c43"], ["#d9ece2", "#124741", "#76c69d"],
+    ["#f3d9eb", "#812961", "#f89484"], ["#ffe289", "#283571", "#fe704d"],
+    ["#e1e7ff", "#39319f", "#85aff2"], ["#cddcf8", "#1645c5", "#fffaee"],
+  ]
+  const titles = ["Dunes", "Verger", "Rivière", "Éclipse", "Marée", "Alpages"]
+  for (const [i, [sky, ink, sun]] of colors.entries()) {
+    const canvas = document.createElement("canvas")
+    canvas.width = 600
+    canvas.height = 380
+    const ctx = canvas.getContext("2d")
+    ctx.fillStyle = sky
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.fillStyle = sun
+    ctx.beginPath()
+    ctx.arc(180 + (i * 3 % 5) * 62, 150, 100, 0, 2 * Math.PI)
+    ctx.fill()
+    ctx.lineWidth = 12
+    ctx.strokeStyle = ink
+    for (let r = 0; r < 15; r++) {
+      ctx.beginPath()
+      for (let x = -6; x < canvas.width + 6; x++) {
+        const y = 206 + r * 21 - 52 * Math.cos(x * (.008 + i * .0009) + r * .19 + i)
+        ctx.lineTo(x, y)
+      }
+      ctx.stroke()
+    }
+    const data = canvas.toDataURL("image/png")
+    remember(titles[i] + ".png", "image/png", atob(data.split(",")[1]).length, data)
+  }
+  const storage = {
+    async list({ before, limit }) {
+      if (get("failure").checked) throw new Error("Indisponible")
+      const start = files.findIndex(file => file.id === before) + 1
+      return files.slice(start, start + limit)
+    },
+    async upload(file) {
+      await simulate()
+      if (files.length >= 24) throw Object.assign(new Error(), { code: "STORAGE_FULL" })
+      const data = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.onerror = reject
+        reader.readAsDataURL(file)
+      })
+      return remember(file.name, file.type, file.size, data)
+    },
+    async image(id) { return images.get(id) },
+    async remove(id) {
+      await simulate()
+      files.splice(files.findIndex(file => file.id === id), 1)
+      images.delete(id)
+      selected.textContent = ""
+    }
+  }
+  const selected = document.createElement("output")
+  get("demo-media-library").append(mediaLibrary({
+    label: "Tirages de l’atelier", storage, allowDelete: true,
+    onSelect(file) { selected.textContent = "Sélection · " + file.name }
+  }), selected)
+}
+
 const cli = "npx shadcn@4.24.1"
 get("setup").textContent = cli + " registry add '@milk=" + location.origin + "/r/{name}.json'"
 const copyStatus = get("copy-status")
@@ -154,6 +254,8 @@ function sourceLinks(name) {
 }
 
 const hints = {
+  pivot: "Comparez ateliers et jours, puis ouvrez une case pour voir les deux séances.",
+  "media-library": "Ajoutez une image et choisissez un tirage. Les fichiers restent dans cet onglet jusqu’au rechargement.",
   comparison: "Suivez les inscriptions sur deux semaines avec le doigt, la souris ou les flèches du clavier.",
   dashboard: "Choisissez un indicateur et une période pour explorer l’activité des ateliers.",
   "data-table": "Filtrez les projets ou activez un en-tête pour trier les lignes.",
@@ -175,8 +277,10 @@ function navigate() {
     } else link.removeAttribute("aria-current")
   }
   get("hint").textContent = hints[name]
-  get("simulate").hidden = ["dashboard", "comparison", "connection-state", "brief"].includes(name)
+  get("simulate").hidden = ["dashboard", "comparison", "pivot", "connection-state", "brief"].includes(name)
   get("failure").checked = false
+  if (name === "pivot" && !get("demo-pivot").childElementCount) renderPivot()
+  if (name === "media-library" && !get("demo-media-library").childElementCount) renderMedia()
   sourceLinks(name === "brief" && board.getAttribute("aria-pressed") === "true" ? "triage" : name)
   window.scrollTo(0, 0)
 }

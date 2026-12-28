@@ -121,9 +121,11 @@ real service. Their answers come from \`milk/fixtures.json\`: \`{"crispy":{"cris
 - Never invent business data. Label samples as samples. Never put passwords, tokens or personal data in files.
 - Add \`web/milk-cover.png\` or \`.webp\` (up to 512 KiB, 2048 px) if you have an image for the catalogue.
 
-Ready-made blocks can be copied and adapted: data-table, kanban, dashboard, agent-chat,
-file-explorer, connection-state. Previews are at ${origin}/registry/ and their source at
-${origin}/r/kanban.json.
+Editable blocks include data-table, kanban, dashboard, comparison, pivot, agent-chat,
+file-explorer, media-library, brief, triage and connection-state. Browse ${origin}/registry/
+or read ${origin}/r/{name}.json. Copy both files into web/ and load the CSS.
+Use pivot for a heatmap with row and column totals. Pass storage: milk.storage to
+mediaLibrary only after declaring services.storage and asking the owner to enable it.
 
 ## Workflow
 

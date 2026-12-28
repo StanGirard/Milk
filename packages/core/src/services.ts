@@ -67,7 +67,7 @@ export const UploadSchema = z.strictObject({
   base64: z.base64().min(4).max(4 * Math.ceil(MAX_FILE_BYTES / 3)),
 });
 export const ListFilesSchema = z.strictObject({
-  before: z.uuid().optional(), limit: z.int().min(1).max(100).optional(),
+  before: z.uuid().optional(), limit: z.int().min(1).max(100).optional(), imagesOnly: z.boolean().optional(),
 });
 export const FileIdSchema = z.strictObject({ id: z.uuid() });
 export const StoredFileSchema = FileIdSchema.extend({

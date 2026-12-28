@@ -47,12 +47,13 @@ export async function storage(ctx: ServiceContext, scope: Scope, manifest: Manif
   const store = new MetadataStore(ctx.pool);
 
   if (request.op === "storage.list") {
-    const { before, limit = 30 } = request.args;
+    const { before, limit = 30, imagesOnly = false } = request.args;
     return store.transaction(async client => {
       await connection(ctx, scope, client, false);
       const { rows } = await client.query<FileRow>(`select ${fields} from milk.files where ${where}
         and ($5::uuid is null or (created_at,id)<(select created_at,id from milk.files where ${where} and id=$5))
-        order by created_at desc,id desc limit $6`, [...common, before, limit]);
+        and (not $7::boolean or type like 'image/%')
+        order by created_at desc,id desc limit $6`, [...common, before, limit, imagesOnly]);
       return rows.map(metadata);
     });
   }

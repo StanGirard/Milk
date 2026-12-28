@@ -102,6 +102,10 @@ test("personal and team files, cursor, permissions, preview cleanup and private 
   await admin(path + "storage", "PUT", { provider: "milk" });
   assert.equal((await runtime("upload", { ...image, base64: "YWJj" })).error.code, "INVALID_FILE");
   const first = (await runtime("upload", image)).data;
+  const note = (await runtime("upload", { name: "note.txt", type: "text/plain", base64: "YWJj" })).data;
+  assert.deepEqual((await runtime("list", { limit: 1, imagesOnly: true })).data, [first]);
+  assert.deepEqual((await runtime("list", { limit: 1 })).data, [note]);
+  assert.equal((await runtime("remove", { id: note.id })).ok, true);
   const last = (await runtime("upload", image)).data;
   assert.deepEqual((await runtime("list", { limit: 1 })).data, [last]);
   assert.deepEqual((await runtime("list", { before: last.id })).data, [first]);

@@ -368,8 +368,9 @@ PortRequest {id:string,op,args} is discriminated by op.
   caller reads through the normal scoped SDK. Personal cursors are per actor.
 - email.send takes {to,subject,text,idempotencyKey?} and returns {id,simulated}.
 - storage.upload takes {name,type,base64} and returns StoredFile
-  {id,name,type,size,createdAt}. storage.list takes {before?,limit?} and
-  returns StoredFile[]. storage.get and storage.remove take {id} and return
+  {id,name,type,size,createdAt}. storage.list takes {before?,limit?,imagesOnly?} and
+  returns StoredFile[]. The optional boolean imagesOnly restricts the result
+  to image types before applying the page limit. storage.get and storage.remove take {id} and return
   StoredFile with base64 and {ok:true} respectively.
 - connections.call takes ConnectionCall {alias,tool,input:object} and returns JSON.
 - app.report takes ProblemReport {message,file?,line?} and returns null. The

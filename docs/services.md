@@ -76,9 +76,9 @@ remove a personal file.
 ```js
 const file = await milk.storage.upload(input.files[0]);
 photo.src = await milk.storage.image(file.id);
-const first = await milk.storage.list({ limit: 20 });
+const first = await milk.storage.list({ limit: 20, imagesOnly: true });
 const next = first.length === 20
-  ? await milk.storage.list({ limit: 20, before: first.at(-1).id })
+  ? await milk.storage.list({ limit: 20, imagesOnly: true, before: first.at(-1).id })
   : [];
 const blob = await milk.storage.download(file.id);
 await milk.storage.remove(file.id);

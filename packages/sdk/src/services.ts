@@ -48,7 +48,7 @@ export function services(transport: Transport) {
         }
         return metadata(await transport.request("storage.upload", { name: filename, type, base64: chunks.join("") }));
       },
-      async list(options: { before?: string; limit?: number } = {}) {
+      async list(options: { before?: string; limit?: number; imagesOnly?: boolean } = {}) {
         const response = await transport.request("storage.list", options);
         if (!Array.isArray(response) || response.length > 100) throw invalidResponse();
         return response.map(metadata);

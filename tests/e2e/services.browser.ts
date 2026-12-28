@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -69,8 +69,11 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await post("join", { token: bootstrap, name: "Camille", email: "camille@example.org", password: random() });
   const manifest = { app: "studio", name: "Rapports", frontend: "web", services: { database: { schema: "schema.yaml" } } };
   const png = project("studio").assets["milk-cover.png"];
-  const html = `<!doctype html><meta charset="utf-8"><script src="/sdk.js"></script><main>Chargement</main>
+  const gallery = encode(await readFile("examples/registry/src/media-library.js", "utf8"));
+  const styles = encode(await readFile("examples/registry/src/media-library.css", "utf8"));
+  const html = `<!doctype html><meta charset="utf-8"><script src="/sdk.js"></script><link rel="stylesheet" href="./gallery.css"><main>Chargement</main>
     <script type="module">
+    import {mediaLibrary} from "./gallery.js";
     try {
       const me = await milk.auth.getUser();
       const email = me.id.startsWith("guest_") ? null : await milk.email.send({to:me.email,subject:"Rapport",text:"Bonjour"});
@@ -80,14 +83,15 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
       image.src = await milk.storage.image(photo.id);
       await image.decode();
       const list = await milk.storage.list();
+      document.body.append(mediaLibrary({label:"Photos", storage:milk.storage, allowDelete:true}));
       document.querySelector("main").textContent = (!email?"Invité "+me.name:email.simulated?"Simulation":"Envoyé")+" · "+list.length+" image";
     } catch (e) { document.querySelector("main").textContent = "Erreur "+e.code; }
     </script>`;
   await post("deploy", { manifest, source: {
     "milk.yaml": encode("# Garder cette ligne\n" + JSON.stringify(manifest)),
     "schema.yaml": encode({ tables: { history: { visibility: "team", columns: { day: "text" } } } }),
-    "web/index.html": encode(html),
-  }, assets: { "index.html": encode(html) } });
+    "web/index.html": encode(html), "web/gallery.js": gallery, "web/gallery.css": styles,
+  }, assets: { "index.html": encode(html), "gallery.js": gallery, "gallery.css": styles } });
   await page.goto("/studio/studio");
   await button("Services").click();
   await button("Configurer Resend").click();
@@ -160,6 +164,17 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await page.goto("/apps/studio");
   await expect(page.frameLocator("iframe").locator("main")).toHaveText("Envoyé · 1 image");
   assert.equal(deliveries.length, 2);
+  const pictures = page.frameLocator("iframe").getByRole("region", { name: "Photos" });
+  await expect(pictures.locator(".mm-grid img")).toHaveCount(1);
+  await pictures.locator("input").setInputFiles({ name: "album.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  await expect(pictures.locator(".mm-grid img")).toHaveCount(2);
+  await pictures.getByRole("button", { name: /album.png/ }).click();
+  const lightbox = pictures.getByRole("dialog");
+  await expect(lightbox.locator("img")).toBeVisible();
+  await lightbox.getByRole("button", { name: "Supprimer" }).click();
+  await lightbox.getByRole("button", { name: "Confirmer la suppression" }).click();
+  await expect(pictures.locator(".mm-grid img")).toHaveCount(1);
+  await expect(pictures.getByText("Image supprimée.")).toBeVisible();
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.goto("/studio/studio");
   await button("Accès").click();

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 import { pathToFileURL } from "node:url"
+import { summarize } from "./src/pivot.js"
 import { tickStep } from "./src/comparison.js"
 import { dateRange } from "./src/dashboard.js"
 import { tablePage } from "./src/data-table.js"
@@ -17,6 +18,23 @@ test("both views share an inclusive two-day filter without reordering the input"
   assert.deepEqual(days(deadlines(rows, true)), [0, 1, 2])
   assert.deepEqual(days(rows), [4, 2, -1, 0, 1.5, 1])
   assert.deepEqual([0, 1, 2].map(remaining), ["Aujourd’hui", "Demain", "J − 2"])
+})
+
+test("pivot keeps repeated values, zeroes and missing pairs distinct across both axes", () => {
+  const rows = Object.freeze([
+    { row: "Nord", column: "Mai", value: 4 }, { row: "Nord", column: "Mai", value: 0 },
+    { row: "Sud", column: "Juin", value: 0 }, { row: "__proto__", column: "Mai", value: 11 },
+  ].map(row => Object.freeze(row)))
+  const report = summarize(rows)
+  assert.deepEqual(report.total, { count: 4, sum: 15 })
+  assert.deepEqual(report.cells.get("Nord").get("Mai"), { count: 2, sum: 4 })
+  assert.equal(report.cells.get("Nord").has("Juin"), false)
+  assert.deepEqual(report.cells.get("Sud").get("Juin"), { count: 1, sum: 0 })
+  const transpose = summarize(rows, true)
+  assert.deepEqual(transpose.vertical, report.horizontal)
+  assert.deepEqual(transpose.cells.get("Mai").get("Nord"), report.cells.get("Nord").get("Mai"))
+  for (const value of [-1, NaN, "4", null, Infinity]) assert.throws(() => summarize([{ ...rows[0], value }]), RangeError)
+  assert.throws(() => summarize([{ ...rows[0], row: " " }]), RangeError)
 })
 
 test("period chart scales and sources match the packaged starter", async () => {
@@ -41,7 +59,7 @@ test("each catalog entry ships editable sources at matching relative targets", a
   assert.equal(catalog.name, "milk")
   assert.deepEqual(catalog.items.map(item => item.name).sort(), [
     "agent-chat", "brief", "comparison", "connection-state", "dashboard", "data-table",
-    "deadlines", "file-explorer", "kanban", "triage"
+    "deadlines", "file-explorer", "kanban", "media-library", "pivot", "triage"
   ])
   for (const entry of catalog.items) {
     const item = await read(entry.name)

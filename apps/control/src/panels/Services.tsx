@@ -230,6 +230,7 @@ export function Services({ app, drafted }: DraftProps) {
             {!storage.visibility && <small>Définissez qui peut voir les fichiers dans un brouillon, puis publiez-le.</small>}
             {!storage.visibility && <DraftButton app={app} drafted={drafted} service="storage" />}
             {!storage.visibility && <CopyLine label="la déclaration du stockage" value={"services:\n  storage:\n    visibility: personal"} />}
+            <a className="text-link" href="/registry/#media-library" target="_blank" rel="noreferrer">Essayer la photothèque ↗</a>
             <CopyLine label="l’ajout d’une image" value={"const photo = await milk.storage.upload(input.files[0]);\nimg.src = await milk.storage.image(photo.id);"} />
           </details>
         </article>
