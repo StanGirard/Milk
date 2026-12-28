@@ -17,6 +17,7 @@ async function createEnvironment(client: PoolClient) {
   await client.query(`
     CREATE ROLE ${role} NOLOGIN NOINHERIT;
     GRANT ${role} TO milk_authenticator${options};
+    GRANT ${role} TO current_user${options ? " WITH INHERIT FALSE, SET TRUE" : ""};
     CREATE SCHEMA ${schema};
     REVOKE ALL ON SCHEMA ${schema} FROM PUBLIC;
     GRANT USAGE ON SCHEMA ${schema} TO ${role};

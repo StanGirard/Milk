@@ -76,9 +76,9 @@ const removed = await milk.from("choices").delete().eq("id", added.data[0].id);
 
 Queries resolve to \`{ data, error }\`. Always handle \`error\`. Filters are equality only, and an update
 or delete needs at least one. Without \`order(column, { ascending })\`, row order is not defined.
-\`single()\` returns one object or the error \`NO_ROWS\` or \`MULTIPLE_ROWS\`. Group in the page. Store dates
+\`single()\` returns one object or the error \`NO_ROWS\` or \`MULTIPLE_ROWS\`. Store dates
 as ISO text. Every column can be null. A query that matches more than 1,000 rows fails with
-\`error.code === "TOO_MANY_ROWS"\`, even with a \`limit\`, and there is no pagination. If a table can grow
+\`error.code === "TOO_MANY_ROWS"\`, even with a \`limit\`. Use range(first, last) to read a server page. If a table can grow
 that far, add a column to filter on, such as a month.
 
 ${serviceGuide}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LockKeyhole, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, LockKeyhole, Users } from "lucide-react";
 import type { AppDetail } from "../../../../packages/core/src/index.js";
 import { CopyLine, Loading } from "../ui.js";
 import { call, FailureResponse, useLoad } from "./api.js";
@@ -67,17 +67,43 @@ const ids = data.map(row => row.id);`}
 }
 
 function Rows({ slug, table }: { slug: string; table: string }) {
-  const { data, error, retry } = useLoad((signal) => call("data", { slug, table }, {}, signal));
+  const [state, set] = useState<Page>({ offset: 0, limit: 50, sort: "created_at", direction: "desc" });
+  return <PageRows key={JSON.stringify(state)} slug={slug} table={table} state={state} set={set} />;
+}
+type Page = { offset: number; limit: number; sort: string; direction: "asc" | "desc" };
+
+function PageRows({ slug, table, state, set }: { slug: string; table: string; state: Page; set(page: Page): void }) {
+  const { data, error, retry } = useLoad((signal) => call("data", { slug, table }, state, signal));
   if (!data) return <Loading error={error} retry={retry} />;
-  if (!data.rows.length) return <p>Aucune ligne visible pour votre compte.</p>;
+  const { offset, limit, sort, direction } = state;
+  const total = data.total ?? data.rows.length;
+  if (!data.rows.length && !offset) return <p>Aucune ligne visible pour votre compte.</p>;
   const columns = Array.from(new Set(data.rows.flatMap((row) => Object.keys(row))));
   return (
-    <div className="table-scroll" tabIndex={0} role="region" aria-label={table}>
+    <div className="db-results">
+      <div className="row flow db-tools">
+        <small aria-live="polite">{data.rows.length ? (offset + 1) + "–" + (offset + data.rows.length) + " sur " : ""}
+          {total.toLocaleString("fr-FR")} ligne{total !== 1 ? "s" : ""}</small>
+        <div className="actions">
+          <select aria-label="Lignes par page" value={limit} onChange={event => set({ ...state, offset: 0, limit: Number(event.target.value) })}>
+            {[25, 50, 100, 250].map(n => <option value={n} key={n}>{n} par page</option>)}
+          </select>
+          <button type="button" className="icon-button" disabled={!offset} aria-label="Page précédente"
+            onClick={() => set({ ...state, offset: Math.max(0, offset - limit) })}><ChevronLeft /></button>
+          <button type="button" className="icon-button" disabled={offset + limit >= total} aria-label="Page suivante"
+            onClick={() => set({ ...state, offset: offset + limit })}><ChevronRight /></button>
+        </div>
+      </div>
+      <div className="table-scroll" tabIndex={0} role="region" aria-label={table}>
       <table>
         <thead>
           <tr>
             {columns.map((name) => (
-              <th key={name}>{name}</th>
+              <th key={name} aria-sort={sort === name ? (direction === "asc" ? "ascending" : "descending") : "none"}>
+                <button onClick={() => set({ ...state, offset: 0, sort: name, direction: sort === name && direction === "asc" ? "desc" : "asc" })}>
+                  {name} {sort !== name ? <ArrowUpDown /> : direction === "asc" ? <ArrowUp /> : <ArrowDown />}
+                </button>
+              </th>
             ))}
           </tr>
         </thead>
@@ -94,6 +120,7 @@ function Rows({ slug, table }: { slug: string; table: string }) {
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

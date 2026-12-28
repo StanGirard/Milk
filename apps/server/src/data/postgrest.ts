@@ -80,6 +80,15 @@ async function configure(pool: Pool, password: string) {
         ))
     `);
     if (unsafe.rowCount) throw unavailable();
+    // Upgrade existing schemas for server-side summaries and atomic updates.
+    // PostgreSQL 16+ allows SET without inheriting the role's permissions.
+    const { rows: [version] } = await client.query("show server_version_num");
+    const flags = Number(version.server_version_num) >= 160000;
+    const pending = await client.query<{ role_name: string }>(`select role_name from milk.environments
+      where role_name ~ '^milk_role_[0-9a-f]{32}$' and not pg_has_role(current_user, role_name, $1)`,
+      [flags ? "SET" : "MEMBER"]);
+    for (const { role_name } of pending.rows) await client.query("grant " + escapeIdentifier(role_name) +
+      " to current_user" + (flags ? " with inherit false, set true" : ""));
     await client.query(`GRANT CONNECT ON DATABASE ${escapeIdentifier(rows[0].db)} TO milk_authenticator`);
     // The password is always hex. Never forward SQL errors or
     // the metadata owner's connection string to the child or log.

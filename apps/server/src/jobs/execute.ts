@@ -1,6 +1,7 @@
 import { escapeIdentifier as ident, type PoolClient } from "pg";
 import type { DatabaseSchema, Job, Manifest } from "../../../../packages/core/src/index.js";
 import { jobIssue } from "../../../../packages/core/src/schedules.js";
+import { changed } from "../data/changes.js";
 import { definition, extendsSchema, revisionSchema } from "../data/validation.js";
 
 type Filters = Record<string, string | boolean | number | null>;
@@ -45,13 +46,6 @@ function statement(namespace: string, schema: DatabaseSchema, job: Job, date: Da
 export async function install(client: PoolClient, appId: string, jobs: NonNullable<Manifest["services"]>["jobs"] = {}) {
   const list = Object.entries(jobs);
   await client.query("delete from milk.jobs where app_id=$1 and not (name=any($2::text[]))", [appId, Object.keys(jobs)]);
-  if (!list.length) return;
-  const { rows: [db] } = await client.query(`select role_name, current_setting('server_version_num')::int as version
-    from milk.environments where app_id=$1 and environment='production' and schema_name ~ '^milk_data_[0-9a-f]{32}$'
-      and role_name=replace(schema_name,'milk_data_','milk_role_')`, [appId]);
-  if (!db) throw new Error("Missing database for scheduled jobs");
-  const flags = db.version >= 160000 ? " with inherit false, set true" : "";
-  await client.query("grant " + ident(db.role_name) + " to current_user" + flags);
   for (const [name, job] of list) {
     // Preserve the clock across frontend-only releases. Changing even a filter
     // needs a new opt-in. Deleted and later restored jobs start paused as well.
@@ -79,5 +73,6 @@ export async function execute(client: PoolClient, appId: string, name: string, j
   const result = await client.query(command);
   await client.query("set local role none");
   if (result.rowCount === null || result.rowCount > 1000) throw new RangeError("TOO_MANY_ROWS");
+  if (result.rowCount) await changed(client, { schema, profile: db.schema_name, actorId: "job/" + name }, job.action.table);
   return result.rowCount;
 }

@@ -4,6 +4,7 @@ import {
   identifier, PortResponseSchema, routes, type Actor, type ConnectionCall,
   type DbQuery, type Manifest, type PortRequest,
 } from "../../../../packages/core/src/index.js";
+import type { DataService } from "../data/index.js";
 import type { ServiceHandler } from "../services/index.js";
 import { checkPlayer, fail, selectRevision, type Scope } from "./access.js";
 import { registerAssets } from "./assets.js";
@@ -19,6 +20,7 @@ export type RuntimeDeps = {
   requireActor(c: Context): Promise<Actor>;
   query(input: Scope & { query: DbQuery }): Promise<Record<string, unknown>[]>;
   services?: ServiceHandler;
+  watch?: DataService["watch"];
   connections: { call(input: Scope & { call: ConnectionCall }): Promise<unknown> };
 };
 
@@ -46,11 +48,14 @@ function serviceFailure(error: unknown) {
   return { status: 503 as const, error: { code: "UNAVAILABLE", message: "Service indisponible." } };
 }
 
-async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest: Manifest, request: PortRequest) {
+async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest: Manifest, request: PortRequest, signal: AbortSignal) {
   const denied = { error: { code: "FORBIDDEN", message: "Opération non autorisée." } };
   switch (request.op) {
     case "auth.user":
       return { data: { id: actor.id, name: actor.name, email: actor.email } };
+    case "db.watch":
+      if (!manifest.services?.database || !deps.watch) return denied;
+      return { data: await deps.watch({ ...scope, ...request.args }, signal) };
     case "db.query":
       if (!manifest.services?.database) return denied;
       return { data: await deps.query({ ...scope, query: request.args }) };
@@ -114,7 +119,7 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
       return c.json({ id, ok: false, error });
     }
     try {
-      const result = await dispatch(deps, actor, selected.scope, selected.manifest, request);
+      const result = await dispatch(deps, actor, selected.scope, selected.manifest, request, c.req.raw.signal);
       if ("error" in result) return await reject(result.error);
       const response = PortResponseSchema.parse({ id, ok: true, data: result.data });
       return c.json(response);
@@ -133,6 +138,21 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
     const { role, scope, manifest } = await selectRevision(deps.pool, c.req.param("slug"), actor.id, organization(c), null);
     if (role === "viewer" || !manifest.services?.database) fail(403);
     try {
+      const raw = c.req.query();
+      const page = routes.data.input.safeParse({ ...raw,
+        ...(raw.limit !== undefined && { limit: Number(raw.limit) }),
+        ...(raw.offset !== undefined && { offset: Number(raw.offset) }),
+      });
+      if (!page.success) return c.json({ error: { code: "INVALID_QUERY", message: "Vérifiez la pagination." } }, 400);
+      const { limit, offset = 0, sort = "created_at", direction = "desc" } = page.data;
+      if (limit) {
+        const [rows, [count]] = await Promise.all([
+          deps.query({ ...scope, query: { action: "select", table: table.data,
+            page: { offset, limit, order: [{ column: sort, ascending: direction === "asc" }] } } }),
+          deps.query({ ...scope, query: { action: "aggregate", table: table.data, metrics: { total: "count" } } }),
+        ]);
+        return c.json(routes.data.output.parse({ rows, total: count?.total }));
+      }
       const rows = await deps.query({ ...scope, query: { action: "select", table: table.data } });
       return c.json(routes.data.output.parse({ rows }));
     } catch (error) {

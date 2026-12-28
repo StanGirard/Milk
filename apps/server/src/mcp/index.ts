@@ -34,7 +34,9 @@ export function registerMcp(app: Hono, { pool, publicOrigin, requireActor }: Mcp
     return async <K extends Operation>(operation: K, input: object, params: Record<string, string> = {}) => {
       const { method, path } = routes[operation];
       const target = path.replace(/:(\w+)/g, (_, key: string) => encodeURIComponent(params[key]));
-      const response = await app.request(publicOrigin + target, {
+      const search = operation === "data"
+        ? new URLSearchParams(Object.entries(input).map(([k, v]) => [k, String(v)])).toString() : "";
+      const response = await app.request(publicOrigin + target + (search ? "?" + search : ""), {
         method,
         headers: { Host: new URL(publicOrigin).host, Authorization: authorization, "Content-Type": "application/json" },
         ...(method !== "GET" && { body: JSON.stringify(input) }),

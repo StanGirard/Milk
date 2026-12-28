@@ -267,7 +267,11 @@ export const routes = {
   frame: route("POST", "/api/apps/:slug/frame", z.strictObject({ revisionId: id }), z.strictObject({ url: z.httpUrl() })),
   audit: route("GET", "/api/apps/:slug/audit", empty, z.strictObject({ events: z.array(AuditEventSchema) })),
   problems: route("GET", "/api/apps/:slug/problems", empty, z.strictObject({ problems: z.array(ProblemSchema) })),
-  data: route("GET", "/api/apps/:slug/data/:table", empty, z.strictObject({ rows: z.array(jsonObject) })),
+  data: route("GET", "/api/apps/:slug/data/:table", z.strictObject({
+    offset: z.int().min(0).max(10_000_000).optional(), limit: z.int().min(1).max(500).optional(),
+    sort: identifier.optional(), direction: z.enum(["asc", "desc"]).optional(),
+  }).refine(v => !!v.limit || Object.keys(v).length === 0),
+    z.strictObject({ rows: z.array(jsonObject), total: z.int().nonnegative().optional() })),
   runtime: route("POST", "/api/apps/:slug/runtime", z.strictObject({
     revisionId: id, request: PortRequestSchema,
   }), PortResponseSchema),

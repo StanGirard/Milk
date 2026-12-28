@@ -37,6 +37,7 @@ async function main() {
     console.info("Milk ready");
     if (!stopped.signal.aborted) await once(stopped.signal, "abort");
   } finally {
+    data?.stopWatching();
     await stopJobs?.();
     if (server.listening) {
       const timer = setTimeout(() => server.closeAllConnections(), 10_000);

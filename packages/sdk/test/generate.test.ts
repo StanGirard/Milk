@@ -35,6 +35,19 @@ test("generated client compiles standalone and rejects each invalid usage", (t) 
   writeFileSync(join(dir, "client.ts"), source);
   const valid = `import milk, { milk as named, type Row, type Values } from "./client.js";
 const notes = named.from("notes");
+async function report() {
+  const { data } = await notes.aggregate({ total: { op:"sum", column:"score" }, rows:"count" }, { groupBy:"done" }).eq("texte","today");
+  if (data) {
+    const total: number = data[0].total;
+    const group: boolean | null = data[0].group;
+  }
+  await notes.select("texte").order("score").range(0,49);
+  await notes.increment("score",1,{ id:"x" }).single();
+  // @ts-expect-error a counter must be numeric
+  await notes.increment("texte",1,{ id:"x" });
+  // @ts-expect-error cannot sum text
+  await notes.aggregate({ total: { op:"sum", column:"texte" } });
+}
 const row = {texte:"hi",score:1,done:false,meta:[null,{}]};
 const generated = {...row, id:"x", user_id:"u", created_at:"now"};
 const full: Row<"notes"> = {...generated, texte:null, score:null, done:null, meta:null};

@@ -90,6 +90,8 @@ interface Selection<R, Selected = R> extends Returned<Selected> {
   eq<K extends keyof R>(column: K, value: R[K]): Selection<R, Selected>;
   order<K extends keyof R>(column: K, options?: { ascending?: boolean }): Selection<R, Selected>;
   limit(count: number): Selection<R, Selected>;
+  /** Inclusive zero-based server page. Order is applied before slicing. */
+  range(first: number, last: number): Selection<R, Selected>;
 }
 /** Writes return the affected rows. Updates and deletes need at least one eq(). */
 interface Filtered<R, Selected = R> extends Mutation<R, Selected> {
@@ -106,7 +108,18 @@ type Trim<S extends string> =
   S extends \` \${infer Rest}\` | \`\${infer Rest} \` ? Trim<Rest> : S;
 type Columns<S extends string> =
   S extends \`\${infer First},\${infer Rest}\` ? Trim<First> | Columns<Rest> : Trim<S>;
+type Numeric<F> = { [K in keyof F]: F[K] extends number | null ? K : never }[keyof F];
+type Metric<F> = "count" | { op: "sum" | "avg" | "min" | "max"; column: Numeric<F> };
+interface Summary<R, S> extends Returned<S> {
+  eq<K extends keyof R>(column: K, value: R[K]): Summary<R, S>;
+}
 type Table<R, F> = {
+  /** Refresh immediately and when visible rows change. Returns unsubscribe. */
+  subscribe(refresh: () => void | Promise<void>, onError?: (error: unknown) => void): () => void;
+  aggregate<const Metrics extends Record<string, Metric<F>>, Group extends keyof R | undefined = undefined>(
+    metrics: Metrics, options?: { groupBy?: Group; window?: { column: keyof R; from: string | number; to: string | number } }
+  ): Summary<R, Record<keyof Metrics, number> & (Group extends keyof R ? { group: R[Group] } : {})>;
+  increment(column: Numeric<F>, by: number, options: { id: string; min?: number; max?: number }): Mutation<R>;
   select(columns?: "*"): Selection<R>;
   select<S extends string>(
     columns: S & (Columns<S> extends keyof R ? S : never)

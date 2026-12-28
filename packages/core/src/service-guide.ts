@@ -1,5 +1,16 @@
 // Shared by the agent-facing CLI and MCP guides.
-export const serviceGuide = `## Resend, files and scheduled jobs
+export const serviceGuide = `## Large tables and live dashboards
+
+- Page on the server with \`await milk.from("orders").select().order("day").range(0, 49)\` (inclusive).
+- Ask the database for totals and grouped trends, without loading every row. For example
+  \`await milk.from("orders").aggregate({ n: "count", total: { op: "sum", column: "amount" } }, { groupBy: "day" })\`
+  returns rows with group, n and total. Optional window is {column, from, to} with an exclusive upper bound.
+- \`await milk.from("stock").increment("quantity", -1, { id, min: 0 }).maybeSingle()\` changes the
+  row atomically. No match or a bound violation leaves the value untouched and returns null.
+- \`const stop = milk.from("orders").subscribe(refresh, onError)\` calls refresh once and after
+  visible changes. Query inside refresh to get current rows. Call stop() on teardown.
+
+## Resend, files and scheduled jobs
 
 Request services in milk.yaml. The owner connects Resend and S3 in Studio → Services.
 Never request keys from people in chat, add them to files or use fetch for these services.

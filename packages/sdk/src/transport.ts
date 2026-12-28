@@ -2,9 +2,15 @@
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type JsonObject = Record<string, Json>;
 
-export type QueryArgs = {
+export type Metric = "count" | { op: "sum" | "avg" | "min" | "max"; column: string };
+export type ScopeOptions = { groupBy?: string; window?: { column: string; from: string | number; to: string | number } };
+export type CounterOptions = { id: string; min?: number; max?: number };
+export type QueryArgs = ScopeOptions & {
   table: string;
-  action: "select" | "insert" | "update" | "delete";
+  action: "select" | "insert" | "update" | "delete" | "increment" | "aggregate";
+  metrics?: Record<string, Metric>;
+  increment?: CounterOptions & { column: string; by: number };
+  page?: { offset: number; limit: number; order?: { column: string; ascending: boolean }[] };
   columns?: string;
   values?: JsonObject | JsonObject[];
   filters?: { column: string; value: unknown }[];
@@ -13,6 +19,7 @@ export type QueryArgs = {
 type Operations = {
   "auth.user": Record<string, never>;
   "db.query": QueryArgs;
+  "db.watch": { table: string; cursor?: string };
   "connections.call": { alias: string; tool: string; input: JsonObject };
   "email.send": { to: string; subject: string; text: string; idempotencyKey?: string };
   "storage.upload": { name: string; type: string; base64: string };

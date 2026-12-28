@@ -59,7 +59,8 @@ function portalPath(path: string) {
     /^\/(?:login|register|members|tokens|connections)\/?$/.test(path) || path === "/";
 }
 
-export function compose(config: Config, pool: Pool, data: DataService, resolver?: DomainResolver,
+type PortalData = Pick<DataService, "query" | "ready"> & Partial<DataService>;
+export function compose(config: Config, pool: Pool, data: PortalData, resolver?: DomainResolver,
   providers: Partial<Pick<ServiceContext, "resend" | "objects">> = {}) {
   const { publicOrigin, secret, bootstrapToken, crispyUrl } = config;
   const host = new URL(publicOrigin).host;
@@ -164,6 +165,6 @@ export function compose(config: Config, pool: Pool, data: DataService, resolver?
   registerMcp(app, { pool, publicOrigin, requireActor });
   registerGallery(app);
   const services = registerServices(app, { pool, publicOrigin, secret, requireActor, ...providers });
-  registerRuntime(app, { pool, publicOrigin, secret, requireActor, query: data.query, connections, services });
+  registerRuntime(app, { pool, publicOrigin, secret, requireActor, query: data.query, watch: data.watch, connections, services });
   return app;
 }

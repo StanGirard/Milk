@@ -122,7 +122,7 @@ Never return stored token hashes or encrypted credentials.
 |registerConnector|POST /connectors|{id,name,url,tools:string[],token?}|Connector|
 |frame|POST /apps/:slug/frame|{revisionId}|{url}|
 |audit|GET /apps/:slug/audit|{}|{events:AuditEvent[]}|
-|data|GET /apps/:slug/data/:table|{}|{rows:object[]}|
+|data|GET /apps/:slug/data/:table|{offset?,limit?,sort?,direction?}|{rows:object[],total?}|
 |problems|GET /apps/:slug/problems|{}|{problems:Problem[]}, live revision and open previews|
 |runtime|POST /apps/:slug/runtime|{revisionId,request:PortRequest}|PortResponse|
 
@@ -221,6 +221,9 @@ DatabaseSchema {tables:{[name]:{visibility:'personal'|'team',columns:
 created_at are reserved. Seed maps table names to arrays of JSON rows.
 
 The schema endpoint returns only the active database definition to editors.
+For the data inspector, use limit (1–500) with optional offset, sort and
+direction (asc or desc) as query parameters for ordered rows and a visible
+row count. No parameters retains the legacy response.
 createDraft copies the current release or a current-base preview into an
 isolated draft. Optional email (true), storage ({visibility}) and job
 ({name,definition}, null definition removes a task) update milk.yaml in
@@ -325,9 +328,19 @@ with exactly one MessagePort. SDK checks parent and accepts once.
 PortRequest {id:string,op,args} is discriminated by op.
 
 - auth.user takes {} and returns Actor.
-- db.query takes DbQuery {table,action:'select'|'insert'|'update'|'delete',
-  columns?:string,values?:object or object[],filters?:Array<{column:string,value:unknown}>}
-  and returns rows.
+- db.query accepts a table and action. Select, insert, update and delete
+  keep columns?, values? and filters? (array of {column,value} equalities).
+  Select also accepts page {offset,limit,order?:{column,ascending}[]}, with
+  deterministic ordering before paging. Aggregate takes metrics (aliases
+  for count or {op:sum|avg|min|max,column}), an optional groupBy, optional
+  equality filters and an optional window {column,from,to} with an inclusive
+  lower and exclusive upper bound. Increment takes increment {id,column,by,
+  min?,max?} and optionally columns. A bound that would be crossed leaves
+  the row unchanged. All actions return arrays of rows.
+- db.watch takes {table,cursor?} and returns {cursor}. The first request
+  establishes a baseline. Each later request waits at most 18 seconds
+  for a different cursor. Only invalidation signals cross this port. The
+  caller reads through the normal scoped SDK. Personal cursors are per actor.
 - email.send takes {to,subject,text,idempotencyKey?} and returns {id,simulated}.
 - storage.upload takes {name,type,base64} and returns StoredFile
   {id,name,type,size,createdAt}. storage.list takes {before?,limit?} and

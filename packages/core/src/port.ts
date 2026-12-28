@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isPortJson, portData, portInput, portJsonError, portValues } from "./records.js";
+import { record, isPortJson, portData, portInput, portJsonError, portValues } from "./records.js";
 import { FileIdSchema, ListFilesSchema, SendEmailSchema, UploadSchema } from "./services.js";
 import { connectionAlias, identifier, toolName } from "./project.js";
 
@@ -10,13 +10,28 @@ export type Connect = z.infer<typeof ConnectSchema>;
 
 export const DbQuerySchema = z.strictObject({
   table: identifier,
-  action: z.enum(["select", "insert", "update", "delete"]),
+  action: z.enum(["select", "insert", "update", "delete", "aggregate", "increment"]),
+  page: z.strictObject({
+    offset: z.int().min(0).max(10_000_000), limit: z.int().min(1).max(1000),
+    order: z.array(z.strictObject({ column: identifier, ascending: z.boolean() })).max(8).optional(),
+  }).optional(),
+  increment: z.strictObject({ id: z.uuid(), column: identifier, by: z.number(), min: z.number().optional(), max: z.number().optional() }).optional(),
+  metrics: record(identifier, z.union([z.literal("count"), z.strictObject({
+    op: z.enum(["sum", "avg", "min", "max"]), column: identifier,
+  })])).refine(metrics => Object.keys(metrics).length > 0 && Object.keys(metrics).length <= 16 &&
+    !["group", "constructor", "prototype"].some(k => Object.hasOwn(metrics, k))).optional(),
+  groupBy: identifier.optional(),
+  window: z.strictObject({
+    column: identifier, from: z.union([z.string().max(512), z.number()]), to: z.union([z.string().max(512), z.number()]),
+  }).optional(),
   columns: z.string().min(1).optional(),
   values: portValues.optional(),
   filters: z.array(z.strictObject({
     column: identifier, value: z.unknown(),
   })).refine(isPortJson, portJsonError).optional(),
-});
+}).refine(q => (q.page === undefined || q.action === "select") &&
+  (q.action === "increment" ? !!q.increment && !q.filters && !q.values : !q.increment) &&
+  (q.action === "aggregate" ? !!q.metrics && !q.values && !q.columns : !q.metrics && !q.groupBy && !q.window));
 export type DbQuery = z.infer<typeof DbQuerySchema>;
 export const ConnectionCallSchema = z.strictObject({
   alias: connectionAlias,
@@ -36,6 +51,9 @@ const id = z.string().min(1);
 export const PortRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({ id, op: z.literal("auth.user"), args: z.strictObject({}) }),
   z.strictObject({ id, op: z.literal("db.query"), args: DbQuerySchema }),
+  z.strictObject({ id, op: z.literal("db.watch"), args: z.strictObject({
+    table: identifier, cursor: z.union([z.literal("0"), z.uuid()]).optional(),
+  }) }),
   z.strictObject({ id, op: z.literal("connections.call"), args: ConnectionCallSchema }),
   z.strictObject({ id, op: z.literal("email.send"), args: SendEmailSchema }),
   z.strictObject({ id, op: z.literal("storage.upload"), args: UploadSchema }),

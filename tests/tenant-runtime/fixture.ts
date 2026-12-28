@@ -51,7 +51,7 @@ export async function fixture(t: TestContext, providers: Partial<Pick<ServiceCon
   registerPublisher(app, { ...deps, provisionDatabase, connectionStatus: connections.status });
   registerMcp(app, deps);
   const services = registerServices(app, { ...deps, ...providers });
-  registerRuntime(app, { ...deps, connections, services, query: api.query });
+  registerRuntime(app, { ...deps, connections, services, watch: api.watch, query: api.query });
 
   function session(cookie: string) {
     return async (path: string, method = "GET", body?: object, expected = 200) => {

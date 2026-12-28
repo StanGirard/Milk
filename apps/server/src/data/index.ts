@@ -1,4 +1,7 @@
-import type { Pool } from "pg";
+import { MetadataStore } from "../base/index.js";
+import { changed, changeFeed } from "./changes.js";
+import { analytics } from "./analytics.js";
+import type { Pool, PoolClient } from "pg";
 import type { DbQuery } from "../../../../packages/core/src/index.js";
 import { launch, safe } from "./postgrest.js";
 import { DataError, definition, extendsSchema, requestFor, revisionSchema } from "./validation.js";
@@ -16,12 +19,14 @@ export interface DataRequest {
 }
 
 export interface DataService {
+  watch(request: Omit<DataRequest, "query"> & { table: string; cursor?: string }, signal: AbortSignal): Promise<{ cursor: string }>;
+  stopWatching(): void;
   query(request: DataRequest): Promise<Record<string, unknown>[]>;
   ready(): Promise<boolean>;
   close(): Promise<void>;
 }
 
-async function resolveScope(pool: Pool, request: DataRequest) {
+async function resolveScope(pool: Pool | PoolClient, request: Omit<DataRequest, "query">, lock = false) {
   const { appId, environment, revisionId, actorId } = request;
   // A rollback can leave more columns installed than are visible to the
   // active code. Read only that revision's schema file, never its entire tree.
@@ -41,7 +46,7 @@ async function resolveScope(pool: Pool, request: DataRequest) {
       OR ($2 = 'preview' AND r.base_version = a.version AND r.id IS DISTINCT FROM a.revision_id
         AND NOT EXISTS (SELECT FROM milk.activations h WHERE h.app_id = a.id AND h.revision_id = r.id)
         AND (a.owner_id = w.user_id OR m.role = 'editor'))
-    )`, [appId, environment, revisionId, actorId, request.organizationId ?? "default"]);
+    ) ${lock ? "for share of a,e,w" : ""}`, [appId, environment, revisionId, actorId, request.organizationId ?? "default"]);
   const scope = rows[0];
   if (!scope?.file) throw new DataError(404, "NO_DATABASE", "Database not available");
   const schema = revisionSchema(scope.file);
@@ -57,12 +62,33 @@ export async function startData(options: {
 }): Promise<DataService> {
   const { pool, databaseUrl, postgrestBin = process.env.POSTGREST_BIN || "postgrest" } = options;
   const rest = await safe(() => launch(pool, databaseUrl, postgrestBin, options.secret));
+  const feed = changeFeed(pool);
   return {
     ready: rest.ready,
-    close: rest.close,
+    stopWatching: feed.close,
+    close() { feed.close(); return rest.close(); },
+    watch: (request, signal) => safe(async () =>
+      feed.watch(await resolveScope(pool, request), request.table, request.cursor, signal)),
     query: request => safe(async () => {
+      if (request.query.action === "increment" || request.query.action === "aggregate") {
+        const { rows, event } = await new MetadataStore(pool).transaction(async client => {
+          const scope = await resolveScope(client, request, true);
+          const rows = await analytics(client, scope, request.query);
+          if (!rows.length || request.query.action !== "increment") return { rows };
+          await client.query("set local role none");
+          return { rows, event: await changed(client, scope, request.query.table) };
+        });
+        if (event) feed.notify(event);
+        return rows;
+      }
       const { actorId, profile, role, schema } = await resolveScope(pool, request);
-      return rest.execute(profile, role, actorId, requestFor(schema, request.query));
+      const rows = await rest.execute(profile, role, actorId, requestFor(schema, request.query));
+      if (request.query.action !== "select" && rows.length) {
+        // A committed write must never appear to have failed because an
+        // advisory update couldn't be recorded after PostgREST returned.
+        await changed(pool, { actorId, profile, schema }, request.query.table).then(feed.notify, () => {});
+      }
+      return rows;
     }),
   };
 }
