@@ -45,7 +45,7 @@ test("hosted JS, offline CLI install and nested dev assets carry the locked lice
   const options = { cwd: root, env: { PATH: process.env.PATH, HOME: root }, encoding: "utf8" };
   execFileSync("npm", ["install", "--offline", "-g", "--prefix", root, archive], options);
   const milkBin = join(root, "bin/milk");
-  assert.equal(execFileSync(milkBin, ["--version"], options).trim(), "1.2.0");
+  assert.equal(execFileSync(milkBin, ["--version"], options).trim(), "1.3.0");
   const pkg = join(root, "lib/node_modules/milk-cli");
   const cli = read(join(pkg, "cli.mjs"));
   assert.ok(cli.startsWith("#!/usr/bin/env node\n"));
@@ -91,7 +91,9 @@ test("hosted JS, offline CLI install and nested dev assets carry the locked lice
       const label = row.name + "@" + row.version;
       const matches = scripts.filter(script => script.includes(label));
       assert.equal(matches.length > 0, row.bundledIn.includes(target), target + " " + label);
-      const terms = read(row.path + (row.name === "tar" ? "/LICENSE.md" : "/LICENSE")).trimEnd();
+      // Match the line endings used by notices.mjs, including CRLF source
+      // licenses such as Croner's. All other characters must match exactly.
+      const terms = read(row.path + (row.name === "tar" ? "/LICENSE.md" : "/LICENSE")).replaceAll("\r\n", "\n").trimEnd();
       for (const script of matches) assert.ok(script.includes(terms), label);
     }
   }

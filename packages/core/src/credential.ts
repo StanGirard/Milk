@@ -1,11 +1,13 @@
 // A whole, optionally quoted key keeps JSX values like "new-password" out
 // of the match. A bare identifier after a JS property name can be code.
-const credential = /(["']?)(?:\w+_)?(?:password|passwd|(?:client[-_]?)?secret|(?:access[-_]?|refresh[-_]?|auth[-_]?)?token|api[_-]?key|database_url|authorization|access[_-]?key|private[_-]?key)\1/.source;
+const credential = /(["']?)(?:\w+_)?(?:password|passwd|(?:client[-_]?)?secret|(?:access[-_]?|refresh[-_]?|auth[-_]?)?token|api[_-]?key|database_url|authorization|access[_-]?key(?:id)?|secret[_-]?access[_-]?key|private[_-]?key)\1/.source;
 const assignment = credential + /\s*(?::|=(?![=>]))\s*/.source;
 const bareValue = /[^\s"'`,;{}()]+[ \t]*;?[ \t]*$/.source;
 const secretPatterns = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|xox[baprs]-|AKIA|ASIA)[\w-]{12,}/,
+  /\bre_[A-Za-z0-9_-]{24,}/,
+  /\b[rs]k_(?:test|live)_[A-Za-z0-9_-]{12,}/,
   /\bmilk_(?:cli_)?[\w-]{24,}/i,
   /eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/i,
   /Bearer\s+[\w.~+/=-]{8,}|:\/\/[^/\s:]+:[^/\s]+@/i,

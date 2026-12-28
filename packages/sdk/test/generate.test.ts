@@ -31,10 +31,53 @@ test("generated client compiles standalone and rejects each invalid usage", (t) 
       unrelated: { connector: "other@1", allow: ["crispy_find_tenders"] },
       offline: { allow: ["crispy_find_tenders"] },
     },
+    ["solde", "avertir", "slack_alerte", "stripe_solde", "stripe_virements"],
   );
   writeFileSync(join(dir, "client.ts"), source);
   const valid = `import milk, { milk as named, type Row, type Values } from "./client.js";
 const notes = named.from("notes");
+async function report() {
+  const title: string | null = await milk.env.get("SITE_TITLE");
+  const balance = await milk.api.call("solde");
+  await milk.api.call("avertir", { text: title });
+  await milk.api.call("slack_alerte", { text: "OK" });
+  await milk.api.call("stripe_solde");
+  await milk.api.call("stripe_virements", { limit: 5 });
+  // @ts-expect-error missing Slack text
+  await milk.api.call("slack_alerte");
+  // @ts-expect-error wrong Slack field
+  await milk.api.call("slack_alerte", {message:"OK"});
+  // @ts-expect-error balance takes no fields
+  await milk.api.call("stripe_solde", { amount: 5 });
+  // @ts-expect-error limit must be numeric
+  await milk.api.call("stripe_virements", { limit: "5" });
+  // @ts-expect-error only actions declared for this app can be called
+  await milk.api.call("inconnu");
+  // @ts-expect-error action input must be an object
+  await milk.api.call("avertir", "example");
+  const { data } = await notes.aggregate({ total: { op:"sum", column:"score" }, rows:"count" }, { groupBy:"done" }).eq("texte","today");
+  if (data) {
+    const total: number = data[0].total;
+    const group: boolean | null = data[0].group;
+  }
+  await notes.select("texte").order("score").range(0,49);
+  await notes.increment("score",1,{ id:"x" }).single();
+  await notes.aggregate({ rows:"count" }, { window:{ column:"score", from:0, to:1 } });
+  // @ts-expect-error JSON values cannot be grouped
+  await notes.aggregate({ rows:"count" }, { groupBy:"meta" });
+  // @ts-expect-error window bounds must match the column
+  await notes.aggregate({ rows:"count" }, { window:{ column:"score", from:"0", to:"1" } });
+  // @ts-expect-error generated identifiers cannot be used as time windows
+  await notes.aggregate({ rows:"count" }, { window:{ column:"id", from:"0", to:"1" } });
+  // @ts-expect-error filter required before awaiting delete
+  await notes.delete();
+  // @ts-expect-error filter required even after choosing returning columns
+  await notes.update({done:true}).select("id");
+  // @ts-expect-error a counter must be numeric
+  await notes.increment("texte",1,{ id:"x" });
+  // @ts-expect-error cannot sum text
+  await notes.aggregate({ total: { op:"sum", column:"texte" } });
+}
 const row = {texte:"hi",score:1,done:false,meta:[null,{}]};
 const generated = {...row, id:"x", user_id:"u", created_at:"now"};
 const full: Row<"notes"> = {...generated, texte:null, score:null, done:null, meta:null};

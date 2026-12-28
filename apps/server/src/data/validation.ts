@@ -52,7 +52,7 @@ export function extendsSchema(previous: DatabaseSchema, next: DatabaseSchema) {
   }
 }
 
-function validateValue(columns: Table["columns"], key: string, value: unknown) {
+export function validateValue(columns: Table["columns"], key: string, value: unknown) {
   if (!Object.hasOwn(columns, key)) invalid();
   const type = columns[key];
   if (value !== null && type !== "json" && typeof value !== (type === "text" ? "string" : type)) invalid();
@@ -91,7 +91,8 @@ const methods = { select: "GET", insert: "POST", delete: "DELETE", update: "PATC
 export function requestFor(schema: DatabaseSchema, input: DbQuery) {
   const parsed = DbQuerySchema.safeParse(input);
   if (!parsed.success) invalid();
-  const { table, action, columns, values, filters = [] } = parsed.data;
+  const { table, action, columns, values, filters = [], page } = parsed.data;
+  if (action === "aggregate" || action === "increment") invalid();
   if (!Object.hasOwn(schema.tables, table)) invalid();
   const target = schema.tables[table];
   const readable = { ...generated, ...target.columns };
@@ -101,6 +102,14 @@ export function requestFor(schema: DatabaseSchema, input: DbQuery) {
     ? Object.keys(readable) : columns.split(",").map(key => key.trim());
   if (fields.some(key => !Object.hasOwn(readable, key))) invalid();
   const params = new URLSearchParams({ select: fields.join(",") });
+  if (page) {
+    const order = page.order?.slice() ?? [];
+    if (!order.some(o => o.column === "id")) order.push({ column: "id", ascending: true });
+    if (order.some(o => !Object.hasOwn(readable, o.column))) invalid();
+    params.set("order", order.map(o => o.column + (o.ascending ? ".asc" : ".desc") + ".nullslast").join(","));
+    params.set("limit", String(page.limit));
+    params.set("offset", String(page.offset));
+  }
   if ((action === "update" || action === "delete") && !filters.length) invalid();
   if (action === "insert" && filters.length) invalid();
   for (const { column, value } of filters) {

@@ -9,6 +9,7 @@ export async function audience(client: PoolClient, app: Access, actor: string, u
 
   const parsed = AudienceSchema.safeParse(update);
   if (!parsed.success) fail(400, "INVALID_INPUT", "Expected organization flag");
+  if (!app.version && parsed.data.organization) fail(409, "DRAFT_ONLY", "Publish a draft before sharing with viewers");
   if (parsed.data.organization !== app.organization_access) {
     await client.query("update milk.apps set organization_access=$2 where id=$1",
       [app.id, parsed.data.organization]);

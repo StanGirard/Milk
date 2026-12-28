@@ -89,17 +89,26 @@ export async function installation(t, { signup = false } = {}) {
   async function start() {
     server = launch();
     exited = once(server, "close");
+    let stage = "";
+    server.stderr.on("data", chunk => {
+      const text = chunk.toString();
+      const failure = /^Milk server failed during (configuration|migration|database service|routes|HTTP listener|job runner|shutdown)\.\n$/.exec(text);
+      if (failure) stage = " during " + failure[1];
+      if (!/^(Database connection lost\n)+$/.test(text)) unexpectedLog = true;
+    });
     // Only make requests once our own child confirms the bind succeeded.
     const ready = await Promise.race([
       once(server.stdout, "data", { signal: AbortSignal.timeout(45000) })
         .then(([chunk]) => chunk.toString().trim() === "Milk ready"),
       exited.then(() => false),
     ]);
-    assert.ok(ready, "built server startup");
+    if (!ready) {
+      // Do not fail a second time in stop() and skip the remaining browser
+      // teardown hooks when the child already exited before reporting ready.
+      if (server.exitCode !== null || server.signalCode !== null) server = undefined;
+      assert.fail("built server startup" + stage);
+    }
     server.stdout.on("data", () => { unexpectedLog = true; });
-    server.stderr.on("data", chunk => {
-      if (!/^(Database connection lost\n)+$/.test(chunk.toString())) unexpectedLog = true;
-    });
   }
   await start();
   function cli(cwd, token, ...args) {

@@ -13,6 +13,8 @@ import type { DomainResolver } from "../domains/dns.js";
 import { registerIdentity } from "../identity/index.js";
 import { registerMcp } from "../mcp/index.js";
 import { registerPublisher } from "../publisher/index.js";
+import type { ServiceContext } from "../services/common.js";
+import { registerServices, simulatedApis } from "../services/index.js";
 import { registerRuntime } from "../runtime/index.js";
 import { mime, missingPage } from "../runtime/static.js";
 import type { Config } from "./config.js";
@@ -52,12 +54,14 @@ function registerGallery(app: Hono) {
 }
 
 function portalPath(path: string) {
-  const match = /^\/(?:apps|studio)\/([^/]+)\/?$/.exec(path);
+  const match = /^\/(?:apps|studio|acces)\/([^/]+)\/?$/.exec(path);
   return match ? SlugSchema.safeParse(match[1]).success :
     /^\/(?:login|register|members|tokens|connections)\/?$/.test(path) || path === "/";
 }
 
-export function compose(config: Config, pool: Pool, data: DataService, resolver?: DomainResolver) {
+type PortalData = Pick<DataService, "query" | "ready"> & Partial<DataService>;
+export function compose(config: Config, pool: Pool, data: PortalData, resolver?: DomainResolver,
+  providers: Partial<Pick<ServiceContext, "resend" | "objects" | "externalApi">> = {}) {
   const { publicOrigin, secret, bootstrapToken, crispyUrl } = config;
   const host = new URL(publicOrigin).host;
   const { options, previousHost, target, targets, appDomain } = settings(process.env, publicOrigin);
@@ -156,10 +160,11 @@ export function compose(config: Config, pool: Pool, data: DataService, resolver?
   });
   const connections = registerConnections(app, { pool, secret, requireActor, requireAdmin, crispyUrl });
   registerPublisher(app, {
-    pool, publicOrigin, requireActor, requireAdmin, provisionDatabase, connectionStatus: connections.status,
+    pool, publicOrigin, requireActor, requireAdmin, provisionDatabase, connectionStatus: connections.status, mcp: connections.shared, simulatedApis,
   });
   registerMcp(app, { pool, publicOrigin, requireActor });
   registerGallery(app);
-  registerRuntime(app, { pool, publicOrigin, secret, requireActor, query: data.query, connections });
+  const services = registerServices(app, { pool, publicOrigin, secret, requireActor, mcp: connections.shared, ...providers });
+  registerRuntime(app, { pool, publicOrigin, secret, requireActor, query: data.query, watch: data.watch, connections, services });
   return app;
 }

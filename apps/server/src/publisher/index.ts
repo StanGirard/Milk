@@ -1,15 +1,21 @@
+import { requireBrowser } from "../auth/http.js";
+import { analyze } from "../../../../packages/core/src/analyze.js";
 import type { Context, Hono } from "hono";
 import type { Pool, PoolClient } from "pg";
 import { MAX_DEPLOY_BYTES, routes, type Actor } from "../../../../packages/core/src/index.js";
 import { MetadataStore, type ProvisionDatabase } from "../base/index.js";
+import type { ServiceContext } from "../services/common.js";
+import { registerJobs } from "../jobs/index.js";
 import { organization } from "../runtime/organization.js";
+import { activeSchema, baseForDraft, prepareDraft } from "./drafts.js";
 import { audience } from "./audience.js";
 import { validateArchive } from "./archive.js";
 import { fail } from "./errors.js";
 import {
-  access, audit, catalog, checkout, detail, favorite, inventory, liveCover, type ConnectionStatusReader,
+  access, audit, catalog, checkout, checkoutDraft, detail, favorite, inventory, liveCover, type ConnectionStatusReader,
 } from "./catalog.js";
 import { control, remove, transfer } from "./lifecycle.js";
+import { discard, observe, review } from "./review.js";
 import { activate, deploy } from "./releases.js";
 import { starter } from "./starters.js";
 
@@ -20,6 +26,8 @@ export type PublisherDependencies = {
   requireAdmin(c: Context): Promise<Actor>;
   provisionDatabase: ProvisionDatabase;
   connectionStatus?: ConnectionStatusReader;
+  simulatedApis?: boolean;
+  mcp?: ServiceContext["mcp"];
 };
 
 async function body(c: Context, limit = 16384): Promise<unknown> {
@@ -55,6 +63,7 @@ function parameter(c: Context, name: string) {
 }
 
 export function registerPublisher(app: Hono, deps: PublisherDependencies) {
+  registerJobs(app, deps);
   const store = new MetadataStore(deps.pool);
   function run<T>(c: Context, actor: string, work: (client: PoolClient, organizationId: string) => Promise<T>, admin = false) {
     const organizationId = organization(c);
@@ -68,7 +77,10 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
 
   app.get(routes.apps.path, async c => {
     const { id } = await deps.requireActor(c);
-    return c.json(await run(c, id, (client, org) => catalog(client, id, org)));
+    const drafts = c.req.header("X-Milk-Drafts") === "1";
+    // Old CLIs require a positive version and reject extra summary keys.
+    const legacy = !drafts && !!c.req.header("Authorization");
+    return c.json(await run(c, id, (client, org) => catalog(client, id, org, drafts, legacy)));
   });
   app.get(routes.cover.path, async (c, next) => {
     // A grant or rollback can make a 404 valid again. Include Hono's error responses.
@@ -90,15 +102,17 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
     const { id } = await deps.requireAdmin(c);
     return c.json(await run(c, id, inventory, true));
   });
-  for (const operation of ["detail", "checkout", "audit"] as const) {
+  for (const operation of ["detail", "checkout", "checkoutDraft", "audit", "schema"] as const) {
     app.get(routes[operation].path, async c => {
       const { id } = await deps.requireActor(c);
       const slug = parameter(c, "slug");
       c.header("Cache-Control", "private, no-store");
       const data = await run(c, id, async (client, org) => {
         const scope = await access(client, id, org, slug);
+        if (operation === "schema") return activeSchema(client, scope);
         if (operation === "audit") return audit(client, scope);
         if (operation === "checkout") return checkout(client, scope);
+        if (operation === "checkoutDraft") return checkoutDraft(client, scope, parameter(c, "revisionId"));
         return detail(client, scope, id, deps.connectionStatus);
       });
       return c.json(data);
@@ -146,14 +160,63 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
     } while (pending);
     return c.json({ ok: true });
   });
+  app.get(routes.review.path, async c => {
+    c.header("Cache-Control", "private, no-store");
+    const { id } = await deps.requireActor(c);
+    return c.json(await run(c, id, async (db, org) =>
+      review(db, await access(db, id, org, parameter(c, "slug")), parameter(c, "revisionId"), deps)));
+  });
+  app.post(routes.observation.path, async c => {
+    requireBrowser(c, deps.publicOrigin);
+    const { id } = await deps.requireActor(c);
+    const input = routes.observation.input.safeParse(await body(c));
+    if (!input.success) fail(400, "INVALID_INPUT", "Check observation parameters.");
+    return c.json(await run(c, id, async (db, org) =>
+      observe(db, await access(db, id, org, parameter(c, "slug")), parameter(c, "revisionId"), input.data.event)));
+  });
+  app.post(routes.discard.path, async c => {
+    const { id } = await deps.requireActor(c);
+    const input = routes.discard.input.safeParse(await body(c));
+    if (!input.success) fail(400, "INVALID_INPUT", "Check draft parameters.");
+    return c.json(await run(c, id, async (db, org) =>
+      discard(db, await access(db, id, org, parameter(c, "slug"), true), id, parameter(c, "revisionId"), input.data.version)));
+  });
+  app.get(routes.checks.path, async c => {
+    const { id } = await deps.requireActor(c);
+    return c.json(await run(c, id, async (client, org) => {
+      const scope = await access(client, id, org, parameter(c, "slug"));
+      if (scope.role === "viewer") fail(403, "FORBIDDEN", "Editor access required");
+      const { rows } = await client.query(`select id as "revisionId", diagnostics from milk.revisions
+        where app_id=$1 and diagnostics is not null and (id=$2 or (base_version=$3 and id in (select id from milk.open_previews where app_id=$1)))
+        order by (id=$2) desc, created_at desc limit 50`, [scope.id, scope.revision_id, scope.version]);
+      return routes.checks.output.parse({ checks: rows });
+    }));
+  });
+  app.post(routes.createDraft.path, async c => {
+    const { id } = await deps.requireActor(c);
+    const parsed = routes.createDraft.input.safeParse(await body(c, 64 * 1024));
+    if (!parsed.success) fail(400, "INVALID_INPUT", "Check draft parameters");
+    const slug = parameter(c, "slug");
+    const base = await run(c, id, async (client, org) =>
+      baseForDraft(client, await access(client, id, org, slug), parsed.data));
+    const archive = validateArchive(prepareDraft(base, parsed.data));
+    const diagnostics = analyze(archive.input, archive.db?.schema);
+    return c.json(await run(c, id, async (client, organizationId) => {
+      const current = await access(client, id, organizationId, slug, true);
+      if (base.appId !== current.id || archive.input.manifest.app !== slug) fail(409, "VERSION_CONFLICT", "Refresh this app");
+      return deploy({ ...deps, actor: id, organizationId, client }, archive, diagnostics);
+    }));
+  });
   for (const action of ["starter", "deploy"] as const) {
     app.post(routes[action].path, async c => {
       const { id } = await deps.requireActor(c);
       const archive = action === "starter"
         ? await starter(await body(c))
         : validateArchive(await body(c, MAX_DEPLOY_BYTES));
+      // Analyze outside the transaction so parsing never holds the app lock.
+      const diagnostics = analyze(archive.input, archive.db?.schema);
       return c.json(await run(c, id, (client, organizationId) =>
-        deploy({ ...deps, actor: id, organizationId, client }, archive)));
+        deploy({ ...deps, actor: id, organizationId, client }, archive, diagnostics)));
     });
   }
   for (const action of ["promote", "rollback"] as const) {

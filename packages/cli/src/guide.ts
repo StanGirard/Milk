@@ -1,3 +1,5 @@
+import { serviceGuide } from "../../core/src/service-guide.js";
+
 // One text for the generated AGENTS.md and for milk guide, so an agent that
 // starts from any project can recover the platform rules without a website.
 export const guide = `# Editing this Milk app
@@ -13,11 +15,14 @@ version of these notes, \`milk <command> --help\` describes a command.
 3. After changing tables or connections, run \`milk types\`. It writes the typed module milk/client.ts.
 4. \`milk dev --json\` starts the app locally with Docker. Rerun it after each change, then reload the page.
    Never print the password in \`passwordFile\`. A test script may read the file and fill the login form.
-5. \`milk deploy --dry-run --json\` checks the project offline. Fix every entry in \`warnings\` and review
+5. Run \`milk check --json\` offline and fix diagnostics. Add \`--strict\` to fail on warnings too.
+   With \`milk deploy --dry-run --json\`, review the actual file lists, including
    \`source\`, \`assets\`, \`excluded\` and \`notIncluded\`.
-6. Publish only when asked to: \`milk deploy --json\` the first time, \`milk deploy --preview --json\` for an
-   update. The owner then runs \`milk promote <revision>\`. \`milk status --json\` shows what is live and
-   the \`problems\` people met: uncaught errors, blocked files, refused queries.
+6. To resume an existing draft, pass its exact preview URL to \`milk checkout <url> --into review\`.
+   Use \`milk deploy --draft --json\` to save a first draft or an update. The owner promotes
+   a reviewed draft with \`milk promote <revision>\`. For an explicitly requested immediate release
+   use \`milk deploy --publish --json\`. Review checks, service usage, jobs, recentRuns and problems
+   with \`milk status --json\`.
 
 Keep credentials out of source, assets and seeds, .milk/ out of Git, and review dependencies before
 running them.
@@ -82,6 +87,7 @@ await milk.from("taches").delete().eq("id", id);
 - A query fails above 1,000 matching rows, before \`limit\` applies. Narrow it with \`eq\`.
 - Nothing is pushed to the page. Read again after a write and let people refresh shared lists.
 
+${serviceGuide}
 ## What the player blocks
 
 The page runs in a sandbox and only loads its own files, with relative URLs. \`milk deploy --dry-run\`

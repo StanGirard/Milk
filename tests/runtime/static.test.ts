@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
 import { Hono } from "hono";
 import { create } from "tar";
+import { encoding, representations } from "../../apps/server/src/runtime/representations.js";
 import { missingPage, registerStatic } from "../../apps/server/src/runtime/static.js";
 
 test("public file allowlist and CLI archive delivery from a clean deployment root", async t => {
@@ -35,6 +36,24 @@ test("public file allowlist and CLI archive delivery from a clean deployment roo
   assert.deepEqual(Buffer.from(await res.arrayBuffer()), archive);
   assert.equal((await app.request("/downloads/cli.mjs")).status, 404);
   assert.equal((await app.request("/assets/link.js")).status, 404);
+  const source = "export const test = 123456789;\n".repeat(512);
+  writeFileSync("dist/sdk.js", source);
+  const sdk = await app.request("/sdk.js", { headers: { "Accept-Encoding": "br, gzip" } });
+  assert.equal(sdk.headers.get("content-encoding"), "br");
+  assert.equal(sdk.headers.get("vary"), "Accept-Encoding");
+  assert.match(sdk.headers.get("cache-control")!, /public, no-cache/);
+  assert.equal(brotliDecompressSync(Buffer.from(await sdk.arrayBuffer())).toString(), source);
+  const tag = sdk.headers.get("etag")!;
+  assert.ok(tag);
+  const cached = await app.request("/sdk.js", { headers: { "If-None-Match": tag } });
+  assert.equal(cached.status, 304);
+  assert.equal(await cached.text(), "");
+  assert.equal(cached.headers.get("etag"), tag);
+  assert.equal(cached.headers.get("access-control-allow-origin"), "*");
+  writeFileSync("dist/sdk.js", source + "// update");
+  const fresh = await app.request("/sdk.js", { headers: { "If-None-Match": tag } });
+  assert.notEqual(fresh.headers.get("etag"), tag);
+  assert.equal(await fresh.text(), source + "// update");
   // Hashed files stay cached. A packed copy only goes to browsers that ask for it.
   writeFileSync("dist/web/assets/index-abCD_12.js.br", brotliCompressSync("console.log(1)"));
   writeFileSync("dist/web/assets/plain-abCD_12.css", "body{}");
@@ -92,4 +111,23 @@ test("public file allowlist and CLI archive delivery from a clean deployment roo
   assert.equal(await (await app.request("/registry/gallery.css")).text(), "body{}");
   assert.equal(await (await app.request("/registry/gallery.js")).text(), "export {}");
   assert.equal(await (await app.request("/registry/LICENSE")).text(), "License");
+});
+
+test("file compression respects explicit exclusions, preferences and byte limits", async () => {
+  assert.equal(encoding("gzip, br;q=0.1"), "gzip");
+  assert.equal(encoding("gzip;q=1.0, Br ; q=1"), "br");
+  assert.equal(encoding("br;q=0.000 , gzip;q=0"), undefined);
+  assert.equal(encoding("br;q=0,*"), "gzip");
+  assert.equal(encoding("*;q=0, br;q=1"), "br");
+  assert.equal(encoding("gzip", true), undefined);
+  assert.equal(encoding("br;q=invalid"), undefined);
+  const files = representations(6);
+  for (const key of ["a", "b", "c"]) await files.prepare(key, Buffer.from("ok"));
+  assert.equal(files.get("a")?.bytes.toString(), "ok");
+  await files.prepare("d", Buffer.from("ok"));
+  assert.equal(files.get("b"), undefined);
+  assert.equal(files.get("a")?.bytes.toString(), "ok");
+  await files.prepare("big", Buffer.from("no room"));
+  assert.equal(files.get("big"), undefined);
+  assert.equal(files.get("a")?.bytes.toString(), "ok");
 });

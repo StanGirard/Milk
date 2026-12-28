@@ -26,6 +26,7 @@ function fixtures(origin) {
     updatedAt: now,
     revisionId: String(i),
     favorite: i === 0,
+    ...(i === 1 && { draftCount: 1 }),
   }));
   const state = {
     apps,
@@ -87,8 +88,13 @@ function fixtures(origin) {
           }],
         };
       }
+      case "GET /api/apps/signal/checks":
+        return { checks: [] };
       case "GET /api/apps/signal/problems":
         return { problems: [] };
+      case "POST /api/apps/signal/observation/r-1":
+        expect(["opened", "ready", "used"]).toContain(body.event);
+        return ok;
       case "POST /api/apps/point-du-matin/frame":
       case "POST /api/apps/pistes/frame":
       case "POST /api/apps/signal/frame": {
@@ -102,6 +108,12 @@ function fixtures(origin) {
       }
       case "GET /api/connectors":
         return { connectors: [{ id: "crispy@1", name: "Crispy", tools: ["crispy_find_tenders"] }] };
+      case "GET /api/buckets":
+        return { buckets: [] };
+      case "GET /api/integrations":
+        return { providers: [], projects: [], actions: [], ...(state.isAdmin && { management: { apps: [], integrations: [], secrets: [] } }) };
+      case "GET /api/senders":
+        return { senders: [] };
       case "GET /api/connections":
         return { connections: [] };
       case "PUT /api/apps/signal/favorite":
@@ -217,6 +229,18 @@ test("Control Center browser contract", async (t) => {
   await expect(link("Signal")).toBeVisible();
   await expect(link("Studio de Pistes")).toHaveCount(0);
   await screenshot("shelf");
+  await button("Afficher en liste").click();
+  await expect(page.locator(".shelf.list article")).toHaveCount(3);
+  await screenshot("shelf-list");
+  await button("Brouillons").click();
+  await expect(link("1 brouillon")).toHaveAttribute("href", "/studio/signal");
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await page.reload();
+  await expect(button("Afficher en liste")).toHaveAttribute("aria-pressed", "true");
+  await expect(link("Signal")).toBeVisible();
+  await expect(link("Pistes")).toHaveCount(0);
+  await button("Toutes").click();
+  await button("Afficher en grille").click();
   await button("Publier une application").click();
   await expect(page.getByText("milk deploy --json", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -309,6 +333,10 @@ test("Control Center browser contract", async (t) => {
   await link("Applications").tap();
   await expect(link("Pistes")).toBeVisible();
   await screenshot("mobile");
+  await button("Afficher en liste").tap();
+  await expect(page.locator(".shelf.list article")).toHaveCount(3);
+  await screenshot("mobile-list");
+  await button("Afficher en grille").tap();
   await button("Épinglées").tap();
   await expect(page.getByRole("article")).toHaveCount(1);
   await link("Équipe").click();

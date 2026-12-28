@@ -27,9 +27,9 @@ export async function preview(
     JOIN milk.revisions r ON r.app_id=a.id AND r.base_version=a.version
     JOIN milk.workspace_members w ON w.organization_id=a.organization_id AND w.user_id=$3 AND NOT w.disabled
     LEFT JOIN milk.app_members m ON m.app_id=a.id AND m.user_id=w.user_id
-    WHERE a.organization_id=$4 AND a.id=$1 AND r.id=$2 AND a.revision_id<>r.id
+    WHERE a.organization_id=$4 AND a.id=$1 AND r.id=$2 AND a.revision_id IS DISTINCT FROM r.id
       AND (a.owner_id=w.user_id OR m.role='editor')
-      AND NOT EXISTS (SELECT FROM milk.activations h WHERE h.app_id=a.id AND h.revision_id=r.id)
+      AND exists(select from milk.open_previews p where p.id=r.id)
     `, [appId, revisionId, actorId, organizationId]);
   try {
     const { fixture, manifest, slug } = rows[0] ?? fail("PREVIEW_DENIED");

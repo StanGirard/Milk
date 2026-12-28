@@ -113,7 +113,7 @@ for (const role of ["viewer", "editor"]) {
     await page.goto("/studio/signal");
     await expect(page.getByText("Le compte de Camille Petit est désactivé")).toBeVisible();
     await expect(page.getByRole("link", { name: /^Ouvrir/ })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Studio" })).toHaveCount(role === "editor" ? 1 : 0);
+    await expect(page.getByLabel("Section du Studio")).toHaveCount(role === "editor" ? 1 : 0);
     await shot("lifecycle-320-" + role);
     for (const [label, title] of [["Transférer", "Transférer la propriété"], ["Supprimer", "Supprimer l’application ?"]]) {
       await button(label).tap();

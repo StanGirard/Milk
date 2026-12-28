@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Hono } from "hono";
+import { Pool } from "pg";
+import { registerMcp } from "../../apps/server/src/mcp/index.js";
 import { change, review } from "../../apps/server/src/mcp/project.js";
 import { fixture } from "../tenant-runtime/fixture.js";
 
@@ -39,6 +42,30 @@ async function setup(t: Parameters<typeof fixture>[0]) {
   const { token } = await owner.request("tokens", "POST", { name: "protocol" });
   return { ...context, post, agent, authorization: "Bearer " + token };
 }
+
+test("read_data forwards a page without inventing a total when the upstream count is unknown", async t => {
+  const app = new Hono();
+  const pool = new Pool();
+  t.after(() => pool.end());
+  const rows = [{ id: "3" }, { id: "4" }];
+  app.get("/api/apps/ventes/data/notes", c => {
+    assert.deepEqual({ ...c.req.query() }, { limit: "2", offset: "2", sort: "id", direction: "asc" });
+    return c.json({ rows });
+  });
+  registerMcp(app, { pool, publicOrigin: origin,
+    requireActor: async () => ({ id: "a", name: "Camille", email: "camille@example.org" }) });
+  const result = await app.request(origin + "/mcp", {
+    method: "POST",
+    headers: { authorization: "Bearer example", "content-type": "application/json",
+      accept: "application/json, text/event-stream", "MCP-Protocol-Version": revision,
+      "Mcp-Method": "tools/call", "Mcp-Name": "read_data" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
+      name: "read_data", arguments: { slug: "ventes", table: "notes", limit: 2, offset: 2, sort: "id", direction: "asc" }, _meta: meta,
+    } }),
+  });
+  assert.equal(result.status, 200);
+  assert.deepEqual(JSON.parse((await result.json()).result.content[0].text), { rows });
+});
 
 test("serves current and earlier MCP clients without a session", async t => {
   const { post, authorization, app, owner } = await setup(t);
@@ -138,7 +165,7 @@ test("an agent creates, previews, publishes, shares and rolls back an app", asyn
   assert.match(guide, /https:\/\/milk\.example\/registry\//);
 
   const created = await call("create_app", {
-    slug: "repas", name: "Repas d’équipe", description: "Le choix du midi",
+    slug: "repas", mode: "publish", name: "Repas d’équipe", description: "Le choix du midi",
     files: [{ path: "./web/index.html", content: page }, { path: "milk/schema.yaml", content: schema },
       { path: "web/dot.png", content: "iVBORw0KGgo=", encoding: "base64" }],
   });
@@ -298,5 +325,131 @@ test("explains project mistakes and keeps compiled files out of the source", () 
     const twice = change({ ...plain, frontend: "web" }, { files: [{ path: "web/index.html", content: "<<" }] });
     assert.throws(() => change({ ...twice, frontend: "web" }, { edits: [{ path: "web/index.html", find, replace: "" }] }),
       { code: "EDIT_MISMATCH" });
+  }
+});
+
+test("check, draft with blockers, fix, publish and safely replace a live version", async t => {
+  const { app, agent, owner, invite, pool, authorization } = await setup(t);
+  const call = await agent(owner);
+  const slug = "preflight";
+  const files = [
+    { path: "web/index.html", content: '<script src="/sdk.js"></script>\n<script type="module" src="./app.js"></script>' },
+    { path: "web/app.js", content: "const n = ;" },
+    { path: "milk/schema.yaml", content: "tables: {notes: {visibility: team, columns: {body: text}}}" },
+  ];
+  const checked = await call("check_app", { slug, files });
+  assert.equal(checked.canPublish, false);
+  assert.equal(checked.diagnostics[0].file, "web/app.js");
+  assert.match((await call("create_app", { slug, files, mode: "publish" })).error, /^CHECKS_FAILED: web\/app\.js:1 \[JS_SYNTAX\]/);
+  assert.deepEqual((await call("list_apps")).apps, []);
+  const draft = await call("create_app", { slug, files });
+  assert.deepEqual([draft.preview, draft.version], [true, 0]);
+  assert.equal(draft.url, origin + "/apps/" + slug + "/preview/" + draft.revisionId);
+  assert.deepEqual(draft.diagnostics, checked.diagnostics);
+  assert.equal((await call("list_apps")).apps[0].draftCount, 1);
+  const legacy = () => app.request(origin + "/api/apps", { headers: { authorization } });
+  assert.deepEqual(await (await legacy()).json(), { apps: [] });
+  const info = await pool.query("select db_schema,has_cover from milk.revisions where id=$1", [draft.revisionId]);
+  assert.equal(info.rows[0].db_schema.tables.notes.columns.body, "text");
+  assert.equal(info.rows[0].has_cover, false);
+  const initial = await call("get_app", { slug });
+  assert.equal(initial.liveRevisionId, null);
+  assert.equal(initial.database, "ready");
+  assert.equal(initial.checks[0].diagnostics[0].code, "JS_SYNTAX");
+  const frame = await owner.request("apps/" + slug + "/frame", "POST", { revisionId: draft.revisionId });
+  assert.match(frame.url, /\/_milk\//);
+  const previewWrite = await owner.request("apps/" + slug + "/runtime", "POST", {
+    revisionId: draft.revisionId,
+    request: { id: "1", op: "db.query", args: { table: "notes", action: "insert", values: { body: "test" } } },
+  });
+  assert.equal(previewWrite.data[0].body, "test");
+  assert.equal((await pool.query("select from milk.activations")).rowCount, 0);
+  assert.equal((await pool.query("select from milk.environments where environment='production'")).rowCount, 0);
+  assert.match((await call("publish_update", { slug, revisionId: draft.revisionId })).error, /^CHECKS_FAILED/);
+  await owner.request("apps/" + slug + "/audience", "PUT", { organization: true }, 409);
+  const member = await invite("artist");
+  const other = await agent(member);
+  await owner.request("apps/" + slug + "/members/" + member.id, "PUT", { role: "viewer" }, 409);
+  await owner.request("apps/" + slug + "/members/" + member.id, "PUT", { role: "editor" });
+  const corrected = [{ path: "web/app.js", content: 'await milk.from("notes").select()' }];
+  const input = { slug, files: corrected, mode: "publish", expectedVersion: 0 };
+  assert.match((await other("update_app", input)).error, /^FORBIDDEN/);
+  const fixed = await other("update_app", { slug, files: corrected });
+  assert.deepEqual(fixed.diagnostics, []);
+  assert.equal((await other("list_apps")).apps[0].draftCount, 2);
+  assert.match((await call("update_app", input)).error, /^AMBIGUOUS_DRAFT/);
+  assert.match((await other("update_app", { slug, files: corrected })).error, /^AMBIGUOUS_DRAFT/);
+  const target = await call("get_app", { slug, revisionId: draft.revisionId });
+  assert.equal(target.review.canPublish, false);
+  assert.equal(target.review.otherDrafts, 1);
+  assert.equal(target.revisionId, draft.revisionId);
+  assert.equal(target.url, draft.url);
+  assert.equal((await other("get_app", { slug, revisionId: fixed.revisionId })).review.canPublish, true);
+  assert.equal((await call("read_data", { slug, table: "notes", revisionId: draft.revisionId })).rows[0].body, "test");
+  assert.deepEqual((await call("read_data", { slug, table: "notes", revisionId: fixed.revisionId })).rows, []);
+  const fromA = await call("update_app", { slug, basedOn: draft.revisionId,
+    files: [{ path: "web/extra.js", content: "document.title = 'From A'" }] });
+  assert.equal(fromA.diagnostics[0].code, "JS_SYNTAX");
+  await owner.request("apps/" + slug + "/discard/" + fromA.revisionId, "POST", { version: 0 });
+  assert.match((await call("get_app", { slug, revisionId: fromA.revisionId })).error, /^NOT_FOUND/);
+  assert.equal((await owner.request("apps/" + slug + "/checkout")).revisionId, fixed.revisionId);
+  const live = await call("publish_update", { slug, revisionId: fixed.revisionId });
+  assert.equal(live.version, 1);
+  assert.equal((await call("list_apps")).apps[0].draftCount, undefined);
+  const released = await (await legacy()).json() as { apps: { slug: string; version: number }[] };
+  assert.equal(released.apps[0].version, 1);
+  assert.ok(!("draftCount" in released.apps[0]));
+  assert.deepEqual((await call("read_data", { slug, table: "notes" })).rows, []);
+  assert.match((await call("update_app", input)).error, /^VERSION_CONFLICT/);
+  assert.match((await call("update_app", { slug, files: corrected, mode: "publish" })).error, /^VERSION_CONFLICT/);
+  const results = await Promise.all([1, 2].map(() => call("update_app", { ...input, expectedVersion: 1 })));
+  assert.equal(results.filter(r => r.version === 2).length, 1);
+  assert.equal(results.filter(r => /^VERSION_CONFLICT/.test(r.error)).length, 1);
+  assert.equal((await pool.query("select from milk.activations")).rowCount, 2);
+  assert.equal((await call("rollback_app", { slug, revisionId: fixed.revisionId })).version, 3);
+  await owner.request("apps/" + slug + "/members/" + member.id, "PUT", { role: "viewer" });
+  await member.request("apps/" + slug + "/checks", "GET", undefined, 403);
+});
+
+test("agents can discover the team catalog before creation, declare an action, inspect app grants and fix mistakes", async t => {
+  const { owner, agent } = await setup(t);
+  const call = await agent(owner);
+  const name = "commandes";
+  const key = "service-credential-example-only";
+  const definition = { kind: "http", origin: "https://provider.example", auth: "x-api-key",
+    actions: [{ name, title: "Commandes", method: "GET", path: "/v1/orders", fields: ["page"] }] };
+  await owner.request("integrations", "POST", { label: "Boutique", key, definition });
+  const result = await call("list_integrations");
+  assert.equal(result.providers.find((item: { id: string }) => item.id === "http").available, 1);
+  assert.equal(result.actions[0].name, name);
+  assert.deepEqual(result.actions[0].fields, ["page"]);
+  assert.equal(result.management, undefined);
+  const slug = "order-book";
+  const files = [
+    { path: "web/index.html", content: '<script src="/sdk.js"></script><script type="module" src="./app.js"></script>' },
+    { path: "web/app.js", content: 'await milk.api.call("commandes", {page: 1})' },
+  ];
+  const checked = await call("check_app", { slug, files });
+  assert.equal(checked.canPublish, false);
+  assert.equal(checked.diagnostics[0].code, "UNDECLARED_API");
+  files[1].content = 'await milk.env.get("API_KEY")';
+  assert.equal((await call("check_app", { slug, files })).diagnostics[0].code, "SECRET_ACCESS");
+  files[1].content = 'await milk.api.call("commandes", {page: 1})';
+  files.push({ path: "milk.yaml", content: "app: order-book\nfrontend: web\nservices: {api: [commandes]}" },
+    { path: "milk/fixtures.json", content: JSON.stringify({ $api: { commandes: [] } }) });
+  const preflight = await call("check_app", { slug, files });
+  assert.equal(preflight.codeValid, true);
+  assert.equal(preflight.canPublish, false);
+  assert.equal(preflight.actions[0].status, "denied");
+  const draft = await call("create_app", { slug, mode: "draft", files });
+  assert.equal(draft.preview, true);
+  await owner.request("apps/" + slug + "/variables/SITE_TITLE", "PUT", { value: "Sample public value" });
+  const state = await call("get_app", { slug });
+  assert.deepEqual(state.config.variables, [{ name: "SITE_TITLE", preview: false }]);
+  assert.deepEqual(state.config.requested, [name]);
+  assert.equal(state.config.actions[0].authorized, false);
+  assert.equal(state.config.integrations, undefined);
+  for (const hidden of [key, definition.origin, "Sample public value"]) {
+    assert.ok(!JSON.stringify([result, state, draft]).includes(hidden));
   }
 });

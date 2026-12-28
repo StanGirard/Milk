@@ -4,6 +4,19 @@ import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { organizations } from "../../migrations/002_organizations.js";
 import { lifecycle } from "../../migrations/003_lifecycle.js";
+import { diagnostics } from "../../migrations/017_diagnostics.js";
+import { reviews } from "../../migrations/016_reviews.js";
+import { secrets } from "../../migrations/015_secrets.js";
+import { teamStorage } from "../../migrations/014_team_storage.js";
+import { integrations } from "../../migrations/013_integrations.js";
+import { teamSenders } from "../../migrations/012_team_senders.js";
+import { revisionMetadata } from "../../migrations/011_revision_metadata.js";
+import { guests } from "../../migrations/010_guests.js";
+import { changes } from "../../migrations/009_changes.js";
+import { jobs } from "../../migrations/008_jobs.js";
+import { services } from "../../migrations/007_services.js";
+import { zones } from "../../migrations/006_zones.js";
+import { drafts } from "../../migrations/005_drafts.js";
 import { appProblems } from "../../migrations/004_app_problems.js";
 import {
   FilesSchema, ManifestSchema, OrganizationNameSchema, type DatabaseSchema, type Seed,
@@ -83,7 +96,7 @@ export async function migrate(pool: Pool): Promise<void> {
   // Add new migrations here. A changed list runs again in full, in this order.
   const migrations = [
     await readFile("apps/server/migrations/001_metadata.sql", "utf8"),
-    organizations, lifecycle, appProblems,
+    organizations, lifecycle, appProblems, drafts, zones, services, jobs, changes, guests, revisionMetadata, teamSenders, integrations, teamStorage, secrets, reviews, diagnostics,
   ];
   const applied = createHash("sha256").update(migrations.join("\0")).digest("hex");
   await new MetadataStore(pool).transaction(async (client) => {

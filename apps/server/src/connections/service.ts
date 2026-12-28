@@ -40,9 +40,9 @@ export function service(pool: Pool, secret: string, open: OpenClient, crispyUrl?
   };
   const reviews = new Map<string, { expires: number; tools: ApprovedTool[] }>();
 
-  async function recipe(organizationId: string, id: string) {
+  async function recipe(organizationId: string, id: string, db: Pool | PoolClient = pool) {
     if (id === crispyId) return builtin;
-    const { rows } = await pool.query<Recipe>(
+    const { rows } = await db.query<Recipe>(
       "SELECT id,name,url,tools FROM milk.connectors WHERE id=$1 AND organization_id=$2", [id, organizationId]);
     return rows[0] ?? fail("NOT_FOUND");
   }
@@ -205,6 +205,25 @@ export function service(pool: Pool, secret: string, open: OpenClient, crispyUrl?
   return {
     catalog, bindings, discover, register, connect, disconnect,
     runtime: {
+      // Only server-side service bindings use this adapter. No personal
+      // account or discovery credential is reused for a team connection.
+      shared: async (organizationId: string, id: string, db?: PoolClient) => {
+        const { url, tools } = await recipe(organizationId, id, db);
+        if (!url) fail("UNAVAILABLE");
+        return {
+          url, tools,
+          async run(call: ConnectionCall, token: string, recheck: () => Promise<void>) {
+            return safe(async () => {
+              const approved = tools.find(t => t.name === call.tool) ?? fail("TOOL_DENIED");
+              if (!validator(approved.inputSchema)(call.input)) fail("INVALID_REQUEST");
+              checkPayload(call.input, token);
+              const { output } = await mcp(open, url, token, { call, approved, builtin: id === crispyId, recheck });
+              if (output === undefined) fail("INVALID_RESPONSE");
+              return id === crispyId ? projectCrispy(output) : output;
+            });
+          },
+        };
+      },
       call: (ctx: CallContext) => safe(() => call(ctx)),
       tools: (id: string, organizationId = "default") => safe(async () => structuredClone((await recipe(organizationId, id)).tools)),
       status: (actor: string, manifest: Manifest, client?: PoolClient, organizationId = "default") =>

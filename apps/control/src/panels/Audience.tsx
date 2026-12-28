@@ -31,7 +31,7 @@ export function Audience({ slug }: { slug: string }) {
           {data.organization ? "Accès activé" : "Accès désactivé"}
         </button>
       </div>
-      <p>Les membres actifs pourront utiliser l’application et y enregistrer des données.
+      <p>Les membres actuels et futurs pourront utiliser l’application, modifier les données partagées et lancer les actions autorisées.
         Les accès individuels restent valables si vous désactivez cette option.
         Seuls les éditeurs et le propriétaire ont accès au code.</p>
       <Failure error={change.error} />

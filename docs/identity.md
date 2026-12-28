@@ -5,6 +5,32 @@ Milk après modification. Gardez les secrets dans le gestionnaire de secrets
 du serveur. Désactivez la journalisation des corps, cookies, en-têtes
 d’authentification et paramètres de la requête de retour OAuth sur le proxy.
 
+## Invités d’une seule application
+
+1. Dans **Studio → Services**, configurez [Resend](services.md#resend) pour
+   l’application publiée. Vérifiez l’expéditeur avec **M’envoyer un test**.
+   La configuration SMTP du portail reste indépendante.
+2. Dans **Accès → Invités par e-mail**, autorisez le pseudo et l’adresse
+   exacte de chaque personne (250 par application). Copiez le lien
+   `/acces/<application>` et partagez-le. L’ajout seul n’envoie aucun e-mail.
+3. L’invité saisit son adresse, ouvre le dernier lien reçu sous 15 minutes
+   et confirme la connexion. La session dure 12 heures. Chaque adresse
+   reçoit au plus un lien par minute. Ces envois comptent dans le quota
+   de l’application, même si celle-ci n’utilise pas `milk.email.send`.
+
+Un invité utilise exclusivement la version en ligne. Il peut lire et modifier
+les tables partagées et utiliser les fichiers d’équipe. Ses données personnelles
+sont distinctes de celles des membres et de tout compte Milk avec la même
+adresse. Vérifiez les données partagées avant de lui ouvrir l’accès.
+L’invité n’a pas accès au Studio, à la messagerie de l’app, aux connexions
+externes ou à l’organisation. Le SDK lui fournit sa propre identité.
+
+La révocation retire l’accès aux prochaines requêtes et invalide liens et
+sessions. Les données déjà affichées sur un appareil restent lisibles. Les
+contributions restent dans l’application. Une nouvelle invitation crée une
+nouvelle identité. La mise en pause de Resend déconnecte les invités. Un
+transfert de propriété supprime la liste des autorisations.
+
 ## Google
 
 1. Initialisez Milk avec le premier administrateur et appliquez la migration

@@ -1,0 +1,41 @@
+.guide { font-size: 15px; }
+.guide > div { margin-bottom: 10px; }
+.steps { list-style: none; margin: 22px 0 0; padding: 0; counter-reset: step; container-type: inline-size; }
+.steps li { position: relative; counter-increment: step; padding: 0 0 28px 44px; }
+.steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: -3px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+.steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 13.5px;
+  top: 33px;
+  bottom: 11px;
+  width: 1px;
+  background: var(--line);
+}
+.steps p { margin-block: 6px 12px; }
+.steps .copy { margin-top: 8px; }
+.steps details { margin-top: 14px; }
+.steps li > a { display: inline-block; margin-top: 14px; }
+summary { cursor: pointer; }
+@container (min-width: 820px) {
+  .steps li { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); column-gap: 44px; align-content: start; }
+  .steps li > * { grid-column: 2; }
+  .steps li > :is(h3, p) { grid-column: 1; }
+  .steps li > p { grid-row: 2 / span 4; }
+  .steps li > div:first-of-type { grid-row: 1 / span 2; }
+  .steps li > div:first-of-type .copy { margin-top: 0; }
+}

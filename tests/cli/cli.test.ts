@@ -90,6 +90,13 @@ test("installed milk CLI against the HTTP contract", async t => {
         })),
       });
     }
+    if (req.url === "/api/apps/custom-types/config") {
+      return send({ variables: [], actions: [{
+        name: "alerter", method: "SLACK", fields: ["text"], required: ["text"], types: { text: "string" },
+        title: "Not part of generated code", provider: "slack", label: "Team channel", enabled: true,
+        source: "team", authorized: true,
+      }], declared: [], requested: ["alerter"] });
+    }
     if (req.url === "/api/apps/sample/problems" && problems) return send({ problems });
     const lookup = req.url?.match(/^\/api\/apps\/([^/]+)\/checkout$/);
     if (req.method === "GET" && lookup) {
@@ -179,6 +186,9 @@ test("installed milk CLI against the HTTP contract", async t => {
     for (const name of readdirSync(directory)) assert.equal(statSync(join(directory, name)).mode & 0o777, 0o600);
     await run(root, ["checkout", origin + "/apps/unknown"], { error: "NOT_FOUND" });
     await run(root, ["checkout", "unknown"], { error: "NOT_FOUND" });
+    for (const invalid of ["..", "test?x=1", "%2e", "test/nested", "test#frag"]) {
+      await run(root, ["checkout", origin + "/apps/unknown/preview/" + invalid], { error: "INVALID_URL" });
+    }
     const studio = await run(root, ["checkout", origin + "/studio/unknown"], { error: "INVALID_URL" });
     assert.ok(studio.error.message.includes(origin + "/apps/unknown"));
     await run(root, ["checkout", origin + "/apps/unknown"], {
@@ -206,7 +216,7 @@ test("installed milk CLI against the HTTP contract", async t => {
   });
 
   await t.test("named init isolates a new app and configures a public shadcn consumer", async () => {
-    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.2.0");
+    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.3.0");
     const parent = join(root, "parent");
     mkdirSync(parent);
     writeFileSync(join(parent, "milk.yaml"), "unrelated");
@@ -280,8 +290,45 @@ test("installed milk CLI against the HTTP contract", async t => {
     assert.match((await run(site, ["deploy", "--dry-run"], { error: "MISSING_FRONTEND" })).error.message, /npm run build/);
   });
 
+  await t.test("check runs offline, retains structured failures, and can fail CI on warnings", async () => {
+    const folder = join(root, "local-check");
+    const page = join(folder, "web/index.html");
+    const vars = { MILK_ORIGIN: "https://offline.invalid" };
+    mkdirSync(join(folder, "web"), { recursive: true });
+    writeFileSync(join(folder, "milk.yaml"), "app: local-check\nfrontend: web\n");
+    writeFileSync(page, '<script type=module>import {chart} from "./chart.js"</script>');
+    writeFileSync(join(folder, "web/chart.js"), "export const graph = 1");
+    const failure = await run(folder, ["check"], { vars, error: "CHECKS_FAILED" });
+    assert.equal(failure.canPublish, false);
+    assert.equal(failure.diagnostics[0].code, "MISSING_EXPORT");
+    assert.equal((await run(folder, ["deploy", "--dry-run"], { vars })).canPublish, false);
+    writeFileSync(join(folder, "web/chart.js"), "export const chart = 1;");
+    writeFileSync(page, '<script type=module>import {chart} from "./chart.js"; localStorage.clear()</script>');
+    assert.equal((await run(folder, ["check"], { vars })).canPublish, true);
+    const warning = await run(folder, ["check", "--strict"], { vars, error: "CHECKS_FAILED" });
+    assert.equal(warning.diagnostics[0].code, "BROWSER_STORAGE");
+    assert.equal(warning.canPublish, true);
+    writeFileSync(page, "<h1>Bonjour</h1>");
+    const clean = await run(folder, ["check", "--strict"], { vars });
+    assert.equal(clean.canPublish, true);
+    assert.equal(clean.assetCount, 2);
+    assert.ok(clean.assetBytes > 0);
+    assert.deepEqual(clean.diagnostics, []);
+    assert.deepEqual(readdirSync(folder).sort(), ["milk.yaml", "web"]);
+  });
+
+  await t.test("connected types use the declared action inputs without connection settings", async () => {
+    const dir = join(root, "typed-api");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "milk.yaml"), "app: custom-types\nfrontend: web\nservices:\n  api: [alerter]\n");
+    await run(dir, ["types", "--connected"], { vars: { MILK_ORIGIN: origin } });
+    const output = read(join(dir, "milk/client.ts"));
+    assert.match(output, /name: "alerter", input: \{ "text": string \}/);
+    assert.doesNotMatch(output, /Team channel|Not part of generated/);
+  });
+
   await t.test("default selection roundtrips every unmodified pilot", async () => {
-    for (const slug of ["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin"]) {
+    for (const slug of ["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin", "comptoir"]) {
       const original = resolve("examples", slug);
       const work = join(root, "work-" + slug);
       cpSync(original, work, { recursive: true });
@@ -420,6 +467,26 @@ test("installed milk CLI against the HTTP contract", async t => {
     await run(app, ["deploy", "--dry-run", "--artifact"], { error: "EXISTS" });
     writeFileSync(join(app, "dist/form.js"), 'const field={password:"synthetic-value"};');
     await run(app, ["deploy", "--dry-run"], { error: "SECRET" });
+  });
+
+  await t.test("nested static frontend survives publish, checkout, edits and a second deployment without adjacent projects", async () => {
+    const app = join(root, "nested");
+    await run(root, ["init", "nested", "--frontend", "client/site"]);
+    const html = '<script src="/sdk.js"></script><script src="./page.js"></script>';
+    mkdirSync(join(app, "client/site"), { recursive: true });
+    writeFileSync(join(app, "client/site/index.html"), html);
+    writeFileSync(join(app, "client/site/page.js"), "document.title = 'First'");
+    writeFileSync(join(app, "client/another-app.js"), "// unrelated");
+    await run(app, ["check", "--strict"]);
+    const result = await run(app, ["deploy"]);
+    assert.ok(!Object.hasOwn(requests.at(-1)!.source, "client/another-app.js"));
+    const copy = join(root, "nested-copy");
+    await run(root, ["checkout", result.url, "--into", copy]);
+    assert.equal(read(join(copy, "client/site/index.html")), html);
+    writeFileSync(join(copy, "client/site/page.js"), "document.title = 'Second'");
+    await run(copy, ["deploy", "--preview"]);
+    assert.equal(requests.at(-1)!.source["client/site/page.js"], Buffer.from("document.title = 'Second'").toString("base64"));
+    await run(copy, ["deploy", "--dry-run", "--source", "AGENTS.md"], { error: "MISSING_SOURCE" });
   });
 
   await t.test("supported binaries survive Vite build, checkout and preview byte for byte", async () => {
@@ -640,6 +707,9 @@ test("installed milk CLI against the HTTP contract", async t => {
     assert.ok(!read(join(edit, ".milk/link.json")).includes(token));
     writeFileSync(join(edit, "web/index.html"), "new version");
     await run(root, ["checkout", url, "--into", "edit"], { error: "EXISTS" });
+    const wanted = url + "/preview/candidate";
+    const occupied = await run(root, ["checkout", wanted, "--into", "edit"], { error: "EXISTS" });
+    assert.ok(occupied.error.message.includes("milk checkout " + wanted + " --into sample-draft"));
     const preview = await run(edit, ["deploy", "--preview"]);
     assert.equal(preview.version, 1);
     assert.equal(requests.at(-1)!.assets["index.html"], Buffer.from("new version").toString("base64"));

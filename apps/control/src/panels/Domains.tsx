@@ -5,7 +5,7 @@ import { request, useAction } from "../api.js";
 import { CopyLine, Failure, Loading } from "../ui.js";
 import { useLoad } from "./api.js";
 import { Confirm } from "./shared.js";
-import "./domains.css";
+import { Zones } from "./Zones.js";
 
 const hostname = z.string().max(247).regex(
   /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}(?:[a-z]{2,63}|xn--[a-z0-9-]+)$/i,
@@ -64,14 +64,14 @@ function Alias({ item, path, refresh }: DomainActions & { item: Domain }) {
       {verified ? (
         <>
           <CopyLine value={"https://" + host} label="l’adresse vérifiée" />
-          <details><summary>Configuration DNS</summary><Records {...item} /></details>
+          {item.zone ? <small>Domaine de l’organisation · {item.zone}</small> : <details><summary>Configuration DNS</summary><Records {...item} /></details>}
         </>
-      ) : <Records {...item} />}
+      ) : item.zone ? <p>Le domaine {item.zone} doit être vérifié de nouveau.</p> : <Records {...item} />}
       <Failure error={error} />
       {waiting && !error && <p role="status">Enregistrements introuvables. Vérifiez les valeurs DNS puis réessayez plus tard.</p>}
       <div className="actions">
         {!pending && <RemoveAlias host={host} path={path} refresh={refresh} />}
-        {!verified && (
+        {!verified && !item.zone && (
           <button className="button primary" disabled={pending} onClick={() => run(async () => {
             const result = domain.parse(await request(path + "/verify", "POST", { host }));
             if (result.host !== host) throw new Error();
@@ -120,6 +120,8 @@ export function Domains({ slug }: { slug: string }) {
               <CopyLine value={"https://" + data.managed} label="l’adresse Milk" />
             </div>
           )}
+          {data.allowCustom !== false && <Zones slug={slug} refresh={refresh} />}
+          {data.allowCustom !== false && <h3>Relier une adresse individuelle</h3>}
           {data.allowCustom !== false && <form className="row flow domain-form" onSubmit={submit}>
             <label>Sous-domaine
               <input name="host" placeholder="outil.exemple.fr" required maxLength={247}

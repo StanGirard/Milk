@@ -1,8 +1,9 @@
+import "./workspace.css";
 import { useState, type FormEvent } from "react";
 import { routes, type Output } from "../../../packages/core/src/index.js";
 import { ConnectAgent, type FreshToken } from "./agents.js";
 import { useOptions, useOrganization } from "./organizations.js";
-import { KeyRound, Mail, UserPlus } from "lucide-react";
+import { KeyRound, Mail, Search, UserPlus } from "lucide-react";
 import type { Actor, CliToken, InventoryItem, WorkspaceMember } from "./model.js";
 import { lastSeen, request, useAction, useResource } from "./api.js";
 import { CopyLine, Dialog, Failure, Loading, useFocusAfterRefresh } from "./ui.js";
@@ -184,7 +185,7 @@ export function Tokens() {
     });
   }
   return (
-    <div className="panel">
+    <div className="panel workspace tokens-page">
       <div className="row heading">
         <h1>Jetons CLI</h1>
         <button className="button primary" onClick={() => setCreating(true)}>
@@ -252,7 +253,7 @@ function Inventory() {
           {data.apps.map((app) => (
             <li key={app.slug}>
               <div>
-                <strong>{app.name}</strong> · v{app.version}
+                <strong>{app.name}</strong> · {app.version ? "v" + app.version : "Brouillon"}
                 <small>
                   {app.slug} · {app.ownerName}
                 </small>
@@ -267,11 +268,15 @@ function Inventory() {
 }
 
 function Directory({ user }: { user: Actor }) {
+  const [query, setQuery] = useState("");
   const { data, error, retry } = useResource<{ members: WorkspaceMember[] }>("/members", { keep: true });
   const [confirm, setConfirm] = useState<Confirmation>();
   if (!data || error) return <Loading error={error} retry={retry} />;
   // The server sorts by code point, which puts É after Z.
-  const members = data.members.toSorted((a, b) => a.name.localeCompare(b.name, "fr"));
+  const normalize = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const match = normalize(query.trim());
+  const members = data.members.filter(m => !match || normalize(m.name + " " + m.email).includes(match))
+    .toSorted((a, b) => a.name.localeCompare(b.name, "fr"));
 
   function change(member: WorkspaceMember, field: "disabled" | "isAdmin") {
     const identity = `${member.name} (${member.email})`;
@@ -301,13 +306,21 @@ function Directory({ user }: { user: Actor }) {
 
   return (
     <>
+      <div className="directory-header row">
+        <h2>{data.members.length} membre{data.members.length === 1 ? "" : "s"}</h2>
+        <div className="search"><Search />
+          <input type="search" aria-label="Rechercher un membre" placeholder="Nom ou e-mail" value={query} onChange={e => setQuery(e.currentTarget.value)} />
+        </div>
+      </div>
+      {match && members.length === 0 && <p role="status">Aucune personne ne correspond à la recherche.</p>}
       <ul className="records members">
         {members.map((member) => (
           <li key={member.id}>
-            <div>
-              <strong id={"member-" + member.id}>{member.name}</strong>
+            <div className="member-info">
+              <span className="avatar" aria-hidden="true" data-initials={member.name.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join("")} />
+              <div><strong id={"member-" + member.id}>{member.name}</strong>
               {member.id === user.id && " (vous)"}
-              <small>{member.email}</small>
+              <small>{member.email}</small></div>
             </div>
             <span className={member.disabled ? "danger" : ""}>
               {member.isAdmin ? "Admin" : "Membre"}{member.disabled && " · Compte désactivé"}
@@ -380,7 +393,7 @@ export function Members({ user }: { user: Actor }) {
   const [inviting, setInviting] = useState(false);
   const [invited, setInvited] = useState(0);
   return (
-    <div className="panel">
+    <div className="panel workspace team">
       <div className="row heading">
         <h1>Équipe</h1>
         <button className="button primary" onClick={() => setInviting(true)}>

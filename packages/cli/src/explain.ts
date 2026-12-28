@@ -40,10 +40,13 @@ export function explainManifest(error: ZodError, value: unknown) {
   const extra = unknownKeys(issue);
   if (extra) {
     return "Unknown key " + extra + (at ? " under " + at : "") + " in milk.yaml. " + (at === "services"
-      ? "The only service is database." : at === "services.database" ? "Use schema and, optionally, seed."
+      ? "Use database, storage, email and jobs." : at === "services.database" ? "Use schema and, optionally, seed."
       : at.startsWith("connections") ? "Use connector, identity and allow."
       : "Use app, name, description, frontend, design, services and connections. Tables belong to the file named by services.database.schema.");
   }
+  if (at.startsWith("services.email")) return "Set services.email to true. Add a Resend key only in Studio.";
+  if (at.startsWith("services.storage")) return "Set services.storage.visibility to team or personal. Add S3 keys only in Studio.";
+  if (at.startsWith("services.jobs")) return at + " in milk.yaml: " + issue.message + ". See scheduled jobs in milk guide.";
   if (!at) return "milk.yaml must be a mapping with at least app: mon-app and frontend: web.";
   const found = lookup(value, issue.path);
   const received = found === undefined ? "is missing" : "is " + (quote(found)?.slice(0, 80) ?? kind(found));

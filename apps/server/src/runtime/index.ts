@@ -4,6 +4,10 @@ import {
   identifier, PortResponseSchema, routes, type Actor, type ConnectionCall,
   type DbQuery, type Manifest, type PortRequest,
 } from "../../../../packages/core/src/index.js";
+import { identity } from "../guests/session.js";
+import { fail as authFailure } from "../auth/http.js";
+import type { DataService } from "../data/index.js";
+import type { ServiceHandler } from "../services/index.js";
 import { checkPlayer, fail, selectRevision, type Scope } from "./access.js";
 import { registerAssets } from "./assets.js";
 import { registerDemos } from "./demos.js";
@@ -17,6 +21,8 @@ export type RuntimeDeps = {
   secret: string;
   requireActor(c: Context): Promise<Actor>;
   query(input: Scope & { query: DbQuery }): Promise<Record<string, unknown>[]>;
+  services?: ServiceHandler;
+  watch?: DataService["watch"];
   connections: { call(input: Scope & { call: ConnectionCall }): Promise<unknown> };
 };
 
@@ -44,11 +50,15 @@ function serviceFailure(error: unknown) {
   return { status: 503 as const, error: { code: "UNAVAILABLE", message: "Service indisponible." } };
 }
 
-async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest: Manifest, request: PortRequest) {
+async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest: Manifest, request: PortRequest, signal: AbortSignal, version: number) {
   const denied = { error: { code: "FORBIDDEN", message: "Opération non autorisée." } };
+  if (scope.guestSession && (request.op === "connections.call" || request.op === "email.send" || request.op === "api.call")) return denied;
   switch (request.op) {
     case "auth.user":
       return { data: { id: actor.id, name: actor.name, email: actor.email } };
+    case "db.watch":
+      if (!manifest.services?.database || !deps.watch) return denied;
+      return { data: await deps.watch({ ...scope, ...request.args }, signal) };
     case "db.query":
       if (!manifest.services?.database) return denied;
       return { data: await deps.query({ ...scope, query: request.args }) };
@@ -58,8 +68,18 @@ async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest:
       if (!entries || !Object.hasOwn(entries, alias) || !entries[alias].allow.includes(tool)) return denied;
       return { data: await deps.connections.call({ ...scope, call: request.args }) };
     }
+    case "api.call":
+    case "env.get":
+    case "services.status":
+    case "storage.list":
+    case "storage.get":
+    case "storage.upload":
+    case "storage.remove":
+    case "email.send":
+      if (!deps.services) return denied;
+      return { data: await deps.services(scope, manifest, request) };
     case "app.report":
-      await recordProblem(deps.pool, scope, request.args);
+      await recordProblem(deps.pool, scope, version, request.args);
       return { data: null };
   }
 }
@@ -68,6 +88,8 @@ async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest:
 // app's code, or a query that outgrew its limits. Describe it from the validated request, never from upstream text.
 function rejection(request: PortRequest, code: string) {
   if (request.op === "db.query") return `Database ${request.args.action} on "${request.args.table}" rejected: ${code}`;
+  if (request.op === "email.send" || request.op.startsWith("storage.")) return `Service ${request.op} rejected: ${code}`;
+  if (request.op === "api.call") return `API action ${request.args.name} rejected: ${code}`;
   if (request.op === "connections.call") return `Connector call ${request.args.alias}.${request.args.tool} rejected: ${code}`;
 }
 
@@ -77,40 +99,54 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
   registerDemos(app, origin);
   registerStatic(app, origin);
   registerProblems(app, deps.pool, deps.requireActor);
+  async function principal(c: Context) {
+    if (c.req.header("X-Milk-Guest") === "1") {
+      const guest = await identity(c, deps.pool, origin, c.req.param("slug") ?? "");
+      if (!guest) authFailure(401);
+      return { actor: guest.app.user, org: guest.organization, session: guest.session };
+    }
+    const actor = await deps.requireActor(c);
+    return { actor, org: organization(c), session: undefined };
+  }
   app.post(routes.frame.path, async c => {
     c.header("Cache-Control", "private, no-store");
-    const actor = await deps.requireActor(c);
+    const { actor, org, session } = await principal(c);
     const parsed = routes.frame.input.safeParse(await body(c, origin));
     if (!parsed.success) fail(400);
     const slug = c.req.param("slug");
-    const selected = await selectRevision(deps.pool, slug, actor.id, organization(c), parsed.data.revisionId);
+    const selected = await selectRevision(deps.pool, slug, actor.id, org, parsed.data.revisionId, null, session);
     checkPlayer(c, selected);
     return c.json({ url: await frameURL(slug, selected.scope, selected.version) });
   });
 
   app.post(routes.runtime.path, async c => {
     c.header("Cache-Control", "private, no-store");
-    const actor = await deps.requireActor(c);
+    const { actor, org, session } = await principal(c);
     const parsed = routes.runtime.input.safeParse(await body(c, origin));
     if (!parsed.success) fail(400);
     const { request, revisionId } = parsed.data;
-    const selected = await selectRevision(deps.pool, c.req.param("slug"), actor.id, organization(c), revisionId);
+    const selected = await selectRevision(deps.pool, c.req.param("slug"), actor.id, org, revisionId, null, session);
     checkPlayer(c, selected);
     const { id } = request;
+    // An agent token can inspect capabilities but cannot spend a shared key.
+    if (request.op === "api.call" && c.req.header("Authorization") !== undefined) fail(403);
     async function reject(error: { code: string; message: string }) {
       const message = rejection(request, error.code);
       // Diagnostics must never change the answer the app receives.
-      if (message) await recordProblem(deps.pool, selected.scope, { message }).catch(() => {});
+      if (message) await recordProblem(deps.pool, selected.scope, selected.version, { message }).catch(() => {});
       return c.json({ id, ok: false, error });
     }
     try {
-      const result = await dispatch(deps, actor, selected.scope, selected.manifest, request);
+      const result = await dispatch(deps, actor, selected.scope, selected.manifest, request, c.req.raw.signal, selected.version);
       if ("error" in result) return await reject(result.error);
       const response = PortResponseSchema.parse({ id, ok: true, data: result.data });
       return c.json(response);
     } catch (error) {
       const failure = serviceFailure(error);
-      if (failure.status === 400 || failure.status === 413) return reject(failure.error);
+      if (failure.status === 400 || failure.status === 413 ||
+          /^(API_|SLACK_|S3_|RESEND_|EMAIL_|SERVICE_|PREVIEW_DENIED$|DISCONNECTED$|UNDECLARED_SERVICE$)/.test(failure.error.code)) {
+        return reject(failure.error);
+      }
       return c.json({ id, ok: false, error: failure.error });
     }
   });
@@ -120,9 +156,25 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
     const actor = await deps.requireActor(c);
     const table = identifier.safeParse(c.req.param("table"));
     if (!table.success) fail(400);
-    const { role, scope, manifest } = await selectRevision(deps.pool, c.req.param("slug"), actor.id, organization(c), null);
+    const raw = c.req.query();
+    const page = routes.data.input.safeParse({ ...raw,
+        ...(raw.limit !== undefined && { limit: Number(raw.limit) }),
+        ...(raw.offset !== undefined && { offset: Number(raw.offset) }),
+    });
+    if (!page.success) return c.json({ error: { code: "INVALID_QUERY", message: "Vérifiez la pagination." } }, 400);
+    const { role, scope, manifest } = await selectRevision(deps.pool, c.req.param("slug"), actor.id,
+      organization(c), page.data.revisionId ?? null);
     if (role === "viewer" || !manifest.services?.database) fail(403);
     try {
+      const { limit, offset = 0, sort = "created_at", direction = "desc" } = page.data;
+      if (limit) {
+        const [rows, [count]] = await Promise.all([
+          deps.query({ ...scope, query: { action: "select", table: table.data,
+            page: { offset, limit, order: [{ column: sort, ascending: direction === "asc" }] } } }),
+          deps.query({ ...scope, query: { action: "aggregate", table: table.data, metrics: { total: "count" } } }),
+        ]);
+        return c.json(routes.data.output.parse({ rows, total: count?.total }));
+      }
       const rows = await deps.query({ ...scope, query: { action: "select", table: table.data } });
       return c.json(routes.data.output.parse({ rows }));
     } catch (error) {

@@ -2,9 +2,17 @@
 
 Pour créer ou modifier une application sans dossier local, [connectez votre agent par MCP](mcp.md). Cette page concerne un projet présent sur votre ordinateur.
 
-Ouvrez le dossier contenant `milk.yaml` avec votre outil habituel. Pour reprendre une application publiée, utilisez les commandes de **Studio → Code** dans un dossier neuf. Inspectez les sources avant de les exécuter. La [connexion CLI](quickstart.md#créer-un-projet) se fait dans votre terminal. Gardez jetons et données privées hors de la conversation.
+Ouvrez le dossier contenant `milk.yaml` avec votre outil habituel. Pour reprendre une application publiée, utilisez les commandes de **Studio → Code** dans un dossier neuf. Inspectez les sources avant de les exécuter. La [connexion CLI](quickstart.md#publier-et-partager) se fait dans votre terminal. Gardez jetons et données privées hors de la conversation.
 
-Avec la CLI 1.1, vérifiez l’organisation cible avec `milk whoami --json` et retrouvez ses applications accessibles avec `milk apps --json`. Le jeton garde la même organisation quand vous changez d’équipe dans le navigateur. Pour partir d’un exemple, `milk create signal mon-journal --json` publie immédiatement une copie privée et renvoie la commande de récupération des sources. Pour travailler uniquement en local, utilisez `milk init`.
+Avec la CLI 1.3, vérifiez l’organisation cible avec `milk whoami --json` et retrouvez ses applications accessibles avec `milk apps --json`. Le jeton garde la même organisation quand vous changez d’équipe dans le navigateur. Pour partir d’un exemple, `milk create signal mon-journal --json` publie immédiatement une copie privée et renvoie la commande de récupération des sources. Pour travailler uniquement en local, utilisez `milk init`.
+
+## Préparer un tableau de bord à valider
+
+Dans **Agents**, vous pouvez copier des instructions adaptées à votre instance. Pour essayer un flux complet, donnez cette consigne à un agent déjà connecté à l’organisation souhaitée.
+
+> Crée un brouillon privé avec `milk create comptoir ventes --draft --json`. Reprends cette proposition dans un dossier neuf. Ajoute au journal un filtre sur le montant minimal et garde les valeurs en centimes. Teste le seuil exact, le résultat vide, la navigation au clavier et la vue à 390 px. Exécute `milk check --strict --json` et corrige les problèmes. Vérifie les fichiers avec `milk deploy --dry-run --json`, puis envoie un nouveau brouillon avec `milk deploy --draft --json`. Donne-moi son URL, sa révision et les contrôles restants. Laisse la publication, la planification et les envois réels à ma charge.
+
+Pour modifier une proposition précise, copiez la commande de **Studio → Versions → Reprendre ce brouillon avec un agent**. L’adresse de l’aperçu identifie le code exact, même si d’autres propositions ont suivi. Demandez à l’agent de consulter `milk status --json` après votre essai pour retrouver les erreurs remontées par le navigateur.
 
 ## Exemple à donner à l’agent
 

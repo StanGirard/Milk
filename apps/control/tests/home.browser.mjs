@@ -125,6 +125,58 @@ for (const size of ["desktop", "phone"]) {
   });
 }
 
+test("the first app and dashboard are usable while Three is still loading", async t => {
+  let resume;
+  const paused = new Promise(resolve => { resume = resolve; });
+  const { page, open, scene, shot } = await visit(t, {
+    before: async page => {
+      // A late first intersection used to replace the already connected
+      // calendar's port, leaving its next request waiting for a timeout.
+      await page.addInitScript(() => {
+        const Existing = window.IntersectionObserver;
+        window.IntersectionObserver = class extends Existing {
+          constructor(callback, options) {
+            super((entries, observer) => {
+              if (entries.some(e => e.target.matches(".stage[data-demo=conges]"))) {
+                window.showCalendar = () => callback(entries, observer);
+              } else callback(entries, observer);
+            }, options);
+          }
+        };
+      });
+      await page.route("**/assets/scene-*.js", async route => { await paused; await route.continue(); });
+    },
+  });
+  const calendar = await open("conges");
+  await expect(calendar.getByRole("button", { name: "Mois suivant" })).toBeVisible();
+  await expect(calendar.getByRole("status")).toHaveText("Cliquez sur vos jours d’absence.");
+  await page.waitForFunction(() => typeof window.showCalendar === "function");
+  await page.evaluate(() => window.showCalendar());
+  await calendar.getByRole("button", { name: "Mois suivant" }).click();
+  await expect(calendar.locator("[data-day]").first()).toBeEnabled();
+  await expect(scene).toHaveAttribute("data-scene", "loading");
+  await page.getByRole("button", { name: "Essayer le tableau de bord" }).click();
+  const app = page.frameLocator(".dashboard-demo iframe");
+  await expect(app.locator("#connection")).toHaveText("Données d’exemple");
+  await shot("dashboard");
+  await app.getByRole("button", { name: "Nouvelle vente" }).click();
+  await app.getByLabel("Libellé").fill("Première vente");
+  await app.getByLabel("Montant").fill("81.56");
+  await app.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(app.locator("#rows")).toContainText("Première vente");
+  await expect(app.locator('#metrics [data-metric="total"] strong')).toContainText("81,56");
+  await page.getByRole("button", { name: "Fermer la démonstration" }).click();
+  await page.getByRole("button", { name: "Essayer le tableau de bord" }).click();
+  await expect(app.locator("#connection")).toHaveText("Données d’exemple");
+  await expect(app.locator("#rows")).not.toContainText("Première vente");
+  await page.getByRole("button", { name: "Fermer la démonstration" }).click();
+  resume();
+  await expect(scene).toHaveAttribute("data-scene", "ready", { timeout: 30000 });
+  await page.getByRole("button", { name: "Animer la brique" }).click();
+  await expect(page.locator(".stage[data-demo=conges]")).toHaveAttribute("data-full", "true");
+  await expect(calendar.getByRole("button", { name: "Mois suivant" })).toBeVisible();
+});
+
 test("a fast scroll still opens the app it lands on", async t => {
   const { page, scene, stage } = await visit(t, { size: "phone" });
   await expect(scene).toHaveAttribute("data-scene", "ready", { timeout: 30000 });
@@ -146,6 +198,7 @@ test("reduced motion shows the apps at once in a still scene", async t => {
 test("the apps stay usable when the graphics context is lost", async t => {
   const visitor = await visit(t);
   await visitor.open("conges");
+  await expect(visitor.scene).toHaveAttribute("data-scene", "ready", { timeout: 30000 });
   await visitor.page.evaluate(() => document.querySelector(".set canvas:last-child").getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
   await expect(visitor.scene).toHaveAttribute("data-scene", "flat");
   await useEveryApp(visitor);

@@ -13,6 +13,15 @@ of the page.
 <script type="module" src="./app.js"></script>
 ```
 
+See [app services](services.md) for private files, images, S3, Resend
+and scheduled writes. The owner manages provider settings in Studio. The
+SDK uses the current app, revision and viewer for every call.
+
+Use `const { environment, email, storage } = await milk.services.status()`
+to show actions available to this viewer. The [status fields](services.md#check-the-active-services)
+distinguish a draft from production and simulated mail from real sending.
+The server checks access again when processing each request.
+
 ## Form controls
 
 The Milk player blocks form submission before `onSubmit` or `preventDefault()` can run.
@@ -48,6 +57,8 @@ try {
 
 `auth.getUser()` resolves to `{ id, name, email }`. Only request the fields
 you need with `select("id, texte")`, or use `select()` for all columns.
+Each [app guest](services.md#guest-access) has a distinct identity. Use the
+returned ID for attribution. A matching email alone does not grant access.
 Chain equality filters to narrow a query. The server enforces access to rows.
 
 ### Sort, limit and expect one row
@@ -62,7 +73,8 @@ const { data: note } = await milk.from("notes").select().eq("id", id).maybeSingl
 | --- | --- |
 | `.eq(column, value)` | Keep rows equal to the value. `null` finds missing values. It is the only filter |
 | `.order(column, { ascending })` | Sort by a column, ascending by default. Repeat it to break ties. Missing values come last |
-| `.limit(count)` | Keep the first rows of a `select` |
+| `.limit(count)` | Keep the first rows of a `select` in the browser |
+| `.range(first, last)` | Retrieve an inclusive, zero-based server page of up to 1,000 rows |
 | `.single()` | Return one object, or the error `NO_ROWS` or `MULTIPLE_ROWS` |
 | `.maybeSingle()` | Return one object or `null` |
 | `.select(columns)` after a write | Choose the columns returned by `insert`, `update` or `delete` |
@@ -71,8 +83,10 @@ Without `order`, the order of rows is not defined and can change after an
 update. Sorting and limiting happen in the browser, after the server has
 answered. A query that matches more than 1,000 rows fails with `TOO_MANY_ROWS`,
 even with a limit. Plan a column to filter on, such as `mois: text` or
-`archive: boolean`, for a table that grows. For pages of results, sort a loaded
-list and slice it, or use the [`@milk/data-table`](registry.md) block.
+`archive: boolean`, for a table that grows. For pages, use `.range(0, 49)` instead of `.limit(50)`. With range,
+PostgreSQL orders the result before slicing, adds id as a tie breaker
+and sends only the selected fields. Server collation can differ from
+browser collation. Offsets are limited to ten million.
 
 ```js
 const added = await notes.insert({ texte: "À relire" });
@@ -144,6 +158,50 @@ for errors caused by the code.
 The SDK reports uncaught errors, unhandled rejections, missing files and
 blocked requests to Milk, and the server adds the queries it refuses. Read
 them per revision with [`milk status --json`](cli.md), under `problems`.
+
+## Live summaries and counters
+
+```js
+const sales = milk.from("orders");
+const stop = sales.subscribe(async () => {
+  const { data, error } = await sales.aggregate({
+    orders: "count", revenue: { op: "sum", column: "amount" },
+  }, {
+    groupBy: "day", window: { column: "day", from: "2026-01-01", to: "2026-02-01" },
+  }).eq("paid", true);
+  if (error) return showError(error);
+  draw(data.map(row => ({ day: row.group, value: row.revenue })));
+}, showError);
+// Call stop() when this view is removed.
+```
+
+A subscription refreshes immediately and on changes. Milk holds each request
+for up to 18 seconds, with a single batched check for changes from other
+replicas and scheduled jobs. A long-poll expiry also refreshes the data
+to reconcile missed notifications. Calling stop releases an in-flight watch.
+No row contents are broadcast. Personal tables
+only signal their own viewer. A subscription pauses in a hidden document
+and coalesces changes while refresh is busy. Treat signals as hints. Keep
+a manual refresh action for reconnects. Limit subscriptions to the active
+view (32 concurrent watches per actor per server).
+
+Summaries accept up to 16 metric names, 24 equality filters and 1,000 groups.
+Use `count` for row count or choose `sum`, `avg`, `min` or `max` on a numeric
+column. Empty aggregates give zero. Without groupBy, use `.single()` to read
+the one summary row. With groupBy each result includes `group`. The optional
+window accepts a numeric column, text (e.g. ISO days) or created_at, from
+the inclusive lower bound to the exclusive upper bound.
+
+```js
+const { data, error } = await milk.from("stock")
+  .increment("quantity", -1, { id: item.id, min: 0 })
+  .select("id, quantity").maybeSingle();
+```
+
+The counter changes atomically, starting at zero for a null value.
+Use min and max to bound the new value. The call returns no row if the row
+is invisible, missing, or would go out of bounds. Use the same error handling
+as for a regular update. Never blindly replay a write after a network error.
 
 ## What a page cannot do
 

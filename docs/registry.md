@@ -1,13 +1,16 @@
 # Héberger et utiliser le registre Milk
 
-Le registre shadcn distribue des fichiers modifiables dans `src/milk-ui/`. Les blocs fonctionnent sans bibliothèque, CDN ni appel au registre à l’exécution. [Essayer les huit blocs avec des données fictives](../examples/registry/README.md).
+Le registre shadcn distribue des fichiers modifiables dans `src/milk-ui/`. Les blocs fonctionnent sans bibliothèque, CDN ni appel au registre à l’exécution. [Essayer les onze blocs avec des données fictives](../examples/registry/README.md).
 
 | Entrée | Fichiers copiés | Usage |
 |---|---|---|
 | `@milk/data-table` | `data-table.js`, `data-table.css` | Rechercher, trier et paginer les données. |
 | `@milk/kanban` | `kanban.js`, `kanban.css` | Déplacer une tâche après enregistrement. |
+| `@milk/comparison` | `comparison.js`, `comparison.css` | Comparer deux périodes et visualiser une répartition. |
 | `@milk/dashboard` | `dashboard.js`, `dashboard.css` | Explorer des indicateurs quotidiens. |
 | `@milk/agent-chat` | `agent-chat.js`, `agent-chat.css` | Dialoguer avec une fonction de réponse locale ou distante. |
+| `@milk/pivot` | `pivot.js`, `pivot.css` | Croiser deux axes et explorer les écarts par cellule. |
+| `@milk/media-library` | `media-library.js`, `media-library.css` | Choisir, ajouter et consulter des images privées. |
 | `@milk/file-explorer` | `file-explorer.js`, `file-explorer.css` | Parcourir les fichiers fournis par l’application. |
 | `@milk/deadlines` | `deadlines.js` | Trier les dossiers et filtrer les échéances. |
 | `@milk/brief` | `brief.js`, `brief.css` | Lire les dossiers dans une revue éditoriale. |
@@ -51,11 +54,11 @@ Pour le serveur temporaire à la racine, ouvrir un projet de test avec un `compo
 ```sh
 npx shadcn@4.24.1 registry add '@milk=http://127.0.0.1:8086/{name}.json'
 npx shadcn@4.24.1 search @milk --json
-npx shadcn@4.24.1 add @milk/brief @milk/triage @milk/connection-state @milk/data-table @milk/kanban @milk/dashboard @milk/agent-chat @milk/file-explorer --dry-run
-npx shadcn@4.24.1 add @milk/brief @milk/triage @milk/connection-state @milk/data-table @milk/kanban @milk/dashboard @milk/agent-chat @milk/file-explorer
+npx shadcn@4.24.1 add @milk/brief @milk/triage @milk/connection-state @milk/data-table @milk/kanban @milk/dashboard @milk/comparison @milk/agent-chat @milk/file-explorer @milk/pivot @milk/media-library --dry-run
+npx shadcn@4.24.1 add @milk/brief @milk/triage @milk/connection-state @milk/data-table @milk/kanban @milk/dashboard @milk/comparison @milk/agent-chat @milk/file-explorer @milk/pivot @milk/media-library
 ```
 
-La recherche renvoie neuf entrées. La simulation annonce dix-sept fichiers dans un projet vierge. Vérifier les différences avant de remplacer des fichiers personnalisés.
+La recherche renvoie dix entrées. La simulation annonce dix-neuf fichiers dans un projet vierge. Vérifier les différences avant de remplacer des fichiers personnalisés.
 
 Pour un hébergement sous `/r/`, adapter les origines dans la section `registries` de `components.json`. L’espace `@team` est facultatif et permet à une équipe de publier ses propres variantes. Garder `@milk` si ces variantes référencent `@milk/deadlines`.
 
@@ -116,6 +119,10 @@ Chaque fonction renvoie une section HTML et reçoit un objet avec `label: string
 |---|---|
 | `dataTable` | `columns: Record<string,string>`, `rows?: Row[]`, `pageSize?: number` (10 par défaut), `load?: () => PromiseLike<Row[] \| Result>` |
 | `kanban` | `columns: Record<string,string>`, `tasks: Task[]`, `onMove?: (id: string, next: string, previous: string) => Promise<void>` |
+| `comparison` | `points: Array<{ label, value, previous, previousLabel? }>`, 2 à 366 mesures positives ou nulles. `format` et `tick` règlent les formats des valeurs et graduations. `initialIndex` choisit un jour (indice à partir de zéro). `onChange(point, index)` reçoit le point initial puis chaque changement du repère à la souris, au clavier ou au toucher. |
+| `breakdown` | Dans `comparison.js`, `items: Array<{ label, value }>`, jusqu’à 8 catégories. Voir le [tableau de bord Comptoir](../examples/comptoir/web/app.js) |
+| `pivot` | `rowName`, `columnName`, `entries: Array<{row, column, value}>`, `format?`, `onSelect?({row, column, count, sum})` |
+| `mediaLibrary` | `storage: milk.storage`, `allowDelete?: boolean`, `onSelect?(file)` |
 | `dashboard` | `metrics: Record<string,string>`, `points: Array<{date: string, values: Record<string,number>}>` |
 | `agentChat` | `messages?: Message[]`, `onSend: (text: string, history: Message[]) => Promise<string>` |
 | `fileExplorer` | `entries: Entry[]`, `onOpen: (file: Entry) => Promise<void>` |
@@ -128,6 +135,8 @@ type Message = { role: "user" | "assistant", text: string }
 type Entry = { id: string, name: string, detail?: string, children?: Entry[] }
 ```
 
+- **Tableau croisé** — fournir des libellés de lignes et de colonnes non vides et des valeurs finies positives ou nulles. Chaque paire peut apparaître plusieurs fois. Une case vide est distincte de zéro. Les moyennes des marges tiennent compte de chaque observation. La sélection conserve les axes originaux après permutation. Limiter à 100 entrées distinctes par axe et 2 000 cases.
+- **Photothèque** — déclarer le [stockage](services.md) personnel ou partagé, puis le connecter dans Studio. Le bloc charge six images par page et en lit deux à la fois. Les suppressions exigent `allowDelete: true`, une confirmation et les droits sur le fichier. Enregistrer `file.id` dans une colonne texte pour retrouver une sélection.
 - **Table** — associer chaque clé visible à son libellé dans `columns`. Le filtre et le tri portent sur les lignes chargées. Donner un entier positif pour la pagination. Si `load` est fourni, il remplace `rows` dès le montage et à chaque actualisation. Une erreur efface les anciennes lignes et permet une nouvelle tentative.
 - **Kanban** — utiliser des identifiants uniques et une clé de `columns` pour chaque `column`. Le déplacement reste local sans `onMove`. Pour le conserver, enregistrer le changement dans cette fonction et rejeter la promesse si la mise à jour échoue ou ne touche aucune ligne. La carte change de colonne après confirmation. Au prochain montage, fournir les tâches relues par l’application.
 - **Indicateurs** — fournir au plus un point par date UTC `AAAA-MM-JJ`, avec une valeur finie positive ou nulle pour chaque clé de `metrics`. Les totaux couvrent les 7, 14 ou 30 jours calendaires jusqu’au dernier point inclus. Les jours absents restent sans observation.

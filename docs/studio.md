@@ -6,16 +6,27 @@ read the audit log, publish a pending revision and restore an earlier
 publication. Workspace administration alone gives no app permissions.
 Readers open the live player.
 
+## Start with a draft
+
+Choose **Brouillon** in a template or use `milk deploy --draft --json`.
+The first draft holds the address at version zero. It has a preview URL.
+Its data and files are disposable. Open **Versions** to inspect the proposed
+changes, see checks and run the preview. Use **Reprendre ce brouillon avec
+un agent** to copy its checkout command, even when a newer draft exists.
+The first publication creates an empty production database at version one.
+
 ## Review a change
 
 1. In **Code**, copy the login and checkout commands. Use a new directory
    for each checkout. Generate the typed client with `milk types` and run
    `milk dev`. Load `/sdk.js` before importing the generated module.
 2. Use **Données** for a typed query for the selected table. Studio reads
-   the schema from the matching live checkout in memory. Rows come only
-   from the live data endpoint under the current member’s permissions.
+   the schema from revision metadata without fetching the source tree.
+   The inspector shows the live database, or the latest draft before the
+   first publication. It uses the current member’s permissions.
    Personal rows are private to their author. Team rows are shared.
-3. Rebuild the project frontend and run `milk deploy --preview --json`.
+3. Rebuild the project frontend. Review `milk check --json` and send the proposal
+   with `milk deploy --draft --json`.
    Refresh **Versions**. Review added and removed tables, columns and tool
    permissions in the publisher’s change list. Open the preview separately.
    Preview data is isolated. Connector calls can use approved synthetic
@@ -27,13 +38,36 @@ Readers open the live player.
 
 **Versions** also lists the errors met in browsers by the live version and by
 each open preview, as described in [the SDK guide](sdk.md). Copy them to the agent
-that will fix the app.
+that will fix the app. A saved draft can contain errors. Blocking diagnostics
+must be fixed before publication.
+
+## Configure a release
+
+- In **Services**, choose a team sender or an app-specific Resend key and
+  activate private Milk storage or connect an S3 bucket. Use the draft
+  buttons to update the manifest. Choose an existing draft as the base
+  to retain its pending changes. The app code calls the SDK. Neither
+  keys nor provider endpoints go into the manifest.
+- In **Tâches**, create and publish a definition, then activate it after
+  checking its timezone and target rows. Only an owner can run it now.
+  Manual runs change live data even while scheduled runs are paused.
+- In **Accès**, manage members and guests of this app. A guest receives
+  a single-app link by email and has no access to the rest of the portal.
+- In **Domaines**, select an organization suffix to assign a subdomain
+  or connect an individual name. An administrator can prepare a root in
+  **Connexions → Gérer les domaines** before the first app exists.
+
+See [services, guest links and tasks](services.md) and [DNS setup](domains.md).
+Changing a provider setting can affect an existing live app immediately.
+Publishing a code revision never restores old credentials.
 
 ## Hand over or delete
 
 **Accès → Propriété et suppression** is available to the owner. Transfer picks
 another active member and leaves you as an editor. Deletion asks you to type
-the app's slug, then removes the app, its history and all its data for good.
+the app's slug, then removes the app, its history and its Milk-managed data.
+Files already written to a customer S3 bucket remain there. Transferring an
+app disconnects its credentials and pauses its schedules.
 
 When an administrator disables a member, that member's apps keep running but
 nobody can publish or share them. An administrator can open

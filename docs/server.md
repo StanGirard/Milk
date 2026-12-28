@@ -22,7 +22,10 @@ workspace admins can issue subsequent invitations. Access to individual
 apps requires ownership or a grant.
 
 The server migrates metadata and starts [private PostgREST](data.md) before
-listening. Forward public traffic to Node only. Preserve the canonical Host
+listening. If the private process exits before readiness, Milk tries once
+more with fresh ports within the 30-second startup deadline. Startup errors
+identify the failed phase without printing the underlying exception.
+Forward public traffic to Node only. Preserve the canonical Host
 including its port and terminate public TLS at the proxy. Forwarded headers
 never select the public origin. Only GET and HEAD on `/healthz` accept an
 internal Host. Expect 200 when a database query and PostgREST readiness both

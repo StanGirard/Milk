@@ -1,30 +1,18 @@
 import { useState } from "react";
-import { LockKeyhole, Users } from "lucide-react";
-import { DatabaseSchemaSchema, type AppDetail } from "../../../../packages/core/src/index.js";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, LockKeyhole, Users } from "lucide-react";
+import type { WorkingApp } from "./Draft.js";
 import { CopyLine, Loading } from "../ui.js";
 import { call, FailureResponse, useLoad } from "./api.js";
 
-async function schema(app: AppDetail, signal: AbortSignal) {
-  const [checkout, { parse }] = await Promise.all([
-    call("checkout", { slug: app.slug }, {}, signal),
-    import("yaml"),
-  ]);
-  if (
-    checkout.version !== app.version ||
-    checkout.revisionId !== app.revisionId ||
-    checkout.manifest.app !== app.slug
-  )
-    throw new FailureResponse(409);
-  const path = checkout.manifest.services?.database?.schema;
-  if (!path) throw new Error();
-  const bytes = Uint8Array.from(atob(checkout.source[path]), (c) => c.charCodeAt(0));
-  const yaml = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  const { tables } = DatabaseSchemaSchema.parse(parse(yaml, { maxAliasCount: 0, logLevel: "error" }));
-  if (!app.tables.every((table) => Object.hasOwn(tables, table))) throw new FailureResponse(409);
-  return tables;
+export async function schema(app: WorkingApp, signal: AbortSignal) {
+  if (app.review?.schema) return app.review.schema.tables;
+  const result = await call("schema", { slug: app.slug }, {}, signal);
+  if (result.version !== app.version || result.revisionId !== app.revisionId || !result.schema ||
+      !app.tables.every(table => Object.hasOwn(result.schema!.tables, table))) throw new FailureResponse(409);
+  return result.schema.tables;
 }
 
-export function Data({ app }: { app: AppDetail }) {
+export function Data({ app }: { app: WorkingApp }) {
   if (app.database === "disabled") return <p>Base de données désactivée.</p>;
   if (app.database !== "ready")
     return <p role="alert">Base indisponible. Actualisez la page pour réessayer.</p>;
@@ -32,7 +20,7 @@ export function Data({ app }: { app: AppDetail }) {
   return <Tables app={app} />;
 }
 
-function Tables({ app }: { app: AppDetail }) {
+function Tables({ app }: { app: WorkingApp }) {
   const [table, setTable] = useState(app.tables[0]);
   const { data, error, retry } = useLoad((signal) => schema(app, signal));
   if (!data) return <Loading error={error} retry={retry} />;
@@ -42,7 +30,7 @@ function Tables({ app }: { app: AppDetail }) {
   return (
     <div className="stack">
       <div className="row flow">
-        <h2>Données en ligne · v{app.version}</h2>
+        <h2>{app.version && app.review?.state !== "draft" ? "Données en ligne · v" + app.version : "Données du brouillon"}</h2>
         <select aria-label="Table" value={table} onChange={(e) => setTable(e.target.value)}>
           {app.tables.map((name) => (
             <option key={name}>{name}</option>
@@ -60,7 +48,7 @@ function Tables({ app }: { app: AppDetail }) {
             .join(" · ")}
         </small>
       </div>
-      <Rows key={table} table={table} slug={app.slug} />
+      <Rows key={table} table={table} slug={app.slug} revisionId={app.review?.revisionId} />
       <details className="sheet">
         <summary>Exemple TypeScript · {table}</summary>
         <p>
@@ -79,23 +67,55 @@ const ids = data.map(row => row.id);`}
   );
 }
 
-function Rows({ slug, table }: { slug: string; table: string }) {
-  const { data, error, retry } = useLoad((signal) => call("data", { slug, table }, {}, signal));
+function Rows({ slug, table, revisionId }: { slug: string; table: string; revisionId?: string }) {
+  const [state, set] = useState<Page>({ offset: 0, limit: 50, sort: "created_at", direction: "desc" });
+  return <PageRows key={JSON.stringify(state)} slug={slug} table={table} revisionId={revisionId} state={state} set={set} />;
+}
+type Page = { offset: number; limit: number; sort: string; direction: "asc" | "desc" };
+
+function PageRows({ slug, table, revisionId, state, set }: { slug: string; table: string; revisionId?: string; state: Page; set(page: Page): void }) {
+  const { data, error, retry } = useLoad((signal) => call("data", { slug, table }, { ...state, ...(revisionId && { revisionId }) }, signal));
   if (!data) return <Loading error={error} retry={retry} />;
-  if (!data.rows.length) return <p>Aucune ligne visible pour votre compte.</p>;
-  const columns = Array.from(new Set(data.rows.flatMap((row) => Object.keys(row))));
+  const { offset, limit, sort, direction } = state;
+  const { total, rows } = data;
+  if (!rows.length && !offset) return <p>Aucune ligne visible pour votre compte.</p>;
+  // A full page without a count may be followed by more rows. Keep Back
+  // available if an exact multiple or concurrent removal leaves an empty page.
+  const next = offset + limit;
+  const hasNext = next <= 10_000_000 && (total === undefined ? rows.length === limit : next < total);
+  const range = (offset + 1).toLocaleString("fr-FR") + "–" + (offset + rows.length).toLocaleString("fr-FR");
+  const caption = !rows.length ? "Aucune autre ligne." : total === undefined
+    ? "Lignes " + range : range + " sur " + total.toLocaleString("fr-FR") + " ligne" + (total === 1 ? "" : "s");
+  const columns = Array.from(new Set(rows.flatMap((row) => Object.keys(row))));
   return (
-    <div className="table-scroll" tabIndex={0} role="region" aria-label={table}>
+    <div className="db-results">
+      <div className="row flow db-tools">
+        <small aria-live="polite">{caption}</small>
+        <div className="actions">
+          <select aria-label="Lignes par page" value={limit} onChange={event => set({ ...state, offset: 0, limit: Number(event.target.value) })}>
+            {[25, 50, 100, 250].map(n => <option value={n} key={n}>{n} par page</option>)}
+          </select>
+          <button type="button" className="icon-button" disabled={!offset} aria-label="Page précédente"
+            onClick={() => set({ ...state, offset: Math.max(0, offset - limit) })}><ChevronLeft /></button>
+          <button type="button" className="icon-button" disabled={!hasNext} aria-label="Page suivante"
+            onClick={() => set({ ...state, offset: next })}><ChevronRight /></button>
+        </div>
+      </div>
+      {!!rows.length && <div className="table-scroll" tabIndex={0} role="region" aria-label={table}>
       <table>
         <thead>
           <tr>
             {columns.map((name) => (
-              <th key={name}>{name}</th>
+              <th key={name} aria-sort={sort === name ? (direction === "asc" ? "ascending" : "descending") : "none"}>
+                <button onClick={() => set({ ...state, offset: 0, sort: name, direction: sort === name && direction === "asc" ? "desc" : "asc" })}>
+                  {name} {sort !== name ? <ArrowUpDown /> : direction === "asc" ? <ArrowUp /> : <ArrowDown />}
+                </button>
+              </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {data.rows.map((row, index) => (
+          {rows.map((row, index) => (
             <tr key={index}>
               {columns.map((name) => {
                 const value = Object.hasOwn(row, name) ? row[name] : undefined;
@@ -107,6 +127,7 @@ function Rows({ slug, table }: { slug: string; table: string }) {
           ))}
         </tbody>
       </table>
+      </div>}
     </div>
   );
 }

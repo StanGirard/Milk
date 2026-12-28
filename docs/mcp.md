@@ -24,7 +24,7 @@ read -rs MILK_TOKEN && export MILK_TOKEN
 }
 ```
 
-**Codex** lit la variable indiquée par son nom.
+**Codex** lit la variable indiquée par son nom. La commande de [configuration MCP de Codex](https://developers.openai.com/codex/cli/reference/) utilise `--bearer-token-env-var` et ne contient aucune valeur secrète. Démarrez Codex dans le terminal qui porte la variable.
 
 ```sh
 codex mcp add milk --url https://milk.example.org/mcp --bearer-token-env-var MILK_TOKEN
@@ -36,24 +36,28 @@ Tout autre client doit accepter un serveur HTTP avec un en-tête `Authorization`
 
 > Avec Milk, crée une petite application pour suivre le matériel prêté par l’équipe : qui a emprunté quoi, depuis quand, rendu ou non. Publie-la et donne-moi le lien.
 
-L’agent lit d’abord le guide de construction fourni par le serveur. La première version est en ligne tout de suite, et **vous seul y avez accès**. Une modification crée ensuite un aperçu avec sa propre base de données. L’application en ligne ne change qu’après `publish_update`.
+L’agent lit d’abord le guide de construction fourni par le serveur. Par défaut, `create_app` et `update_app` préparent un brouillon privé avec sa propre base de test. Pour publier à la création sur demande explicite, indiquez `mode: "publish"`. Utilisez `publish_update` pour mettre l’aperçu en ligne après vérification.
 
-Milk contrôle les fichiers, le schéma et les droits. Il n’exécute pas l’application : essayez les actions principales avant de la partager.
+Milk contrôle les fichiers, le schéma et les droits. Ouvrez l’aperçu pour essayer les actions principales avant de partager l’application.
 
 ## Outils
 
 | Outil | Effet | Rôle nécessaire |
 | --- | --- | --- |
 | `read_guide` | Lire le guide de construction et les connecteurs disponibles | membre |
+| `list_integrations` | Découvrir les services de l’organisation et les actions disponibles avant de créer une app | membre |
 | `list_apps` | Lister les applications accessibles | membre |
 | `get_app` | Voir la version en ligne, les aperçus, les tables et les fichiers | lecteur |
 | `read_files` | Lire les sources de la version en ligne ou d’un aperçu en cours. Le propriétaire lit aussi les versions précédentes | éditeur |
-| `read_data` | Lire les lignes d’une table de l’application en ligne | éditeur |
-| `create_app` | Publier une application privée, depuis des fichiers ou un modèle | membre |
-| `update_app` | Préparer un aperçu | éditeur |
+| `read_data` | Parcourir une table en ligne ou celle du brouillon choisi | éditeur |
+| `check_app` | Analyser un projet sans l’enregistrer | membre |
+| `create_app` | Publier en privé ou créer un premier brouillon, depuis des fichiers ou un modèle | membre |
+| `update_app` | Préparer un aperçu ou publier avec une version attendue | éditeur pour le brouillon, propriétaire pour la publication |
 | `publish_update` | Mettre un aperçu en ligne | propriétaire |
 | `rollback_app` | Revenir à une version déjà publiée, sans toucher aux données | propriétaire |
 | `share_app` | Ouvrir à l’organisation, ou régler l’accès d’un membre | propriétaire |
+
+`get_app`, `read_files` et `read_data` acceptent `revisionId` pour travailler sur le même brouillon. `read_data` accepte `limit` (50 par défaut, 500 au maximum), `offset` (0 au départ), `sort` et `direction`. Si la réponse omet `total`, continuez par pas de `limit` tant que la page est pleine. Une page partielle ou vide marque la fin des résultats.
 
 Si l’application est compilée, avec Vite par exemple, l’agent doit envoyer les sources et le dossier produit. Milk ne lance aucune compilation. Pour un projet de ce type, la [CLI](cli.md) est plus pratique.
 
@@ -66,3 +70,23 @@ Si l’application est compilée, avec Vite par exemple, l’agent doit envoyer 
 - Une requête est limitée à 12 Mio. Au-delà, utilisez la CLI.
 
 Le serveur accepte les révisions `2026-07-28`, `2025-11-25` et `2025-06-18` du protocole. Il ne garde aucune session entre deux requêtes.
+
+## Vérifier et choisir le moment de publication
+
+Utilisez `check_app` avec `slug` et les fichiers complets pour obtenir
+`codeValid`, `canPublish` et les diagnostics localisés sans réserver d’adresse.
+Un projet correct peut attendre une autorisation. Ouvrez la révision avec
+`get_app` et transmettez le lien `review.actions[].approvalUrl` à
+l’administrateur. Une approbation autorise le projet pour cette action.
+Vérifiez aussi les réponses de test dans `milk/fixtures.json`. Les
+horodatages d’ouverture, de chargement du SDK et d’appel réussi indiquent
+un usage de l’aperçu. Vérifiez le parcours métier avant de publier.
+`create_app` utilise désormais `mode: "draft"` par défaut. La version 0 n’a aucune activation et
+aucune base de production. Corrigez un brouillon avec `update_app`, vérifiez
+le lien et consultez `get_app` pour voir les contrôles et les erreurs du
+navigateur. Un brouillon peut contenir des erreurs bloquantes. La publication
+les refuse. Si plusieurs brouillons précèdent la première publication,
+indiquez précisément la révision examinée dans `basedOn`. Les automatisations
+qui publiaient dès la création doivent fournir `mode: "publish"`. Une demande explicite du propriétaire
+permet de publier directement avec `update_app`, `mode: "publish"` et
+`expectedVersion` égal à la version observée dans `get_app`.

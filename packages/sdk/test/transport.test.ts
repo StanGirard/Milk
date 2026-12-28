@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { subscribe } from "../src/subscribe.js";
 import { createPortTransport } from "../src/transport.js";
 
 function channel(t: TestContext) {
@@ -98,4 +99,36 @@ test("queued calls snapshot nested arguments and reject clone failures before bi
     }),
     { code: "SEND_FAILED" },
   );
+});
+
+test("switching dashboard views releases queued and active watch requests immediately", async t => {
+  const { transport, parent, bind } = channel(t);
+  const errors: unknown[] = [];
+  const start = () => subscribe(transport, "stock", () => { throw Error("stale refresh"); }, e => errors.push(e));
+  for (let i = 0; i < 100; i++) {
+    const stop = start();
+    await Promise.resolve();
+    stop();
+  }
+  bind();
+  const active = new Set<string>();
+  let watches = 0;
+  parent.onmessage = ({ data }) => {
+    if (data.type === "milk:unwatch") {
+      assert.deepEqual(Object.keys(data).sort(), ["id", "type", "v"]);
+      assert.ok(active.delete(data.id));
+    } else if (data.op === "db.watch") {
+      watches++;
+      active.add(data.id);
+    } else parent.postMessage({ id: data.id, ok: true, data: "done" });
+  };
+  for (let i = 0; i < 100; i++) {
+    const stop = start();
+    await Promise.resolve();
+    stop();
+  }
+  assert.equal(await transport.request("auth.user", {}), "done");
+  assert.equal(watches, 100);
+  assert.equal(active.size, 0);
+  assert.deepEqual(errors, []);
 });

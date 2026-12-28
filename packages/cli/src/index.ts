@@ -9,16 +9,18 @@ import { guide } from "./guide.js";
 import { init } from "./init.js";
 import { types } from "./project.js";
 import { destroy, transfer } from "./lifecycle.js";
-import { access, activate, checkout, create, deploy, link, listApps, status, templates, whoami } from "./workflow.js";
+import { access, actionTypes, activate, check, checkout, create, deploy, integrations, link, listApps, status, templates, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
-const cli = new Command().name("milk").version("1.2.0").description("Author and publish private Milk apps")
+const cli = new Command().name("milk").version("1.3.0").description("Author and publish private Milk apps")
   .option("--json", "print one JSON object, also for errors").exitOverride()
   .configureOutput({ writeErr: () => {} }).configureHelp({ showGlobalOptions: true })
   .addHelpText("after", `
 New app      milk init mon-app, cd mon-app, edit web/, milk dev
+Check        milk check --json, or milk check --strict --json in CI
 Publish      milk deploy --dry-run --json, then milk deploy --json (needs milk login)
-Update       milk checkout <url>, edit, milk deploy --preview --json, milk promote <revisionId>
+Draft        milk deploy --draft --json, test the URL, then milk promote <revisionId>
+Update       milk checkout <url>, edit, milk deploy --preview --json or milk deploy --publish --json
 Rules        milk guide explains the data model, the browser SDK and what an app cannot do
 
 Exit code 0 means success, 1 any failure. With --json a failure prints {"error":{"code","message"}}.`);
@@ -42,10 +44,13 @@ cli.command("link <origin>").description("Choose the server a new project will b
   .action(origin => run(link(origin)));
 cli.command("whoami").description("Show the signed-in user and the organization pinned to this token")
   .action(() => run(whoami()));
+cli.command("integrations").description("List your organization's reusable API actions, their methods and accepted fields")
+  .action(() => run(integrations()));
 cli.command("apps").description("List apps available to this token in the current organization")
   .action(() => run(listApps()));
-cli.command("create <template> <slug>").description("Publish a new private copy of " + templates.join(", "))
-  .action((template, slug) => run(create(template, slug)));
+cli.command("create <template> <slug>").description("Start a private release or a draft from " + templates.join(", "))
+  .option("--draft", "make a private draft without activating a live version")
+  .action((template, slug, options) => run(create(template, slug, !!options.draft)));
 cli.command("status").description("Compare this directory with the live app, list revision IDs and errors met in browsers")
   .action(() => run(status()));
 cli.command("access [mode]").description("Show or change organization access (private or organization). Individual grants stay active")
@@ -56,15 +61,26 @@ cli.command("transfer <slug> <email>").description("Hand an app over to another 
 cli.command("delete <slug>").description("Permanently delete an app, its history and all its data")
   .option("--yes", "confirm the permanent deletion")
   .action((slug, options) => run(destroy(slug, !!options.yes)));
-cli.command("types").description("Generate milk/client.ts, the typed SDK module, from tables and connections")
-  .action(() => run(types()));
-cli.command("deploy").description("Publish a new private app, or propose an update with --preview")
+cli.command("types").description("Generate milk/client.ts, the typed SDK module, from tables, API actions and connections")
+  .option("--connected", "use public parameter definitions from this app's Milk server")
+  .action(async options => run(types(options.connected ? await actionTypes() : undefined)));
+cli.command("check").description("Check local files and report blocking errors before publication")
+  .option("--strict", "also fail on warnings and skipped binary assets")
+  .option("--source <path...>", "replace the default choice of editable source files")
+  .action(options => {
+    const report = check(options);
+    if ("error" in report) process.exitCode = 1;
+    return run(report);
+  });
+cli.command("deploy").description("Publish a new private app, save a draft or explicitly release a new version")
+  .option("--draft", "save an isolated draft, even before the first publication")
+  .option("--publish", "publish the local version now (owner only)")
   .option("--preview", "propose an update of the published app without changing it")
   .option("--dry-run", "check the project offline: files, exclusions and warnings")
   .option("--artifact", "with --dry-run, save the payload to .milk/artifact.json")
   .option("--source <path...>", "replace the default choice of editable source files")
   .action(options => run(deploy(options)));
-cli.command("checkout <url>").description("Copy the live source of an app, given its URL or slug, to a new directory")
+cli.command("checkout <url>").description("Copy the source from a live URL, a current preview URL or an app slug to a new directory")
   .option("--into <directory>", "use a new directory instead of ./<slug>")
   .action((url, options) => run(checkout(url, options.into)));
 for (const op of ["promote", "rollback"] as const) {
@@ -74,15 +90,16 @@ for (const op of ["promote", "rollback"] as const) {
 }
 cli.command("stop").description("Stop the local server of this project and keep its data").action(() => run(stop()));
 cli.command("dev").description("Start the local server with Docker, or send it the current files")
+  .option("--connected", "use the project's remote action definitions for local type generation")
   .option("--port <port>", "local port instead of a free one")
   .option("--reset", "delete this project's local database first, then apply the schema and seed")
-  .action(options => {
+  .action(async options => {
     const port = options.port === undefined ? undefined : Number(options.port);
     if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) {
       fail("INVALID_PORT", "Expected --port with a number from 1 to 65535.");
     }
     if (port === 80) fail("INVALID_PORT", "Use a non-default HTTP port for a canonical localhost URL.");
-    return run(dev({ port, reset: !!options.reset, notify: json ? undefined : console.error }));
+    return run(dev({ port, contracts: options.connected ? await actionTypes() : undefined, reset: !!options.reset, notify: json ? undefined : console.error }));
   });
 
 // Repeat what was wrong without a value that could be a pasted token.

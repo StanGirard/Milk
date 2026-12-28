@@ -1,0 +1,107 @@
+import { useState } from "react";
+import "./services.css";
+import { CalendarClock, CircleCheck, CircleX, Pause, Play, Plus, Timer } from "lucide-react";
+import type { JobRun, JobStatus } from "../../../../packages/core/src/index.js";
+import { CopyLine, Failure, Loading } from "../ui.js";
+import { call, useLoad } from "./api.js";
+import { type DraftProps, workingId } from "./Draft.js";
+import { JobEditor } from "./JobEditor.js";
+import { Confirm, date, useMutation } from "./shared.js";
+
+function result(run: JobRun) {
+  if (run.error === "TOO_MANY_ROWS") return "Plus de 1 000 lignes ciblées. Affinez le filtre.";
+  if (run.error === "JOB_TIMEOUT") return "Délai dépassé. Vérifiez le volume et les verrous.";
+  if (run.error) return "Échec de l’écriture. Vérifiez le schéma.";
+  return run.rows + (run.rows === 1 ? " ligne" : " lignes");
+}
+
+const sample = [
+  "services:", "  database:", "    schema: milk/schema.yaml", "  jobs:", "    rapport:",
+  '      cron: "0 8 * * *"', "      timezone: Europe/Paris", "      action:", "        type: insert",
+  "        table: stats", "        values:", "          jour: { clock: today }", "          total: { aggregate: count, from: commandes }",
+].join("\n");
+
+export function Jobs(props: DraftProps) {
+  const { app } = props;
+  const { slug, version } = app;
+  const { data, error, retry } = useLoad(signal => call("jobs", { slug }, {}, signal), { keep: true });
+  const [edit, setEdit] = useState<JobStatus | "create">();
+  const [notice, setNotice] = useState("");
+  const change = useMutation();
+  if (!data) return <Loading error={error} retry={retry} />;
+  const preview = app.review?.state === "draft";
+  const jobs: JobStatus[] = preview ? app.review!.jobs.flatMap(({ name, after }) =>
+    after ? [{ name, enabled: false, nextRun: null, definition: after }] : []) : data.jobs;
+  return (
+    <div className="jobs">
+      <div className="row flow">
+        <h2>Tâches planifiées</h2>
+        {app.database === "ready" && <button className="button primary" onClick={() => setEdit("create")}><Plus /> Nouvelle tâche</button>}
+      </div>
+      <p>{preview ? "Ces tâches ne tournent pas dans le brouillon. Revenez à la version en ligne pour gérer leur exécution." :
+        "Les tâches s’exécutent sur le serveur, même quand l’app est fermée."}
+        {app.role !== "owner" && " Seul le propriétaire peut les activer ou les exécuter."}</p>
+      {notice && <p role="status">{notice}</p>}
+      <Failure error={change.error} />
+      <div className="studio-grid">
+        <div className="stack">
+          {!jobs.length && <div className="sheet jobs-intro">
+            <CalendarClock />
+            <h3>Un point chaque matin</h3>
+            <p>Enregistrez par exemple le nombre de commandes à 8 h pour afficher son évolution dans un tableau de bord.</p>
+            {app.database !== "ready" && <p>Commencez par déclarer une base de données et une table d’équipe dans votre projet.</p>}
+            <details><summary>Exemple à ajouter dans milk.yaml</summary><CopyLine label="la tâche" value={sample} /></details>
+          </div>}
+          {jobs.map(job => {
+            const { name, enabled, definition: { cron, timezone, action } } = job;
+            const params = { slug, job: name };
+            return <article className="sheet job-card" key={name}>
+              <div className="row flow">
+                <strong><Timer /> {name}</strong>
+                <span className={enabled ? "tag live" : "tag"}>{enabled ? "Active" : !version || preview ? "Brouillon" : "En pause"}</span>
+              </div>
+              <p>{action.type === "insert" ? "Ajout dans " : "Mise à jour de "}<code>{action.table}</code>
+                <small><code>{cron}</code> · {timezone ?? "UTC"}</small></p>
+              {job.nextRun && <p>Prochaine exécution · {date(job.nextRun)} <small>Heure de votre appareil</small></p>}
+              <details><summary>Voir l’action</summary>
+                <CopyLine label="la définition" value={JSON.stringify(action, null, 2)} />
+              </details>
+              <div className="actions">
+                {app.role === "owner" && version > 0 && !preview && <>
+                  <button className="button primary" disabled={change.busy} onClick={() => change.run(async () => {
+                    await call("toggleJob", params, { version, enabled: !enabled });
+                    setNotice(name + (enabled ? " est en pause." : " est active."));
+                    retry();
+                  })}>{enabled ? <><Pause /> Suspendre</> : <><Play /> Activer</>}</button>
+                  <Confirm label="Exécuter maintenant" title="Exécuter cette tâche ?" action={async () => {
+                    const run = await call("runJob", params, { version });
+                    setNotice(name + " · " + result(run));
+                    retry();
+                  }}><p>Cette action modifiera la table <code>{action.table}</code> de la version en ligne. L’horaire de la prochaine exécution sera conservé.</p></Confirm>
+                </>}
+                <button className="button" onClick={() => setEdit(job)}>Modifier la fréquence</button>
+                <Confirm label="Retirer" title="Retirer la tâche ?" action={async () => {
+                  const { revisionId } = await call("createDraft", { slug }, { revisionId: workingId(app), version, job: { name, definition: null } });
+                  props.drafted("Brouillon créé. La tâche sera retirée à la publication.", revisionId);
+                }}><p>Milk préparera un brouillon sans la tâche <strong>{name}</strong>. Vous pouvez la suspendre dès maintenant si nécessaire.</p></Confirm>
+              </div>
+            </article>;
+          })}
+        </div>
+        <aside className="sheet job-history">
+          <div className="row flow"><strong>Dernières exécutions{preview && " en ligne"}</strong><button className="text-link" onClick={retry}>Rafraîchir</button></div>
+          {!data.runs.length && <p>Aucune exécution pour le moment.</p>}
+          <ol>{data.runs.map(run => <li key={run.id}>
+            {run.error ? <CircleX className="danger" /> : <CircleCheck />}
+            <div>
+              <strong>{run.name}</strong> · {result(run)}
+              <small>{date(run.startedAt)}</small>
+              <small>{run.trigger === "manual" ? "Manuelle" : "Planifiée"} · v{run.version} · {run.durationMs} ms</small>
+            </div>
+          </li>)}</ol>
+        </aside>
+      </div>
+      {edit && <JobEditor {...props} current={edit === "create" ? undefined : edit} close={() => setEdit(undefined)} />}
+    </div>
+  );
+}

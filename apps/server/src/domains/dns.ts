@@ -19,14 +19,31 @@ export function dnsResolver() {
   return new Resolver({ timeout: 2500, tries: 2 });
 }
 
+async function txtRecord(resolver: DomainResolver, name: string, challenge: string) {
+  const values = await resolver.resolveTxt(name);
+  return values.some(parts => parts.join("") === challenge);
+}
+
+async function cnameRecord(resolver: DomainResolver, name: string, target: string) {
+  const cname = await resolver.resolveCname(name);
+  return cname.length === 1 && cname[0].toLowerCase().replace(/\.$/, "") === target;
+}
+
+export async function zoneProof(resolver: DomainResolver, zone: string, host: string, challenge: string, target: string) {
+  const [txt, wildcard] = await Promise.all([
+    txtRecord(resolver, "_milk-zone." + zone, challenge).catch(() => false),
+    cnameRecord(resolver, host, target).catch(() => false),
+  ]);
+  return { txt, wildcard, verified: txt && wildcard };
+}
+
 export async function proves(resolver: DomainResolver, host: string, challenge: string, target: string) {
   try {
     const [txt, cname] = await Promise.all([
-      resolver.resolveTxt("_milk." + host),
-      resolver.resolveCname(host),
+      txtRecord(resolver, "_milk." + host, challenge),
+      cnameRecord(resolver, host, target),
     ]);
-    return txt.some(parts => parts.join("") === challenge) &&
-      cname.length === 1 && cname[0].toLowerCase().replace(/\.$/, "") === target;
+    return txt && cname;
   } catch {
     return false;
   }

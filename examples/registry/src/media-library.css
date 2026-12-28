@@ -1,0 +1,51 @@
+.milk-media {
+  --mm-ink: #17264a;
+  --mm-focus: #1642c4;
+  --mm-line: #d7dded;
+  color: var(--mm-ink);
+  font: 14px/1.5 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.milk-media :is(button,input) { font: inherit; }
+.milk-media button {
+  background: white; border: 1px solid var(--mm-line); color: inherit;
+  padding: 8px 13px; min-height: 42px; border-radius: 10px;
+  cursor: pointer; font-weight: 580;
+}
+.milk-media button:hover:enabled { border-color: var(--mm-focus); box-shadow: 0 2px 6px #19378612; }
+.milk-media button:focus-visible { outline: 3px solid var(--mm-focus); outline-offset: 3px; }
+.milk-media button:disabled { opacity: .65; cursor: default; }
+.milk-media .mm-primary { background: var(--mm-focus); color: white; border-color: var(--mm-focus); }
+.milk-media .mm-danger { color: #a22d1e; }
+.milk-media :is(div:first-child, .mm-grid + div, dialog > div):not([hidden]) {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+}
+.milk-media strong { font-size: 17px; margin-right: auto; }
+.milk-media output { display: block; color: #4a5978; margin: 12px 0 18px; }
+.mm-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
+.mm-grid + div { margin-top: 20px; font-size: 13px; }
+.mm-grid button { display: grid; padding: 0 0 9px; text-align: left; overflow: hidden; border-radius: 14px; }
+.mm-grid :is(img,.mm-state) {
+  display: grid; place-items: center; object-fit: cover; width: 100%; aspect-ratio: 1.65;
+  background: #f0f3fb; margin-bottom: 10px;
+}
+.mm-grid span:not(.mm-state) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mm-grid span:not(.mm-state), .mm-grid small { margin: 0 12px; }
+.mm-grid small { color: #566486; font-weight: 460; }
+.milk-media dialog {
+  width: min(94%,650px); max-width: 94%; max-height: 94%; box-sizing: border-box;
+  background: white; color: var(--mm-ink); padding: 20px; border: none; border-radius: 17px;
+}
+.milk-media dialog::backdrop { background: #0e17369c; }
+.milk-media dialog img { display: block; margin-top: 12px; object-fit: contain; width: 100%; max-height: 55vh; border-radius: 10px; }
+@container (max-width: 520px) {
+  .mm-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+  .milk-media > div:first-child strong { width: 100%; }
+  .milk-media button { font-size: 13px; }
+}
+@container (max-width: 285px) {
+  .milk-media :is(div:first-child, .mm-grid + div) button { padding: 7px; }
+  .milk-media .mm-grid + div span { order: -1; width: 100%; }
+}
+@media (pointer: coarse) { .milk-media button { min-height: 44px; } }

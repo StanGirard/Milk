@@ -88,6 +88,21 @@ export async function fixture(t, mobile = false, history = false) {
   };
   function respond(method, url, body) {
     if (state.fail[url]) return state.fail[url];
+    if (method === "GET" && url.startsWith(path + "/review/")) {
+      const id = url.split("/").at(-1);
+      const item = app.revisions.find(r => r.id === id);
+      if (!item) return 404;
+      return {
+        version: app.version, baseVersion: item.baseVersion, revisionId: id, changes: item.changes,
+        state: item.preview ? "draft" : id === app.revisionId ? "live" : "history",
+        diagnostics: [], codeValid: true, canPublish: true, canApprove: app.role === "owner",
+        preview: { openedAt: null, readyAt: null, usedAt: null }, otherDrafts: 0,
+        audience: 1, organization: false, email: "off", storage: "off", jobs: [], actions: [],
+        schema: respond("GET", path + "/schema").schema, studioUrl: baseURL + "studio/signal",
+        ...state.review,
+      };
+    }
+    if (method === "POST" && url.startsWith(path + "/observation/")) return { ok: true };
     switch (method + " " + url) {
       case "GET /api/me":
         return { user: state.user, isAdmin: state.isAdmin };
@@ -112,21 +127,14 @@ export async function fixture(t, mobile = false, history = false) {
             { ...member, name: "Inactif", id: "disabled", isAdmin: false, disabled: true },
           ],
         };
-      case "GET " + path + "/checkout":
+      case "GET " + path + "/schema":
         return {
-          manifest: { app: slug, frontend: "web", services: { database: { schema: "schema.yaml" } } },
           revisionId: app.revisionId,
           version: app.version,
-          source: {
-            "schema.yaml": Buffer.from(
-              JSON.stringify({
-                tables: {
-                  notes: { visibility: "personal", columns: { texte: "text" } },
-                  pistes: { visibility: "team", columns: { nom: "text" } },
-                },
-              }),
-            ).toString("base64"),
-          },
+          schema: { tables: {
+            notes: { visibility: "personal", columns: { texte: "text" } },
+            pistes: { visibility: "team", columns: { nom: "text" } },
+          } },
         };
       case "GET " + path + "/data/notes":
         return { rows: [{ id: "1", texte: "À relire" }] };
@@ -158,6 +166,8 @@ export async function fixture(t, mobile = false, history = false) {
         const item = { slug, name, description, version, revisionId, updatedAt, ownerName };
         return { apps: [{ ...item, ...(ownerDisabled && { ownerDisabled }) }] };
       }
+      case "GET " + path + "/checks":
+        return { checks: state.checks ?? [] };
       case "GET " + path + "/problems":
         return { problems: state.problems };
       case "GET " + path + "/audit":
@@ -182,8 +192,14 @@ export async function fixture(t, mobile = false, history = false) {
           changes: [],
         };
       }
+      case "GET /api/integrations":
+        return { providers: [], projects: [], actions: [], ...(state.isAdmin && { management: { integrations: [], apps: [], secrets: [] } }) };
       case "GET /api/connectors":
         return { connectors: state.connectors };
+      case "GET /api/buckets":
+        return { buckets: [] };
+      case "GET /api/senders":
+        return { senders: [] };
       case "GET /api/connections":
         return { connections: state.connections };
       case "PUT /api/connections/crispy%401":

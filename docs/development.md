@@ -48,7 +48,8 @@ avec le même sens que pour `milk deploy --dry-run`.
 
 Modifiez la page statique, relancez `milk dev` depuis le même dossier puis
 actualisez le navigateur. La CLI génère `milk/client.ts` si l’application
-déclare des tables ou des connexions, vérifie les fichiers comme pour une publication et compare leur empreinte à la version locale
+déclare des services ou des connexions. Elle signale les erreurs bloquantes avec
+leur emplacement avant le démarrage de Docker. Elle compare ensuite l’empreinte des fichiers à la version locale
 active. Une modification passe par une prévisualisation puis une activation
 locales. Sans modification, la version reste la même.
 
@@ -120,6 +121,26 @@ Par exemple, pour tester une liste vide avec l’alias `crispy`,
 Le résultat est réservé au propriétaire et aux éditeurs. Une opération non
 autorisée, une entrée invalide ou un exemple absent produit une erreur.
 Aucune requête ne part vers un connecteur réel.
+
+## Essayer les services sans clé
+
+Dans le projet chargé par `milk dev`, `await milk.services.status()`
+renvoie `environment: "development"`. Les brouillons créés depuis le Studio
+local gardent `environment: "preview"`.
+
+- Avec `services.email: true`, `milk.email.send(...)` valide le message
+  et renvoie un reçu avec `simulated: true`. L’expéditeur et le destinataire
+  réels ne sont jamais contactés.
+- Si le manifeste déclare `services.storage`, la première synchronisation
+  active le stockage Milk dans la base locale. Les images, les identifiants
+  et les règles de visibilité survivent à une nouvelle version et à
+  `milk stop`. Une pause dans le Studio est respectée à la synchronisation
+  suivante. `milk dev --reset` efface également les fichiers.
+- Testez les écritures programmées sur les tables d’équipe avec
+  **Studio → Tâches → Exécuter maintenant**. Les tâches actives dépendent
+  du serveur local en marche.
+- Le serveur local refuse les opérations réseau vers Resend et S3. Configurez
+  vos clés sur l’instance de déploiement. Gardez-les hors des fichiers de l’app.
 
 ## Isolation et vérification
 

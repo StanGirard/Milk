@@ -1,8 +1,10 @@
-import { PortRequestSchema, ReadySchema, type PortResponse } from "../../../../packages/core/src/index.js";
+import "../policy.js";
+import { PortRequestSchema, ReadySchema, type DbQuery, type PortResponse } from "../../../../packages/core/src/port.js";
 
 // The apps on the front page are the ones in examples/, with the real SDK.
 // This file stands in for the server: a team, some rows and no storage.
 export type Demo = "conges" | "dejeuner" | "stock";
+type Example = Demo | "comptoir";
 type Row = Record<string, unknown>;
 type Tables = Record<string, Row[]>;
 
@@ -20,7 +22,8 @@ function row(user: string, values: Row, age = 0): Row {
   };
 }
 
-const seeds: Record<Demo, () => Tables> = {
+const seeds: Record<Example, () => Tables> = {
+  comptoir: () => ({ ventes: [], releves: [] }),
   conges() {
     const today = new Date();
     const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (today.getDay() + 6) % 7);
@@ -69,14 +72,40 @@ const seeds: Record<Demo, () => Tables> = {
   },
 };
 
-function query(tables: Tables, { table, action, columns, values, filters = [] }: {
-  table: string; action: string; columns?: string; values?: Row | Row[]; filters?: { column: string; value?: unknown }[];
-}): Row[] {
+// The dashboard uses two grouped sums over ISO calendar dates. Run those
+// operations here on the temporary rows just entered by this visitor.
+function ledger(rows: Row[], groupBy: string | undefined, window: DbQuery["window"]) {
+  if (!window || (groupBy !== "jour" && groupBy !== "canal")) throw new Error();
+  const grouped = new Map<string, { group: string; total: number; volume: number }>();
+  for (const row of rows) {
+    const group = String(row[groupBy]);
+    const day = String(row.jour);
+    if (day < String(window.from) || day >= String(window.to)) continue;
+    const point = grouped.get(group) ?? { group, total: 0, volume: 0 };
+    point.total += Number(row.centimes);
+    point.volume++;
+    grouped.set(group, point);
+  }
+  return [...grouped.values()];
+}
+
+function query(tables: Tables, { table, action, columns, values, filters = [], page, groupBy, window }: DbQuery): Row[] {
   const rows = tables[table];
-  if (!rows) throw new Error();
-  const found = rows.filter(item => filters.every(({ column, value }) => item[column] === value));
+  if (!Array.isArray(rows)) throw new Error();
+  let found = rows.filter(item => filters.every(({ column, value }) => item[column] === value));
+  if (action === "aggregate") return ledger(found, groupBy, window);
+  if (page) {
+    found.sort((a, b) => {
+      for (const { column, ascending } of page.order ?? []) {
+        const d = String(a[column]).localeCompare(String(b[column]));
+        if (d) return ascending ? d : -d;
+      }
+      return 0;
+    });
+    found = found.slice(page.offset, page.offset + page.limit);
+  }
   if (action === "insert") {
-    const added = [values ?? []].flat().map(value => row(visitor.id, value));
+    const added = [values ?? []].flat().map(value => row(visitor.id, value as Row));
     rows.push(...added);
     return added;
   }
@@ -87,7 +116,8 @@ function query(tables: Tables, { table, action, columns, values, filters = [] }:
 }
 
 // Answers one frame until it is removed.
-export function serve(frame: HTMLIFrameElement, demo: Demo) {
+export function serve(frame: HTMLIFrameElement, demo: Example) {
+  const waits = new Set<number>();
   const tables = seeds[demo]();
   const ports: MessagePort[] = [];
   function connect(event: MessageEvent<unknown>) {
@@ -102,7 +132,19 @@ export function serve(frame: HTMLIFrameElement, demo: Demo) {
       const { id, op, args } = parsed.data;
       let response: PortResponse;
       try {
-        response = { id, ok: true, data: op === "db.query" ? query(tables, args as never) : op === "auth.user" ? visitor : null } as PortResponse;
+        // The only writer here is the demo itself, which refreshes after
+        // every save. A second watch waits instead of spinning in a loop.
+        if (op === "db.watch" && args.cursor) {
+          const timer = window.setTimeout(() => {
+            waits.delete(timer);
+            channel.port1.postMessage({ id, ok: true, data: { cursor: "0" } });
+          }, 12000);
+          waits.add(timer);
+          return;
+        }
+        response = { id, ok: true, data: op === "db.query" ? query(tables, args) : op === "db.watch"
+          ? { cursor: "0" } : op === "auth.user" ? visitor : op === "services.status"
+          ? { environment: "preview", email: "off", storage: "off" } : null } as PortResponse;
       } catch {
         response = { id, ok: false, error: { code: "INVALID_QUERY", message: "Requête invalide." } };
       }
@@ -113,6 +155,7 @@ export function serve(frame: HTMLIFrameElement, demo: Demo) {
   addEventListener("message", connect);
   return () => {
     removeEventListener("message", connect);
+    for (const timer of waits) clearTimeout(timer);
     for (const port of ports) port.close();
   };
 }

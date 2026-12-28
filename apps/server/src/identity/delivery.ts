@@ -19,7 +19,7 @@ export function mailFailure(error: unknown) {
 
 // An incomplete configuration must never silently select a different relay.
 // Only server-owned templates can call this function. Apps have no general
-// purpose outbound mail endpoint.
+// purpose relay here. Each app has its own separately configured Resend sender.
 export function delivery(env: NodeJS.ProcessEnv) {
   const from = z.email().max(254).safeParse(env.MILK_EMAIL_FROM?.trim()).data;
   if (!from) return;

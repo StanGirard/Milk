@@ -17,6 +17,22 @@ export function Brand({ href }: { href?: string }) {
   return href ? <a className="brand" href={href} aria-label="Accueil Milk">{mark}</a> : <span className="brand">{mark}</span>;
 }
 
+const smallDairy = new URL("./laiterie-small.avif", import.meta.url).href;
+const dairy = new URL("./laiterie.avif", import.meta.url).href;
+
+// Invitation, sign-in, recovery and guest links share one responsive frame.
+export function Entry({ children, guest = false }: { children: ReactNode; guest?: boolean }) {
+  return (
+    <main className="entry">
+      <div className={guest ? "auth guest-entry" : "auth"}>{children}</div>
+      <picture className="entry-art" aria-hidden="true">
+        <source media="(max-width: 799px)" srcSet={smallDairy} />
+        <img src={dairy} width="1122" height="1402" alt="" decoding="async" />
+      </picture>
+    </main>
+  );
+}
+
 // Appears only when loading takes long enough to notice.
 export function Loading({ error, retry, page = false }: { error: string; retry: () => void; page?: boolean }) {
   if (error)
@@ -52,7 +68,7 @@ export class Boundary extends Component<{ children: ReactNode }, { failed: boole
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <main className="auth">
+      <Entry>
         <Brand />
         <h1>Un problème est survenu</h1>
         <p>Cette page n’a pas pu s’afficher. Vos applications et vos données ne sont pas touchées.</p>
@@ -60,7 +76,7 @@ export class Boundary extends Component<{ children: ReactNode }, { failed: boole
           Recharger la page
         </button>
         <a className="text-link" href="/">Mes applications</a>
-      </main>
+      </Entry>
     );
   }
 }

@@ -4,8 +4,11 @@ import {
   isRecord,
   type JsonObject,
   type QueryArgs,
+  type Metric, type ScopeOptions, type CounterOptions,
   type Transport,
 } from "./transport.js";
+import { subscribe } from "./subscribe.js";
+import { services } from "./services.js";
 import { filterValue, toolInput, writable } from "./values.js";
 
 type Row = Record<string, unknown>;
@@ -17,6 +20,7 @@ interface Query extends PromiseLike<Result> {
   select(columns?: string): Query;
   order(column: string, options?: { ascending?: boolean }): Query;
   limit(count: number): Query;
+  range(from: number, to: number): Query;
   single(): PromiseLike<{ data: Row; error: null } | Failure>;
   maybeSingle(): PromiseLike<{ data: Row | null; error: null } | Failure>;
 }
@@ -25,6 +29,7 @@ type Plan = {
   args: QueryArgs;
   order: { column: string; ascending: boolean }[];
   limit?: number;
+  page?: { offset: number; limit: number };
   problem?: MilkError;
 };
 
@@ -59,7 +64,7 @@ const hints: Record<string, string> = {
     "id takes a UUID. Never write id, user_id or created_at.",
   FORBIDDEN: "Declare services.database or this connection in milk.yaml and publish again.",
   NO_DATABASE: "Declare services.database in milk.yaml and publish again.",
-  TOO_MANY_ROWS: "One request handles up to 1,000 rows. Narrow it with eq(). limit() applies after loading.",
+  TOO_MANY_ROWS: "One request handles up to 1,000 rows. Use range() for server pages, eq() for a subset or aggregate() for summaries.",
   QUERY_TOO_LARGE: "Select fewer columns or filter on id.",
 };
 
@@ -75,6 +80,17 @@ function query(transport: Transport, plan: Plan): Query {
     if (plan.problem) return failed(plan.problem);
     if ((args.action === "update" || args.action === "delete") && !args.filters?.length) {
       return failed({ code: "FILTER_REQUIRED", message: "Use eq() before updating or deleting" });
+    }
+    if (plan.page) {
+      try {
+        const data = await transport.request("db.query", { ...args, page: { ...plan.page, order: plan.order } });
+        if (!Array.isArray(data) || data.length > plan.page.limit || !data.every(isRecord)) throw invalidResponse();
+        return { data, error: null };
+      } catch (reason) {
+        const error = reason instanceof MilkError ? reason : new MilkError("REQUEST_FAILED", "Opération impossible.");
+        explain("range " + args.table, error);
+        return failed(error);
+      }
     }
     // Fetch the fields needed for ordering without exposing them in the result.
     const chosen = args.columns?.split(",").map((key) => key.trim());
@@ -140,7 +156,15 @@ function query(transport: Transport, plan: Plan): Query {
     order(column, { ascending = true } = {}) {
       return derive({ order: [...plan.order, { column, ascending }] });
     },
+    range(from, to) {
+      if (args.action !== "select" || plan.limit !== undefined || !Number.isSafeInteger(from) || from < 0 ||
+          from > 10_000_000 || !Number.isSafeInteger(to) || to < from || to - from >= 1000) {
+        return refuse("INVALID_QUERY", "Use range(first, last) for up to 1,000 selected rows without limit().");
+      }
+      return derive({ page: { offset: from, limit: to - from + 1 } });
+    },
     limit(count) {
+      if (plan.page) return refuse("INVALID_QUERY", "Choose limit() or range().");
       if (args.action !== "select") return refuse("INVALID_QUERY", "limit() only applies to select()");
       return Number.isSafeInteger(count) && count >= 0 ? derive({ limit: count })
         : refuse("INVALID_QUERY", "limit() expects zero or a positive integer");
@@ -175,6 +199,7 @@ export function createClient(transport: Transport) {
     }
   }
   return {
+    ...services(transport),
     auth: {
       async getUser() {
         const user = await transport.request("auth.user", {});
@@ -192,6 +217,14 @@ export function createClient(transport: Transport) {
     },
     from(table: string) {
       return {
+        subscribe: (refresh: () => void | Promise<void>, onError?: (error: unknown) => void) =>
+          subscribe(transport, table, refresh, onError),
+        aggregate: (metrics: Record<string, Metric>, options: ScopeOptions = {}) => query(transport, {
+          args: { ...options, table, action: "aggregate", metrics }, order: [],
+        }),
+        increment: (column: string, by: number, options: CounterOptions) => query(transport, {
+          args: { table, action: "increment", increment: { ...options, column, by } }, order: [],
+        }),
         select: (columns?: string) => start(table, "select").select(columns),
         insert: (values: JsonObject | JsonObject[]) => start(table, "insert", values),
         update: (values: JsonObject) => start(table, "update", values),

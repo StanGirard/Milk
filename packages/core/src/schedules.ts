@@ -1,0 +1,52 @@
+// Node only. The CLI and the server predict and validate the same dates.
+// Croner never registers a timer, PostgreSQL owns the durable schedule.
+import { Cron } from "croner";
+import type { DatabaseSchema, Job } from "./project.js";
+
+export function schedule({ cron, timezone = "UTC" }: Pick<Job, "cron" | "timezone">) {
+  const fields = cron.trim().split(/\s+/);
+  if (fields.length !== 5 || !fields.every(part => part.split(",").every(item =>
+    /^(?:\*|\d{1,2}(?:-\d{1,2})?)(?:\/[1-9]\d?)?$/.test(item)))) throw new Error("INVALID_CRON");
+  if (!/^[A-Za-z][A-Za-z0-9_+./-]*$/.test(timezone)) throw new Error("INVALID_TIMEZONE");
+  new Intl.DateTimeFormat("en", { timeZone: timezone });
+  return new Cron(fields.join(" "), { timezone, mode: "5-part", paused: true });
+}
+
+type Conditions = Record<string, string | boolean | number | null>;
+type Columns = DatabaseSchema["tables"][string]["columns"];
+function compatible(columns: Columns, name: string, value: Conditions[string]) {
+  const kind = columns[name];
+  return Object.hasOwn(columns, name) &&
+    (value === null || kind === "json" || (kind === "text" ? typeof value === "string" : typeof value === kind));
+}
+
+export function jobIssue(job: Job, database?: DatabaseSchema) {
+  try {
+    if (!schedule(job).nextRun()) return "No upcoming occurrence. Check the day and month.";
+  } catch {
+    return "Use five numeric cron fields and an IANA timezone, e.g. '0 8 * * 1-5' in Europe/Paris.";
+  }
+  const { action } = job;
+  const team = (name: string) => database && Object.hasOwn(database.tables, name) &&
+    database.tables[name].visibility === "team" ? database.tables[name].columns : undefined;
+  const conditions = (cols: Columns, where: Conditions) =>
+    Object.entries(where).every(([key, value]) => compatible(cols, key, value));
+  const columns = team(action.table);
+  if (!columns) return "Choose a declared team table as the target.";
+  if (action.type === "update" && !conditions(columns, action.where)) return "Check the update filter names and types.";
+  for (const [name, value] of Object.entries(action.values)) {
+    if (!Object.hasOwn(columns, name)) return "Unknown target column " + name + ".";
+    if (value === null || typeof value !== "object") {
+      if (!compatible(columns, name, value)) return "Check the value type for " + name + ".";
+    } else if ("clock" in value) {
+      if (columns[name] !== "text") return "Clock values require a text column (" + name + ").";
+    } else {
+      const source = team(value.from);
+      if (!source || columns[name] !== "number") return "Aggregate a team table into a number column (" + name + ").";
+      if (value.aggregate === "count" ? value.column !== undefined : !value.column || source[value.column] !== "number") {
+        return "Omit column for count and name a numeric source column for other aggregates.";
+      }
+      if (value.where && !conditions(source, value.where)) return "Check the aggregate filter on " + name + ".";
+    }
+  }
+}

@@ -1,6 +1,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Context, Hono } from "hono";
+import { encoding, publicFile } from "./representations.js";
 
 const types = new Map(Object.entries({
   html: "text/html; charset=utf-8", htm: "text/html; charset=utf-8",
@@ -39,6 +40,9 @@ async function sendFile(c: Context, path: string, type = mime(path)) {
   c.header("Content-Type", type);
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Cache-Control", "public, no-cache");
+  if (path === "dist/sdk.js" || path.startsWith("dist/registry/") || path.startsWith("examples/registry/")) {
+    return publicFile(c, type, bytes);
+  }
   return c.body(bytes);
 }
 
@@ -77,7 +81,7 @@ export function registerStatic(app: Hono, origin?: string) {
     const path = new URL(c.req.url).pathname;
     if (!/^\/assets\/(?:[\w-]+\/)*[\w-]+\.[\w]+$/.test(path)) return c.notFound();
     const file = "dist/web" + path;
-    const brotli = /\bbr\b(?!\s*;\s*q=0(?:\.0*)?(?:,|$))/.test(c.req.header("Accept-Encoding") ?? "");
+    const brotli = encoding(c.req.header("Accept-Encoding"), true);
     const packed = brotli ? await sendFile(c, file + ".br", mime(path)) : undefined;
     const response = packed?.ok ? packed : await sendFile(c, file);
     if (!response.ok) return response;
@@ -88,7 +92,7 @@ export function registerStatic(app: Hono, origin?: string) {
     return response;
   });
   for (const path of ["/", "/login", "/register", "/join", "/reset", "/members", "/tokens", "/connections",
-    "/studio/:slug", "/apps/:slug", "/apps/:slug/preview/:revisionId"]) {
+    "/acces/:slug", "/studio/:slug", "/apps/:slug", "/apps/:slug/preview/:revisionId"]) {
     app.get(path, c => shell(c, origin));
     if (path !== "/") app.get(path + "/", c => shell(c, origin));
   }

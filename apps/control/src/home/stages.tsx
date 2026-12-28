@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { RotateCcw } from "lucide-react";
 import { serve, type Demo } from "./demos.js";
 import type { Place, Studio } from "./scene.js";
 
@@ -21,7 +22,15 @@ export function useStudio() {
       if (!gone) setScene("flat");
     };
     async function load() {
-      const { createStudio } = await import("./scene.js");
+      // Wait for the printed label font while loading Three. The HTML
+      // headline and the real interactive examples can render immediately.
+      const [{ createStudio }] = await Promise.all([
+        import("./scene.js"),
+        Promise.race([
+          document.fonts.load('800 1em "Bricolage Grotesque Variable"').catch(() => {}),
+          new Promise(resolve => setTimeout(resolve, 1200)),
+        ]),
+      ]);
       if (gone) return;
       const places = stages.map((stage): Place => {
         const find = <T extends HTMLElement>(name: string) => stage.querySelector<T>(name)!;
@@ -37,7 +46,10 @@ export function useStudio() {
       if (innerWidth !== first) created.arrange();
       setScene("ready");
     }
-    load().catch(flatten);
+    // An interactive demo is useful even on a metered connection.
+    const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+    if (saveData) flatten();
+    else load().catch(flatten);
     let width = innerWidth;
     const resize = () => {
       // Phones resize the page whenever their address bar hides.
@@ -79,16 +91,18 @@ export function Stage({ demo, index, name, said, scene, studio }: {
   const [bubble, isRead] = useSeen<HTMLParagraphElement>(.6);
   const [pane, isSeen] = useSeen<HTMLDivElement>(.4);
   // A quick scroll can jump over the sentence.
-  const isSaid = isRead || isSeen;
+  const isSaid = index === 0 || isRead || isSeen;
   const frame = useRef<HTMLIFrameElement>(null);
   const [told, setTold] = useState(false);
-  const [full, setFull] = useState(false);
+  const [full, setFull] = useState(index === 0);
   const words = said.split(" ");
 
-  useEffect(() => {
-    if (!isNear) return;
-    return serve(frame.current!, demo);
-  }, [isNear, demo]);
+  // Bind once per iframe. The hero is already active when the intersection
+  // observer first reports it, and its SDK retains the original message port.
+  const active = isNear || index === 0;
+  useLayoutEffect(() => {
+    if (active) return serve(frame.current!, demo);
+  }, [active, demo]);
 
   useEffect(() => {
     if (!isSaid) return;
@@ -98,11 +112,11 @@ export function Stage({ demo, index, name, said, scene, studio }: {
   }, [isSaid, words.length]);
 
   useEffect(() => {
-    if (!told || !isSeen || full) return;
+    if (full || (scene !== "flat" && (!told || !isSeen))) return;
     if (scene === "ready") return studio.current?.play(index, () => setFull(true));
     if (scene === "flat") return setFull(true);
     // Too slow a connection for the show. The app matters more.
-    const timer = setTimeout(() => setFull(true), 6000);
+    const timer = setTimeout(() => setFull(true), 1800);
     return () => clearTimeout(timer);
   }, [told, isSeen, full, scene, index, studio]);
 
@@ -131,12 +145,12 @@ export function Stage({ demo, index, name, said, scene, studio }: {
       <div className="set"><canvas aria-hidden="true" /></div>
       <p className="said" ref={bubble}>
         <small>Vous, à votre agent</small>
-        <q>{words.map((word, i) => <span key={i} style={{ animationDelay: i * 85 + "ms" }}>{word} </span>)}</q>
+        <q>{index === 0 ? said : words.map((word, i) => <span key={i} style={{ animationDelay: i * 85 + "ms" }}>{word} </span>)}</q>
       </p>
       <div className="pane" ref={pane}>
         <iframe
           ref={frame} title={name + ", démonstration"} sandbox="allow-scripts" referrerPolicy="no-referrer"
-          src={isNear ? `/demo/${demo}/index.html` : undefined} inert={!full} tabIndex={full ? 0 : -1}
+          src={active ? `/demo/${demo}/index.html` : undefined} inert={!full} tabIndex={full ? 0 : -1}
         />
       </div>
       <button
@@ -144,10 +158,18 @@ export function Stage({ demo, index, name, said, scene, studio }: {
         onPointerDown={grab} onPointerMove={move} onPointerUp={drop} onPointerCancel={drop}
         onClick={event => { if (!event.detail) studio.current?.turn(index, 0, 6.3); }}
       />
-      <p className="note">
-        Cliquez, elle fonctionne. Vos essais restent dans cette page.{" "}
-        <a href={"https://github.com/StanGirard/Milk/tree/main/examples/" + demo}>Lire son code</a>
-      </p>
+      <div className="note">
+        <p>Essayez l’app ici, tout reste dans cet onglet.{" "}
+          <a href={"https://github.com/StanGirard/Milk/tree/main/examples/" + demo}>Voir le code</a>
+        </p>
+        {scene === "ready" && <button className="replay" type="button" disabled={!full} onClick={() => {
+          if (!studio.current) return;
+          setFull(false);
+          studio.current.play(index, () => setFull(true), true);
+        }}>
+          <RotateCcw /> {index === 0 ? "Animer la brique" : "Rejouer"}
+        </button>}
+      </div>
     </div>
   );
 }

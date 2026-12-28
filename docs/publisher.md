@@ -27,17 +27,31 @@ Use [the v1 HTTP contract](contract.md) and the core route keys below. Send JSON
 with Content-Type `application/json`. Use opaque revision IDs and the current
 integer version from the summary or checkout.
 
-- `apps` lists accessible live apps. `favorite` sets a per-user flag.
+- `apps` lists accessible apps. Send `X-Milk-Drafts: 1` for current
+  draft counts as an owner or editor. Bearer clients without that header
+  receive only published apps. `favorite` sets a per-user flag.
   `inventory` requires an administrator and returns metadata only.
 - `detail` returns live services and the caller's connection status. Credentials
   and connector registration are unnecessary for deployment. Editors and owners
   see tables and revision history. Owners also see members and can request `audit`.
-- `deploy` without a version creates a private app at version 1. For an existing
-  app, an editor or owner sends `preview: true` and the current `version`.
+- For a new app omit `version`. Send `mode: "draft"` to reserve the slug at
+  version 0 with an isolated preview or `mode: "publish"` for a private
+  version 1. For an existing app include its current `version`. An editor
+  or owner may propose a draft. Only an owner can publish directly. Legacy
+  clients can omit the mode on first publication and use `preview: true`
+  for a proposal against a positive version.
   Each proposal has a distinct ID, url and immutable files. A preview never
   advances the live version. Review `changes` for added and removed database,
   table, column and connector tool permissions before approval.
-- `checkout` returns the live editable tree for an owner or editor. Keep lockfiles,
+- `checks` returns the diagnostics of revisions for review. Syntax and
+  dependency checks run on the server as well as in the CLI. Errors can
+  be saved with a draft but prevent publication. `createDraft` uses the
+  current version and selected revision to copy a proposal and edit
+  service declarations without transferring archives to the browser.
+- `checkout` returns the live editable tree, or the latest draft at version
+  zero, for an owner or editor. Use `checkoutDraft` to retrieve one exact
+  proposal against the current version. An obsolete or already activated
+  proposal returns 404. Keep lockfiles,
   manifests, configs, designs, tests, static modules, images and local edits in
   `source`. Include the built frontend separately in `assets`. Both are flat maps
   of relative POSIX path to standard base64. A static project includes its web

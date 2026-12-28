@@ -3,19 +3,23 @@ import type {
   AppDetail, AppMember, AppSummary, AuditEvent, Checkout, InventoryItem, Manifest,
   RevisionSummary, Role,
 } from "../../../../packages/core/src/index.js";
+import { DatabaseSchemaSchema } from "../../../../packages/core/src/index.js";
 import { database } from "./archive.js";
-import { cover, coverFields, type CoverFields } from "./cover.js";
+import { cover, coverFields, legacyCoverFields, type CoverFields } from "./cover.js";
 import { fail } from "./errors.js";
 
-const fields = `a.slug, a.name, a.description, a.version, a.revision_id as "revisionId",
+const fields = `a.slug, a.name, a.description, a.version, coalesce(a.revision_id,a.draft_id) as "revisionId",
   a.updated_at as "updatedAt", u.name as "ownerName"`;
 const activeOwner = `exists(select from milk.workspace_members m where m.organization_id=a.organization_id
   and m.user_id=a.owner_id and not m.disabled) as "ownerActive"`;
-const summary = `select ${fields}, ${coverFields},
+const summary = (drafts = false) => `select ${fields}, ${legacyCoverFields},
+  ${drafts ? `case when a.owner_id=$1 or g.role='editor' then (
+    select count(*)::int from milk.open_previews d where d.app_id=a.id
+  ) end as "drafts",` : ""}
   case when a.owner_id=$1 then 'owner' else coalesce(g.role, 'viewer') end as role,
   exists(select from milk.favorites f where f.app_id=a.id and f.user_id=$1) as favorite
   from milk.apps a join public."user" u on u.id=a.owner_id
-  join milk.revisions r on r.app_id=a.id and r.id=a.revision_id
+  join milk.revisions r on r.app_id=a.id and r.id=coalesce(a.revision_id,a.draft_id)
   left join milk.app_members g on g.app_id=a.id and g.user_id=$1
   where a.organization_id=$2 and (a.owner_id=$1 or g.role is not null or a.organization_access)`;
 
@@ -25,14 +29,16 @@ export async function inventory(client: PoolClient, organizationId: string) {
   return { apps: rows.map(({ ownerActive, ...app }): InventoryItem => ownerActive ? app : { ...app, ownerDisabled: true }) };
 }
 
-type SummaryRow = AppSummary & CoverFields;
+type SummaryRow = AppSummary & CoverFields & { checked: boolean | null; drafts?: number | null };
 
-function summarize({ png, webp, ...app }: SummaryRow): AppSummary {
-  return cover({ png, webp }) ? { ...app, hasCover: true } : app;
+function summarize({ png, webp, checked, drafts, ...app }: SummaryRow): AppSummary {
+  if (drafts) app.draftCount = drafts;
+  return (checked ?? cover({ png, webp })) ? { ...app, hasCover: true } : app;
 }
 
-export async function catalog(client: PoolClient, actor: string, organizationId: string) {
-  const { rows } = await client.query<SummaryRow>(summary + " order by favorite desc, a.slug", [actor, organizationId]);
+export async function catalog(client: PoolClient, actor: string, organizationId: string, drafts = false, legacy = false) {
+  const { rows } = await client.query<SummaryRow>(summary(drafts) + (legacy ? " and a.version>0" : "") +
+    " order by favorite desc, a.slug", [actor, organizationId]);
   return { apps: rows.map(summarize) };
 }
 
@@ -52,7 +58,7 @@ export type App = {
 export type Access = App & { role: Role };
 
 export async function locate(client: PoolClient, organizationId: string, slug: string, write = false): Promise<App> {
-  const { rows: [app] } = await client.query<App>(`select id, slug, owner_id, version, revision_id,
+  const { rows: [app] } = await client.query<App>(`select id, slug, owner_id, version, coalesce(revision_id,draft_id) as revision_id,
     organization_id, organization_access from milk.apps where slug=$1 and organization_id=$2
     for ${write ? "update" : "share"}`, [slug, organizationId]);
   return app ?? hidden();
@@ -116,6 +122,18 @@ export async function checkout(client: PoolClient, app: Access): Promise<Checkou
   return { ...await live(client, app), revisionId: app.revision_id, version: app.version };
 }
 
+// A copied preview URL names an immutable proposal, including when several
+// proposals coexist before the first publication. Never fall back to live.
+export async function checkoutDraft(client: PoolClient, app: Access, revisionId: string) {
+  authorize(app.role, "editor");
+  const { rows: [revision] } = await client.query<Pick<Checkout, "manifest" | "source">>(`
+    select manifest,source from milk.revisions r where app_id=$1 and id=$2 and base_version=$3
+      and exists(select from milk.open_previews p where p.id=r.id)`,
+  [app.id, revisionId, app.version]);
+  if (!revision) hidden();
+  return { ...revision, version: app.version, baseRevisionId: app.revision_id, revisionId };
+}
+
 export type ConnectionStatusReader = (
   actor: string, manifest: Manifest, client: PoolClient, organizationId: string,
 ) => Promise<AppDetail["connections"]>;
@@ -133,12 +151,12 @@ const storedConnections: ConnectionStatusReader = async (actor, manifest, client
 export async function detail(
   client: PoolClient, app: Access, actor: string, status: ConnectionStatusReader = storedConnections,
 ): Promise<AppDetail> {
-  const { rows: [info] } = await client.query<SummaryRow>(summary + " and a.id=$3",
+  const { rows: [info] } = await client.query<SummaryRow>(summary() + " and a.id=$3",
     [actor, app.organization_id, app.id]);
-  const { rows: [current] } = await client.query<{ manifest: Manifest; ready: boolean }>(
-    `select r.manifest, exists(select from milk.environments e where e.app_id=r.app_id
-      and e.environment='production' and e.revision_id=r.id) as ready
-      from milk.revisions r where r.app_id=$1 and r.id=$2`, [app.id, app.revision_id]);
+  const { rows: [current] } = await client.query<{ manifest: Manifest; ready: boolean; db_schema: unknown }>(
+    `select r.manifest, r.db_schema, exists(select from milk.environments e where e.app_id=r.app_id
+      and e.environment=case when $3 then 'preview' else 'production' end and e.revision_id=r.id) as ready
+      from milk.revisions r where r.app_id=$1 and r.id=$2`, [app.id, app.revision_id, app.version === 0]);
   const result: AppDetail = {
     ...summarize(info), members: [], revisions: [], tables: [],
     database: current.manifest.services?.database ? (current.ready ? "ready" : "error") : "disabled",
@@ -147,7 +165,9 @@ export async function detail(
   if (await standsIn(client, app, actor)) result.ownerDisabled = true;
   if (app.role === "viewer") return result;
   if (current.manifest.services?.database) {
-    result.tables = Object.keys(database(current.manifest, (await live(client, app)).source)!.schema.tables);
+    const schema = current.db_schema ? DatabaseSchemaSchema.parse(current.db_schema)
+      : database(current.manifest, (await live(client, app)).source)!.schema;
+    result.tables = Object.keys(schema.tables);
   }
   if (app.role === "owner") {
     result.members = (await client.query<AppMember>(`select u.id, u.name, u.email,
@@ -160,6 +180,6 @@ export async function detail(
     u.name as "authorName", r.base_version as "baseVersion", r.changes,
     not exists(select from milk.activations a where a.app_id=r.app_id and a.revision_id=r.id) as preview
     from milk.revisions r join public."user" u on r.author_id=u.id
-    where r.app_id=$1 order by r.created_at desc, r.id`, [app.id])).rows;
+    where r.app_id=$1 and not exists(select from milk.dismissals d where d.revision_id=r.id) order by r.created_at desc, r.id`, [app.id])).rows;
   return result;
 }

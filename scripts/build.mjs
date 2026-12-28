@@ -6,7 +6,10 @@ import { build } from "esbuild";
 import { esbuildNotices, notices, portalNotices } from "./notices.mjs";
 import { buildStarters } from "./starters.mjs";
 
-if (existsSync("examples/pistes/milk.yaml")) await buildStarters();
+if (existsSync("examples/pistes/milk.yaml")) {
+  await buildStarters();
+  execFileSync(process.execPath, ["--import", "tsx", "scripts/check-starters.mjs"], { stdio: "inherit" });
+}
 
 for (const [entry, name] of [
   ["apps/server/src/main.ts", "server"],
@@ -38,6 +41,7 @@ if (existsSync(sdk)) {
     },
     outfile: "dist/sdk.js",
     bundle: true,
+    minify: true,
     platform: "browser",
     format: "iife",
   });
@@ -61,7 +65,22 @@ if (existsSync("apps/control/index.html")) {
   await viteBuild({
     root: "apps/control",
     plugins: [portalNotices, packed],
-    build: { outDir: resolve("dist/web"), emptyOutDir: true },
+    build: {
+      outDir: resolve("dist/web"), emptyOutDir: true,
+      // Reuse the renderer through portal updates. A shared icon file also
+      // avoids dozens of requests and duplicate notices in lazy pages.
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            // The CSP-safe Zod configuration must run before ANY schema is
+            // constructed, even if a lazy page shares one with the player.
+            if (id.includes("/node_modules/zod/") || id.endsWith("/apps/control/src/policy.ts")) return "zod";
+            if (id.includes("/node_modules/lucide-react/")) return "icons";
+            if (/\/node_modules\/(?:react|react-dom|scheduler)\//.test(id)) return "react";
+          },
+        },
+      },
+    },
   });
 }
 

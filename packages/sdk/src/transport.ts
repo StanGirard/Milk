@@ -1,10 +1,16 @@
 // Structural equivalents of core's JSON request fields keep this entry standalone.
-type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type JsonObject = Record<string, Json>;
 
-export type QueryArgs = {
+export type Metric = "count" | { op: "sum" | "avg" | "min" | "max"; column: string };
+export type ScopeOptions = { groupBy?: string; window?: { column: string; from: string | number; to: string | number } };
+export type CounterOptions = { id: string; min?: number; max?: number };
+export type QueryArgs = ScopeOptions & {
   table: string;
-  action: "select" | "insert" | "update" | "delete";
+  action: "select" | "insert" | "update" | "delete" | "increment" | "aggregate";
+  metrics?: Record<string, Metric>;
+  increment?: CounterOptions & { column: string; by: number };
+  page?: { offset: number; limit: number; order?: { column: string; ascending: boolean }[] };
   columns?: string;
   values?: JsonObject | JsonObject[];
   filters?: { column: string; value: unknown }[];
@@ -13,7 +19,16 @@ export type QueryArgs = {
 type Operations = {
   "auth.user": Record<string, never>;
   "db.query": QueryArgs;
+  "db.watch": { table: string; cursor?: string };
   "connections.call": { alias: string; tool: string; input: JsonObject };
+  "env.get": { name: string };
+  "api.call": { name: string; input: JsonObject };
+  "services.status": Record<string, never>;
+  "email.send": { to: string; subject: string; text: string; idempotencyKey?: string };
+  "storage.upload": { name: string; type: string; base64: string };
+  "storage.list": { before?: string; limit?: number; imagesOnly?: boolean };
+  "storage.get": { id: string };
+  "storage.remove": { id: string };
   "app.report": { message: string; file?: string; line?: number };
 };
 
@@ -21,6 +36,7 @@ export interface Transport {
   request<K extends keyof Operations>(
     op: K,
     args: Operations[K],
+    signal?: AbortSignal,
   ): Promise<unknown>;
 }
 
@@ -40,7 +56,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 // MessagePort can carry more than the JSON values allowed on the wire.
 // Walk iteratively so a cyclic or deeply nested reply cannot exhaust the stack.
-function isJson(value: unknown) {
+export function isJson(value: unknown): value is Json {
   const stack: { item: unknown; leaving?: boolean }[] = [{ item: value }];
   // Only a reference to an active ancestor forms a cycle. A completed
   // subtree can be shared, and only needs to be validated once.
@@ -73,6 +89,7 @@ export function invalidResponse() {
 }
 
 type Pending = {
+  cleanup: () => void;
   send: () => void;
   resolve: (value: unknown) => void;
   reject: (error: MilkError) => void;
@@ -107,6 +124,7 @@ export function createPortTransport({
     if (entry) {
       pending.delete(id);
       clearTimeout(entry.timer);
+      entry.cleanup();
     }
     return entry;
   }
@@ -160,7 +178,7 @@ export function createPortTransport({
     return true;
   }
 
-  const request: Transport["request"] = (op, args) =>
+  const request: Transport["request"] = (op, args, signal) =>
     new Promise((resolve, reject) => {
       if (closed) return reject(closed);
       if (pending.size >= maxPending) {
@@ -179,8 +197,21 @@ export function createPortTransport({
           );
         }
       }
+      // Only a read-only watch is cancellable. Never substitute cancellation
+      // for a write receipt, even if the caller has left the view.
+      const watch = op === "db.watch" ? signal : undefined;
+      let sent = false;
+      function cancel(error: MilkError) {
+        const entry = take(id);
+        if (!entry) return;
+        entry.reject(error);
+        if (sent && op === "db.watch") port?.postMessage({ type: "milk:unwatch", v: 1, id });
+      }
+      function abort() {
+        cancel(new MilkError("CANCELLED", "Abonnement arrêté."));
+      }
       function expire() {
-        take(id)?.reject(new MilkError("TIMEOUT", "Milk ne répond pas. Réessayez."));
+        cancel(new MilkError("TIMEOUT", "Milk ne répond pas. Réessayez."));
       }
       const timer = setTimeout(expire, Math.ceil(deadline - performance.now()));
       function send() {
@@ -188,13 +219,16 @@ export function createPortTransport({
         if (performance.now() >= deadline) return expire();
         try {
           port?.postMessage({ id, op, args });
+          sent = true;
         } catch {
           take(id)?.reject(
             new MilkError("SEND_FAILED", "Cannot send Milk request"),
           );
         }
       }
-      pending.set(id, { resolve, reject, timer, send });
+      pending.set(id, { resolve, reject, timer, send, cleanup: () => watch?.removeEventListener("abort", abort) });
+      if (watch?.aborted) return abort();
+      watch?.addEventListener("abort", abort, { once: true });
       if (port) send();
     });
 

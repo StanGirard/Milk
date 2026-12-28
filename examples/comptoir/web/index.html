@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Comptoir · Ventes</title>
+  <link rel="stylesheet" href="./comparison.css">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="modulepreload" href="./comparison.js">
+  <script src="/sdk.js"></script>
+  <script src="./app.js" type="module"></script>
+</head>
+<body>
+  <header>
+    <div class="frame bar">
+      <div class="logo">
+        <svg viewBox="0 0 42 40" width="38" height="38" aria-hidden="true">
+          <path fill="#ff6434" d="M5 5Q6 2 9 2h24q3 0 4 3l4 10v1a5 5 0 0 1-10 0 5 5 0 0 1-10 0 5 5 0 0 1-10 0 5 5 0 0 1-10 0v-1Zm0 19q3 1 6-1v9h5v-6a5 5 0 0 1 10 0v6h5v-9q3 2 6 1v10q0 4-4 4H9q-4 0-4-4Z"/>
+          <path fill="#ffbd89" d="M11 15l3-13h6l1 13v1a5 5 0 0 1-10 0Zm20 0L28 2h5q3 0 4 3l4 10v1a5 5 0 0 1-10 0Z"/>
+        </svg>
+        Comptoir
+      </div>
+      <nav aria-label="Ventes">
+        <button data-view="overview" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 20v-6m8 6V4m8 16V9"/></svg>Vue d’ensemble</button>
+        <button data-view="ledger"><svg viewBox="0 0 24 24"><path d="M5 4h15v16H5zM9 4v16M3 9h3m-3 6h3m6-6h5m-5 4h4"/></svg>Journal</button>
+        <button data-view="history"><svg viewBox="0 0 24 24"><path d="M3 4v5h5m-5 0a9 9 0 1 1 1 9m8-11v5l3 2"/></svg>Relevés</button>
+      </nav>
+      <div class="profile"><span id="avatar"></span><span id="name"></span></div>
+    </div>
+  </header>
+  <main class="frame">
+    <div class="intro">
+      <div>
+        <p id="today"></p>
+        <h1>Activité des ventes</h1>
+      </div>
+      <button id="new" class="primary" disabled><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Nouvelle vente</button>
+    </div>
+    <div class="tools">
+      <div class="source">
+        <span id="connection" role="status">Connexion…</span>
+        <button id="switch" hidden>Voir mes données</button>
+        <button id="refresh" aria-label="Actualiser" title="Actualiser">
+          <svg viewBox="0 0 24 24"><path d="M4 5v5h5M4 10a8 8 0 1 1 1 7"/></svg>
+        </button>
+      </div>
+      <div id="period" aria-label="Période" role="group">
+        <button data-days="7">7 jours</button><button data-days="14" aria-pressed="true">14 jours</button><button data-days="30">30 jours</button>
+      </div>
+    </div>
+    <div id="error" role="alert" hidden>Impossible d’actualiser les données. <button id="retry">Réessayer</button></div>
+    <section id="overview" aria-label="Tendances">
+      <div class="card timeseries">
+        <div id="metrics" role="group" aria-label="Indicateur">
+          <button data-metric="total" aria-pressed="true"><span>Chiffre d’affaires</span><strong>—</strong><small></small></button>
+          <button data-metric="volume"><span>Ventes</span><strong>—</strong><small></small></button>
+          <button data-metric="average"><span>Panier moyen</span><strong>—</strong><small></small></button>
+        </div>
+        <div id="chart" class="placeholder"></div>
+        <div class="explore" id="explore" hidden>
+          <button type="button" class="text" id="drill"></button>
+          <button type="button" id="report">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 6l9 7 9-7"/></svg>
+            Préparer le bilan
+          </button>
+        </div>
+      </div>
+      <div class="card split">
+        <h2>Canaux de vente</h2>
+        <p>Part du chiffre d’affaires</p>
+        <div id="channels"></div>
+      </div>
+    </section>
+    <section id="records" class="card">
+      <div class="section-title">
+        <div><h2 id="subtitle">Dernières ventes</h2><p id="detail">Toutes périodes confondues</p></div>
+        <button id="more" class="text">Voir le journal <svg viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
+        <div id="filters" hidden>
+          <label>Jour<input id="date" type="date" aria-label="Filtrer par jour"></label>
+          <label>Canal<select id="channel" aria-label="Filtrer par canal"><option value="">Tous les canaux</option></select></label>
+          <button type="button" id="reset" class="text" hidden>Tout effacer</button>
+        </div>
+      </div>
+      <div id="rows"></div>
+      <div id="pages" hidden>
+        <button id="prev">Précédent</button><span id="page"></span><button id="next">Suivant</button>
+      </div>
+    </section>
+    <p id="notice" role="status"></p>
+  </main>
+  <dialog aria-labelledby="heading">
+    <form id="sale">
+      <div class="section-title">
+        <h2 id="heading">Nouvelle vente</h2>
+        <button id="close" type="button" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
+      </div>
+      <p id="explanation">Cette vente sera visible par toutes les personnes ayant accès à Comptoir.</p>
+      <label>Libellé<input name="libelle" required autofocus maxlength="80" placeholder="Ex. Brunch du dimanche"></label>
+      <div class="pair">
+        <label>Montant (€)<input name="montant" type="number" step=".01" min=".01" max="9999999" placeholder="0,00" inputmode="decimal" required></label>
+        <label>Date de vente<input name="jour" type="date" min="2000-01-01" required></label>
+      </div>
+      <label>Canal de vente<select name="canal" required></select></label>
+      <p id="issue" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" id="remove" hidden>Supprimer</button>
+        <button type="button" id="cancel">Annuler</button>
+        <button id="save" type="button" class="primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="summary" aria-labelledby="summary-heading">
+    <div class="report-body">
+      <div class="section-title">
+        <h2 id="summary-heading">Bilan de la période</h2>
+        <button id="dismiss" type="button" aria-label="Fermer le bilan">×</button>
+      </div>
+      <p id="subtitle-report"></p>
+      <div id="report-card">
+        <div id="report-stats"></div>
+        <div id="report-bars"></div>
+        <p id="report-highlight"></p>
+      </div>
+      <details>
+        <summary>Texte du message</summary>
+        <pre id="report-text"></pre>
+      </details>
+      <p role="status" id="delivery"></p>
+      <div class="actions">
+        <button id="done" type="button">Fermer</button>
+        <button id="send" class="primary" type="button" hidden>M’envoyer le bilan</button>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>

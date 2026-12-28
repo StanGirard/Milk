@@ -22,13 +22,15 @@ deploy creates a private app. Open the returned `url` as a signed-in member.
 | --- | --- |
 | Rules for building an app, for you or your agent | `milk guide` |
 | Try an app locally, without an account | `milk dev` |
-| Check a project offline | `milk deploy --dry-run --json` |
+| Generate types for an existing app’s configured actions | `milk types --connected` |
+| Check for release blockers offline | `milk check --json` (add `--strict` in CI) |
+| Review the files to publish | `milk deploy --dry-run --json` |
 | See what is live, what is proposed, every revision ID and the errors people met | `milk status --json` |
 | Options of a command | `milk deploy --help` |
 
 ## Choose an organization and start from a template
 
-Version 1.1 uses the organization selected when a CLI token was created.
+Since version 1.1, the CLI uses the organization selected when a CLI token was created.
 Changing the portal selection leaves that token in its original organization.
 Check the account and organization before publishing, especially on a shared workstation.
 
@@ -41,10 +43,15 @@ cd festival
 milk access --json
 ```
 
-Replace the origin and use an available slug. `milk create` immediately
+Replace the origin and use an available slug. By default, `milk create` immediately
 publishes a private first version from `conges`, `dejeuner`, `stock`, `pistes`,
-`signal` or `point-du-matin`.
-It returns the live URL and a checkout command. Each copy includes the
+`signal`, `comptoir` or `point-du-matin`.
+It returns the live URL and a checkout command. With CLI 1.3, use
+`milk create comptoir ventes --draft --json` for a first private preview.
+The returned `checkout` command pins that draft even if another editor
+creates a more recent one. Use the slug alone to retrieve the latest draft
+before the first publication.
+Each copy includes the
 editable project, its design notes and an independent database schema.
 Use `milk init` for a local project without publishing.
 
@@ -71,7 +78,10 @@ the password from the private file named by `passwordFile`. Milk chooses a
 free localhost port. After editing or rebuilding, rerun `milk dev` and
 refresh the browser. Use `milk stop` in the same directory to stop the
 services and keep your data. See the [local development guide](development.md)
-for Docker requirements, port selection and simulated connections.
+for Docker requirements, port selection and simulated connections. Local
+mail is always simulated. Declared file storage uses the local database with
+no external key. The CLI reports blocking file and SDK diagnostics before
+starting Compose. Use `milk check --json` for the whole report.
 
 `milk init mon-app` creates a new `./mon-app/` and refuses an existing
 destination. It ignores unrelated parent files. To wrap the current project
@@ -104,7 +114,11 @@ The CLI never installs your app's dependencies, runs its build or executes
 downloaded project scripts.
 
 To add tables and connector calls, see [the contract](contract.md) and
-[the browser SDK](sdk.md). Run `milk types` after editing the schema or
+[the browser SDK](sdk.md). With a linked app, `milk types --connected`
+and `milk dev --connected` fetch the declared actions’ parameter names
+and types before generating the client. The server keeps credentials.
+Without the option, generation stays offline and knows the built-in
+Slack and Stripe action names. Run `milk types` after editing the schema or
 connections and before building. It writes the typed module
 `milk/client.ts` and refuses to replace a custom module. Load `/sdk.js`
 before importing the generated module.
@@ -239,6 +253,14 @@ cd review
 milk deploy --preview --json
 ```
 
+To continue a specific proposal from Studio or MCP, pass its complete
+preview URL to `milk checkout`. In **Studio → Versions**, expand
+**Reprendre ce brouillon avec un agent** to copy the command. The source
+and revision ID match that proposal even if a newer draft exists. An
+obsolete or already activated draft fails the checkout. Use a new directory
+so existing work stays untouched. `milk status --json` shows the base version
+and `checkout.previewId`. Use `milk deploy --draft` to save a new proposal.
+
 An absolute checkout path or XDG config home may have symlink ancestors.
 The checkout destination itself, the Milk configuration directory and paths
 inside either must be free of symlinks. Relative checkout paths retain
@@ -353,3 +375,37 @@ with native PostgreSQL tools and util-linux `script` for the terminal test.
 After building, run `node --test tests/dev/installed.mjs` with native
 PostgreSQL tools, PostgREST 18 and Playwright Chromium to test the packaged
 local runtime.
+
+## Brouillon ou publication directe
+
+Avec la CLI 1.3, `milk deploy --draft --json` fonctionne dès le premier
+envoi. La version 0 réserve l’adresse. Ouvrez le lien d’aperçu pour
+essayer la base isolée. `milk create stock atelier --draft` fait de même
+pour un modèle. `milk checkout atelier` récupère le dernier brouillon si
+aucune version n’est en ligne. Les éditeurs peuvent proposer une révision.
+Seul le propriétaire peut la publier avec `milk promote <revisionId>`.
+
+Pour publier immédiatement le contenu local, le propriétaire utilise
+`milk deploy --publish --json`. Le serveur refuse une base périmée ou une
+modification incompatible. Le raccourci `milk deploy` reste limité à la
+première publication. `--preview` conserve sa signification pour les projets
+déjà liés.
+
+Utilisez `milk check --json` après la compilation. Cette commande locale renvoie
+`canPublish`, la liste des diagnostics et le volume des fichiers du site.
+Elle quitte avec le code 1 si la publication est bloquée. Pour la CI,
+`milk check --strict --json` échoue aussi en cas d’avertissement ou de
+fichier binaire exclu des sources. Le champ `canPublish` conserve le verdict
+des contrôles bloquants du serveur. Aucun fichier n’est écrit.
+
+`milk deploy --dry-run --json` renvoie `diagnostics` sans contacter le
+serveur. Le champ `severity` distingue les erreurs bloquantes des
+avertissements. L’analyse suit les scripts de la page et leurs imports
+statiques sans exécuter le code. Elle signale notamment une erreur de
+syntaxe, un module ou un export manquant, une mutation sans filtre,
+un appel à une table inconnue ou un fichier
+bloqué par le lecteur. Les bundles de plus de 1 Mio et le code au-delà du
+budget total de 3 Mio donnent un avertissement. Les chargements dynamiques,
+les interactions et les effets à plusieurs se testent dans le navigateur.
+Le serveur conserve les diagnostics avec la révision. `milk status --json`
+et Studio montrent aussi les erreurs remontées en utilisation réelle.

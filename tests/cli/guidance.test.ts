@@ -194,7 +194,7 @@ link.download = "a.csv"; navigator.clipboard.writeText("a"); location.reload();`
 });
 
 test("every bundled example, starter and documented snippet is free of warnings", t => {
-  for (const slug of ["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin"]) {
+  for (const slug of ["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin", "comptoir"]) {
     process.chdir(join(repository, "examples", slug));
     const { warnings, excluded, notIncluded } = snapshot();
     assert.deepEqual({ warnings, excluded, notIncluded }, { warnings: [], excluded: [], notIncluded: [] }, slug);

@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import { routes, SlugSchema, type DeployInput, type DeployResult } from "../../core/src/index.js";
 import { appUrl, defaultOrigin, originOf, request } from "./api.js";
+import { blockers } from "../../core/src/analyze.js";
 import { CliError, fail } from "./errors.js";
 import { incompatible } from "./explain.js";
 import { directory, inspect, jsonFile, localRoot, optional, protectState, save } from "./files.js";
@@ -10,7 +11,7 @@ import { manifestFrom, snapshot, validateSource } from "./project.js";
 
 const stateFile = ".milk/link.json";
 const pin = z.strictObject({
-  version: z.int().positive(), revisionId: z.string().min(1),
+  version: z.int().nonnegative(), revisionId: z.string().min(1),
   previewId: z.string().optional(), needsCheckout: z.boolean().optional(),
 });
 const linkSchema = z.strictObject({
@@ -73,10 +74,27 @@ export async function whoami() {
   return { origin, ...await request(origin, "context", {}) };
 }
 
+export async function actionTypes() {
+  const manifest = manifestFrom();
+  const names = manifest.services?.api ?? [];
+  if (!names.length) return [];
+  const { slug, origin } = project(manifest.app);
+  const { actions } = await request(origin, "appConfig", {}, slug);
+  const missing = names.filter(name => !actions.some(action => action.name === name));
+  if (missing.length) fail("API_NOT_CONNECTED", "Configure these actions in Milk first: " + missing.join(", "));
+  return actions.filter(action => names.includes(action.name));
+}
+
+export async function integrations() {
+  const origin = currentOrigin();
+  const { actions, providers } = await request(origin, "integrations", {});
+  return { origin, actions, providers, next: "Declare needed actions in services.api and save a draft. An admin approves each action per app in " + origin + "/connections#api." };
+}
+
 export async function listApps() {
   const origin = currentOrigin();
   const { apps } = await request(origin, "apps", {});
-  return { origin, apps: apps.map(app => ({ ...app, url: origin + "/apps/" + app.slug })) };
+  return { origin, apps: apps.map(app => ({ ...app, url: origin + "/apps/" + app.slug + (app.version ? "" : "/preview/" + app.revisionId) })) };
 }
 
 export async function status() {
@@ -94,26 +112,42 @@ export async function status() {
     throw error;
   });
   if (!app) return { slug, origin, published: false, next: "Check milk deploy --dry-run --json, then publish with milk deploy --json." };
-  const url = origin + "/apps/" + slug;
+  const url = origin + "/apps/" + slug + (app.version ? "" : "/preview/" + app.revisionId);
   const { version, revisionId, role } = app;
-  // Older servers do not record problems. The rest of the answer still helps.
-  const problems = role === "viewer" ? undefined
-    : await request(origin, "problems", {}, slug).then(result => result.problems, () => undefined);
+  // A partial response from an older deployment is still useful. Explicitly
+  // flag the missing checks so agents cannot confuse them with a clean bill.
   const base = local?.base;
-  const upToDate = !!base && base.version === version && !base.needsCheckout;
+  const target = base?.previewId ?? revisionId;
+  const unavailable: string[] = [];
+  function optionalReport<T>(name: string, operation: Promise<T>) {
+    return operation.catch(() => { unavailable.push(name); return undefined; });
+  }
+  const [problems, checks, services, tasks, config, review] = role === "viewer" ? [] : await Promise.all([
+    optionalReport("problems", request(origin, "problems", {}, slug).then(result => result.problems)),
+    optionalReport("checks", request(origin, "checks", {}, slug).then(result => result.checks)),
+    optionalReport("services", request(origin, "services", {}, slug)),
+    optionalReport("jobs", request(origin, "jobs", {}, slug)),
+    optionalReport("config", request(origin, "appConfig", {}, slug)),
+    optionalReport("review", request(origin, "review", {}, { slug, revisionId: target })),
+  ]);
+  const upToDate = !!base && base.version === version && !base.needsCheckout &&
+    (base.revisionId === revisionId || (!version && app.revisions.some(r => r.preview && r.id === base.previewId)));
   const revisions = app.revisions.map(({ id, createdAt, authorName, preview, baseVersion, changes }) => ({
     revisionId: id, createdAt, authorName, changes,
     // A preview can only be promoted onto the version it was built from.
-    state: id === revisionId ? "live" : !preview ? "previous" : baseVersion === version ? "preview" : "outdated",
+    state: version === 0 ? "draft" : id === revisionId ? "live" : !preview ? "previous" : baseVersion === version ? "preview" : "outdated",
   }));
   return {
-    slug, origin, published: true, url, studio: origin + "/studio/" + slug, role, version, revisionId,
+    slug, origin, published: version > 0, url, studio: origin + "/studio/" + slug, role, version, revisionId,
     checkout: base && { version: base.version, revisionId: base.revisionId, previewId: base.previewId },
-    upToDate, revisions, problems,
+    upToDate, revisions, problems, checks, services, config, review, ...(unavailable.length && { unavailable: unavailable.sort() }), jobs: tasks?.jobs, recentRuns: tasks?.runs.slice(0, 10),
     next: !base ? "This directory is not a checkout of the published app. " + refresh({ origin, slug })
       : !upToDate ? "The live version changed since this checkout. " + refresh({ origin, slug })
       : role === "viewer" ? "Your account can use this app but not change it."
-      : "Propose changes with milk deploy --preview --json. The owner activates one with milk promote <revisionId>.",
+      : !review ? "Review unavailable. Inspect the selected revision in Studio before publishing."
+      : review.state === "draft" && !review.canPublish ? "Resolve the blocked checks and actions in " + review.studioUrl
+      : review.state === "draft" && review.canApprove ? "Test the preview and review changes. When approved, run milk promote " + target + "."
+      : "Save with milk deploy --draft --json. The owner uses milk promote <revisionId> or publishes local changes with milk deploy --publish.",
   };
 }
 
@@ -131,26 +165,37 @@ export async function access(mode?: string) {
 
 export const templates = routes.starter.input.shape.template.options;
 
-export async function create(template: string, slug: string) {
-  const parsed = routes.starter.input.safeParse({ template, slug });
+export async function create(template: string, slug: string, draft = false) {
+  const parsed = routes.starter.input.safeParse({ template, slug, ...(draft && { mode: "draft" }) });
   if (!parsed.success) fail("INVALID_STARTER", `Expected milk create <template> <slug> with one of ${templates.join(", ")}, then a slug such as mon-app.`);
   const origin = currentOrigin();
   const result = await request(origin, "starter", parsed.data);
-  if (result.slug !== slug || result.preview || result.version !== 1 || result.url !== origin + "/apps/" + slug) {
+  const stable = origin + "/apps/" + slug;
+  if (result.slug !== slug || result.preview !== draft || result.version !== (draft ? 0 : 1) ||
+      result.url !== stable + (draft ? "/preview/" + encodeURIComponent(result.revisionId) : "")) {
     fail("BAD_RESPONSE", "Unexpected deployment result. Check milk apps --json before retrying.");
   }
+  // A new proposal may appear before the command is used. Retain the
+  // validated preview URL so the original files remain the checkout target.
   return { ...result, checkout: "milk checkout " + result.url };
 }
 
 export async function checkout(value: string, into?: string) {
-  const { origin, slug } = SlugSchema.safeParse(value).success ? { origin: currentOrigin(), slug: value } : appUrl(value);
+  const { origin, slug, previewId } = SlugSchema.safeParse(value).success
+    ? { origin: currentOrigin(), slug: value, previewId: undefined } : appUrl(value);
   if (!SlugSchema.safeParse(slug).success) fail("INVALID_URL", "The address does not end with a valid app slug.");
   const target = localRoot(into ?? slug);
   if (!target || (directory(dirname(target)) && inspect(target))) {
-    fail("EXISTS", (into ?? "./" + slug) + " already exists. Name a new directory: milk checkout " + origin + "/apps/" + slug + " --into " + slug + "-live");
+    const url = origin + "/apps/" + slug + (previewId ? "/preview/" + previewId : "");
+    const suffix = previewId ? "-draft" : "-live";
+    fail("EXISTS", (into ?? "./" + slug) + " already exists. Name a new directory: milk checkout " + url + " --into " + slug + suffix);
   }
-  const { manifest, source, revisionId, version } = await request(origin, "checkout", {}, slug);
-  if (manifest.app !== slug) fail("BAD_RESPONSE", "Unexpected checkout slug.");
+  const result = previewId ? await request(origin, "checkoutDraft", {}, { slug, revisionId: previewId })
+    : await request(origin, "checkout", {}, slug);
+  const { manifest, source, revisionId, version } = result;
+  if (manifest.app !== slug || (previewId && revisionId !== previewId)) fail("BAD_RESPONSE", "Unexpected checkout slug or revision.");
+  const baseId = "baseRevisionId" in result && typeof result.baseRevisionId === "string" ? result.baseRevisionId : revisionId;
+  const draft = !!previewId || version === 0;
   validateSource(manifest, source);
   directory(dirname(target), true);
   mkdirSync(target, { mode: 0o700 });
@@ -159,12 +204,13 @@ export async function checkout(value: string, into?: string) {
       save(join(target, path), Buffer.from(data, "base64"));
     }
     protectState(target);
-    writeLink({ origin, slug, base: { revisionId, version } }, target);
+    writeLink({ origin, slug, base: { revisionId: baseId, version, ...(draft && { previewId: revisionId }) } }, target);
   } catch (error) {
     rmSync(target, { recursive: true, force: true });
     throw error;
   }
-  return { slug, version, revisionId, url: origin + "/apps/" + slug, directory: into ?? slug };
+  return { slug, version, revisionId, url: origin + "/apps/" + slug + (draft ? "/preview/" + revisionId : ""),
+    directory: into ?? slug, ...(draft && { preview: true }) };
 }
 
 function record(link: Link, result: DeployResult, preview: boolean, needsCheckout = false) {
@@ -175,7 +221,8 @@ function record(link: Link, result: DeployResult, preview: boolean, needsCheckou
       version !== (link.base?.version ?? 0) + (preview ? 0 : 1)) {
     fail("BAD_RESPONSE", "Unexpected deployment result. Check milk apps --json before retrying.");
   }
-  const base = preview ? { ...link.base!, previewId: revisionId } : { version, revisionId, needsCheckout };
+  const base = preview ? { ...(version ? link.base! : { version, revisionId }), previewId: revisionId }
+    : { version, revisionId, needsCheckout };
   writeLink({ ...link, base });
   return { ...result, stableUrl, needsCheckout };
 }
@@ -189,31 +236,62 @@ export function unlink(origin: string, slug: string) {
   return true;
 }
 
-type DeployOptions = { preview?: boolean; dryRun?: boolean; artifact?: boolean; source?: string[] };
+// CI and agents can evaluate an entire build locally without linking an app,
+// writing an artifact, opening a browser, or sending credentials.
+export function check(options: { strict?: boolean; source?: string[] }) {
+  const { payload, diagnostics, warnings, skippedBinaryAssets } = snapshot(options.source);
+  const errors = blockers(diagnostics);
+  const strict = !!options.strict;
+  const assets = Object.values(payload.assets);
+  const report = {
+    slug: payload.manifest.app, codeValid: !errors, canPublish: !errors && !payload.manifest.services?.api?.length,
+    access: payload.manifest.services?.api?.length ? "unknown" : "not_required", preview: "not_run", strict,
+    assetCount: assets.length, assetBytes: assets.reduce((n, file) => n + Buffer.byteLength(file, "base64"), 0),
+    diagnostics, warnings, ...(skippedBinaryAssets.length && { skippedBinaryAssets }),
+  };
+  if (errors || (strict && (diagnostics.length || warnings.length || skippedBinaryAssets.length))) {
+    return { ...report, error: {
+      code: "CHECKS_FAILED", message: errors || "Review warnings and skipped files before releasing in strict mode.",
+    } };
+  }
+  return report;
+}
+
+type DeployOptions = { preview?: boolean; draft?: boolean; publish?: boolean; dryRun?: boolean; artifact?: boolean; source?: string[] };
 export async function deploy(options: DeployOptions) {
   if (options.artifact && !options.dryRun) fail("USAGE", "Use --artifact with --dry-run.");
-  const { payload, skippedBinaryAssets, excluded, notIncluded, warnings } = snapshot(options.source);
+  if ([options.draft, options.preview, options.publish].filter(Boolean).length > 1) {
+    fail("USAGE", "Choose one of --draft, --publish or --preview.");
+  }
+  const { payload, skippedBinaryAssets, excluded, notIncluded, warnings, diagnostics } = snapshot(options.source);
   const notice = {
     ...(skippedBinaryAssets.length && { skippedBinaryAssets }),
     warnings: [...(skippedBinaryAssets.length ? ["Unsupported binary or oversized media omitted from editable source and checkout. Use UTF-8 representations for rebuilds or supply assets through dist/ or the configured frontend."] : []), ...warnings],
-    excluded,
+    excluded, diagnostics,
   };
   const slug = payload.manifest.app;
   if (options.dryRun) {
     const artifact = options.artifact ? ".milk/artifact.json" : undefined;
     if (artifact) save(artifact, JSON.stringify(payload));
-    return { dryRun: true, slug, artifact, ...notice, notIncluded, source: Object.keys(payload.source), assets: Object.keys(payload.assets) };
+    const codeValid = !blockers(diagnostics);
+    return { dryRun: true, slug, codeValid, canPublish: codeValid && !payload.manifest.services?.api?.length,
+      access: payload.manifest.services?.api?.length ? "unknown" : "not_required", preview: "not_run", artifact, ...notice, notIncluded, source: Object.keys(payload.source), assets: Object.keys(payload.assets) };
   }
   const link = project(slug);
-  if (link.base && !options.preview) fail("PREVIEW_REQUIRED", slug + " is already published. Propose the update with milk deploy --preview --json, then the owner runs milk promote <revisionId>.");
-  if (options.preview && (!link.base || link.base.needsCheckout)) {
+  const preview = !!(options.draft || options.preview);
+  if (link.base && !preview && !options.publish) fail("PREVIEW_REQUIRED", slug +
+    " is linked. Use milk deploy --draft (or --preview) for review, or milk deploy --publish as owner.");
+  if ((options.preview && !link.base) || link.base?.needsCheckout) {
     fail("CHECKOUT_REQUIRED", link.base ? "Another version went live since this checkout. " + refresh(link)
       : "Nothing is published from this directory yet. Use milk deploy --json for a new app. For an existing one: " + refresh(link));
   }
+  const failed = blockers(diagnostics);
+  if (!preview && failed) fail("CHECKS_FAILED", failed + "\nFix these errors or use milk deploy --draft.");
+  const mode = options.draft || (options.preview && !link.base?.version) ? "draft" : options.publish ? "publish" : undefined;
   const result = await explained(link, request(link.origin, "deploy", {
-    ...payload, ...(link.base && { version: link.base.version, preview: true }),
+    ...payload, ...(link.base && { version: link.base.version, expectedRevisionId: link.base.previewId ?? link.base.revisionId }), ...(mode ? { mode } : preview && { preview: true }),
   }), payload);
-  return { ...record(link, result, !!options.preview), ...notice };
+  return { ...notice, ...record(link, result, preview) };
 }
 
 export async function activate(operation: "promote" | "rollback", id: string) {
@@ -222,6 +300,10 @@ export async function activate(operation: "promote" | "rollback", id: string) {
   // The activation endpoint has no slug. Never act on a revision belonging
   // to another project, even when this user owns both.
   const detail = await request(link.origin, "detail", {}, link.slug);
+  if (link.base.version === detail.version && link.base.revisionId !== detail.revisionId &&
+      (detail.version || !detail.revisions.some(r => r.preview && r.id === link.base?.previewId))) {
+    fail("CHECKOUT_REQUIRED", "This address no longer points to the same project. " + refresh(link));
+  }
   if (detail.slug !== link.slug || !detail.revisions.some(revision => revision.id === id)) {
     fail("UNKNOWN_REVISION", "No such revision of " + link.slug + ". Use a revisionId from milk status --json, not a version number.");
   }

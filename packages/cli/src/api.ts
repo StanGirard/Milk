@@ -21,14 +21,14 @@ export function originOf(value: string): string {
 }
 
 export function appUrl(value: string) {
-  const parts = /^(https?:\/\/[^/]+)\/apps\/([a-z0-9-]+)\/?$/.exec(value);
+  const parts = /^(https?:\/\/[^/]+)\/apps\/([a-z0-9-]+)(?:\/preview\/([A-Za-z0-9_-]{1,128}))?\/?$/.exec(value);
   if (!parts) {
-    // Preview, studio and trailing paths are what a person has at hand.
+    // Offer a known-safe URL without reflecting arbitrary query strings.
     const near = /^(https?:\/\/[^/?#@\s]+)\/(?:apps|studio)\/([a-z0-9-]+)(?:[/?#]|$)/.exec(value);
     fail("INVALID_URL", "Expected the app's stable address, " +
       (near ? near[1] + "/apps/" + near[2] : "https://milk.example.org/apps/<slug>, or its slug. List them with milk apps --json") + ".");
   }
-  return { origin: originOf(parts[1]), slug: parts[2] };
+  return { origin: originOf(parts[1]), slug: parts[2], previewId: parts[3] };
 }
 
 const home = process.env.XDG_CONFIG_HOME;
@@ -125,6 +125,8 @@ function reason(error: unknown) {
 
 function advice(origin: string, operation: Endpoint, status: number, code: unknown) {
   switch (code) {
+    case "API_NOT_CONNECTED": return "Run milk deploy --draft --json to keep a preview. Compare services.api with milk status --json and ask an admin to approve the app in " + origin + "/connections#api. The app owner can also connect an app-specific key in Studio.";
+    case "CHECKS_FAILED": return "This revision contains blocking issues. See milk status --json or Studio for file names, lines and fixes.";
     case "SLUG_TAKEN": return "Choose another app address in milk.yaml, or check out your existing app.";
     case "INCOMPATIBLE_SCHEMA": return "Published tables and columns can be added, never removed, renamed, retyped or moved between personal and team.";
     case "INVALID_ARCHIVE": case "INVALID_DATA":
@@ -137,6 +139,7 @@ function advice(origin: string, operation: Endpoint, status: number, code: unkno
       ? "Only the owner of the app can do this." + (operation === "promote" ? " Send them the preview address." : "")
       : "Your account is not an editor of this app. Ask its owner to change your role in Studio → Accès.";
   }
+  if (status === 404 && operation === "checkoutDraft") return "Draft not found or no longer current. Check the preview URL and your organization. Open Studio for the latest draft.";
   if (status === 404) return "This account sees no such app or revision. Check milk apps --json and the organization in milk whoami --json.";
   if (status === 409) return "Check out the current live version before retrying.";
   if (status === 413) return "The request is too large for this server.";
@@ -145,25 +148,28 @@ function advice(origin: string, operation: Endpoint, status: number, code: unkno
   return "Check project files and request parameters.";
 }
 
-type Endpoint = "detail" | "me" | "deploy" | "checkout" | "promote" | "rollback" |
-  "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp" | "problems";
+type Endpoint = "detail" | "me" | "deploy" | "checkout" | "checkoutDraft" | "promote" | "rollback" |
+  "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp" | "problems" | "checks" | "review" | "services" | "jobs" | "integrations" | "appConfig";
 export async function request<K extends Endpoint>(
-  origin: string, operation: K, input: Input<K>, id = "", token = tokenFor(origin),
+  origin: string, operation: K, input: Input<K>, id: string | { slug: string; revisionId: string } = "", token = tokenFor(origin),
 ): Promise<Output<K>> {
   if (!/^[!-~]{1,8192}$/.test(token)) fail("INVALID_TOKEN", "Expected one token without spaces or line breaks. " + signIn(origin));
-  if (id === "." || id === "..") fail("INVALID_ID", "Invalid revision.");
   if ("source" in input) {
     rejectToken(input.source, token);
     rejectToken(input.assets, token);
   }
   const route = routes[operation];
-  const path = route.path.replace(/:(revisionId|slug)/, () => encodeURIComponent(id));
+  const path = route.path.replace(/:(revisionId|slug)/g, (_, field: "revisionId" | "slug") => {
+    const value = typeof id === "string" ? id : id[field];
+    if (!value || value === "." || value === "..") fail("INVALID_ID", "Invalid app or revision.");
+    return encodeURIComponent(value);
+  });
   const body = route.method === "GET" ? undefined : JSON.stringify(route.input.parse(input));
   if (body && Buffer.byteLength(body) > MAX_DEPLOY_BYTES) fail("LIMIT", "Request exceeds 44 MiB.");
   try {
     const response = await fetch(origin + path, {
       method: route.method, body, redirect: "error", signal: AbortSignal.timeout(60000),
-      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "X-Milk-Drafts": "1" },
     });
     let size = 0;
     const chunks: Uint8Array[] = [];

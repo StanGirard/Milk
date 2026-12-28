@@ -1,6 +1,15 @@
 import { z } from "zod";
 import { jsonObject, record } from "./records.js";
-import { connectionAlias, connectorId, FilesSchema, identifier, ManifestSchema, SlugSchema, validateFiles, toolName } from "./project.js";
+import { connectionAlias, connectorId, DatabaseSchemaSchema, JobSchema, FilesSchema, identifier, ManifestSchema, SlugSchema, validateFiles, toolName } from "./project.js";
+import {
+  ConfigureEmailSchema, ConfigureStorageSchema, MailDomainsSchema, ReceiptSchema, MailKeyInput, SenderKeyInput,
+  AddBucketSchema, BucketKeyInput, TeamBucketSchema, AddSenderSchema, ServiceOverviewSchema, TeamSenderSchema, serviceSwitch,
+} from "./services.js";
+import {
+  ActionSignatureSchema, ApiCatalogSchema, ApiNameSchema, AppConfigSchema, ChangeIntegrationSchema, GrantApiSchema,
+  NewIntegrationSchema, PublicVariableSchema, RemoveIntegrationSchema,
+} from "./integrations.js";
+import { CreateSecretSchema, RotateSecretSchema, RemoveSecretSchema } from "./secrets.js";
 import { PortRequestSchema, PortResponseSchema } from "./port.js";
 import {
   AudienceSchema, MembershipsSchema, OrganizationNameSchema, OrganizationSchema, PortalOptionsSchema,
@@ -10,12 +19,18 @@ const id = z.string().min(1);
 const name = z.string().min(1);
 const email = z.email();
 const time = z.iso.datetime();
-const version = z.int().positive();
+// Zero is a reserved address with isolated drafts and no production revision.
+const version = z.int().nonnegative();
 const changes = z.array(z.string());
 const empty = z.strictObject({});
 export const OkSchema = z.strictObject({ ok: z.literal(true) });
 export type Ok = z.infer<typeof OkSchema>;
 export const ActorSchema = z.strictObject({ id, name, email });
+const guestEmail = z.email().max(254).toLowerCase();
+const GuestSessionSchema = z.strictObject({
+  user: ActorSchema, name, version: z.int().positive(), revisionId: id,
+});
+export type GuestSession = z.infer<typeof GuestSessionSchema>;
 export type Actor = z.infer<typeof ActorSchema>;
 export const MeSchema = z.strictObject({ user: ActorSchema.nullable(), isAdmin: z.boolean() });
 export type Me = z.infer<typeof MeSchema>;
@@ -62,7 +77,7 @@ export const InventoryItemSchema = z.strictObject({
 export type InventoryItem = z.infer<typeof InventoryItemSchema>;
 // Released CLIs reject unknown summary keys. Only administrators get ownerDisabled.
 export const AppSummarySchema = InventoryItemSchema.omit({ ownerDisabled: true }).extend({
-  role: RoleSchema, favorite: z.boolean(), hasCover: z.literal(true).optional(),
+  role: RoleSchema, favorite: z.boolean(), hasCover: z.literal(true).optional(), draftCount: z.int().positive().optional(),
 });
 export type AppSummary = z.infer<typeof AppSummarySchema>;
 export const AppDetailSchema = AppSummarySchema.extend({
@@ -85,17 +100,47 @@ export const CheckoutSchema = z.strictObject({
   manifest: ManifestSchema, source: FilesSchema, revisionId: id, version,
 });
 export type Checkout = z.infer<typeof CheckoutSchema>;
+export const DiagnosticSchema = z.strictObject({
+  code: z.string().regex(/^[A-Z_]+$/), severity: z.enum(["error", "warning"]),
+  file: name, line: z.int().positive(), message: name,
+});
+export type Diagnostic = z.infer<typeof DiagnosticSchema>;
+const diagnostics = z.array(DiagnosticSchema).max(32);
+export const RevisionReviewSchema = z.strictObject({
+  revisionId: id, version, baseVersion: version, state: z.enum(["live", "draft", "outdated", "history"]),
+  diagnostics, codeValid: z.boolean(), canPublish: z.boolean(), canApprove: z.boolean(),
+  schema: DatabaseSchemaSchema.nullable(), changes,
+  preview: z.strictObject({ openedAt: time.nullable(), readyAt: time.nullable(), usedAt: time.nullable() }),
+  otherDrafts: version, organization: z.boolean(), audience: version,
+  email: z.enum(["off", "ready", "disabled"]), storage: z.enum(["off", "ready", "disabled"]),
+  actions: z.array(z.strictObject({
+    name: ApiNameSchema, label: z.string().optional(), contract: ActionSignatureSchema.optional(),
+    status: z.enum(["missing", "denied", "paused", "changed", "ready", "simulated"]),
+    fixture: z.enum(["missing", "invalid", "ready"]), approvalUrl: z.url({ protocol: /^https?$/ }).optional(),
+  })),
+  jobs: z.array(z.strictObject({
+    name: identifier, status: z.enum(["start", "restart", "remove", "active", "paused"]),
+    before: JobSchema.optional(), after: JobSchema.optional(),
+  })),
+  studioUrl: z.url({ protocol: /^https?$/ }),
+});
+export type RevisionReview = z.infer<typeof RevisionReviewSchema>;
+const mode = z.enum(["draft", "publish"]);
 export const DeployInputSchema = z.strictObject({
   manifest: ManifestSchema, source: FilesSchema, assets: FilesSchema,
-  preview: z.boolean().optional(), version: version.optional(),
-}).refine((d) => !!d.preview === (d.version !== undefined), "Preview requires a base version")
+  preview: z.boolean().optional(), version: version.optional(), mode: mode.optional(),
+  expectedRevisionId: id.max(128).optional(),
+}).refine((d) => d.mode ? d.preview === undefined
+    : !!d.preview === (d.version !== undefined) && d.version !== 0,
+    "Use mode or the legacy preview flag with a positive base version")
+  .refine(d => d.expectedRevisionId === undefined || d.version !== undefined, "A revision requires a base version")
   .refine((d) => Object.hasOwn(d.source, "milk.yaml") && Object.hasOwn(d.assets, "index.html"),
     "Missing milk.yaml or index.html")
   .refine((d) => validateFiles(d.source, "source") && validateFiles(d.assets, "assets"),
     "File count or byte limit exceeded");
 export type DeployInput = z.infer<typeof DeployInputSchema>;
 export const DeployResultSchema = z.strictObject({
-  slug: SlugSchema, revisionId: id, version, url: z.httpUrl(), preview: z.boolean(), changes,
+  slug: SlugSchema, revisionId: id, version, url: z.httpUrl(), preview: z.boolean(), changes, diagnostics: diagnostics.optional(),
 });
 export type DeployResult = z.infer<typeof DeployResultSchema>;
 
@@ -110,12 +155,24 @@ function route<
 const login = z.strictObject({ email, password: z.string().min(1) });
 const organization = z.strictObject({ name: OrganizationNameSchema });
 const host = z.strictObject({ host: z.string().min(1).max(247) });
-const domain = host.extend({ verified: z.boolean(), target: name, challenge: name });
+const domain = host.extend({ verified: z.boolean(), target: name, challenge: name, zone: name.optional() });
+const zone = host.extend({
+  verified: z.boolean(), target: name, challenge: name.optional(), assigned: z.int().nonnegative(),
+});
+const zoneProof = z.strictObject({ txt: z.boolean(), wildcard: z.boolean(), verified: z.boolean() });
 const singleUseToken = z.string().regex(/^[\w-]{43}$/);
 export const GoogleReturnSchema = z.string().refine(path => path === "/" || path === "/join" ||
   (path.startsWith("/apps/") && SlugSchema.safeParse(path.slice(6).replace(/\/$/, "")).success));
 const issued = z.strictObject({ token: id, expiresAt: time });
 const change = z.strictObject({ version });
+export const JobRunSchema = z.strictObject({
+  id, name: identifier, version, trigger: z.enum(["manual", "schedule"]), scheduledAt: time,
+  startedAt: time, durationMs: z.int().nonnegative(), rows: z.int().nonnegative(), error: z.string().nullable(),
+});
+export type JobRun = z.infer<typeof JobRunSchema>;
+export const JobStatusSchema = z.strictObject({ name: identifier, definition: JobSchema,
+  enabled: z.boolean(), nextRun: time.nullable() });
+export type JobStatus = z.infer<typeof JobStatusSchema>;
 const discovery = z.strictObject({
   url: z.url({ protocol: /^https$/ }).refine((url) => {
     const parsed = URL.parse(url);
@@ -177,6 +234,11 @@ export const routes = {
     domains: z.array(domain), managed: name.optional(), allowCustom: z.literal(false).optional(),
     inactive: z.array(name).optional(),
   })),
+  zones: route("GET", "/api/domain-zones", empty, z.strictObject({ zones: z.array(zone), admin: z.boolean() })),
+  addZone: route("POST", "/api/domain-zones", host, zone),
+  verifyZone: route("POST", "/api/domain-zones/verify", host, zoneProof),
+  removeZone: route("DELETE", "/api/domain-zones", host, OkSchema),
+  subdomain: route("POST", "/api/apps/:slug/subdomains", z.strictObject({ zone: name.max(189), label: SlugSchema }), domain),
   addDomain: route("POST", "/api/apps/:slug/domains", host, domain),
   verifyDomain: route("POST", "/api/apps/:slug/domains/verify", host, domain),
   removeDomain: route("DELETE", "/api/apps/:slug/domains", host, OkSchema),
@@ -192,9 +254,72 @@ export const routes = {
   transfer: route("POST", "/api/apps/:slug/transfer", z.strictObject({ userId: id.regex(/^[^\0]+$/) }), OkSchema),
   deploy: route("POST", "/api/deploy", DeployInputSchema, DeployResultSchema),
   starter: route("POST", "/api/starters", z.strictObject({
-    template: z.enum(["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin"]), slug: SlugSchema,
+    template: z.enum(["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin", "comptoir"]), slug: SlugSchema, mode: mode.optional(),
   }), DeployResultSchema),
+  schema: route("GET", "/api/apps/:slug/schema", empty, z.strictObject({
+    revisionId: id, version, schema: DatabaseSchemaSchema.nullable(),
+  })),
+  createDraft: route("POST", "/api/apps/:slug/drafts", z.strictObject({
+    revisionId: id.max(128), version, email: z.literal(true).optional(),
+    storage: z.strictObject({ visibility: z.enum(["personal", "team"]) }).optional(),
+    api: ApiNameSchema.optional(), job: z.strictObject({ name: identifier, definition: JobSchema.nullable() }).optional(),
+  }), DeployResultSchema),
+  guests: route("GET", "/api/apps/:slug/guests", empty, z.strictObject({
+    ready: z.boolean(), guests: z.array(ActorSchema.extend({ lastLogin: time.nullable() })),
+  })),
+  addGuest: route("POST", "/api/apps/:slug/guests", z.strictObject({
+    name: z.string().trim().min(1).max(80).regex(/^[^\x00-\x1f\x7f]+$/), email: guestEmail,
+  }), OkSchema),
+  revokeGuest: route("DELETE", "/api/apps/:slug/guests/:guest", empty, OkSchema),
+  guestSession: route("GET", "/api/apps/:slug/guest", empty, z.strictObject({ session: GuestSessionSchema.nullable() })),
+  guestRequest: route("POST", "/api/apps/:slug/guest/request", z.strictObject({ email: guestEmail }), OkSchema),
+  guestEnter: route("POST", "/api/apps/:slug/guest/enter", z.strictObject({
+    ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  }), OkSchema),
+  guestLeave: route("POST", "/api/apps/:slug/guest/leave", empty, OkSchema),
+  integrations: route("GET", "/api/integrations", empty, ApiCatalogSchema),
+  createSecret: route("POST", "/api/secrets", CreateSecretSchema, OkSchema),
+  rotateSecret: route("PUT", "/api/secrets/:secret", RotateSecretSchema, OkSchema),
+  removeSecret: route("DELETE", "/api/secrets/:secret", RemoveSecretSchema, OkSchema),
+  newIntegration: route("POST", "/api/integrations", NewIntegrationSchema, OkSchema),
+  changeIntegration: route("PUT", "/api/integrations/:integration", ChangeIntegrationSchema, OkSchema),
+  removeIntegration: route("DELETE", "/api/integrations/:integration", RemoveIntegrationSchema, OkSchema),
+  grantApi: route("PUT", "/api/integrations/:integration/apps/:slug", GrantApiSchema, OkSchema),
+  appConfig: route("GET", "/api/apps/:slug/config", empty, AppConfigSchema),
+  setVariable: route("PUT", "/api/apps/:slug/variables/:name", PublicVariableSchema, OkSchema),
+  removeVariable: route("DELETE", "/api/apps/:slug/variables/:name", z.strictObject({ revision: z.uuid() }), OkSchema),
+  buckets: route("GET", "/api/buckets", empty, z.strictObject({ buckets: z.array(TeamBucketSchema) })),
+  addBucket: route("POST", "/api/buckets", AddBucketSchema, OkSchema),
+  rotateBucket: route("PUT", "/api/buckets/:bucket", BucketKeyInput, OkSchema),
+  deleteBucket: route("DELETE", "/api/buckets/:bucket", empty, OkSchema),
+  senders: route("GET", "/api/senders", empty, z.strictObject({ senders: z.array(TeamSenderSchema) })),
+  senderDomains: route("POST", "/api/senders/domains", SenderKeyInput, MailDomainsSchema),
+  addSender: route("POST", "/api/senders", AddSenderSchema, OkSchema),
+  rotateSender: route("PUT", "/api/senders/:sender", SenderKeyInput, OkSchema),
+  deleteSender: route("DELETE", "/api/senders/:sender", empty, OkSchema),
+  services: route("GET", "/api/apps/:slug/services", empty, ServiceOverviewSchema),
+  toggleService: route("PATCH", "/api/apps/:slug/services", serviceSwitch, OkSchema),
+  mailDomains: route("POST", "/api/apps/:slug/email/domains", MailKeyInput, MailDomainsSchema),
+  configureEmail: route("PUT", "/api/apps/:slug/email", ConfigureEmailSchema, OkSchema),
+  testEmail: route("POST", "/api/apps/:slug/email/test", empty, ReceiptSchema),
+  forgetEmail: route("DELETE", "/api/apps/:slug/email", empty, OkSchema),
+  configureStorage: route("PUT", "/api/apps/:slug/storage", ConfigureStorageSchema, OkSchema),
+  forgetStorage: route("DELETE", "/api/apps/:slug/storage", empty, OkSchema),
+  jobs: route("GET", "/api/apps/:slug/jobs", empty, z.strictObject({
+    jobs: z.array(JobStatusSchema), runs: z.array(JobRunSchema),
+  })),
+  toggleJob: route("PATCH", "/api/apps/:slug/jobs/:job", change.extend({ enabled: z.boolean() }), OkSchema),
+  runJob: route("POST", "/api/apps/:slug/jobs/:job/run", change, JobRunSchema),
+  review: route("GET", "/api/apps/:slug/review/:revisionId", empty, RevisionReviewSchema),
+  discard: route("POST", "/api/apps/:slug/discard/:revisionId", z.strictObject({ version }), OkSchema),
+  observation: route("POST", "/api/apps/:slug/observation/:revisionId",
+    z.strictObject({ event: z.enum(["opened", "ready", "used"]) }), OkSchema),
+  checks: route("GET", "/api/apps/:slug/checks", empty, z.strictObject({
+    checks: z.array(z.strictObject({ revisionId: id, diagnostics })),
+  })),
   checkout: route("GET", "/api/apps/:slug/checkout", empty, CheckoutSchema),
+  checkoutDraft: route("GET", "/api/apps/:slug/checkout/:revisionId", empty,
+    CheckoutSchema.extend({ baseRevisionId: id })),
   promote: route("POST", "/api/revisions/:revisionId/promote", change, DeployResultSchema),
   rollback: route("POST", "/api/revisions/:revisionId/rollback", change, DeployResultSchema),
   catalog: route("GET", "/api/connectors", empty, z.strictObject({ connectors: z.array(ConnectorSchema) })),
@@ -212,7 +337,12 @@ export const routes = {
   frame: route("POST", "/api/apps/:slug/frame", z.strictObject({ revisionId: id }), z.strictObject({ url: z.httpUrl() })),
   audit: route("GET", "/api/apps/:slug/audit", empty, z.strictObject({ events: z.array(AuditEventSchema) })),
   problems: route("GET", "/api/apps/:slug/problems", empty, z.strictObject({ problems: z.array(ProblemSchema) })),
-  data: route("GET", "/api/apps/:slug/data/:table", empty, z.strictObject({ rows: z.array(jsonObject) })),
+  data: route("GET", "/api/apps/:slug/data/:table", z.strictObject({
+    revisionId: id.max(128).optional(),
+    offset: z.int().min(0).max(10_000_000).optional(), limit: z.int().min(1).max(500).optional(),
+    sort: identifier.optional(), direction: z.enum(["asc", "desc"]).optional(),
+  }).refine(v => !!v.limit || Object.keys(v).every(key => key === "revisionId")),
+    z.strictObject({ rows: z.array(jsonObject), total: z.int().nonnegative().optional() })),
   runtime: route("POST", "/api/apps/:slug/runtime", z.strictObject({
     revisionId: id, request: PortRequestSchema,
   }), PortResponseSchema),

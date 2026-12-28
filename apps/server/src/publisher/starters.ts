@@ -32,5 +32,5 @@ export async function starter(input: unknown) {
   const assets = Object.fromEntries(Object.entries(source)
     .filter(([name]) => name.startsWith("web/"))
     .map(([name, value]) => [name.slice(4), value]));
-  return validateArchive({ manifest, source, assets });
+  return validateArchive({ manifest, source, assets, ...(parsed.data.mode && { mode: parsed.data.mode }) });
 }

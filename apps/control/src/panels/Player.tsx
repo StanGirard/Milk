@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
-import { PortRequestSchema, ReadySchema, type PortResponse } from "../../../../packages/core/src/index.js";
+import { ArrowLeft, ChevronDown, ChevronUp, LogOut, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { PortRequestSchema, ReadySchema, UnwatchSchema, type PortResponse } from "../../../../packages/core/src/index.js";
 import type { PlayerProps } from "../features.js";
+import { useAction } from "../api.js";
 import { call, FailureResponse, message } from "./api.js";
 import "./player.css";
 
@@ -16,9 +17,10 @@ function mount(
   slug: string,
   preview: string | undefined,
   userId: string,
-  named: (name: string) => void,
+  named: (name: string, editable: boolean) => void,
   status: (text: string) => void,
   fail: (error: PlayerError) => void,
+  guest?: PlayerProps["guest"],
 ) {
   const controller = new AbortController();
   const { signal } = controller;
@@ -40,8 +42,14 @@ function mount(
     stop();
     fail({ status: reason instanceof FailureResponse ? reason.status : undefined, text: message(reason) });
   }
-  async function checkSession() {
-    const { user } = await call("me", {}, {}, signal);
+  let checking: Promise<void> | undefined;
+  function checkSession() {
+    return checking ??= readSession().finally(() => { checking = undefined; });
+  }
+  async function readSession() {
+    const user = guest
+      ? (await call("guestSession", { slug }, {}, signal)).session?.user
+      : (await call("me", {}, {}, signal)).user;
     if (signal.aborted) return;
     if (!user) throw new FailureResponse(401);
     if (user.id !== userId) {
@@ -52,10 +60,15 @@ function mount(
   }
 
   async function start() {
-    await checkSession();
+    const detail = guest
+      ? { ...guest, slug, role: "viewer" as const, revisions: [] }
+      : (await Promise.all([call("detail", { slug }, {}, signal), checkSession()]))[0];
     if (signal.aborted) return;
-    const detail = await call("detail", { slug }, {}, signal);
-    if (signal.aborted) return;
+    if (!detail.version && preview === undefined) {
+      stop();
+      location.replace("/apps/" + slug + "/preview/" + encodeURIComponent(detail.revisionId));
+      return;
+    }
     const revisionId = preview ?? detail.revisionId;
     if (
       detail.slug !== slug ||
@@ -64,7 +77,8 @@ function mount(
           !detail.revisions.some((r) => r.preview && r.baseVersion === detail.version && r.id === preview)))
     )
       throw new FailureResponse(403);
-    const headers = {
+    const headers: Record<string, string> = {
+      ...(guest && { "X-Milk-Guest": "1" }),
       "X-Milk-Actor": userId,
       "X-Milk-Version": String(detail.version),
       "X-Milk-Environment": preview === undefined ? "production" : "preview",
@@ -74,8 +88,23 @@ function mount(
     const asset = new URL(url);
     if (!asset.pathname.startsWith("/_milk/")) throw new Error();
 
+    // Record three browser observations, never a click, payload or user ID.
+    // These are hints for the reviewer, not a substitute for testing the app.
+    const reported = new Set<string>();
+    function observe(event: "opened" | "ready" | "used") {
+      if (!preview || reported.has(event) || signal.aborted) return;
+      reported.add(event);
+      void call("observation", { slug, revisionId }, { event }, signal).catch(() => {});
+    }
+
+    const watches = new Map<string, AbortController>();
     async function forward(event: MessageEvent<unknown>) {
       if (signal.aborted) return;
+      if ((event.data as { type?: unknown } | null)?.type === "milk:unwatch") {
+        const cancel = UnwatchSchema.safeParse(event.data);
+        if (cancel.success) watches.get(cancel.data.id)?.abort();
+        return;
+      }
       const result = PortRequestSchema.safeParse(event.data);
       if (!result.success) {
         // Answer at once instead of letting the app wait for its timeout.
@@ -87,14 +116,19 @@ function mount(
       }
       const request = result.data;
       const { id } = request;
+      if (watches.has(id)) return;
+      const watch = request.op === "db.watch" ? new AbortController() : undefined;
+      const requestSignal = watch ? AbortSignal.any([signal, watch.signal]) : signal;
+      if (watch) watches.set(id, watch);
       let response: PortResponse;
       try {
         await checkSession();
-        if (signal.aborted) return;
-        response = await call("runtime", { slug }, { revisionId, request }, signal, headers);
+        if (requestSignal.aborted) return;
+        response = await call("runtime", { slug }, { revisionId, request }, requestSignal, headers);
         if (response.id !== id) throw new Error();
+        if (response.ok && request.op !== "app.report" && request.op !== "db.watch") observe("used");
       } catch (reason) {
-        if (signal.aborted) return;
+        if (requestSignal.aborted) return;
         const failure = reason instanceof FailureResponse ? reason : undefined;
         response = {
           id,
@@ -106,18 +140,21 @@ function mount(
           end(reason);
           return;
         }
+      } finally {
+        if (watch) watches.delete(id);
       }
-      if (!signal.aborted) port?.postMessage(response);
+      if (!requestSignal.aborted) port?.postMessage(response);
     }
 
     const label = preview === undefined ? "En ligne · v" + detail.version : "Connexions de test uniquement";
     frame.title = detail.name;
-    named(detail.name);
+    named(detail.name, detail.role !== "viewer");
     frame.addEventListener(
       "load",
       () => {
         if (loaded) return end(new FailureResponse(403));
         loaded = true;
+        observe("opened");
         if (!port) status(label);
       },
       { signal },
@@ -134,6 +171,7 @@ function mount(
           !ReadySchema.safeParse(event.data).success
         )
           return;
+        observe("ready");
         const channel = new MessageChannel();
         port = channel.port1;
         port.onmessage = (event) => void forward(event).catch(end);
@@ -162,9 +200,9 @@ function mount(
   return stop;
 }
 
-type RecoveryProps = Pick<PlayerProps, "slug" | "previewRevisionId" | "refresh"> & { error: PlayerError };
+type RecoveryProps = Pick<PlayerProps, "slug" | "previewRevisionId" | "refresh" | "guest"> & { error: PlayerError };
 
-function Recovery({ error, slug, previewRevisionId, refresh }: RecoveryProps) {
+function Recovery({ error, slug, previewRevisionId, refresh, guest }: RecoveryProps) {
   const preview = previewRevisionId !== undefined;
   const denied = error.status === 403 || error.status === 404;
   let title = preview ? "Aperçu indisponible" : "Application indisponible";
@@ -176,7 +214,7 @@ function Recovery({ error, slug, previewRevisionId, refresh }: RecoveryProps) {
       ? "Cet aperçu n’est plus à jour. La version publiée utilise les données réelles."
       : "Ouvrez la version en ligne pour retrouver les dernières modifications.";
     action = (
-      <a className="button primary" href={`/apps/${encodeURIComponent(slug)}`} referrerPolicy="no-referrer">
+      <a className="button primary" href={guest ? "/acces/" + slug : `/apps/${encodeURIComponent(slug)}`} referrerPolicy="no-referrer">
         Ouvrir la version en ligne
       </a>
     );
@@ -195,7 +233,7 @@ function Recovery({ error, slug, previewRevisionId, refresh }: RecoveryProps) {
         <p>{description}</p>
         <div className="actions">
           {action}
-          {error.status !== 401 && (
+          {!guest && error.status !== 401 && (
             <a className={denied ? "button primary" : "button"} href="/" referrerPolicy="no-referrer">
               Mes applications
             </a>
@@ -206,9 +244,11 @@ function Recovery({ error, slug, previewRevisionId, refresh }: RecoveryProps) {
   );
 }
 
-export function Player({ slug, previewRevisionId, user, refresh }: PlayerProps) {
+export function Player({ slug, previewRevisionId, user, refresh, guest }: PlayerProps) {
+  const logout = useAction();
   const host = useRef<HTMLDivElement>(null);
   const [name, setName] = useState(slug);
+  const [editor, setEditor] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState<PlayerError>();
   const [open, setOpen] = useState(true);
@@ -216,16 +256,24 @@ export function Player({ slug, previewRevisionId, user, refresh }: PlayerProps) 
   useLayoutEffect(() => {
     setError(undefined);
     setStatus("Chargement…");
-    return mount(host.current!, slug, previewRevisionId, user.id, setName, setStatus, setError);
-  }, [slug, previewRevisionId, user.id, attempt]);
+    setEditor(false);
+    return mount(host.current!, slug, previewRevisionId, user.id, (title, editable) => {
+      setName(title);
+      setEditor(editable);
+    }, setStatus, setError, guest);
+  }, [slug, previewRevisionId, user.id, attempt, guest]);
 
   return (
     <main className="milk-player">
       <title>{name + " · Milk"}</title>
-      <nav aria-label="Application">
-        <a href="/">
-          <ArrowLeft /> Milk
-        </a>
+      <nav aria-label="Application" className={previewRevisionId !== undefined ? "preview" : undefined}>
+        {guest ? <button className="guest-leave" disabled={logout.pending} onClick={() => logout.run(async () => {
+          await call("guestLeave", { slug }, {});
+          refresh();
+        }, "La déconnexion a échoué.")}><LogOut /> Se déconnecter</button> : (
+          <a className="back" href="/"><ArrowLeft /> Milk</a>
+        )}
+        {open && !error && <strong className="player-title">{name}</strong>}
         {previewRevisionId !== undefined && (
           <strong className="preview-label">Aperçu{!open && " · Connexions de test"}</strong>
         )}
@@ -235,8 +283,13 @@ export function Player({ slug, previewRevisionId, user, refresh }: PlayerProps) 
             {open && <span role="status">{error ? "Hors ligne" : status}</span>}
           </span>
         )}
+        {editor && open && !error && (
+          <a className="edit" href={"/studio/" + slug} aria-label={"Studio de " + name} title="Ouvrir Studio">
+            <SlidersHorizontal /><span>Studio</span>
+          </a>
+        )}
         {open && (
-          <button aria-label="Recharger" onClick={() => setAttempt((n) => n + 1)}>
+          <button title="Recharger" aria-label="Recharger" onClick={() => setAttempt((n) => n + 1)}>
             <RefreshCw />
           </button>
         )}
@@ -248,8 +301,9 @@ export function Player({ slug, previewRevisionId, user, refresh }: PlayerProps) 
           {open ? <ChevronUp /> : <ChevronDown />}
         </button>
       </nav>
+      {logout.error && <p role="alert">{logout.error}</p>}
       {error && (
-        <Recovery error={error} slug={slug} previewRevisionId={previewRevisionId} refresh={refresh} />
+        <Recovery guest={guest} error={error} slug={slug} previewRevisionId={previewRevisionId} refresh={refresh} />
       )}
       <div ref={host} hidden={!!error} />
     </main>

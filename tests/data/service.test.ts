@@ -429,6 +429,23 @@ test("private PostgREST with a CREATEROLE database owner", async t => {
     }
   });
 
+  await t.test("an early PostgREST exit is retried once before accepting traffic", async t => {
+    const root = await mkdtemp(join(tmpdir(), "milk-start-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const bin = join(root, "postgrest");
+    await writeFile(bin, `#!/bin/sh
+echo $$ >> "${root}/attempts"
+if mkdir "${root}/first" 2>/dev/null; then exit 1; fi
+exec "${process.env.POSTGREST_BIN || "postgrest"}"
+`, { mode: 0o700 });
+    const instance = await startData({ pool: owner, databaseUrl, postgrestBin: bin });
+    try {
+      assert.equal((await readFile(join(root, "attempts"), "utf8")).trim().split("\n").length, 2);
+      assert.equal(await instance.ready(), true);
+      assert.equal((await instance.query(newer))[0].stage, "later");
+    } finally { await instance.close(); }
+  });
+
   await t.test("a killed child is replaced until the service closes", async t => {
     const root = await mkdtemp(join(tmpdir(), "milk-child-"));
     t.after(() => rm(root, { recursive: true }));

@@ -1,5 +1,6 @@
+import "../policy.js";
+export { message, useLoad } from "../load.js";
 import { z } from "zod";
-import { useEffect, useState } from "react";
 import {
   ApiErrorSchema,
   routes,
@@ -28,26 +29,6 @@ export class FailureResponse extends RequestError {
   }
 }
 
-export function message(reason: unknown) {
-  if (reason instanceof RequestError) {
-    switch (reason.status) {
-      case 400:
-        return "Vérifiez les champs et les autorisations demandées.";
-      case 401:
-        return "Session expirée. Reconnectez-vous.";
-      case 403:
-      case 404:
-        return "Accès refusé ou ressource indisponible.";
-      case 409:
-        return "Conflit avec la version actuelle. Actualisez et vérifiez les changements avant de réessayer.";
-      case 429:
-        return "Trop de requêtes. Patientez un instant.";
-    }
-  }
-  if (reason instanceof TypeError) return "Connexion interrompue. Vérifiez le réseau et réessayez.";
-  return "Service indisponible. Réessayez dans un instant.";
-}
-
 export async function call<K extends Operation>(
   operation: K,
   params: Record<string, string>,
@@ -64,7 +45,9 @@ export async function call<K extends Operation>(
   const parsed = route.input.safeParse(input);
   if (!parsed.success) throw new FailureResponse(400);
   const scope = organizationHeaders();
-  const response = await fetch(path, {
+  const search = operation === "data"
+    ? new URLSearchParams(Object.entries(parsed.data).map(([k, v]) => [k, String(v)])).toString() : "";
+  const response = await fetch(path + (search ? "?" + search : ""), {
     method: route.method,
     signal,
     cache: "no-store",
@@ -85,34 +68,8 @@ export async function call<K extends Operation>(
   const output =
     operation === "frame"
       ? frame
-      : operation === "promote" || operation === "rollback" || operation === "starter"
+      : operation === "promote" || operation === "rollback" || operation === "starter" || operation === "createDraft"
         ? activation
         : route.output;
   return output.parse(await response.json()) as Output<K>;
-}
-
-// With keep, a refresh leaves the current content (and focus) in place until it completes.
-export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, { keep = false } = {}) {
-  const [data, setData] = useState<T>();
-  const [error, setError] = useState("");
-  const [attempt, setAttempt] = useState(0);
-  // Consumers remount with their resource (route, table or revision).
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    setError("");
-    if (!keep) setData(undefined);
-    load(signal).then(
-      (result) => {
-        if (!signal.aborted) setData(result);
-      },
-      (reason) => {
-        if (signal.aborted) return;
-        setData(undefined);
-        setError(message(reason));
-      },
-    );
-    return () => controller.abort();
-  }, [attempt]);
-  return { data, error, retry: () => setAttempt((n) => n + 1) };
 }

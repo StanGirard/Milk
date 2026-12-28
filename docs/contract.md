@@ -10,7 +10,7 @@ the wire types. Failures are ApiError {error:{code,message}}. Return 400
 for invalid input, 401 for missing identity, 403 for insufficient permission,
 404 for absent or hidden resources, 409 for version conflicts, 503 for
 unavailable services. Times are ISO UTC strings, IDs opaque strings,
-versions positive integers. Path parameters are separate from bodies.
+versions positive integers for live apps (0 for a draft-only app). Path parameters are separate from bodies.
 
 ## Integration
 
@@ -79,6 +79,11 @@ Never return stored token hashes or encrypted credentials.
 |audience|GET /apps/:slug/audience|{}|{organization:boolean}|
 |setAudience|PUT /apps/:slug/audience|{organization:boolean}|{organization:boolean}|
 |domains|GET /apps/:slug/domains|{}|{domains:Domain[],managed?:string,allowCustom?:false,inactive?:string[]}|
+|zones|GET /domain-zones|{}|{zones:Zone[],admin:boolean}|
+|addZone|POST /domain-zones|{host}|Zone {host,verified,target,challenge?,assigned}|
+|verifyZone|POST /domain-zones/verify|{host}|{txt,wildcard,verified}|
+|removeZone|DELETE /domain-zones|{host}|Ok|
+|subdomain|POST /apps/:slug/subdomains|{zone,label}|Domain|
 |addDomain|POST /apps/:slug/domains|{host}|Domain|
 |verifyDomain|POST /apps/:slug/domains/verify|{host}|Domain|
 |removeDomain|DELETE /apps/:slug/domains|{host}|Ok|
@@ -91,8 +96,53 @@ Never return stored token hashes or encrypted credentials.
 |deleteApp|DELETE /apps/:slug|{confirm:slug}|Ok|
 |transfer|POST /apps/:slug/transfer|{userId}|Ok|
 |deploy|POST /deploy|DeployInput|DeployResult|
-|starter|POST /starters|{template,slug}|DeployResult|
+|starter|POST /starters|{template,slug,mode?}|DeployResult|
+|schema|GET /apps/:slug/schema|{}|{revisionId,version,schema:DatabaseSchema or null}|
+|createDraft|POST /apps/:slug/drafts|{revisionId,version,email?,storage?,api?,job?}|DeployResult|
+|guests|GET /apps/:slug/guests|{}|{ready,guests:Guest[]}|
+|addGuest|POST /apps/:slug/guests|{name,email}|Ok|
+|revokeGuest|DELETE /apps/:slug/guests/:guest|{}|Ok|
+|guestSession|GET /apps/:slug/guest|{}|{session:GuestSession or null}|
+|guestRequest|POST /apps/:slug/guest/request|{email}|Ok|
+|guestEnter|POST /apps/:slug/guest/enter|{ticket}|Ok|
+|guestLeave|POST /apps/:slug/guest/leave|{}|Ok|
+|integrations|GET /integrations|{}|ApiCatalog|
+|createSecret|POST /secrets|{app?,name,value}|Ok|
+|rotateSecret|PUT /secrets/:secret|{app?,revision,value,confirmAccountChange?}|Ok|
+|removeSecret|DELETE /secrets/:secret|{app?,revision}|Ok|
+|newIntegration|POST /integrations|{app?,label,key? or secret?,definition}|Ok|
+|changeIntegration|PUT /integrations/:integration|{app?,revision,key? or secret?,definition?,enabled?,confirmAccountChange?}|Ok|
+|removeIntegration|DELETE /integrations/:integration|{app?,revision}|Ok|
+|grantApi|PUT /integrations/:integration/apps/:slug|{revision,appId,allow:string[],request?:{revisionId,name}}|Ok|
+|appConfig|GET /apps/:slug/config|{}|AppConfig|
+|setVariable|PUT /apps/:slug/variables/:name|{value,previewValue?,revision?}|Ok|
+|removeVariable|DELETE /apps/:slug/variables/:name|{revision}|Ok|
+|buckets|GET /buckets|{}|{buckets:TeamBucket[]}|
+|addBucket|POST /buckets|{provider:"s3",endpoint,region,bucket,(accessKeyId,secretAccessKey) or secret}|Ok|
+|rotateBucket|PUT /buckets/:bucket|{accessKeyId,secretAccessKey} or {secret}|Ok|
+|deleteBucket|DELETE /buckets/:bucket|{}|Ok|
+|senders|GET /senders|{}|{senders:TeamSender[]}|
+|senderDomains|POST /senders/domains|{key} or {secret}|{restricted,domains:{name,verified}[]}|
+|addSender|POST /senders|{key or secret,from,name?,recipients}|Ok|
+|rotateSender|PUT /senders/:sender|{key} or {secret}|Ok|
+|deleteSender|DELETE /senders/:sender|{}|Ok|
+|services|GET /apps/:slug/services|{}|ServiceOverview|
+|toggleService|PATCH /apps/:slug/services|{service,enabled}|Ok|
+|mailDomains|POST /apps/:slug/email/domains|{key?} or {secret}|{restricted,domains:{name,verified}[]}|
+|configureEmail|PUT /apps/:slug/email|{key? or secret,from,name?,recipients} or {senderId}|Ok|
+|testEmail|POST /apps/:slug/email/test|{}|{id,simulated}|
+|forgetEmail|DELETE /apps/:slug/email|{}|Ok|
+|configureStorage|PUT /apps/:slug/storage|{provider:"milk"} or {provider:"team",bucketId} or {provider:"s3",endpoint,bucket,region,(accessKeyId,secretAccessKey) or secret}|Ok|
+|forgetStorage|DELETE /apps/:slug/storage|{}|Ok|
+|jobs|GET /apps/:slug/jobs|{}|{jobs:JobStatus[],runs:JobRun[]}|
+|toggleJob|PATCH /apps/:slug/jobs/:job|{version,enabled}|Ok|
+|runJob|POST /apps/:slug/jobs/:job/run|{version}|JobRun|
+|review|GET /apps/:slug/review/:revisionId|{}|RevisionReview|
+|discard|POST /apps/:slug/discard/:revisionId|{version}|Ok|
+|observation|POST /apps/:slug/observation/:revisionId|{event:"opened" or "ready" or "used"}|Ok|
+|checks|GET /apps/:slug/checks|{}|{checks:{revisionId,diagnostics:Diagnostic[]}[]}|
 |checkout|GET /apps/:slug/checkout|{}|Checkout|
+|checkoutDraft|GET /apps/:slug/checkout/:revisionId|{}|Checkout plus baseRevisionId|
 |promote|POST /revisions/:revisionId/promote|{version:number}|DeployResult|
 |rollback|POST /revisions/:revisionId/rollback|{version:number}|DeployResult|
 |catalog|GET /connectors|{}|{connectors:Connector[]}|
@@ -103,7 +153,7 @@ Never return stored token hashes or encrypted credentials.
 |registerConnector|POST /connectors|{id,name,url,tools:string[],token?}|Connector|
 |frame|POST /apps/:slug/frame|{revisionId}|{url}|
 |audit|GET /apps/:slug/audit|{}|{events:AuditEvent[]}|
-|data|GET /apps/:slug/data/:table|{}|{rows:object[]}|
+|data|GET /apps/:slug/data/:table|{revisionId?,offset?,limit?,sort?,direction?}|{rows:object[],total?}|
 |problems|GET /apps/:slug/problems|{}|{problems:Problem[]}, live revision and open previews|
 |runtime|POST /apps/:slug/runtime|{revisionId,request:PortRequest}|PortResponse|
 
@@ -131,11 +181,14 @@ relay. The list never returns invitation secrets. Revocation invalidates
 the link for both password and Google enrollment.
 
 AppSummary {slug,name,description,role,revisionId,version,updatedAt,ownerName,
-favorite:boolean,hasCover?:true}. Only app members can fetch cover bytes
+favorite:boolean,hasCover?:true,draftCount?:number}. With X-Milk-Drafts: 1
+the list includes a positive current-base draftCount for owners and editors
+when there are drafts. For compatibility, bearer clients without this header
+only see published apps in the list. Only app members can fetch cover bytes
 for the current live revisionId. Missing covers and other revisions return
 404. The server sets hasCover only for an eligible live image and sends
 it as private, no-store binary data. InventoryItem omits role, favorite
-and hasCover. InventoryItem and AppDetail carry ownerDisabled:true, for
+and hasCover and draftCount. InventoryItem and AppDetail carry ownerDisabled:true, for
 administrators only, while the owner has no active membership. AppDetail adds
 members:AppMember[] (Actor + role), revisions:RevisionSummary[],
 connections:ConnectionStatus[], database:ServiceStatus, tables:string[]. RevisionSummary
@@ -172,24 +225,170 @@ unsafe paths, links, credentials and unscannable source before publishing.
 Use validateFiles(files, "source" or "assets") for size/count checks.
 
 DeployInput {manifest:Manifest,source:Files,assets:Files,preview?:boolean,
-version?:number}. Files = record of relative POSIX path to standard base64
+version?:number,expectedRevisionId?:string,mode?:"draft" or "publish"}. Files = record of relative POSIX path to standard base64
 bytes, source rooted at project including milk.yaml, assets rooted at
 frontend including index.html. Verify manifest against source. Checkout
 {manifest,source,revisionId,version} returns exact live editable tree.
 DeployResult {slug,revisionId,version,url,preview:boolean,changes:string[]}.
-First deploy is private live version 1 (baseVersion 0). Subsequent deploys
-require preview:true and current version. Lock app and check version inside
-transaction. Preview leaves version unchanged. Promote only current-base
+The original first deployment creates a private version 1 (baseVersion 0).
+Legacy updates require preview:true and a positive current version.
+With explicit mode, omit preview. Omit version to reserve a new address, or
+send the current version to update. Current CLI and MCP clients also send
+expectedRevisionId for updates. Under the same lock, it must belong to this
+app and identify its active version or a current draft. Older clients that
+omit it retain version-only checks. Drafts are isolated proposals, including
+before first publication (version 0, draft_id pointing to the latest draft,
+no revision_id or activation). Only editors may join a project at version 0.
+checkoutDraft returns the exact source of an unactivated draft based on
+the current version to an editor or owner, plus baseRevisionId for the
+app's current pointer. It never substitutes the live source. Stale, foreign
+or activated revisions return 404. Viewers cannot read either checkout.
+A direct publish or promotion requires the owner, locks the app and advances
+its version atomically. Only a draft can contain static errors. Mode responses
+include diagnostics, also available through checks for the current version
+and up to 49 recent proposals. Diagnostic is {file,line,code,severity,message},
+where severity is error or warning. The authoring API returns CHECKS_FAILED
+with locations for a blocked publication. Checks parse reachable scripts,
+verify static imports and known exports, and warn about unsupported SDK
+calls, data types, filters and sandbox features. They do not execute app
+code. Preview leaves version unchanged. Promote only current-base
 preview. Rollback only to previous live history. Both append activation,
 advance version and move pointer atomically, never mutate revision files,
 restore stale grants or drop data. Check policy and schema compatibility.
 
+Review accepts an immutable revision id. It reports the active version,
+base version, state (draft, live, history or outdated), schema, diagnostics,
+codeValid, canApprove (owner), canPublish, otherDrafts, audience, organization
+access and changes. Job changes include before, after and status. Changing
+a job definition pauses it at publication. Email and storage say off,
+disabled or ready. A declared API action has a contract, access status,
+fixture status and, where applicable, a link to the organization's approval
+screen. The preview section contains optional timestamps openedAt, readyAt
+and usedAt (null when unobserved). The Studio records them through
+observation for an open draft only. They are browser observations, never
+a test assertion. Review does not run code or reserve approvals. Promotion
+and rollback repeat the authoritative checks under lock.
+
+Discard requires the owner and the current version. It immediately closes
+the specified draft to data access, checkout, review and publication. At
+version 0 at least one draft must remain. The next most recent draft becomes
+the default if necessary. Published revisions cannot be discarded.
+
 Manifest mirrors milk.yaml with app (lowercase hyphenated slug), frontend,
-optional name, description, design, services.database {schema,seed?}, and
+optional name, description, design, services.database {schema,seed?},
+services.email (true), services.storage {visibility}, services.api (distinct action names), services.jobs and
 connections record of alias to {connector:'name@1',identity:'viewer',allow:string[]}.
 DatabaseSchema {tables:{[name]:{visibility:'personal'|'team',columns:
 {[name]:'text'|'number'|'boolean'|'json'}}}}. Generated id, user_id,
 created_at are reserved. Seed maps table names to arrays of JSON rows.
+
+The schema endpoint returns only the active database definition to editors.
+For the data inspector, use limit (1–500) with optional offset, sort and
+direction (asc or desc) as query parameters for ordered rows and a visible
+row count. An optional revisionId selects the exact current release or
+a current-base draft visible to the caller. No parameters retains the
+legacy response.
+createDraft copies the current release or a current-base preview into an
+isolated draft. Optional email (true), storage ({visibility}), api (action name) and job
+({name,definition}, null definition removes a task) update milk.yaml in
+the copied sources. The same analysis and promotion rules apply.
+
+## Guest access
+
+A browser session belonging to the owner manages exact email addresses.
+Guest contains id, name, email and a nullable lastLogin timestamp. The public
+entry point is /acces/:slug. A valid request form returns Ok regardless
+of eligibility. The server sends a single-use link through that app's Resend
+sender for authorized addresses. The ticket stays in a URL fragment until
+the page removes it. Confirmation creates a separate app cookie.
+TeamSender contains senderId (UUID), from, optional name, recipients
+(members or any) and, for administrators, the number of linked apps (uses)
+and attempts in the last 24 hours (attempts).
+Only active organization members in a browser see team senders. Only
+administrators may add, rotate or delete them. The app owner may select
+a sender by ID. The server fixes its identity and recipient policy and
+invalidates every linked app on removal. Only team senders configured for
+any recipient may deliver guest links. App-specific keys are separate.
+
+GuestSession contains user (Actor), name of the app, version and revisionId.
+The frame and runtime endpoints accept X-Milk-Guest: 1 to select this cookie
+instead of the portal identity. Guest sessions have viewer access to that
+one live app, including its shared data and files. Guest sessions cannot
+send mail, use connections, visit previews or call management endpoints.
+
+## Variables and integrations
+
+ApiCatalog returns providers (id, name, service, supported scopes and number
+available in this organization) and public action descriptors. Only an active
+member can list them. Browsers also receive projects they own. Management
+is restricted to administrators in a browser session. Each entry contains
+an id, a revision for conditional updates, its label, definition, enabled flag,
+update time, grants by app id and 24-hour counts for calls, failures and
+uncertain outcomes. Management lists requests grouped by app and source
+revision. A grant can include a request reference. It must still be a live
+or open revision of that app requesting that action. The resulting access
+is granted to the project across publications until revoked or invalidated.
+
+AppConfig returns public variable names, whether an override exists, available
+team or private actions, their authorization state and the declared and
+requested names. Only the owner's browser receives variable values, editing
+revisions and private connection settings. API keys are write-only. A missing
+app slug on a connection mutation selects the organization and requires an
+administrator. A slug selects one application and requires its owner.
+All writes require a browser session and a same-origin request.
+
+The same scope rules apply to named secrets. A value is a nonempty string
+of up to 4096 UTF-8 bytes or a pair {accessKeyId,secretAccessKey}. Secret
+names are unique within each scope, with the same format as variable names.
+Project secrets cannot shadow public variables. The administrator's management
+view and the owner's AppConfig include secret metadata with id, name, kind,
+destination, revision, updatedAt and uses. Only a browser in that scope can
+supply an explicit {id,revision} as secret in place of a literal key or pair.
+No lookup by name, inheritance into project keys or value retrieval is allowed.
+First verification binds a secret to one destination, even if a provider
+rejects the verification. Disconnect all uses before deleting the secret.
+
+Rotation rechecks the affected native services, then commits only if the
+revision and users of the secret have not changed. A change of verified
+Slack workspace or Stripe key mode requires confirmAccountChange and removes
+shared API grants. Stripe mode does not establish a merchant identity.
+Transferring ownership removes private secrets with the private connections.
+
+Integration definitions are strict. A fixed HTTPS origin and authentication
+strategy allow up to eight named GET or POST routes with allowed input fields.
+A key with no actions is inert. A Slack bot permits plain messages to fixed
+channels. An MCP service account uses a registered version and approved tools.
+Shared actions require a per-application grant and a declaration on the live
+revision. Disabling a service preserves the grants. Changing a destination or
+action invalidates the affected grants. Rotation keeps grants when the
+definition is unchanged. Ownership transfer disconnects private integrations
+and removes API grants. Reusing the same slug never restores an old grant.
+
+## Application services
+
+The owner connects providers with a browser session. A bearer token cannot set
+or retrieve provider settings. Email settings are {from,name?,recipients,senderId?}, where
+recipients is members (app audience) or any. The optional key replaces the saved
+Resend key on an app-specific sender. A linked app stores an encrypted
+sender reference and uses the organization key without copying it. Domain discovery can return restricted=true for a send-only key.
+The test endpoint only sends to the current owner. Storage settings name the
+provider (milk, or s3 with endpoint, region, bucket). S3 setup also takes
+accessKeyId and secretAccessKey. An organization can share a bucket.
+Owners link by bucketId. The actual object key uses the opaque app id as a
+prefix. Removing the shared bucket disconnects its apps and preserves existing
+objects and the destination required to reconnect. Secrets are write-only. ServiceOverview carries
+activation, declaration and usage, plus public settings for the owner browser.
+Preview sends are simulated, and preview files never enter the live bucket.
+
+services.jobs maps up to twelve identifiers to {cron,timezone?,action}.
+Use five fields and an IANA zone (UTC by default). An action has type insert or
+update, a team table, a nonempty values map, and for updates a mandatory where
+map of scalar equality filters. Values may also be {clock: today|now} or
+{aggregate: count|sum|min|max|avg,from,column?,where?}. Only count omits
+column. JobStatus includes name, definition, enabled and nextRun (UTC or null).
+JobRun records the version, name, trigger, timestamps, duration, affected row
+count and public error code. The owner activates jobs on the current live
+version. Changed definitions and transfers pause them.
 
 ## MCP
 
@@ -210,11 +409,13 @@ can ask for an authorized destination by slug. Only a POST switches the
 session. An optional `X-Milk-Organization` header asserts the expected
 organization for stale-tab protection. It cannot grant access. The Google
 callback is a top-level GET navigation to `/api/auth/callback/google`.
-Domain is `{host,challenge,target,verified}`. A verified hostname redirects
+Domain is `{host,challenge,target,verified,zone?}`. A zone admin proves
+control of a suffix once. App owners assign individual labels within that organization. A verified hostname redirects
 to the canonical player, which checks access. Owner-managed organization
 access grants the viewer role. A viewer can use in-app actions, including
 authorized writes. An app starts private, including when created from a
-bundled starter. An unavailable address returns HTTP 409 with `SLUG_TAKEN`.
+bundled starter (`comptoir`, `conges`, `dejeuner`, `stock`, `pistes`, `signal` or
+`point-du-matin`). An unavailable address returns HTTP 409 with `SLUG_TAKEN`.
 
 ## Storage
 
@@ -235,31 +436,49 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
   PK (organization_id,user_id).
 - invites(id,token_hash unique,email,created_by,expires_at,used_at,created_at,organization_id)
 - cli_tokens(id,user_id,name,token_hash unique,expires_at,revoked_at,created_at,organization_id)
-- apps(id,slug unique,name,description,owner_id,revision_id,version,updated_at,organization_id,organization_access)
+- apps(id,slug unique,name,description,owner_id,revision_id,version,updated_at,organization_id,organization_access,draft_id)
 - app_domains(host,app_id,challenge,verified_at,created_at)
 - app_members(app_id,user_id,role) and favorites(app_id,user_id) composite PK.
   Owner lives only in apps.owner_id. Other roles editor or viewer.
-- revisions(id,app_id,author_id,base_version,manifest,source,assets,changes,created_at)
+- revisions(id,app_id,author_id,base_version,manifest,source,assets,changes,created_at,diagnostics,has_cover,db_schema)
   unique (app_id,id). JSON manifest, source, assets, changes.
 - activations(app_id,version,revision_id,actor_id,created_at) PK (app_id,version).
   Unique (app_id,version,revision_id). Insert app, revision and activation
   together with deferred live FK from apps(id,version,revision_id).
 - environments(app_id,environment,revision_id,schema_name unique,role_name unique,
-  definition) PK (app_id,environment,revision_id), unique app_id where
-  environment = 'production'. JSON definition.
+  definition,retired_at) PK (app_id,environment,revision_id), unique app_id where
+  environment = 'production'. JSON definition. Discard and activation
+  mark superseded preview schemas for collection. The server verifies each
+  is still stale, then drops up to ten per app per pass under the app lock.
 - connectors(id,name,url,tools,created_by,created_at,organization_id)
   PK (organization_id,id). JSON array of Tool.
   Revisions, activations, connectors and audit are append-only. Deleting an
   app removes its own revisions and activations.
+- variables(app_id,name,value,preview_value,revision) PK (app_id,name).
+- integrations(id,organization_id,app_id,label,definition,ciphertext,enabled,revision,updated_at).
+  A null app_id denotes organization scope.
+- api_grants(organization_id,app_id,integration_id,name,revision) PK (app_id,name).
+- api_events(id,integration_id,app_id,actor_id,created_at,success,outcome).
+- action_contracts(app_id,revision_id,name,fingerprint) PK (revision_id,name).
+- preview_activity(app_id,revision_id,opened_at,ready_at,used_at).
+- dismissals(app_id,revision_id,discarded_at). The open_previews view
+  excludes activated, stale and discarded drafts.
+- team_senders and team_buckets each store id, organization_id, settings,
+  ciphertext, created_at and updated_at.
 - user_connections(user_id,connector,ciphertext,updated_at,organization_id)
   PK (organization_id,user_id,connector).
   Ciphertext is a text envelope including encryption parameters.
 - audit(id,actor_id,app_id,action,details,created_at) JSON details, no secrets.
   Events outlive their app. app_id has no foreign key and is never reused.
-- app_problems(app_id,revision_id,message,file,line,count,last_seen_at)
-  PK (revision_id,message,file,line).
+- app_problems(app_id,revision_id,message,file,line,count,last_seen_at,activation_version)
+  PK (revision_id,message,file,line). Zero identifies preview reports.
+  A new activation resets the visible counters, including on rollback.
 
 ## Runtime port
+
+The SDK may send {type:"milk:unwatch",v:1,id} through the bound port to
+cancel an outstanding db.watch on that port. The Player aborts that read
+only. Cancellation is local to the transport and is never a runtime write.
 
 SDK calls `window.parent.postMessage({type:'milk:ready',v:1},'*')`.
 Parent checks source against its iframe and sends {type:'milk:connect',v:1}
@@ -267,9 +486,37 @@ with exactly one MessagePort. SDK checks parent and accepts once.
 PortRequest {id:string,op,args} is discriminated by op.
 
 - auth.user takes {} and returns Actor.
-- db.query takes DbQuery {table,action:'select'|'insert'|'update'|'delete',
-  columns?:string,values?:object or object[],filters?:Array<{column:string,value:unknown}>}
-  and returns rows.
+- db.query accepts a table and action. Select, insert, update and delete
+  keep columns?, values? and filters? (array of {column,value} equalities).
+  Select also accepts page {offset,limit,order?:{column,ascending}[]}, with
+  deterministic ordering before paging. Aggregate takes metrics (aliases
+  for count or {op:sum|avg|min|max,column}), an optional groupBy, optional
+  equality filters and an optional window {column,from,to} with an inclusive
+  lower and exclusive upper bound. Increment takes increment {id,column,by,
+  min?,max?} and optionally columns. A bound that would be crossed leaves
+  the row unchanged. All actions return arrays of rows.
+- db.watch takes {table,cursor?} and returns {cursor}. The first request
+  establishes a baseline. Each later request waits at most 18 seconds
+  for a different cursor. Only invalidation signals cross this port. The
+  caller reads through the normal scoped SDK. Personal cursors are per actor.
+- env.get takes {name} and returns a public string or null. Development and
+  previews use the separate preview value or the $env fixture.
+- api.call takes {name,input} and returns JSON. Inputs are limited to 32 KiB.
+  Live calls require active, authenticated app members. Guest sessions and
+  bearer tokens cannot invoke them. Preview and development use $api in
+  milk/fixtures.json. No provider request, secret or live fallback is allowed.
+- services.status takes {} and returns {environment, email, storage}.
+  environment is preview, development (the local CLI only) or production.
+  Email is off, simulated, members
+  or any. Guests always see off. Storage is off, personal or team. The
+  response includes neither provider identity nor secrets. This is a UI
+  hint only. The server checks every operation on its own.
+- email.send takes {to,subject,text,idempotencyKey?} and returns {id,simulated}.
+- storage.upload takes {name,type,base64} and returns StoredFile
+  {id,name,type,size,createdAt}. storage.list takes {before?,limit?,imagesOnly?} and
+  returns StoredFile[]. The optional boolean imagesOnly restricts the result
+  to image types before applying the page limit. storage.get and storage.remove take {id} and return
+  StoredFile with base64 and {ok:true} respectively.
 - connections.call takes ConnectionCall {alias,tool,input:object} and returns JSON.
 - app.report takes ProblemReport {message,file?,line?} and returns null. The
   SDK sends it for uncaught errors, unhandled rejections, missing files and

@@ -1,7 +1,10 @@
+import "./shelf.css";
+import "./guide.css";
 import { useEffect, useRef, useState } from "react";
-import { Command, Pin, Plus, Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowUpRight, Command, FilePenLine, LayoutGrid, List, Pin, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { request, useAction, useResource } from "./api.js";
-import { Cover } from "./art.js";
+import { warm } from "./features.js";
+import { Poster } from "./art.js";
 import { navigate, useScrollRestoration } from "./navigation.js";
 import { useOrganization } from "./organizations.js";
 import { Starters } from "./starters.js";
@@ -57,6 +60,8 @@ function Guide() {
             Depuis le dossier qui contient <code>milk.yaml</code>. Vous seul y aurez accès au départ.
           </p>
           <CopyLine label="la commande de publication" value="milk deploy --json" />
+          <p>Pour tester avant de publier, créez un brouillon avec des données isolées.</p>
+          <CopyLine label="la commande pour un brouillon" value="milk deploy --draft --json" />
           <a href="/" className="text-link">
             Actualiser mes applications
           </a>
@@ -69,51 +74,49 @@ function Guide() {
 const publicationDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" });
 const publicationTime = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "long" });
 
-function Poster({ app }: { app: AppSummary }) {
-  const [broken, setBroken] = useState(false);
-  if (!app.hasCover || broken) return <Cover slug={app.slug} />;
-  return (
-    <img
-      className="cover"
-      alt=""
-      loading="lazy"
-      src={`/api/apps/${encodeURIComponent(app.slug)}/cover/${encodeURIComponent(app.revisionId)}`}
-      onError={() => setBroken(true)}
-    />
-  );
+function openPath(app: AppSummary) {
+  return "/apps/" + app.slug + (app.version ? "" : "/preview/" + encodeURIComponent(app.revisionId));
 }
 
 function Card({ app, toggle }: { app: AppSummary; toggle: () => void }) {
   const { pending, error, run } = useAction();
   const [showTime, setShowTime] = useState(false);
   const published = new Date(app.updatedAt);
-  const exact = `Publiée le ${publicationTime.format(published)}`;
+  const action = app.version ? "Publiée" : "Modifiée";
+  const exact = action + " le " + publicationTime.format(published);
   const pin = app.favorite ? "Désépingler" : "Épingler";
   async function update() {
     await request(`/apps/${encodeURIComponent(app.slug)}/favorite`, "PUT", { favorite: !app.favorite });
     toggle();
   }
   return (
-    <article className="card">
-      <a className="launch" href={`/apps/${app.slug}`}>
+    <article className="card" data-draft={!app.version || undefined}>
+      <a className="launch" aria-label={app.name} href={openPath(app)}>
         <span className="print">
           <Poster key={app.revisionId} app={app} />
         </span>
-        <h2>{app.name}</h2>
+        <h2>{app.name} <ArrowUpRight aria-hidden="true" /></h2>
       </a>
+      {app.version > 0 && app.draftCount && (
+        <a className="draft-badge" href={"/studio/" + app.slug} title="Voir les brouillons dans Studio">
+          <FilePenLine />{app.draftCount} brouillon{app.draftCount > 1 ? "s" : ""}
+        </a>
+      )}
       <div className="byline">
         <div>
-          {app.ownerName} <span>· v{app.version}</span>
+          {app.ownerName} <span>· {app.version ? "v" + app.version : "Brouillon"}</span>
         </div>
         <button type="button" aria-expanded={showTime} onClick={() => setShowTime(!showTime)}>
           <time dateTime={app.updatedAt} title={exact}>
-            {showTime ? exact : `Publiée le ${publicationDate.format(published)}`}
+            {showTime ? exact : action + " le " + publicationDate.format(published)}
           </time>
         </button>
       </div>
       <div className="tools">
         {app.role !== "viewer" && (
-          <a className="studio" href={`/studio/${app.slug}`} aria-label={`Studio de ${app.name}`}>
+          <a className="studio" href={`/studio/${app.slug}`} aria-label={`Studio de ${app.name}`}
+            onPointerEnter={() => void warm("/studio/" + app.slug).catch(() => {})}
+            onFocus={() => void warm("/studio/" + app.slug).catch(() => {})}>
             <SlidersHorizontal />
             Studio
           </a>
@@ -137,12 +140,14 @@ function Card({ app, toggle }: { app: AppSummary; toggle: () => void }) {
 // Back from an app, this history entry still knows the search it was left with.
 interface Filters {
   query: string;
-  pinned: boolean;
+  group: "all" | "favorites" | "drafts";
+  list: boolean;
 }
 
 function savedFilters(): Filters {
-  const { query, pinned } = Object(history.state?.filters);
-  return { query: typeof query === "string" ? query : "", pinned: pinned === true };
+  const { query, group, list } = Object(history.state?.filters);
+  return { query: typeof query === "string" ? query : "",
+    group: group === "favorites" || group === "drafts" ? group : "all", list: list === true };
 }
 
 function Placeholder() {
@@ -162,9 +167,10 @@ const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "
 export function Shelf() {
   const { data, setData, error, retry } = useResource<{ apps: AppSummary[] }>("/apps", { keep: true });
   const organization = useOrganization();
-  const [{ query, pinned }, setFilters] = useState(savedFilters);
+  const [{ query, group, list }, setFilters] = useState(savedFilters);
   const setQuery = (query: string) => setFilters((filters) => ({ ...filters, query }));
-  const setPinned = (pinned: boolean) => setFilters((filters) => ({ ...filters, pinned }));
+  const setGroup = (group: Filters["group"]) => setFilters(filters => ({ ...filters, group }));
+  const setList = (list: boolean) => setFilters(filters => ({ ...filters, list }));
   const [guide, setGuide] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const search = useRef<HTMLInputElement>(null);
@@ -182,8 +188,8 @@ export function Shelf() {
   }, [guide]);
 
   useEffect(() => {
-    history.replaceState({ ...history.state, filters: { query, pinned } }, "");
-  }, [query, pinned]);
+    history.replaceState({ ...history.state, filters: { query, group, list } }, "");
+  }, [query, group, list]);
   useScrollRestoration(!!data);
 
   if (error) return <Loading error={error} retry={retry} />;
@@ -196,7 +202,7 @@ export function Shelf() {
         <p className="lead">
           {organization?.isAdmin === false
             ? "Les applications que vos collègues partagent avec vous apparaîtront ici. En attendant, vous pouvez créer la vôtre."
-            : "Votre agent la construit, Milk l’héberge et vous la partagez avec votre équipe. Partez d’un modèle pour voir le résultat tout de suite."}
+            : "Choisissez un modèle ou confiez votre idée à un agent. Chaque application démarre en privé avec sa propre base de données."}
         </p>
         <Starters onBusy={setPublishing}><Guide /></Starters>
       </div>
@@ -204,7 +210,8 @@ export function Shelf() {
 
   const words = normalize(query).split(/\s+/).filter(Boolean);
   const results = apps.filter((app) => {
-    if (pinned && !app.favorite) return false;
+    if (group === "favorites" && !app.favorite) return false;
+    if (group === "drafts" && !app.draftCount && app.version) return false;
     const text = normalize([app.name, app.slug, app.description, app.ownerName].join(" "));
     return words.every((word) => text.includes(word));
   });
@@ -217,9 +224,9 @@ export function Shelf() {
     );
   }
   return (
-    <div className="panel">
+    <div className="panel library">
       <div className="row heading">
-        <h1>Mes applications</h1>
+        <h1>Mes applications <span className="count" aria-hidden="true">{apps.length}</span></h1>
         <button className="button primary" onClick={() => setGuide(true)} aria-haspopup="dialog">
           <Plus />
           <span className="publish-label">
@@ -229,12 +236,16 @@ export function Shelf() {
       </div>
       <div className="row filters">
         <div className="switcher" role="group" aria-label="Filtrer les applications">
-          <button aria-pressed={!pinned} onClick={() => setPinned(false)}>
+          <button aria-pressed={group === "all"} onClick={() => setGroup("all")}>
             Toutes
           </button>
-          <button aria-pressed={pinned} onClick={() => setPinned(true)}>
+          <button aria-pressed={group === "favorites"} onClick={() => setGroup("favorites")}>
             <Pin />
             Épinglées
+          </button>
+          <button aria-pressed={group === "drafts"} onClick={() => setGroup("drafts")}>
+            <FilePenLine />
+            Brouillons
           </button>
         </div>
         <div className="search">
@@ -249,7 +260,7 @@ export function Shelf() {
             onKeyDown={(event) => {
               if (event.key === "Escape") setQuery("");
               if (event.key === "Enter" && !event.nativeEvent.isComposing && results.length === 1) {
-                navigate("/apps/" + results[0].slug);
+                navigate(openPath(results[0]));
               }
             }}
           />
@@ -270,27 +281,32 @@ export function Shelf() {
             </kbd>
           )}
         </div>
+        <div className="switcher layout" role="group" aria-label="Affichage">
+          <button aria-label="Afficher en grille" title="Grille" aria-pressed={!list} onClick={() => setList(false)}><LayoutGrid /></button>
+          <button aria-label="Afficher en liste" title="Liste" aria-pressed={list} onClick={() => setList(true)}><List /></button>
+        </div>
       </div>
       <div className={query.trim() && results.length ? "matches" : "sr"} role="status">
         {results.length} résultat{results.length > 1 ? "s" : ""}
       </div>
-      <div className="shelf">
+      <div className={list ? "shelf list" : "shelf"}>
         {results.map((app) => (
           <Card key={app.slug} app={app} toggle={() => updateFavorite(app.slug, !app.favorite)} />
         ))}
       </div>
       {!results.length && (
         <div className="notice">
-          <h2>{query ? "Aucun résultat" : "Aucune application épinglée"}</h2>
+          <h2>{query ? "Aucun résultat" : group === "drafts" ? "Aucun brouillon en cours" : "Aucune application épinglée"}</h2>
           <p>
             {query
               ? "Essayez un autre nom ou vérifiez les filtres."
+              : group === "drafts" ? "Créez un brouillon depuis Studio pour essayer vos changements avec des données isolées."
               : "Utilisez l’épingle près d’une application pour la retrouver ici."}
           </p>
           <button
             className="button"
             onClick={() => {
-              setFilters({ query: "", pinned: false });
+              setFilters({ query: "", group: "all", list });
               search.current?.focus();
             }}
           >
