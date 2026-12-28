@@ -48,7 +48,7 @@ export async function fixture(t: TestContext, providers: Partial<Pick<ServiceCon
   const { requireActor, requireAdmin } = registerAuth(app, options);
   const deps = { ...options, requireActor, requireAdmin };
   const connections = mount(app, deps, open);
-  registerPublisher(app, { ...deps, provisionDatabase, connectionStatus: connections.status });
+  registerPublisher(app, { ...deps, provisionDatabase, connectionStatus: connections.status, mcp: connections.shared });
   registerMcp(app, deps);
   const services = registerServices(app, { ...deps, mcp: connections.shared, ...providers });
   registerRuntime(app, { ...deps, connections, services, watch: api.watch, query: api.query });

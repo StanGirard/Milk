@@ -14,8 +14,7 @@ const activeOwner = `exists(select from milk.workspace_members m where m.organiz
   and m.user_id=a.owner_id and not m.disabled) as "ownerActive"`;
 const summary = (drafts = false) => `select ${fields}, ${legacyCoverFields},
   ${drafts ? `case when a.owner_id=$1 or g.role='editor' then (
-    select count(*)::int from milk.revisions d where d.app_id=a.id and d.base_version=a.version
-    and not exists(select from milk.activations h where h.app_id=d.app_id and h.revision_id=d.id)
+    select count(*)::int from milk.open_previews d where d.app_id=a.id
   ) end as "drafts",` : ""}
   case when a.owner_id=$1 then 'owner' else coalesce(g.role, 'viewer') end as role,
   exists(select from milk.favorites f where f.app_id=a.id and f.user_id=$1) as favorite
@@ -129,7 +128,7 @@ export async function checkoutDraft(client: PoolClient, app: Access, revisionId:
   authorize(app.role, "editor");
   const { rows: [revision] } = await client.query<Pick<Checkout, "manifest" | "source">>(`
     select manifest,source from milk.revisions r where app_id=$1 and id=$2 and base_version=$3
-      and not exists(select from milk.activations h where h.app_id=r.app_id and h.revision_id=r.id)`,
+      and exists(select from milk.open_previews p where p.id=r.id)`,
   [app.id, revisionId, app.version]);
   if (!revision) hidden();
   return { ...revision, version: app.version, baseRevisionId: app.revision_id, revisionId };
@@ -181,6 +180,6 @@ export async function detail(
     u.name as "authorName", r.base_version as "baseVersion", r.changes,
     not exists(select from milk.activations a where a.app_id=r.app_id and a.revision_id=r.id) as preview
     from milk.revisions r join public."user" u on r.author_id=u.id
-    where r.app_id=$1 order by r.created_at desc, r.id`, [app.id])).rows;
+    where r.app_id=$1 and not exists(select from milk.dismissals d where d.revision_id=r.id) order by r.created_at desc, r.id`, [app.id])).rows;
   return result;
 }

@@ -129,6 +129,14 @@ export function registerIntegrations(app: Hono, ctx: ServiceContext, deps: {
     if (app.id !== input.appId) problem(409, "CONFIG_CHANGED");
     const row = await current(s, null, id(c), input.revision);
     if (!input.allow.every(name => row.definition.actions.some(a => a.name === name))) problem(400, "API_UNKNOWN_ACTION");
+    if (input.request) {
+      const { name, revisionId } = input.request;
+      const requested = await s.db.query(`select from milk.revisions r join milk.apps a on a.id=r.app_id
+        where a.id=$1 and r.id=$2 and r.manifest#>'{services,api}' ? $3
+        and (r.id=a.revision_id or exists(select from milk.open_previews p where p.id=r.id))`,
+      [app.id, revisionId, name]);
+      if (!requested.rowCount || !row.definition.actions.some(a => a.name === name)) problem(409, "CONFIG_CHANGED");
+    }
     if (input.allow.length && !(await activeMembers(s.db, s.org, [app.owner_id])).has(app.owner_id)) {
       problem(409, "OWNER_DISABLED");
     }

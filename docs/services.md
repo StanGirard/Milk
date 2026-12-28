@@ -269,3 +269,20 @@ the Studio forms, drafts, DNS, player, live data and simulated delivery.
 `node --import tsx --test tests/tenant-runtime/s3.integration.mjs` separately
 checks signed requests against disposable MinIO in Docker. Set
 `MILK_TEST_MINIO_IMAGE` to a local image ID to avoid a pull.
+
+### Check the exact release
+
+Use the revision selector in Studio to keep source, task definitions and
+test data on the same draft. Service credentials and production variables
+take effect immediately. In contrast, declaring an action affects production
+after publication. The approval screen links to the specific request and
+rechecks that the revision is still current. Access is attached to the app
+and action, including subsequent releases that declare it. A change to the
+destination, method or accepted fields requires a fresh review.
+
+Validate the primary action in an isolated preview. For example, a Slack
+message must have a nonempty `text` field. A mock cannot turn invalid input
+into a success. Milk displays missing and malformed fixtures separately
+from access errors. When `API_OUTCOME_UNKNOWN` or `API_SENT` is returned,
+check the destination before attempting another send. The former indicates
+uncertain delivery and the latter a confirmed write with an unusable reply.

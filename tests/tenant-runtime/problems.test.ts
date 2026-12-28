@@ -55,13 +55,23 @@ test("app problems are grouped per revision and visible to editors only", { time
   await report({ message: "Only in preview" }, owner, next.revisionId);
   assert.deepEqual((await problems())[0].revisionId, next.revisionId);
   await owner.request(`revisions/${next.revisionId}/promote`, "POST", { version: 1 });
-  assert.deepEqual((await problems()).map((item: { message: string }) => item.message), ["Only in preview"]);
+  assert.deepEqual(await problems(), []);
+  await report({ message: "Only in preview" }, owner, next.revisionId);
+  assert.equal((await problems())[0].count, 1);
+  const marker = "Bearer " + "sample-only-".repeat(4);
+  await report({ message: "Request failed with " + marker, file: "URL?token=" + marker }, owner, next.revisionId);
+  assert.doesNotMatch(JSON.stringify((await pool.query("select * from milk.app_problems")).rows), /sample-only/);
 
   for (let i = 0; i < 25; i++) await report({ message: "Flood " + i }, owner, next.revisionId);
   await report({ message: "Only in preview" }, owner, next.revisionId);
   const flooded = await problems();
   assert.equal(flooded.length, 20);
   assert.equal(flooded.find((item: { message: string }) => item.message === "Only in preview").count, 2);
+
+  await owner.request("revisions/" + live.revisionId + "/rollback", "POST", { version: 2 });
+  assert.deepEqual(await problems(), []);
+  await report({ message: "TypeError: x in app.js", file: "app.js", line: 7 });
+  assert.equal((await problems())[0].count, 1);
 
   await owner.request("apps/journal", "DELETE", { confirm: "journal" });
   assert.equal((await pool.query("SELECT FROM milk.app_problems")).rowCount, 0);

@@ -6,7 +6,7 @@ import {
   AddBucketSchema, BucketKeyInput, TeamBucketSchema, AddSenderSchema, ServiceOverviewSchema, TeamSenderSchema, serviceSwitch,
 } from "./services.js";
 import {
-  ApiCatalogSchema, ApiNameSchema, AppConfigSchema, ChangeIntegrationSchema, GrantApiSchema,
+  ActionSignatureSchema, ApiCatalogSchema, ApiNameSchema, AppConfigSchema, ChangeIntegrationSchema, GrantApiSchema,
   NewIntegrationSchema, PublicVariableSchema, RemoveIntegrationSchema,
 } from "./integrations.js";
 import { CreateSecretSchema, RotateSecretSchema, RemoveSecretSchema } from "./secrets.js";
@@ -106,6 +106,25 @@ export const DiagnosticSchema = z.strictObject({
 });
 export type Diagnostic = z.infer<typeof DiagnosticSchema>;
 const diagnostics = z.array(DiagnosticSchema).max(32);
+export const RevisionReviewSchema = z.strictObject({
+  revisionId: id, version, baseVersion: version, state: z.enum(["live", "draft", "outdated", "history"]),
+  diagnostics, codeValid: z.boolean(), canPublish: z.boolean(), canApprove: z.boolean(),
+  schema: DatabaseSchemaSchema.nullable(), changes,
+  preview: z.strictObject({ openedAt: time.nullable(), readyAt: time.nullable(), usedAt: time.nullable() }),
+  otherDrafts: version, organization: z.boolean(), audience: version,
+  email: z.enum(["off", "ready", "disabled"]), storage: z.enum(["off", "ready", "disabled"]),
+  actions: z.array(z.strictObject({
+    name: ApiNameSchema, label: z.string().optional(), contract: ActionSignatureSchema.optional(),
+    status: z.enum(["missing", "denied", "paused", "changed", "ready", "simulated"]),
+    fixture: z.enum(["missing", "invalid", "ready"]), approvalUrl: z.url({ protocol: /^https?$/ }).optional(),
+  })),
+  jobs: z.array(z.strictObject({
+    name: identifier, status: z.enum(["start", "restart", "remove", "active", "paused"]),
+    before: JobSchema.optional(), after: JobSchema.optional(),
+  })),
+  studioUrl: z.url({ protocol: /^https?$/ }),
+});
+export type RevisionReview = z.infer<typeof RevisionReviewSchema>;
 const mode = z.enum(["draft", "publish"]);
 export const DeployInputSchema = z.strictObject({
   manifest: ManifestSchema, source: FilesSchema, assets: FilesSchema,
@@ -291,6 +310,10 @@ export const routes = {
   })),
   toggleJob: route("PATCH", "/api/apps/:slug/jobs/:job", change.extend({ enabled: z.boolean() }), OkSchema),
   runJob: route("POST", "/api/apps/:slug/jobs/:job/run", change, JobRunSchema),
+  review: route("GET", "/api/apps/:slug/review/:revisionId", empty, RevisionReviewSchema),
+  discard: route("POST", "/api/apps/:slug/discard/:revisionId", z.strictObject({ version }), OkSchema),
+  observation: route("POST", "/api/apps/:slug/observation/:revisionId",
+    z.strictObject({ event: z.enum(["opened", "ready", "used"]) }), OkSchema),
   checks: route("GET", "/api/apps/:slug/checks", empty, z.strictObject({
     checks: z.array(z.strictObject({ revisionId: id, diagnostics })),
   })),
@@ -315,9 +338,10 @@ export const routes = {
   audit: route("GET", "/api/apps/:slug/audit", empty, z.strictObject({ events: z.array(AuditEventSchema) })),
   problems: route("GET", "/api/apps/:slug/problems", empty, z.strictObject({ problems: z.array(ProblemSchema) })),
   data: route("GET", "/api/apps/:slug/data/:table", z.strictObject({
+    revisionId: id.max(128).optional(),
     offset: z.int().min(0).max(10_000_000).optional(), limit: z.int().min(1).max(500).optional(),
     sort: identifier.optional(), direction: z.enum(["asc", "desc"]).optional(),
-  }).refine(v => !!v.limit || Object.keys(v).length === 0),
+  }).refine(v => !!v.limit || Object.keys(v).every(key => key === "revisionId")),
     z.strictObject({ rows: z.array(jsonObject), total: z.int().nonnegative().optional() })),
   runtime: route("POST", "/api/apps/:slug/runtime", z.strictObject({
     revisionId: id, request: PortRequestSchema,

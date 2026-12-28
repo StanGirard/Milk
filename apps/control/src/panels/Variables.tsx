@@ -7,6 +7,7 @@ import { DraftButton, type DraftProps } from "./Draft.js";
 import { SecretEditor, SecretList } from "./Secrets.js";
 import { Install } from "./Install.js";
 import { IntegrationCard, Snippet } from "./IntegrationAccess.js";
+import { ApprovalLink } from "./Release.js";
 import { Mark } from "./IntegrationEditor.js";
 import { localDemo } from "./local.js";
 import { Confirm, useMutation } from "./shared.js";
@@ -62,7 +63,8 @@ function Actions({ config, admin, ...draft }: DraftProps & { config: AppConfig; 
   const [filter, search] = useState("");
   const missing = config.requested.filter(name => !config.actions.some(a => a.name === name));
   const actions = config.actions.filter(action => [action.title, action.name, action.label].join(" ").toLowerCase().includes(filter.toLowerCase()));
-  const sorted = actions.sort((a, b) => Number(config.requested.includes(b.name)) - Number(config.requested.includes(a.name)));
+  const priority = (a: Access) => config.requested.includes(a.name) ? a.authorized && a.enabled ? 1 : 2 : 0;
+  const sorted = actions.sort((a, b) => priority(b) - priority(a));
   return <section className="sheet api-actions">
     <div className="row flow">
       <h3>Actions disponibles</h3>
@@ -80,6 +82,7 @@ function Actions({ config, admin, ...draft }: DraftProps & { config: AppConfig; 
     {sorted.map(action => {
       const current = state(action, config);
       const requested = config.requested.includes(action.name);
+      const approval = draft.app.review?.actions.find(a => a.name === action.name)?.approvalUrl;
       return <article className="api-line" key={action.name}>
         <div className="row flow">
           <div className="api-brand">
@@ -91,10 +94,11 @@ function Actions({ config, admin, ...draft }: DraftProps & { config: AppConfig; 
           <div className="actions">
             <span className={"tag " + current.tag}>{current.text}</span>
             {action.enabled && !requested && <DraftButton {...draft} api={action.name} />}
-            {action.enabled && requested && !action.authorized && admin &&
+            {action.enabled && requested && !action.authorized && admin && !approval &&
               <a className="button" href="/connections#api">Examiner <ArrowUpRight /></a>}
           </div>
         </div>
+        {requested && !action.authorized && action.enabled && <ApprovalLink url={approval} admin={admin} />}
         {requested && !action.authorized && action.enabled && !admin && <small>Un administrateur peut examiner cette demande dans Connexions.</small>}
         <details>
           <summary><Code2 /> Code SDK et données de test</summary>
@@ -126,10 +130,11 @@ export function Variables({ admin, ...draft }: DraftProps & { admin: boolean }) 
     retry();
   };
   if (!data) return <Loading error={error} retry={retry} />;
-  const { config, connectors } = data;
+  const { connectors } = data;
+  const config = app.review ? { ...data.config, requested: app.review.actions.map(a => a.name) } : data.config;
   return <div className="api-project">
     <h2>Variables et secrets</h2>
-    <p>Utilisez les services de l’équipe ou ajoutez vos propres réglages pour <strong>{app.name}</strong>.</p>
+    <p>Utilisez les services de l’équipe ou ajoutez vos propres réglages pour <strong>{app.name}</strong>. Les clés et les variables de production changent dès l’enregistrement.</p>
     {notice && <p role="status">{notice}</p>}
     {owner && <div className="actions api-create">
       {!localDemo && <button className="button primary" onClick={() => edit("connect")}><Plus /> Ajouter une connexion</button>}

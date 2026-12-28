@@ -71,7 +71,11 @@ test("one team connection, separate action approvals, local previews, no agent e
   const { apps, integrations: [service] } = await team(admin);
   assert.deepEqual(apps.map(a => [a.slug, a.requested, a.audience]), [["billing", ["invoices"], 1], ["cash", ["balance"], 1]]);
   const url = "integrations/" + service.id;
-  const selection = { revision: service.revision, allow: ["balance"], appId: apps[1].id };
+  assert.deepEqual(apps[1].requests, [{ revisionId: draft.revisionId, live: false, names: ["balance"] }]);
+  const selection = { revision: service.revision, allow: ["balance"], appId: apps[1].id,
+    request: { name: "balance", revisionId: draft.revisionId } };
+  await admin(url + "/apps/cash", "PUT", { ...selection,
+    request: { name: "balance", revisionId: draft2.revisionId } }, 409);
   await member(url + "/apps/cash", "PUT", selection, 403);
   await admin(url + "/apps/billing", "PUT", selection, 409);
   await admin(url + "/apps/cash", "PUT", { ...selection, allow: ["absent"] }, 400);
@@ -221,7 +225,7 @@ test("shared MCP actions use only the explicit service credential and the review
   await grant(admin, "directory-query", ["search"]);
   await admin("revisions/" + revisionId + "/promote", "POST", { version: 0 });
   const run = (input: object) => admin("apps/directory-query/runtime", "POST", api(revisionId, "search", input));
-  assert.equal((await run({ q: 4 })).error.code, "INVALID_REQUEST");
+  assert.equal((await run({ q: 4 })).error.code, "API_INPUT");
   assert.deepEqual((await run({ q: "sample" })).data, { total: 2 });
   assert.equal(state.calls.at(-1)?.authorization === "Bearer " + key, true);
   await admin("connections/" + id, "DELETE", {});
@@ -423,4 +427,106 @@ test("an old CLI checkout cannot replace a different application reusing a slug 
   const draft = await admin("deploy", "POST", { ...bundle(slug), mode: "draft", version: 1, expectedRevisionId: second.revisionId });
   const release = await admin("deploy", "POST", { ...bundle(slug), mode: "publish", version: 1, expectedRevisionId: draft.revisionId });
   assert.equal(release.version, 2);
+});
+
+test("draft review is revision-specific, rechecks new actions, observes preview activity and pins contracts across rollback", async t => {
+  const { owner, invite } = await fixture(t);
+  const admin = owner.request;
+  const member = (await invite("creator")).request;
+  const slug = "proposals";
+  const path = "apps/" + slug;
+  const proposal = (name: string) => member("deploy", "POST", { ...bundle(slug, [name]), version: 0, mode: "draft" });
+  const a = await member("deploy", "POST", { ...bundle(slug, ["balance"]), mode: "draft" });
+  const b = await proposal("invoices");
+  const review = (id: string) => member(path + "/review/" + id);
+  const before = await review(a.revisionId);
+  assert.equal(before.state, "draft");
+  assert.equal(before.otherDrafts, 1);
+  assert.equal(before.codeValid, true);
+  assert.equal(before.canPublish, false);
+  assert.deepEqual(before.actions.map((a: { status: string }) => a.status), ["missing"]);
+  assert.equal(before.actions[0].fixture, "ready");
+  assert.equal((await review(b.revisionId)).actions[0].fixture, "missing");
+  const key = random();
+  await admin("integrations", "POST", { label: "Facturation", definition, key });
+  const request = (await review(a.revisionId)).actions[0];
+  assert.equal(request.status, "denied");
+  assert.equal(new URL(request.approvalUrl).searchParams.get("revision"), a.revisionId);
+  await grant(admin, slug, ["balance"]);
+  for (const event of ["opened", "ready", "used"]) await member(path + "/observation/" + a.revisionId, "POST", { event });
+  const ready = await review(a.revisionId);
+  assert.ok(ready.canPublish && ready.preview.openedAt && ready.preview.readyAt && ready.preview.usedAt);
+  assert.equal((await review(b.revisionId)).canPublish, false);
+  assert.equal((await review(b.revisionId)).preview.readyAt, null);
+  const promote = "revisions/" + a.revisionId + "/promote";
+  await grant(admin, slug, []);
+  await member(promote, "POST", { version: 0 }, 409);
+  await grant(admin, slug, ["balance"]);
+  await member(promote, "POST", { version: 0 });
+  assert.equal((await review(b.revisionId)).state, "outdated");
+  const replace = async (label: string, route: string) => {
+    const { id, revision } = (await team(admin)).integrations[0];
+    await admin("integrations/" + id, "PUT", { revision, definition: { ...definition, actions: [
+      { ...definition.actions[0], title: label, path: route },
+    ] } });
+  };
+  await replace("Another title", definition.actions[0].path);
+  assert.equal((await team(admin)).integrations[0].grants.length, 1);
+  const c = await member("deploy", "POST", { ...bundle(slug, ["balance"]), mode: "draft", version: 1 });
+  await replace("Another route", "/v2/reports");
+  await grant(admin, slug, ["balance"]);
+  assert.equal((await review(c.revisionId)).actions[0].status, "changed");
+  const rejected = await member("revisions/" + c.revisionId + "/promote", "POST", { version: 1 }, 409);
+  assert.equal(rejected.error.code, "API_CONTRACT_CHANGED");
+  assert.equal((await member(path + "/runtime", "POST", api(a.revisionId, "balance"))).error.code, "API_CONTRACT_CHANGED");
+  await member("deploy", "POST", { ...bundle(slug, ["balance"]), version: 1, mode: "publish" });
+  const rollback = await member("revisions/" + a.revisionId + "/rollback", "POST", { version: 2 }, 409);
+  assert.equal(rollback.error.code, "API_CONTRACT_CHANGED");
+  assert.equal((await member(path)).version, 2);
+});
+
+test("Slack validates custom action inputs before fixtures and distinguishes confirmed, refused and uncertain sends", async t => {
+  const channel = "C000000002";
+  let sent = 0;
+  let during = async () => {};
+  const { owner, pool } = await fixture(t, { async externalApi(_def, action) {
+    if (action.path === "/api/auth.test") return { ok: true, bot_id: "B001", team_id: "T001" };
+    sent++;
+    await during();
+    return { ok: true, channel, ts: "1.01" };
+  } });
+  const admin = owner.request;
+  const action = { name: "alerter", title: "Partager", method: "SLACK", channel };
+  await admin("integrations", "POST", { label: "Alerts", key: "xoxb-" + random(),
+    definition: { kind: "slack", actions: [action] } });
+  const project = (slug: string, key: string, result = { sent: true }) => {
+    const input = bundle(slug, ["alerter"]);
+    return { ...input, mode: "draft", assets: { "index.html": Buffer.from(
+      '<script src="/sdk.js"></script><script>milk.api.call("alerter", {' + key + ':"Test"})</script>').toString("base64") },
+      source: { ...input.source, "milk/fixtures.json": encode({ $api: { alerter: result } }) } };
+  };
+  const draft = await admin("deploy", "POST", project("first", "message"));
+  const runtime = (id: string, input = { text: "Hello" } as object) => admin("apps/first/runtime", "POST", api(id, "alerter", input));
+  assert.equal(draft.diagnostics[0].code, "API_INPUT");
+  assert.match(draft.diagnostics[0].message, /text/);
+  assert.equal((await runtime(draft.revisionId, { message: "Bad" })).error.code, "API_INPUT");
+  const bad = await admin("deploy", "POST", { ...project("first", "text", { sent: false }), version: 0 });
+  assert.equal((await runtime(bad.revisionId)).error.code, "API_FIXTURE");
+  const corrected = await admin("deploy", "POST", { ...project("first", "text"), version: 0 });
+  assert.equal((await runtime(corrected.revisionId)).data.sent, true);
+  assert.equal(sent, 0);
+  await admin("deploy", "POST", project("second", "text"));
+  await grant(admin, "first", ["alerter"]);
+  await admin("revisions/" + draft.revisionId + "/promote", "POST", { version: 0 }, 400);
+  const { revisionId } = await admin("revisions/" + corrected.revisionId + "/promote", "POST", { version: 0 });
+  during = () => grant(admin, "second", ["alerter"]);
+  assert.equal((await runtime(revisionId)).data.sent, true);
+  during = async () => { throw new Error("Unconfirmed"); };
+  assert.equal((await runtime(revisionId)).error.code, "API_OUTCOME_UNKNOWN");
+  during = () => grant(admin, "first", []);
+  assert.equal((await runtime(revisionId)).data.sent, true);
+  assert.equal((await runtime(revisionId)).error.code, "API_NOT_CONNECTED");
+  assert.equal(sent, 3);
+  assert.deepEqual((await pool.query("select outcome from milk.api_events order by created_at")).rows.map(r => r.outcome),
+    ["confirmed", "unknown", "confirmed"]);
 });

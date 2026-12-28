@@ -9,7 +9,7 @@ import { guide } from "./guide.js";
 import { init } from "./init.js";
 import { types } from "./project.js";
 import { destroy, transfer } from "./lifecycle.js";
-import { access, activate, check, checkout, create, deploy, integrations, link, listApps, status, templates, whoami } from "./workflow.js";
+import { access, actionTypes, activate, check, checkout, create, deploy, integrations, link, listApps, status, templates, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
 const cli = new Command().name("milk").version("1.3.0").description("Author and publish private Milk apps")
@@ -62,7 +62,8 @@ cli.command("delete <slug>").description("Permanently delete an app, its history
   .option("--yes", "confirm the permanent deletion")
   .action((slug, options) => run(destroy(slug, !!options.yes)));
 cli.command("types").description("Generate milk/client.ts, the typed SDK module, from tables, API actions and connections")
-  .action(() => run(types()));
+  .option("--connected", "use public parameter definitions from this app's Milk server")
+  .action(async options => run(types(options.connected ? await actionTypes() : undefined)));
 cli.command("check").description("Check local files and report blocking errors before publication")
   .option("--strict", "also fail on warnings and skipped binary assets")
   .option("--source <path...>", "replace the default choice of editable source files")
@@ -89,15 +90,16 @@ for (const op of ["promote", "rollback"] as const) {
 }
 cli.command("stop").description("Stop the local server of this project and keep its data").action(() => run(stop()));
 cli.command("dev").description("Start the local server with Docker, or send it the current files")
+  .option("--connected", "use the project's remote action definitions for local type generation")
   .option("--port <port>", "local port instead of a free one")
   .option("--reset", "delete this project's local database first, then apply the schema and seed")
-  .action(options => {
+  .action(async options => {
     const port = options.port === undefined ? undefined : Number(options.port);
     if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) {
       fail("INVALID_PORT", "Expected --port with a number from 1 to 65535.");
     }
     if (port === 80) fail("INVALID_PORT", "Use a non-default HTTP port for a canonical localhost URL.");
-    return run(dev({ port, reset: !!options.reset, notify: json ? undefined : console.error }));
+    return run(dev({ port, contracts: options.connected ? await actionTypes() : undefined, reset: !!options.reset, notify: json ? undefined : console.error }));
   });
 
 // Repeat what was wrong without a value that could be a pasted token.

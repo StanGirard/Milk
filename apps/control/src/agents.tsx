@@ -1,6 +1,9 @@
 import { useState } from "react";
-import { Bot, PenLine } from "lucide-react";
+import { ArrowLeft, Bot, PenLine } from "lucide-react";
+import type { ApiCatalog } from "../../../packages/core/src/index.js";
 import { CopyLine } from "./ui.js";
+import { call, useLoad } from "./panels/api.js";
+import "./workspace.css";
 
 export interface FreshToken {
   id: string;
@@ -90,7 +93,25 @@ const ideas = {
   "Rapports": "Crée un journal de projet partagé qui permet de préparer un compte rendu et de l’envoyer aux membres avec Resend. Demande une confirmation avant l’envoi.",
 };
 
-function Brief({ cli }: { cli: boolean }) {
+export function NewBrief({ back }: { back(): void }) {
+  const { data, error, retry } = useLoad(signal => call("integrations", {}, {}, signal));
+  const [cli, setCli] = useState(false);
+  return <div className="new-brief">
+    <div className="row">
+      <button className="text-link" type="button" onClick={back}><ArrowLeft /> Modèles</button>
+      <a className="text-link" href="/tokens">Connecter mon agent</a>
+    </div>
+    <div className="switcher" role="group" aria-label="Mode de création">
+      <button aria-pressed={!cli} onClick={() => setCli(false)}>Agent MCP</button>
+      <button aria-pressed={cli} onClick={() => setCli(true)}>CLI Milk</button>
+    </div>
+    {error && <button className="text-link" onClick={retry}>Recharger les actions de l’organisation</button>}
+    <Brief cli={cli} actions={data?.actions.filter(a => a.enabled)} />
+  </div>;
+}
+
+function Brief({ cli, actions }: { cli: boolean; actions?: ApiCatalog["actions"] }) {
+  const [chosen, choose] = useState<string[]>([]);
   const [purpose, setPurpose] = useState<keyof typeof ideas>("Tableau de bord");
   const [description, setDescription] = useState(ideas[purpose]);
   const intro = cli ? "Utilise la CLI Milk. Lis le guide du projet."
@@ -99,8 +120,9 @@ function Brief({ cli }: { cli: boolean }) {
     ? "Vérifie avec milk deploy --dry-run --json. Corrige les erreurs puis prépare un aperçu avec milk deploy --draft --json."
     : "Vérifie tes fichiers avec check_app. Corrige les erreurs puis utilise create_app en mode draft.";
   const prompt = [intro, description.trim(),
+    ...(chosen.length ? ["Déclare dans services.api les actions " + chosen.join(", ") + ". Utilise milk.api.call. Prépare des réponses fictives dans milk/fixtures.json sous $api. Vérifie le contrat et demande l’accord de l’équipe pour chaque accès manquant."] : []),
     "Utilise le SDK et les composants Milk. Prévois les états vides, les erreurs, le chargement et le mobile. Ne demande aucune clé dans le chat.",
-    verify, "Teste le parcours principal. Donne-moi le lien du brouillon, tes résultats et les services à activer. Attends mon accord pour publier ou partager.",
+    verify, "Teste le parcours principal et une erreur sans aucun envoi réel. Donne-moi le lien du brouillon, tes résultats et les services à activer. Attends mon accord pour publier ou partager.",
   ].join("\n");
   return (
     <section className="brief" aria-labelledby="brief-title">
@@ -119,6 +141,15 @@ function Brief({ cli }: { cli: boolean }) {
         <textarea value={description} onChange={event => setDescription(event.currentTarget.value)}
           maxLength={1600} rows={4} />
       </label>
+      {actions && actions.length > 0 && <fieldset className="brief-actions">
+        <legend>Services de l’organisation</legend>
+        <small>Votre agent demandera les accès utiles au projet.</small>
+        <div>{actions.map(action => <label key={action.name}>
+          <input type="checkbox" checked={chosen.includes(action.name)} disabled={chosen.length >= 32 && !chosen.includes(action.name)}
+            onChange={event => choose(event.target.checked ? [...chosen, action.name] : chosen.filter(n => n !== action.name))} />
+          <span>{action.title}<small>{action.label} · {action.name}</small></span>
+        </label>)}</div>
+      </fieldset>}
       <small>Ce texte reste dans cet onglet. La consigne demande un brouillon privé.</small>
       {description.trim() && <CopyLine label="la consigne complète" value={prompt} shown={"Consigne pour " + (cli ? "la CLI" : "MCP") + " · " + prompt.length + " caractères"} />}
       <details>

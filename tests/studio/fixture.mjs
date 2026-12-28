@@ -88,6 +88,21 @@ export async function fixture(t, mobile = false, history = false) {
   };
   function respond(method, url, body) {
     if (state.fail[url]) return state.fail[url];
+    if (method === "GET" && url.startsWith(path + "/review/")) {
+      const id = url.split("/").at(-1);
+      const item = app.revisions.find(r => r.id === id);
+      if (!item) return 404;
+      return {
+        version: app.version, baseVersion: item.baseVersion, revisionId: id, changes: item.changes,
+        state: item.preview ? "draft" : id === app.revisionId ? "live" : "history",
+        diagnostics: [], codeValid: true, canPublish: true, canApprove: app.role === "owner",
+        preview: { openedAt: null, readyAt: null, usedAt: null }, otherDrafts: 0,
+        audience: 1, organization: false, email: "off", storage: "off", jobs: [], actions: [],
+        schema: respond("GET", path + "/schema").schema, studioUrl: baseURL + "studio/signal",
+        ...state.review,
+      };
+    }
+    if (method === "POST" && url.startsWith(path + "/observation/")) return { ok: true };
     switch (method + " " + url) {
       case "GET /api/me":
         return { user: state.user, isAdmin: state.isAdmin };
@@ -178,7 +193,7 @@ export async function fixture(t, mobile = false, history = false) {
         };
       }
       case "GET /api/integrations":
-        return { providers: [], projects: [], actions: [], ...(state.isAdmin && { management: { integrations: [], apps: [] } }) };
+        return { providers: [], projects: [], actions: [], ...(state.isAdmin && { management: { integrations: [], apps: [], secrets: [] } }) };
       case "GET /api/connectors":
         return { connectors: state.connectors };
       case "GET /api/buckets":

@@ -50,9 +50,7 @@ export async function selectRevision(pool: Pool, slug: string, actorId: string,
   const { rows: [row] } = await pool.query<Selection>(`
     SELECT a.id AS "appId", r.id AS "revisionId", a.version,
            a.revision_id = r.id AS live,
-           r.base_version = a.version AND NOT EXISTS (
-             SELECT FROM milk.activations h WHERE h.app_id = a.id AND h.revision_id = r.id
-           ) AS preview,
+           exists(select from milk.open_previews p where p.id=r.id) AS preview,
            CASE WHEN a.owner_id = w.user_id THEN 'owner' ELSE coalesce(m.role, 'viewer') END AS role,
            r.manifest, CASE WHEN $4::text IS NOT NULL THEN r.assets ->> $4::text END AS asset
       FROM milk.apps a

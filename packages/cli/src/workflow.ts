@@ -74,6 +74,17 @@ export async function whoami() {
   return { origin, ...await request(origin, "context", {}) };
 }
 
+export async function actionTypes() {
+  const manifest = manifestFrom();
+  const names = manifest.services?.api ?? [];
+  if (!names.length) return [];
+  const { slug, origin } = project(manifest.app);
+  const { actions } = await request(origin, "appConfig", {}, slug);
+  const missing = names.filter(name => !actions.some(action => action.name === name));
+  if (missing.length) fail("API_NOT_CONNECTED", "Configure these actions in Milk first: " + missing.join(", "));
+  return actions.filter(action => names.includes(action.name));
+}
+
 export async function integrations() {
   const origin = currentOrigin();
   const { actions, providers } = await request(origin, "integrations", {});
@@ -103,15 +114,22 @@ export async function status() {
   if (!app) return { slug, origin, published: false, next: "Check milk deploy --dry-run --json, then publish with milk deploy --json." };
   const url = origin + "/apps/" + slug + (app.version ? "" : "/preview/" + app.revisionId);
   const { version, revisionId, role } = app;
-  // Older servers do not record problems. The rest of the answer still helps.
-  const [problems, checks, services, tasks, config] = role === "viewer" ? [] : await Promise.all([
-    request(origin, "problems", {}, slug).then(result => result.problems, () => undefined),
-    request(origin, "checks", {}, slug).then(result => result.checks, () => undefined),
-    request(origin, "services", {}, slug).catch(() => undefined),
-    request(origin, "jobs", {}, slug).catch(() => undefined),
-    request(origin, "appConfig", {}, slug).catch(() => undefined),
-  ]);
+  // A partial response from an older deployment is still useful. Explicitly
+  // flag the missing checks so agents cannot confuse them with a clean bill.
   const base = local?.base;
+  const target = base?.previewId ?? revisionId;
+  const unavailable: string[] = [];
+  function optionalReport<T>(name: string, operation: Promise<T>) {
+    return operation.catch(() => { unavailable.push(name); return undefined; });
+  }
+  const [problems, checks, services, tasks, config, review] = role === "viewer" ? [] : await Promise.all([
+    optionalReport("problems", request(origin, "problems", {}, slug).then(result => result.problems)),
+    optionalReport("checks", request(origin, "checks", {}, slug).then(result => result.checks)),
+    optionalReport("services", request(origin, "services", {}, slug)),
+    optionalReport("jobs", request(origin, "jobs", {}, slug)),
+    optionalReport("config", request(origin, "appConfig", {}, slug)),
+    optionalReport("review", request(origin, "review", {}, { slug, revisionId: target })),
+  ]);
   const upToDate = !!base && base.version === version && !base.needsCheckout &&
     (base.revisionId === revisionId || (!version && app.revisions.some(r => r.preview && r.id === base.previewId)));
   const revisions = app.revisions.map(({ id, createdAt, authorName, preview, baseVersion, changes }) => ({
@@ -122,10 +140,13 @@ export async function status() {
   return {
     slug, origin, published: version > 0, url, studio: origin + "/studio/" + slug, role, version, revisionId,
     checkout: base && { version: base.version, revisionId: base.revisionId, previewId: base.previewId },
-    upToDate, revisions, problems, checks, services, config, jobs: tasks?.jobs, recentRuns: tasks?.runs.slice(0, 10),
+    upToDate, revisions, problems, checks, services, config, review, ...(unavailable.length && { unavailable: unavailable.sort() }), jobs: tasks?.jobs, recentRuns: tasks?.runs.slice(0, 10),
     next: !base ? "This directory is not a checkout of the published app. " + refresh({ origin, slug })
       : !upToDate ? "The live version changed since this checkout. " + refresh({ origin, slug })
       : role === "viewer" ? "Your account can use this app but not change it."
+      : !review ? "Review unavailable. Inspect the selected revision in Studio before publishing."
+      : review.state === "draft" && !review.canPublish ? "Resolve the blocked checks and actions in " + review.studioUrl
+      : review.state === "draft" && review.canApprove ? "Test the preview and review changes. When approved, run milk promote " + target + "."
       : "Save with milk deploy --draft --json. The owner uses milk promote <revisionId> or publishes local changes with milk deploy --publish.",
   };
 }
@@ -223,7 +244,8 @@ export function check(options: { strict?: boolean; source?: string[] }) {
   const strict = !!options.strict;
   const assets = Object.values(payload.assets);
   const report = {
-    slug: payload.manifest.app, canPublish: !errors, strict,
+    slug: payload.manifest.app, codeValid: !errors, canPublish: !errors && !payload.manifest.services?.api?.length,
+    access: payload.manifest.services?.api?.length ? "unknown" : "not_required", preview: "not_run", strict,
     assetCount: assets.length, assetBytes: assets.reduce((n, file) => n + Buffer.byteLength(file, "base64"), 0),
     diagnostics, warnings, ...(skippedBinaryAssets.length && { skippedBinaryAssets }),
   };
@@ -251,7 +273,9 @@ export async function deploy(options: DeployOptions) {
   if (options.dryRun) {
     const artifact = options.artifact ? ".milk/artifact.json" : undefined;
     if (artifact) save(artifact, JSON.stringify(payload));
-    return { dryRun: true, slug, canPublish: !blockers(diagnostics), artifact, ...notice, notIncluded, source: Object.keys(payload.source), assets: Object.keys(payload.assets) };
+    const codeValid = !blockers(diagnostics);
+    return { dryRun: true, slug, codeValid, canPublish: codeValid && !payload.manifest.services?.api?.length,
+      access: payload.manifest.services?.api?.length ? "unknown" : "not_required", preview: "not_run", artifact, ...notice, notIncluded, source: Object.keys(payload.source), assets: Object.keys(payload.assets) };
   }
   const link = project(slug);
   const preview = !!(options.draft || options.preview);

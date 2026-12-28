@@ -36,6 +36,7 @@ export interface Transport {
   request<K extends keyof Operations>(
     op: K,
     args: Operations[K],
+    signal?: AbortSignal,
   ): Promise<unknown>;
 }
 
@@ -88,6 +89,7 @@ export function invalidResponse() {
 }
 
 type Pending = {
+  cleanup: () => void;
   send: () => void;
   resolve: (value: unknown) => void;
   reject: (error: MilkError) => void;
@@ -122,6 +124,7 @@ export function createPortTransport({
     if (entry) {
       pending.delete(id);
       clearTimeout(entry.timer);
+      entry.cleanup();
     }
     return entry;
   }
@@ -175,7 +178,7 @@ export function createPortTransport({
     return true;
   }
 
-  const request: Transport["request"] = (op, args) =>
+  const request: Transport["request"] = (op, args, signal) =>
     new Promise((resolve, reject) => {
       if (closed) return reject(closed);
       if (pending.size >= maxPending) {
@@ -194,8 +197,21 @@ export function createPortTransport({
           );
         }
       }
+      // Only a read-only watch is cancellable. Never substitute cancellation
+      // for a write receipt, even if the caller has left the view.
+      const watch = op === "db.watch" ? signal : undefined;
+      let sent = false;
+      function cancel(error: MilkError) {
+        const entry = take(id);
+        if (!entry) return;
+        entry.reject(error);
+        if (sent && op === "db.watch") port?.postMessage({ type: "milk:unwatch", v: 1, id });
+      }
+      function abort() {
+        cancel(new MilkError("CANCELLED", "Abonnement arrêté."));
+      }
       function expire() {
-        take(id)?.reject(new MilkError("TIMEOUT", "Milk ne répond pas. Réessayez."));
+        cancel(new MilkError("TIMEOUT", "Milk ne répond pas. Réessayez."));
       }
       const timer = setTimeout(expire, Math.ceil(deadline - performance.now()));
       function send() {
@@ -203,13 +219,16 @@ export function createPortTransport({
         if (performance.now() >= deadline) return expire();
         try {
           port?.postMessage({ id, op, args });
+          sent = true;
         } catch {
           take(id)?.reject(
             new MilkError("SEND_FAILED", "Cannot send Milk request"),
           );
         }
       }
-      pending.set(id, { resolve, reject, timer, send });
+      pending.set(id, { resolve, reject, timer, send, cleanup: () => watch?.removeEventListener("abort", abort) });
+      if (watch?.aborted) return abort();
+      watch?.addEventListener("abort", abort, { once: true });
       if (port) send();
     });
 

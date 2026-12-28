@@ -11,6 +11,7 @@ Commence par `milk guide`. Cette commande affiche les règles à jour pour les t
 
 ## Choisir le point de départ
 
+- **Brouillon partagé** — utilise son `revisionId` pour `get_app`, `read_files` et `read_data`. Vérifie `review.actions`, les simulations, les incidents et les tâches à réactiver. Pour chaque accès manquant, propose le lien `approvalUrl` à l’administrateur. Réutilise `basedOn` et `expectedVersion` pour la correction. Un contrôle statique ou un appel SDK réussi ne prouve pas que le parcours fonctionne.
 - **Projet lié** — travaille dans le dossier de `milk.yaml`. Lance `milk status --json` pour savoir si une autre version est en ligne. Conserve `.milk/link.json`, les modifications locales, le schéma et les droits existants.
 - **Application publiée** — comme éditeur ou propriétaire, utilise l’URL stable fournie à la place de l’exemple. Depuis le parent, lance `milk checkout https://milk.example.org/apps/carnet --into revue`, puis `cd revue`. Choisis un dossier neuf.
 - **Brouillon précis** — utilise la commande de **Studio → Versions → Reprendre ce brouillon avec un agent**. Conserve l’URL complète de l’aperçu. Si la révision est obsolète, signale-le avant de changer de base.

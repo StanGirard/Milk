@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { reapPreviews } from "../../apps/server/src/data/drop.js";
 import { runDue } from "../../apps/server/src/jobs/runner.js";
 import { schedule } from "../../packages/core/src/schedules.js";
 import { project, fixture } from "./fixture.js";
@@ -112,4 +113,24 @@ test("an over-large scheduled update rolls back and records a bounded failure", 
   assert.equal(result.rows, 0);
   assert.equal((await pool.query("select from " + table + " where day is not null")).rowCount, 0);
   assert.deepEqual((await admin("apps/sales/jobs")).runs, [result]);
+});
+
+test("preview cleanup follows publication or explicit discard and retains production, sources and active drafts", async t => {
+  const { owner: { request }, pool } = await fixture(t);
+  const first = await request("deploy", "POST", { ...bundle(), mode: "draft" });
+  const a = await request("deploy", "POST", { ...bundle(), mode: "draft", version: 0 });
+  assert.equal(await reapPreviews(pool), false);
+  await request("apps/sales/discard/" + a.revisionId, "POST", { version: 0 });
+  await Promise.all([reapPreviews(pool), reapPreviews(pool)]);
+  const all = async () => (await pool.query("select revision_id,environment from milk.environments order by environment")).rows;
+  assert.deepEqual(await all(), [{ revision_id: first.revisionId, environment: "preview" }]);
+  await request("revisions/" + first.revisionId + "/promote", "POST", { version: 0 });
+  const current = await request("deploy", "POST", { ...bundle(), mode: "draft", version: 1 });
+  assert.equal(await reapPreviews(pool), true);
+  assert.equal(await reapPreviews(pool), false);
+  assert.deepEqual(await all(), [
+    { revision_id: current.revisionId, environment: "preview" },
+    { revision_id: first.revisionId, environment: "production" },
+  ]);
+  assert.equal((await pool.query("select from milk.revisions")).rowCount, 3);
 });

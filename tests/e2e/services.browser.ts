@@ -176,7 +176,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await shot("domains");
   await page.setViewportSize({ width: 360, height: 800 });
   await shot("domains-mobile");
-  await button("Services").click();
+  await page.getByLabel("Section du Studio").selectOption("Services");
   await expect(button("Modifier Resend")).toBeVisible();
   await shot("services-mobile");
   await page.goto("/apps/studio");

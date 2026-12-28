@@ -5,6 +5,7 @@ import { Cover } from "./art.js";
 import { useOrganization } from "./organizations.js";
 import "./starters.css";
 
+const Brief = lazy(() => import("./agents.js").then(m => ({ default: m.NewBrief })));
 const Configure = lazy(() => import("./starter-config.js"));
 
 type Template = Input<"starter">["template"];
@@ -42,10 +43,14 @@ const templates: Record<Template, { name: string; description: string; storage: 
 export function Starters({ onBusy, children }: {
   onBusy: (busy: boolean) => void; children: React.ReactNode;
 }) {
+  const [describe, setDescribe] = useState(false);
   const [template, setTemplate] = useState<Template>();
   const guide = useRef<HTMLHeadingElement>(null);
   const org = useOrganization();
   if (!org) return children;
+  if (describe) return <Suspense fallback={<p role="status">Ouverture…</p>}>
+    <Brief back={() => setDescribe(false)} />
+  </Suspense>;
   if (template) return (
     <Suspense fallback={<p role="status">Ouverture du modèle…</p>}>
       <Configure template={template} {...templates[template]} back={() => setTemplate(undefined)} onBusy={onBusy} />
@@ -56,7 +61,7 @@ export function Starters({ onBusy, children }: {
       <section className="starters">
         <div className="starter-heading row">
           <h2>Partir d’un modèle</h2>
-          <a className="button" href="/tokens"><Bot />Connecter mon agent</a>
+          <button type="button" className="button primary" onClick={() => setDescribe(true)}><Bot />Décrire mon application</button>
         </div>
         <div className="starter-list">
           {(Object.keys(templates) as Template[]).map(id => (

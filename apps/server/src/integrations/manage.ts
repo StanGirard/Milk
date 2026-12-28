@@ -48,10 +48,10 @@ export async function current(s: Session, app: App | null, id: string, revision:
 }
 
 export async function allow(s: Session, app: App, id: string, names: string[]) {
-  await s.db.query("delete from milk.api_grants where integration_id=$1 and app_id=$2", [id, app.id]);
+  await s.db.query("delete from milk.api_grants where integration_id=$1 and app_id=$2 and not(name=any($3))", [id, app.id, names]);
   if (!names.length) return;
   await s.db.query(`insert into milk.api_grants(organization_id,integration_id,app_id,name)
-    select $1,$2,$3,name from unnest($4::text[]) as grant_names(name)`, [s.org, id, app.id, names]);
+    select $1,$2,$3,name from unnest($4::text[]) as grant_names(name) on conflict (app_id,name) do nothing`, [s.org, id, app.id, names]);
 }
 
 type Input = z.infer<typeof ChangeIntegrationSchema> | z.infer<typeof NewIntegrationSchema>;

@@ -84,7 +84,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       viewer.cli(viewer.home, ["checkout", url], "FORBIDDEN");
       await forbidden(reader, "/api/apps/pistes/data/votes");
       await reader.goto("/studio/pistes");
-      await expect(reader.getByText("Accès en lecture")).toBeVisible();
+      await expect(reader.getByRole("heading", { name: "Accès à l’application" })).toBeVisible();
       await expect(reader.getByRole("navigation", { name: "Studio" })).toHaveCount(0);
       await reader.goto("/");
       await expect(reader.getByRole("article")).toHaveCount(3);

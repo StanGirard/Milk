@@ -129,7 +129,11 @@ mediaLibrary only after declaring services.storage and asking the owner to enabl
 
 ## Workflow
 
-1. Use check_app to analyze files without saving. create_app with mode=draft reserves a private address.
+1. Use check_app to analyze files without saving. Inspect codeValid, the action requirements and canPublish.
+   create_app defaults to a private draft. Use mode=publish only for an explicitly requested immediate publication.
+   Pass the same revisionId to get_app, read_data and read_files, then basedOn to update_app.
+   See get_app.review for the exact revision, current grants, simulations, observed SDK activity and tasks to reactivate.
+   If a team action needs consent, give its approvalUrl to the administrator. Never request the credential.
 Fix any error diagnostics before publishing. Warnings need review. Version 0 has no live app yet.
 2. Change: get_app and read_files, then update_app with find-and-replace edits or whole files. This
    creates a preview with its own empty database. Give the preview URL to the person.

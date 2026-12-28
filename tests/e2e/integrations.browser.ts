@@ -97,6 +97,15 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   await button("Vérifier et connecter").click();
   await expect(page.getByText(/Connexion ajoutée/)).toBeVisible();
   assert.deepEqual(calls, ["/v1/balance"]);
+  await page.goto("/");
+  await button("Décrire mon application").click();
+  await page.getByLabel(/Consulter le solde/).check();
+  await page.getByText("Lire la consigne complète").click();
+  const brief = page.locator(".brief details p");
+  await expect(brief).toContainText("stripe_solde");
+  await expect(brief).toContainText("mode draft");
+  assert.ok(!(await brief.innerText()).includes(stripe));
+  await shot("agent-brief");
   const manifest = { app: "finance", name: "Trésorerie", frontend: "web", services: { api: ["stripe_solde", "slack_alerte"] } };
   const html = `<!doctype html><meta charset="utf-8"><script src="/sdk.js"></script><h1>Chargement</h1>
     <button disabled>Partager</button><output></output><script type="module">
@@ -136,6 +145,8 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   await button("Vérifier et connecter").click();
   await expect(page.getByText(/Clé enregistrée/)).toBeVisible();
   await expect(page.getByText("À publier", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Révision de travail")).toHaveValue(draft.revisionId);
+  assert.ok(await page.locator(".api-project h2").evaluate(el => el.getBoundingClientRect().top + scrollY <= 270));
   await shot("app-variables-mobile");
   await page.setViewportSize({ width: 1360, height: 900 });
   await shot("app-variables");
@@ -148,12 +159,23 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   await page.goto("/connections#api");
   await expect(button("Examiner")).toBeVisible();
   await shot("catalog-approval");
-  await button("Examiner").click();
+  await page.goto("/studio/finance?revision=" + draft.revisionId);
+  await expect(page.getByText("Appel SDK réussi", { exact: false })).toBeVisible();
+  await expect(page.getByText("Publication bloquée", { exact: true })).toBeVisible();
+  await button("Publier").click();
+  await expect(modal.getByRole("button", { name: "Publier", exact: true })).toBeDisabled();
+  await shot("release-blocked");
+  await modal.getByRole("link", { name: "Examiner la demande" }).click();
+  await expect(modal).toContainText(draft.revisionId.slice(0, 8));
+  await expect(modal.getByLabel(/Consulter le solde/)).not.toBeChecked();
   await modal.getByLabel(/Consulter le solde/).check();
   await shot("catalog-grant");
   await button("Enregistrer les accès").click();
   await expect(page.getByText(/Accès mis à jour/)).toBeVisible();
-  await page.goto("/studio/finance");
+  await page.getByRole("link", { name: "Revenir à la révision" }).click();
+  await expect(page.getByLabel("Révision de travail")).toHaveValue(draft.revisionId);
+  await expect(page.getByText("Publication possible", { exact: true })).toBeVisible();
+  await shot("release-ready");
   await button("Publier").click();
   await modal.getByRole("button", { name: "Publier", exact: true }).click();
   await expect(page.getByText("Version 1 en ligne.")).toBeVisible();

@@ -1,18 +1,20 @@
 import { useState } from "react";
 import { FilePlus2 } from "lucide-react";
-import type { AppDetail, Input } from "../../../../packages/core/src/index.js";
+import type { AppDetail, Input, RevisionReview } from "../../../../packages/core/src/index.js";
 import { Dialog, Failure } from "../ui.js";
 import { call } from "./api.js";
 import { date, useMutation } from "./shared.js";
 
-export type DraftProps = { app: AppDetail; drafted(text: string): void };
+export type WorkingApp = AppDetail & { review?: RevisionReview };
+export type DraftProps = { app: WorkingApp; drafted(text: string, revisionId?: string): void };
+export const workingId = (app: WorkingApp) => app.review?.revisionId ?? app.revisionId;
 type Change = Omit<Input<"createDraft">, "revisionId" | "version">;
 
 export function Source({ app }: Pick<DraftProps, "app">) {
   const choices = app.revisions.filter(r => r.preview && r.id !== app.revisionId && r.baseVersion === app.version);
   return (
     <label>Partir de
-      <select name="base" defaultValue={app.revisionId}>
+      <select name="base" defaultValue={workingId(app)}>
         <option value={app.revisionId}>{app.version ? "Version en ligne · v" + app.version : "Dernier brouillon"}</option>
         {choices.map(r => <option value={r.id} key={r.id}>Brouillon · {r.id.slice(0, 8)} · {date(r.createdAt)}</option>)}
       </select>
@@ -22,11 +24,11 @@ export function Source({ app }: Pick<DraftProps, "app">) {
 
 export async function makeDraft({ app, drafted }: DraftProps, form: FormData, change: Change) {
   const { diagnostics, revisionId } = await call("createDraft", { slug: app.slug }, {
-    version: app.version, revisionId: String(form.get("base") ?? app.revisionId), ...change,
+    version: app.version, revisionId: String(form.get("base") ?? workingId(app)), ...change,
   });
   const errors = diagnostics?.filter(d => d.severity === "error").length;
   drafted("Brouillon " + revisionId.slice(0, 8) + " créé. " + (errors
-    ? "Consultez les points bloquants avant publication." : "Ouvrez l’aperçu pour le tester."));
+    ? "Consultez les points bloquants avant publication." : "Ouvrez l’aperçu pour le tester."), revisionId);
 }
 
 export function DraftButton({ app, drafted, service, api }: DraftProps & { service?: "email" | "storage"; api?: string }) {

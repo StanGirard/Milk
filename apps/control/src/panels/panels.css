@@ -164,15 +164,11 @@
 }
 @media (max-width: 800px) {
   .studio-grid, .connector-list { grid-template-columns: minmax(0, 1fr); }
-  .workbench .sections { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 3px; border-bottom: 1px solid var(--line); padding-bottom: 16px; }
-  .workbench .sections:has(> button:nth-child(5):last-child) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .workbench .print { width: 78px; }
   .workbench .app-identity { gap: 12px; }
   .workbench .heading > .actions { margin-left: auto; }
 }
 @media (max-width: 540px) {
-  .workbench .sections button { font-size: 12px; min-height: 50px; padding: 6px 1px; gap: 4px; }
-  .workbench .sections:has(> button:nth-child(5):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .studio-panel .heading > .actions { justify-content: flex-start; margin-left: 0; gap: 5px; }
   .studio-panel .heading > .actions > .button { font-size: 13px; min-height: 44px; gap: 5px; padding-inline: 9px; }
   .studio-panel .heading > .actions > .button svg { width: 15px; }
@@ -182,7 +178,6 @@
 }
 @media (max-width: 399px) {
   .studio-panel .heading > .actions > .button svg { display: none; }
-  .workbench .sections button { font-size: 11px; }
 }
 .db-results { min-width: 0; }
 .db-tools { margin-bottom: 12px; }
@@ -191,8 +186,38 @@
 .db-results th button { display: flex; align-items: center; gap: 6px; min-height: 28px; font-size: inherit; }
 .db-results th .lucide { height: 15px; width: 15px; }
 .db-results [aria-sort="none"] .lucide { color: var(--muted); opacity: .65; }
+
+.work-context { display: flex; gap: 8px; align-items: center; }
+.work-context select { min-width: 0; width: auto; max-width: 100%; min-height: 44px; margin-bottom: 20px; font-size: 14px; font-weight: 600; }
+.work-context .studio-section { display: none; }
+.revision-switch[data-draft=true] { color: var(--warning); background-color: var(--warning-soft); border-color: transparent; }
+.versions article[data-focused=true] { border-color: color-mix(in srgb, var(--accent) 32%, var(--line)); }
+.review-summary { margin: 14px 0; display: grid; gap: 12px; }
+.review-list { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.review-list li, .review-verdict, .review-audience { display: flex; gap: 9px; align-items: flex-start; line-height: 1.5; font-size: 14px; }
+.review-list li > div { min-width: 0; }
+.review-list svg, .review-audience svg { margin-top: 2px; color: var(--muted); }
+.review-list .lucide-circle-check { color: var(--success); }
+.review-list .text-link { display: flex; width: fit-content; align-items: center; gap: 4px; min-height: 40px; }
+.review-list pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; padding: 10px; background: var(--soft); border-radius: 9px; }
+.review-verdict { align-items: center; padding: 11px 13px; border-radius: 10px; }
+.review-verdict.valid { color: var(--success); background: var(--success-soft); }
+.review-verdict.blocked { color: var(--danger); background: color-mix(in srgb, var(--danger) 7%, var(--surface)); }
+.draft-dismiss > button.button { background: transparent; border: 0; font-size: 14px; padding: 0; box-shadow: none; }
 @media (max-width: 850px) {
-  .workbench .sections:is(:has(> button:nth-child(9):last-child),:has(> button:nth-child(6):last-child)) {
-    grid-template-columns: repeat(3, minmax(0,1fr));
-  }
+  .workbench .sections { display: none; }
+  .workbench .work-context .studio-section { display: block; flex: 0 0 37%; }
+  .workbench .work-context .studio-section:only-child { flex-basis: 100%; }
+  .workbench .work-context .revision-switch { flex: 1; min-width: 0; }
+  .work-context select { padding-inline: 9px; font-size: 14px; }
+  .studio-panel { padding-top: 15px; }
+  .studio-panel .heading { gap: 12px; margin-bottom: 12px; }
+  .workbench .print { width: 62px; }
+  .app-identity h1 { font-size: 23px; }
+  .workbench .app-identity small { margin-bottom: 2px; font-size: 12px; }
+  .studio-panel .heading > .actions > .icon-button { min-width: 44px; height: 44px; }
+  .studio-panel .heading > .actions > .button { padding-inline: 8px; }
+}
+@media (max-width: 375px) {
+  .studio-panel .heading > .actions > .button { padding-inline: 6px; font-size: 12px; }
 }

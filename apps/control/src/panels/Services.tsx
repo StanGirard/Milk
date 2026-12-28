@@ -27,6 +27,8 @@ export function Services({ app, drafted, variables }: DraftProps & { variables()
   const [notice, setNotice] = useState("");
   if (!data) return <Loading error={error} retry={retry} />;
   const { email, storage } = data;
+  const declaredEmail = app.review ? app.review.email !== "off" : email.declared;
+  const declaredStorage = app.review ? app.review.storage !== "off" : !!storage.visibility;
   function saved(text: string) {
     setSetup(undefined);
     setNotice(text);
@@ -36,7 +38,7 @@ export function Services({ app, drafted, variables }: DraftProps & { variables()
   function controls(service: keyof ServiceOverview, state: ServiceOverview[keyof ServiceOverview]) {
     const { enabled, configured } = state;
     if (!owner) return <small>Le propriétaire gère cette connexion.</small>;
-    const linked = service === "email" && email.settings?.senderId;
+    const linked = service === "email" ? email.settings?.senderId : storage.settings?.provider === "s3" && storage.settings.bucketId;
     const label = service === "email" ? "Resend" : "le stockage";
     return <div className="actions">
       {!(localDemo && configured) && <button className={configured ? "button" : "button primary"} disabled={action.busy} onClick={() => setSetup(service)}>
@@ -49,8 +51,9 @@ export function Services({ app, drafted, variables }: DraftProps & { variables()
       {configured && (service === "email" || storage.settings?.provider === "s3") &&
         <Confirm label="Déconnecter" title={"Déconnecter " + label + " ?"} danger action={async () => {
           await call(service === "email" ? "forgetEmail" : "forgetStorage", { slug }, {});
-          saved(linked ? "Expéditeur déconnecté de cette app." : "Clés supprimées.");
-        }}><p>{linked ? "L’expéditeur restera disponible pour les autres apps." : "Les clés seront supprimées de Milk."} {service === "storage" && "Pour retrouver vos fichiers, reconnectez le même bucket."}</p></Confirm>}
+          saved(linked ? (service === "email" ? "Expéditeur" : "Bucket") + " déconnecté de cette app." : "Service déconnecté.");
+        }}><p>{linked ? "La connexion de l’organisation restera disponible pour les autres apps." : "Les secrets nommés resteront disponibles dans Variables."}
+          {service === "email" && "Les sessions des invités seront fermées."} {service === "storage" && "Pour retrouver vos fichiers, reconnectez le même bucket."}</p></Confirm>}
     </div>;
   }
   return (
@@ -59,6 +62,7 @@ export function Services({ app, drafted, variables }: DraftProps & { variables()
         <h2>Services de l’application</h2>
         <small>Brouillons · envois simulés et fichiers isolés</small>
       </div>
+      <p>Les réglages s’appliquent immédiatement à l’app en ligne. Suspendre Resend ferme aussi les sessions des invités.</p>
       {notice && <p role="status">{notice}</p>}
       <Failure error={action.error} />
       <div className="service-grid">
@@ -78,11 +82,11 @@ export function Services({ app, drafted, variables }: DraftProps & { variables()
             saved("Resend a accepté l’envoi de test à votre adresse Milk.");
           })}><Send /> M’envoyer un test</button>}
           </>}
-          <details open={!email.declared}>
-            <summary>{email.declared ? "Exemple d’envoi" : "À déclarer dans milk.yaml"}</summary>
-            {!email.declared && <small>L’expéditeur et la déclaration sont séparés. Publiez une version qui demande l’envoi avant d’utiliser le SDK.</small>}
-            {!email.declared && <DraftButton app={app} drafted={drafted} service="email" />}
-            {!email.declared && <CopyLine label="la déclaration e-mail" value={"services:\n  email: true"} />}
+          <details open={!declaredEmail}>
+            <summary>{declaredEmail ? "Exemple d’envoi" : "À déclarer dans milk.yaml"}</summary>
+            {!declaredEmail && <small>L’expéditeur et la déclaration sont séparés. Publiez une version qui demande l’envoi avant d’utiliser le SDK.</small>}
+            {!declaredEmail && <DraftButton app={app} drafted={drafted} service="email" />}
+            {!declaredEmail && <CopyLine label="la déclaration e-mail" value={"services:\n  email: true"} />}
             <CopyLine label="l’envoi" value={'const user = await milk.auth.getUser();\nawait milk.email.send({\n  to: user.email,\n  subject: "Votre rapport",\n  text: "Le rapport est prêt."\n});'} />
           </details>
         </article>
@@ -97,11 +101,11 @@ export function Services({ app, drafted, variables }: DraftProps & { variables()
             <progress aria-label="Espace utilisé" value={storage.bytes} max={storage.limit} />
           </div>
           {controls("storage", storage)}
-          <details open={!storage.visibility}>
-            <summary>{storage.visibility ? "Exemple de galerie" : "À déclarer dans milk.yaml"}</summary>
-            {!storage.visibility && <small>Définissez qui peut voir les fichiers dans un brouillon, puis publiez-le.</small>}
-            {!storage.visibility && <DraftButton app={app} drafted={drafted} service="storage" />}
-            {!storage.visibility && <CopyLine label="la déclaration du stockage" value={"services:\n  storage:\n    visibility: personal"} />}
+          <details open={!declaredStorage}>
+            <summary>{declaredStorage ? "Exemple de galerie" : "À déclarer dans milk.yaml"}</summary>
+            {!declaredStorage && <small>Définissez qui peut voir les fichiers dans un brouillon, puis publiez-le.</small>}
+            {!declaredStorage && <DraftButton app={app} drafted={drafted} service="storage" />}
+            {!declaredStorage && <CopyLine label="la déclaration du stockage" value={"services:\n  storage:\n    visibility: personal"} />}
             <a className="text-link" href="/registry/#media-library" target="_blank" rel="noreferrer">Essayer la photothèque ↗</a>
             <CopyLine label="l’ajout d’une image" value={"const photo = await milk.storage.upload(input.files[0]);\nimg.src = await milk.storage.image(photo.id);"} />
           </details>

@@ -5,7 +5,8 @@ import { parse, type AnyNode, type CallExpression, type Node } from "acorn";
 import { ancestor } from "acorn-walk";
 import { Parser } from "htmlparser2";
 import type { DeployInput, Diagnostic } from "./api.js";
-import { sensitiveVariable } from "./integrations.js";
+import { dynamic, inputIssue, standardAction } from "./actions.js";
+import { sensitiveVariable, type ActionSignature } from "./integrations.js";
 import { VariableNameSchema } from "./secrets.js";
 import { importMap } from "./import-map.js";
 import { moduleIndex } from "./modules.js";
@@ -58,8 +59,10 @@ export function blockers(findings: Diagnostic[]) {
     .slice(0, 5).map(({ file, line, code, message }) => file + ":" + line + " [" + code + "] " + message).join("\n");
 }
 
-export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "manifest">, schema?: DatabaseSchema) {
+export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "manifest">, schema?: DatabaseSchema,
+  contracts?: readonly ActionSignature[]) {
   const frontend = manifest.frontend.replace(/\/$/, "") + "/";
+  const signatures = contracts && new Map(contracts.map(contract => [contract.name, contract]));
   const errors: Diagnostic[] = [];
   const warnings: Diagnostic[] = [];
   const seen = new Set<string>();
@@ -223,6 +226,18 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
       const key = literal(call.arguments[0]);
       if (capability === "api" && method === "call" && key !== undefined && !manifest.services?.api?.includes(key)) {
         report(at, "UNDECLARED_API", "Add this action to services.api in milk.yaml. Find names with milk integrations --json and request access from an admin.", "error");
+      }
+      if (capability === "api" && method === "call" && key !== undefined && manifest.services?.api?.includes(key)) {
+        const action = signatures ? signatures.get(key) : standardAction(key);
+        const input = call.arguments[1];
+        if (action && (!input || input.type === "ObjectExpression")) {
+          const entries = fields(input).map(([field, value]) => [field, value.type === "Literal" ? value.value :
+            value.type === "ObjectExpression" ? {} : value.type === "ArrayExpression" ? [] : dynamic]);
+          const issue = inputIssue(action, Object.fromEntries(entries), !input || entries.length === input.properties.length);
+          if (issue) report(at, "API_INPUT", issue, "error");
+        } else if (input?.type === "Literal" || input?.type === "ArrayExpression") {
+          report(at, "API_INPUT", "Pass a JSON object as the second argument to milk.api.call.", "error");
+        }
       }
       if (capability === "env" && method === "get" && key !== undefined && !VariableNameSchema.safeParse(key).success) {
         report(at, "VARIABLE_NAME", "Use an uppercase public variable name, for example SITE_TITLE.", "error");

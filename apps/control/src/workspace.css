@@ -65,3 +65,16 @@
   .workspace .heading { gap: 7px; }
   .tokens-page .heading .button { font-size: 13px; padding-inline: 9px; }
 }
+
+.new-brief { max-width: 670px; margin-inline: auto; }
+.new-brief .row { flex-wrap: wrap; }
+.new-brief .row .text-link, .new-brief .brief h2 { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.new-brief .brief h2 { font-size: 23px; margin: 4px 0 0; }
+.new-brief p { margin-block: 6px 12px; }
+.new-brief .switcher { margin-block: 14px; }
+.brief-actions { padding: 8px 14px; margin: 15px 0; border: 1px solid var(--line); border-radius: 12px; min-inline-size: 0; }
+.brief-actions legend { font-weight: 600; font-size: 14px; }
+.brief-actions > div { max-height: 200px; overflow: auto; }
+.brief .brief-actions label { display: flex; gap: 9px; align-items: center; min-height: 46px; cursor: pointer; margin: 4px 0; }
+.brief-actions input { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+.brief-actions small { display: block; font-weight: 450; color: var(--muted); }

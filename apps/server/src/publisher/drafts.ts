@@ -19,7 +19,7 @@ export async function baseForDraft(client: PoolClient, app: Access, change: Inpu
   if (app.version !== change.version || change.revisionId.includes("\0")) fail(409, "VERSION_CONFLICT", "Refresh this app");
   const { rows: [base] } = await client.query<Pick<DeployInput, "manifest" | "source" | "assets">>(`
     select manifest,source,assets from milk.revisions r where app_id=$1 and id=$2 and
-      (id=$3 or (base_version=$4 and not exists(select from milk.activations h where h.app_id=r.app_id and h.revision_id=r.id)))`,
+      (id=$3 or (base_version=$4 and exists(select from milk.open_previews p where p.id=r.id)))`,
   [app.id, change.revisionId, app.revision_id, change.version]);
   if (!base) fail(409, "VERSION_CONFLICT", "This revision is no longer available");
   return { ...base, appId: app.id };

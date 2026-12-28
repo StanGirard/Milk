@@ -65,11 +65,13 @@ export const ChangeIntegrationSchema = z.strictObject({
 }).refine(value => !value.key || !value.secret)
   .refine(value => !!value.key || !!value.secret || !!value.definition || value.enabled !== undefined);
 export const RemoveIntegrationSchema = z.strictObject({ ...scope, ...version });
-export const GrantApiSchema = z.strictObject({ ...version, appId: z.string().min(1).max(128), allow: ApiNamesSchema });
+export const GrantApiSchema = z.strictObject({ ...version, appId: z.string().min(1).max(128), allow: ApiNamesSchema,
+  request: z.strictObject({ revisionId: z.string().min(1).max(128), name: ApiNameSchema }).optional(),
+});
 export const IntegrationInfoSchema = z.strictObject({
   id: rev, ...version, secretId: rev.optional(), label: plain, enabled: z.boolean(), updatedAt: z.iso.datetime(), definition: IntegrationSchema,
   grants: z.array(z.strictObject({ appId: z.string(), allow: ApiNamesSchema })),
-  calls: z.int().nonnegative(), failures: z.int().nonnegative(),
+  calls: z.int().nonnegative(), failures: z.int().nonnegative(), uncertain: z.int().nonnegative(),
 });
 export type IntegrationInfo = z.infer<typeof IntegrationInfoSchema>;
 // A shared directory powers the organization and project pickers, the CLI
@@ -88,14 +90,21 @@ export const ProviderSummarySchema = z.strictObject({
   id: ProviderIdSchema, name: z.string(), service: z.enum(["api", "email", "storage"]),
   scopes: z.array(z.enum(["organization", "app"])), available: z.int().nonnegative(),
 });
+// The public SDK contract excludes the service host, channel and credential.
+const parameter = z.enum(["string", "boolean", "number", "integer", "array", "object", "json"]);
+export const ActionSignatureSchema = z.strictObject({
+  name: ApiNameSchema, method: z.enum(["GET", "POST", "MCP", "SLACK"]), fields: z.array(z.string()),
+  required: z.array(z.string()).optional(), types: z.record(z.string(), parameter).optional(),
+  additional: z.boolean().optional(), response: z.enum(["balance", "payouts", "receipt"]).optional(),
+});
+export type ActionSignature = z.infer<typeof ActionSignatureSchema>;
 const descriptor = {
-  provider: ProviderIdSchema,
-  ...action, label: plain, method: z.enum(["GET", "POST", "MCP", "SLACK"]),
-  fields: z.array(z.string()), enabled: z.boolean(),
+  ...ActionSignatureSchema.shape, provider: ProviderIdSchema, title: plain, label: plain, enabled: z.boolean(),
 };
 const target = z.strictObject({
   id: z.string(), slug: z.string(), name: z.string(), ownerName: z.string(),
   audience: z.int().nonnegative(), organization: z.boolean(), requested: z.array(ApiNameSchema),
+  requests: z.array(z.strictObject({ revisionId: z.string(), live: z.boolean(), names: ApiNamesSchema })),
 });
 export const ApiCatalogSchema = z.strictObject({
   providers: z.array(ProviderSummarySchema),

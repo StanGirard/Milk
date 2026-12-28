@@ -49,7 +49,7 @@ async function resolveScope(pool: Pool | PoolClient, request: Omit<DataRequest, 
       ($2 = 'production' AND a.revision_id = r.id
         AND ${guestSession ? "true" : "(a.owner_id = w.user_id OR m.role IS NOT NULL OR a.organization_access)"})
       OR ($2 = 'preview' AND r.base_version = a.version AND r.id IS DISTINCT FROM a.revision_id
-        AND NOT EXISTS (SELECT FROM milk.activations h WHERE h.app_id = a.id AND h.revision_id = r.id)
+        AND exists(select from milk.open_previews p where p.id=r.id)
         AND (a.owner_id = w.user_id OR m.role = 'editor'))
     ) ${lock ? "for share of a,e,w" : ""}`, [appId, environment, revisionId, actorId, request.organizationId ?? "default", ...(guestSession ? [guestSession] : [])]);
   const scope = rows[0];

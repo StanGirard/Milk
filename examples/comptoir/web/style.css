@@ -203,7 +203,7 @@ input { cursor: text; }
   #metrics { grid-template-columns: 1.3fr .75fr 1fr; gap: 10px; }
   #metrics button span { font-size: 11px; }
   #metrics strong { font-size: clamp(15px, 4.1vw, 22px); }
-  #metrics small { font-size: 10px; }
+  #metrics small { font-size: 12px; }
   .frame { padding-inline: 14px; }
   .card { padding-inline: 15px; border-radius: 15px; }
   .timeseries { gap: 14px; }
@@ -224,6 +224,14 @@ input { cursor: text; }
   form { padding: 18px; }
 }
 @media (max-width: 540px) {
+  #metrics { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  #metrics button { display: grid; grid-template-columns: minmax(72px, 1fr) minmax(0, 1fr) auto; align-items: center; min-height: 48px; padding: 7px 0; }
+  #metrics button span { font-size: 12px; }
+  #metrics strong { text-align: right; font-size: 16px; }
+  #metrics button:first-child { grid-template-columns: minmax(0,1fr) auto; gap: 5px 12px; padding-block: 0 10px; }
+  #metrics button:first-child span { grid-column: span 2; }
+  #metrics button:first-child strong { font-size: clamp(20px, 6vw, 29px); text-align: left; }
+  #metrics small { justify-self: end; }
   #report-stats { display: flex; flex-direction: column; padding: 14px; }
   #report-stats div { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px; }
   #report-stats strong { font-size: 17px; }

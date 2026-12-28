@@ -50,6 +50,7 @@ export const ProblemReportSchema = z.strictObject({
 export type ProblemReport = z.infer<typeof ProblemReportSchema>;
 
 const id = z.string().min(1);
+export const UnwatchSchema = z.strictObject({ type: z.literal("milk:unwatch"), v: z.literal(1), id });
 export const PortRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({ id, op: z.literal("auth.user"), args: z.strictObject({}) }),
   z.strictObject({ id, op: z.literal("db.query"), args: DbQuerySchema }),

@@ -32,7 +32,10 @@ export function Snippet({ action }: { action: Action }) {
   </>;
 }
 
-function Grant({ service, apps, initial, saved, close }: Setup & { service: IntegrationInfo; apps: TeamApp[]; initial?: TeamApp }) {
+type Request = { app: TeamApp; service: IntegrationInfo; revisionId: string; live: boolean; names: string[] };
+function Grant({ service, apps, initial, saved, close, request }: Setup & {
+  service: IntegrationInfo; apps: TeamApp[]; initial?: TeamApp; request?: Request;
+}) {
   const [id, select] = useState(initial?.id ?? "");
   const { busy, run, error } = useMutation();
   const app = apps.find(a => a.id === id);
@@ -47,11 +50,16 @@ function Grant({ service, apps, initial, saved, close }: Setup & { service: Inte
       if (!app || !changed) return;
       void run(async () => {
         await call("grantApi", { integration: service.id, slug: app.slug },
-          { appId: app.id, allow: selected, revision: service.revision });
+          { appId: app.id, allow: selected, revision: service.revision,
+            ...(request && { request: { revisionId: request.revisionId, name: request.names[0] } }) });
         saved(selected.length ? "Accès mis à jour pour " + app.name + "." : "Accès retiré pour " + app.name + ".");
       });
     }}>
-      <label>Application
+      {request ? <div>
+        <strong>{request.app.name}</strong> · {request.live ? "En ligne" : "Brouillon"} · <code>{request.revisionId.slice(0, 8)}</code>
+        <small>Demandé pour cette révision · {request.names.join(", ")}</small>
+        <small>L’autorisation reste attachée au projet pour les versions qui déclarent ces actions.</small>
+      </div> : <label>Application
         <select data-autofocus value={id} required onChange={event => {
           const value = event.target.value;
           select(value);
@@ -60,7 +68,7 @@ function Grant({ service, apps, initial, saved, close }: Setup & { service: Inte
           <option value="">Choisir une application…</option>
           {apps.map(a => <option value={a.id} key={a.id}>{label(a)}</option>)}
         </select>
-      </label>
+      </label>}
       {app && <>
         <div className="api-audience">
           <Users />
@@ -74,7 +82,7 @@ function Grant({ service, apps, initial, saved, close }: Setup & { service: Inte
             <input type="checkbox" checked={selected.includes(action.name)} onChange={event =>
               setSelected(event.target.checked ? [...selected, action.name] : selected.filter(n => n !== action.name))} />
             <span>{action.title}<small>{target(action)}</small>
-              <small><code>{action.name}</code>{app.requested.includes(action.name) && " · demandé par l’app"}</small></span>
+              <small><code>{action.name}</code>{(request?.names ?? app.requested).includes(action.name) && " · demandé par l’app"}</small></span>
           </label>)}
         </div>
         {selected.some(name => service.definition.actions.some(a => a.name === name && ["POST", "SLACK"].includes(a.method))) &&
@@ -114,16 +122,58 @@ function Rotate({ service, slug, saved, close }: Setup & { service: IntegrationI
   </Dialog>;
 }
 
-function pending(service: IntegrationInfo, app: TeamApp) {
-  const grant = service.grants.find(g => g.appId === app.id);
-  return service.definition.actions.filter(action => app.requested.includes(action.name) && !grant?.allow.includes(action.name));
+function pending(management: NonNullable<ApiCatalog["management"]>): Request[] {
+  const requests: Request[] = [];
+  for (const app of management.apps) for (const proposal of app.requests) {
+    for (const service of management.integrations) {
+      const grant = service.grants.find(g => g.appId === app.id);
+      const names = proposal.names.filter(name =>
+        service.definition.actions.some(a => a.name === name) && !grant?.allow.includes(name));
+      if (names.length) requests.push({ ...proposal, app, service, names });
+    }
+  }
+  return requests;
+}
+
+export function Requests({ management, saved }: { management: NonNullable<ApiCatalog["management"]>; saved(message: string): void }) {
+  const items = pending(management);
+  const [query] = useState(() => new URL(location.href).searchParams);
+  const match = items.find(row => row.app.slug === query.get("app") && row.revisionId === query.get("revision") &&
+    row.names.includes(query.get("action") ?? ""));
+  const [dialog, open] = useState<Request | undefined>(() => match && { ...match,
+    names: [...match.names].sort((a, b) => Number(b === query.get("action")) - Number(a === query.get("action"))) });
+  const [resolved, finish] = useState(false);
+  const close = () => {
+    open(undefined);
+    if (query.has("revision")) history.replaceState(history.state, "", location.pathname + "#api");
+  };
+  if (!items.length && !query.has("revision")) return null;
+  return <section className="api-requests">
+    {query.has("revision") && !match && !resolved && <p>Cette demande a déjà été traitée ou n’est plus disponible dans l’organisation active.</p>}
+    {items.length > 0 && <h2><ListChecks /> Accès à examiner · {items.length}</h2>}
+    {items.map(item => <div className="api-pending row flow" key={item.service.id + item.revisionId}>
+      <div><strong>{item.app.name} · {item.service.label}</strong>
+        <small>/{item.app.slug} · {item.live ? "En ligne" : "Brouillon"} {item.revisionId.slice(0, 8)} · {item.names.join(", ")}</small>
+      </div>
+      <button className="button" onClick={() => open(item)}>Examiner</button>
+    </div>)}
+    {dialog && <Grant request={dialog} initial={dialog.app} service={dialog.service} apps={[dialog.app]} close={close}
+      saved={message => {
+        close();
+        finish(true);
+        saved(message);
+      }} />}
+    {resolved && query.has("revision") && match === undefined && management.apps.find(app => app.slug === query.get("app"))?.requests.some(r => r.revisionId === query.get("revision")) &&
+      <a className="text-link" href={"/studio/" + encodeURIComponent(query.get("app")!) + "?revision=" + encodeURIComponent(query.get("revision")!)}>
+        Revenir à la révision
+      </a>}
+  </section>;
 }
 
 export function IntegrationCard({ service, apps, connectors, slug, saved }: Card) {
   const [dialog, open] = useState<"grant" | "edit" | "rotate" | TeamApp>();
   const { id, definition, enabled, actions, revision } = { ...service, actions: service.definition.actions };
   const kind = providerOf(definition);
-  const waiting = apps?.filter(app => pending(service, app).length) ?? [];
   const count = service.grants.length;
   const scope = slug ? { app: slug } : {};
   const setup = { slug, close: () => open(undefined), saved: (message: string) => {
@@ -146,14 +196,11 @@ export function IntegrationCard({ service, apps, connectors, slug, saved }: Card
         <button className="button" onClick={() => open("edit")}><Settings2 /> {actions.length ? "Modifier" : "Définir les actions"}</button>
       </div>
     </div>
-    {waiting.map(app => <div className="api-pending row flow" key={app.id}>
-      <div><strong><ListChecks /> Accès demandé · {app.name}</strong>
-        <small>/{app.slug} · {pending(service, app).map(a => a.title).join(", ")}</small></div>
-      <button className="button" onClick={() => open(app)}>Examiner</button>
-    </div>)}
     <details>
       <summary>{actions.length} action{actions.length > 1 ? "s" : ""} · {service.calls} appel{service.calls !== 1 ? "s" : ""} sur 24 h
-        {!!service.failures && " · " + service.failures + " en échec"}</summary>
+        {!!service.failures && " · " + service.failures + " en échec"}
+        {!!service.uncertain && " · " + service.uncertain + " à vérifier"}</summary>
+      {!!service.uncertain && <p className="api-warning">Le service n’a pas confirmé certains envois. Vérifiez la destination avant toute nouvelle tentative.</p>}
       {actions.map(a => <div key={a.name} className="api-meta">
         <div><strong>{a.title}</strong><small>{target(a)}</small></div>
         <code>{a.name}</code>

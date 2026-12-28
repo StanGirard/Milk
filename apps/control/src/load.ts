@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { RequestError } from "./api.js";
 
 const details: Record<string, string> = {
+  API_CONTRACT_CHANGED: "La destination ou les paramètres d’une action ont changé. Vérifiez le nouveau contrat et préparez un brouillon.",
+  LAST_DRAFT: "Gardez ce dernier brouillon ou supprimez le projet entier depuis Accès.",
   API_NOT_CONNECTED: "Une action requise attend une autorisation. Ouvrez Variables dans le Studio, puis vérifiez les accès dans Connexions.",
   API_KEY: "Vérifiez le format du jeton de service.",
   API_KEY_REQUIRED: "Le service ou l’en-tête change. Ajoutez une nouvelle clé pour confirmer cette destination.",

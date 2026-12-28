@@ -1,17 +1,18 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, LockKeyhole, Users } from "lucide-react";
-import type { AppDetail } from "../../../../packages/core/src/index.js";
+import type { WorkingApp } from "./Draft.js";
 import { CopyLine, Loading } from "../ui.js";
 import { call, FailureResponse, useLoad } from "./api.js";
 
-export async function schema(app: AppDetail, signal: AbortSignal) {
+export async function schema(app: WorkingApp, signal: AbortSignal) {
+  if (app.review?.schema) return app.review.schema.tables;
   const result = await call("schema", { slug: app.slug }, {}, signal);
   if (result.version !== app.version || result.revisionId !== app.revisionId || !result.schema ||
       !app.tables.every(table => Object.hasOwn(result.schema!.tables, table))) throw new FailureResponse(409);
   return result.schema.tables;
 }
 
-export function Data({ app }: { app: AppDetail }) {
+export function Data({ app }: { app: WorkingApp }) {
   if (app.database === "disabled") return <p>Base de données désactivée.</p>;
   if (app.database !== "ready")
     return <p role="alert">Base indisponible. Actualisez la page pour réessayer.</p>;
@@ -19,7 +20,7 @@ export function Data({ app }: { app: AppDetail }) {
   return <Tables app={app} />;
 }
 
-function Tables({ app }: { app: AppDetail }) {
+function Tables({ app }: { app: WorkingApp }) {
   const [table, setTable] = useState(app.tables[0]);
   const { data, error, retry } = useLoad((signal) => schema(app, signal));
   if (!data) return <Loading error={error} retry={retry} />;
@@ -29,7 +30,7 @@ function Tables({ app }: { app: AppDetail }) {
   return (
     <div className="stack">
       <div className="row flow">
-        <h2>{app.version ? "Données en ligne · v" + app.version : "Données du brouillon"}</h2>
+        <h2>{app.version && app.review?.state !== "draft" ? "Données en ligne · v" + app.version : "Données du brouillon"}</h2>
         <select aria-label="Table" value={table} onChange={(e) => setTable(e.target.value)}>
           {app.tables.map((name) => (
             <option key={name}>{name}</option>
@@ -47,7 +48,7 @@ function Tables({ app }: { app: AppDetail }) {
             .join(" · ")}
         </small>
       </div>
-      <Rows key={table} table={table} slug={app.slug} />
+      <Rows key={table} table={table} slug={app.slug} revisionId={app.review?.revisionId} />
       <details className="sheet">
         <summary>Exemple TypeScript · {table}</summary>
         <p>
@@ -66,14 +67,14 @@ const ids = data.map(row => row.id);`}
   );
 }
 
-function Rows({ slug, table }: { slug: string; table: string }) {
+function Rows({ slug, table, revisionId }: { slug: string; table: string; revisionId?: string }) {
   const [state, set] = useState<Page>({ offset: 0, limit: 50, sort: "created_at", direction: "desc" });
-  return <PageRows key={JSON.stringify(state)} slug={slug} table={table} state={state} set={set} />;
+  return <PageRows key={JSON.stringify(state)} slug={slug} table={table} revisionId={revisionId} state={state} set={set} />;
 }
 type Page = { offset: number; limit: number; sort: string; direction: "asc" | "desc" };
 
-function PageRows({ slug, table, state, set }: { slug: string; table: string; state: Page; set(page: Page): void }) {
-  const { data, error, retry } = useLoad((signal) => call("data", { slug, table }, state, signal));
+function PageRows({ slug, table, revisionId, state, set }: { slug: string; table: string; revisionId?: string; state: Page; set(page: Page): void }) {
+  const { data, error, retry } = useLoad((signal) => call("data", { slug, table }, { ...state, ...(revisionId && { revisionId }) }, signal));
   if (!data) return <Loading error={error} retry={retry} />;
   const { offset, limit, sort, direction } = state;
   const { total, rows } = data;

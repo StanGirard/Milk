@@ -90,6 +90,13 @@ test("installed milk CLI against the HTTP contract", async t => {
         })),
       });
     }
+    if (req.url === "/api/apps/custom-types/config") {
+      return send({ variables: [], actions: [{
+        name: "alerter", method: "SLACK", fields: ["text"], required: ["text"], types: { text: "string" },
+        title: "Not part of generated code", provider: "slack", label: "Team channel", enabled: true,
+        source: "team", authorized: true,
+      }], declared: [], requested: ["alerter"] });
+    }
     if (req.url === "/api/apps/sample/problems" && problems) return send({ problems });
     const lookup = req.url?.match(/^\/api\/apps\/([^/]+)\/checkout$/);
     if (req.method === "GET" && lookup) {
@@ -308,6 +315,16 @@ test("installed milk CLI against the HTTP contract", async t => {
     assert.ok(clean.assetBytes > 0);
     assert.deepEqual(clean.diagnostics, []);
     assert.deepEqual(readdirSync(folder).sort(), ["milk.yaml", "web"]);
+  });
+
+  await t.test("connected types use the declared action inputs without connection settings", async () => {
+    const dir = join(root, "typed-api");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "milk.yaml"), "app: custom-types\nfrontend: web\nservices:\n  api: [alerter]\n");
+    await run(dir, ["types", "--connected"], { vars: { MILK_ORIGIN: origin } });
+    const output = read(join(dir, "milk/client.ts"));
+    assert.match(output, /name: "alerter", input: \{ "text": string \}/);
+    assert.doesNotMatch(output, /Team channel|Not part of generated/);
   });
 
   await t.test("default selection roundtrips every unmodified pilot", async () => {

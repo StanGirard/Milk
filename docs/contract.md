@@ -113,7 +113,7 @@ Never return stored token hashes or encrypted credentials.
 |newIntegration|POST /integrations|{app?,label,key? or secret?,definition}|Ok|
 |changeIntegration|PUT /integrations/:integration|{app?,revision,key? or secret?,definition?,enabled?,confirmAccountChange?}|Ok|
 |removeIntegration|DELETE /integrations/:integration|{app?,revision}|Ok|
-|grantApi|PUT /integrations/:integration/apps/:slug|{revision,appId,allow:string[]}|Ok|
+|grantApi|PUT /integrations/:integration/apps/:slug|{revision,appId,allow:string[],request?:{revisionId,name}}|Ok|
 |appConfig|GET /apps/:slug/config|{}|AppConfig|
 |setVariable|PUT /apps/:slug/variables/:name|{value,previewValue?,revision?}|Ok|
 |removeVariable|DELETE /apps/:slug/variables/:name|{revision}|Ok|
@@ -137,6 +137,9 @@ Never return stored token hashes or encrypted credentials.
 |jobs|GET /apps/:slug/jobs|{}|{jobs:JobStatus[],runs:JobRun[]}|
 |toggleJob|PATCH /apps/:slug/jobs/:job|{version,enabled}|Ok|
 |runJob|POST /apps/:slug/jobs/:job/run|{version}|JobRun|
+|review|GET /apps/:slug/review/:revisionId|{}|RevisionReview|
+|discard|POST /apps/:slug/discard/:revisionId|{version}|Ok|
+|observation|POST /apps/:slug/observation/:revisionId|{event:"opened" or "ready" or "used"}|Ok|
 |checks|GET /apps/:slug/checks|{}|{checks:{revisionId,diagnostics:Diagnostic[]}[]}|
 |checkout|GET /apps/:slug/checkout|{}|Checkout|
 |checkoutDraft|GET /apps/:slug/checkout/:revisionId|{}|Checkout plus baseRevisionId|
@@ -150,7 +153,7 @@ Never return stored token hashes or encrypted credentials.
 |registerConnector|POST /connectors|{id,name,url,tools:string[],token?}|Connector|
 |frame|POST /apps/:slug/frame|{revisionId}|{url}|
 |audit|GET /apps/:slug/audit|{}|{events:AuditEvent[]}|
-|data|GET /apps/:slug/data/:table|{offset?,limit?,sort?,direction?}|{rows:object[],total?}|
+|data|GET /apps/:slug/data/:table|{revisionId?,offset?,limit?,sort?,direction?}|{rows:object[],total?}|
 |problems|GET /apps/:slug/problems|{}|{problems:Problem[]}, live revision and open previews|
 |runtime|POST /apps/:slug/runtime|{revisionId,request:PortRequest}|PortResponse|
 
@@ -253,6 +256,24 @@ preview. Rollback only to previous live history. Both append activation,
 advance version and move pointer atomically, never mutate revision files,
 restore stale grants or drop data. Check policy and schema compatibility.
 
+Review accepts an immutable revision id. It reports the active version,
+base version, state (draft, live, history or outdated), schema, diagnostics,
+codeValid, canApprove (owner), canPublish, otherDrafts, audience, organization
+access and changes. Job changes include before, after and status. Changing
+a job definition pauses it at publication. Email and storage say off,
+disabled or ready. A declared API action has a contract, access status,
+fixture status and, where applicable, a link to the organization's approval
+screen. The preview section contains optional timestamps openedAt, readyAt
+and usedAt (null when unobserved). The Studio records them through
+observation for an open draft only. They are browser observations, never
+a test assertion. Review does not run code or reserve approvals. Promotion
+and rollback repeat the authoritative checks under lock.
+
+Discard requires the owner and the current version. It immediately closes
+the specified draft to data access, checkout, review and publication. At
+version 0 at least one draft must remain. The next most recent draft becomes
+the default if necessary. Published revisions cannot be discarded.
+
 Manifest mirrors milk.yaml with app (lowercase hyphenated slug), frontend,
 optional name, description, design, services.database {schema,seed?},
 services.email (true), services.storage {visibility}, services.api (distinct action names), services.jobs and
@@ -264,9 +285,11 @@ created_at are reserved. Seed maps table names to arrays of JSON rows.
 The schema endpoint returns only the active database definition to editors.
 For the data inspector, use limit (1–500) with optional offset, sort and
 direction (asc or desc) as query parameters for ordered rows and a visible
-row count. No parameters retains the legacy response.
+row count. An optional revisionId selects the exact current release or
+a current-base draft visible to the caller. No parameters retains the
+legacy response.
 createDraft copies the current release or a current-base preview into an
-isolated draft. Optional email (true), storage ({visibility}) and job
+isolated draft. Optional email (true), storage ({visibility}), api (action name) and job
 ({name,definition}, null definition removes a task) update milk.yaml in
 the copied sources. The same analysis and promotion rules apply.
 
@@ -300,7 +323,11 @@ available in this organization) and public action descriptors. Only an active
 member can list them. Browsers also receive projects they own. Management
 is restricted to administrators in a browser session. Each entry contains
 an id, a revision for conditional updates, its label, definition, enabled flag,
-update time, grants by app id and 24-hour call and failure counts.
+update time, grants by app id and 24-hour counts for calls, failures and
+uncertain outcomes. Management lists requests grouped by app and source
+revision. A grant can include a request reference. It must still be a live
+or open revision of that app requesting that action. The resulting access
+is granted to the project across publications until revoked or invalidated.
 
 AppConfig returns public variable names, whether an override exists, available
 team or private actions, their authorization state and the declared and
@@ -419,8 +446,10 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
   Unique (app_id,version,revision_id). Insert app, revision and activation
   together with deferred live FK from apps(id,version,revision_id).
 - environments(app_id,environment,revision_id,schema_name unique,role_name unique,
-  definition) PK (app_id,environment,revision_id), unique app_id where
-  environment = 'production'. JSON definition.
+  definition,retired_at) PK (app_id,environment,revision_id), unique app_id where
+  environment = 'production'. JSON definition. Discard and activation
+  mark superseded preview schemas for collection. The server verifies each
+  is still stale, then drops up to ten per app per pass under the app lock.
 - connectors(id,name,url,tools,created_by,created_at,organization_id)
   PK (organization_id,id). JSON array of Tool.
   Revisions, activations, connectors and audit are append-only. Deleting an
@@ -428,8 +457,12 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
 - variables(app_id,name,value,preview_value,revision) PK (app_id,name).
 - integrations(id,organization_id,app_id,label,definition,ciphertext,enabled,revision,updated_at).
   A null app_id denotes organization scope.
-- api_grants(organization_id,app_id,integration_id,name) PK (app_id,name).
-- api_events(id,integration_id,app_id,actor_id,created_at,success).
+- api_grants(organization_id,app_id,integration_id,name,revision) PK (app_id,name).
+- api_events(id,integration_id,app_id,actor_id,created_at,success,outcome).
+- action_contracts(app_id,revision_id,name,fingerprint) PK (revision_id,name).
+- preview_activity(app_id,revision_id,opened_at,ready_at,used_at).
+- dismissals(app_id,revision_id,discarded_at). The open_previews view
+  excludes activated, stale and discarded drafts.
 - team_senders and team_buckets each store id, organization_id, settings,
   ciphertext, created_at and updated_at.
 - user_connections(user_id,connector,ciphertext,updated_at,organization_id)
@@ -437,10 +470,15 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
   Ciphertext is a text envelope including encryption parameters.
 - audit(id,actor_id,app_id,action,details,created_at) JSON details, no secrets.
   Events outlive their app. app_id has no foreign key and is never reused.
-- app_problems(app_id,revision_id,message,file,line,count,last_seen_at)
-  PK (revision_id,message,file,line).
+- app_problems(app_id,revision_id,message,file,line,count,last_seen_at,activation_version)
+  PK (revision_id,message,file,line). Zero identifies preview reports.
+  A new activation resets the visible counters, including on rollback.
 
 ## Runtime port
+
+The SDK may send {type:"milk:unwatch",v:1,id} through the bound port to
+cancel an outstanding db.watch on that port. The Player aborts that read
+only. Cancellation is local to the transport and is never a runtime write.
 
 SDK calls `window.parent.postMessage({type:'milk:ready',v:1},'*')`.
 Parent checks source against its iframe and sends {type:'milk:connect',v:1}

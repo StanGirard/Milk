@@ -379,6 +379,19 @@ test("check, draft with blockers, fix, publish and safely replace a live version
   assert.equal((await other("list_apps")).apps[0].draftCount, 2);
   assert.match((await call("update_app", input)).error, /^AMBIGUOUS_DRAFT/);
   assert.match((await other("update_app", { slug, files: corrected })).error, /^AMBIGUOUS_DRAFT/);
+  const target = await call("get_app", { slug, revisionId: draft.revisionId });
+  assert.equal(target.review.canPublish, false);
+  assert.equal(target.review.otherDrafts, 1);
+  assert.equal(target.revisionId, draft.revisionId);
+  assert.equal(target.url, draft.url);
+  assert.equal((await other("get_app", { slug, revisionId: fixed.revisionId })).review.canPublish, true);
+  assert.equal((await call("read_data", { slug, table: "notes", revisionId: draft.revisionId })).rows[0].body, "test");
+  assert.deepEqual((await call("read_data", { slug, table: "notes", revisionId: fixed.revisionId })).rows, []);
+  const fromA = await call("update_app", { slug, basedOn: draft.revisionId,
+    files: [{ path: "web/extra.js", content: "document.title = 'From A'" }] });
+  assert.equal(fromA.diagnostics[0].code, "JS_SYNTAX");
+  await owner.request("apps/" + slug + "/discard/" + fromA.revisionId, "POST", { version: 0 });
+  assert.match((await call("get_app", { slug, revisionId: fromA.revisionId })).error, /^NOT_FOUND/);
   assert.equal((await owner.request("apps/" + slug + "/checkout")).revisionId, fixed.revisionId);
   const live = await call("publish_update", { slug, revisionId: fixed.revisionId });
   assert.equal(live.version, 1);
@@ -424,6 +437,10 @@ test("agents can discover the team catalog before creation, declare an action, i
   files[1].content = 'await milk.api.call("commandes", {page: 1})';
   files.push({ path: "milk.yaml", content: "app: order-book\nfrontend: web\nservices: {api: [commandes]}" },
     { path: "milk/fixtures.json", content: JSON.stringify({ $api: { commandes: [] } }) });
+  const preflight = await call("check_app", { slug, files });
+  assert.equal(preflight.codeValid, true);
+  assert.equal(preflight.canPublish, false);
+  assert.equal(preflight.actions[0].status, "denied");
   const draft = await call("create_app", { slug, mode: "draft", files });
   assert.equal(draft.preview, true);
   await owner.request("apps/" + slug + "/variables/SITE_TITLE", "PUT", { value: "Sample public value" });

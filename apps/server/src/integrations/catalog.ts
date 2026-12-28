@@ -1,4 +1,6 @@
 import type { PoolClient } from "pg";
+import { signature } from "../../../../packages/core/src/actions.js";
+import type { ApprovedTool } from "../connections/contracts.js";
 import {
   ApiCatalogSchema, AppConfigSchema, IntegrationSchema, providerOf, providers,
   type ApiCatalog, type AppConfig, type IntegrationInfo, type ProviderId,
@@ -13,8 +15,7 @@ import type { Binding } from "./binding.js";
 const requested = `array(
   select distinct action from milk.revisions r,
     lateral jsonb_array_elements_text(r.manifest#>'{services,api}') as actions(action)
-  where r.app_id=a.id and (r.id=a.revision_id or (r.base_version=a.version and not exists
-    (select from milk.activations h where h.app_id=a.id and h.revision_id=r.id))) order by action)`;
+  where r.app_id=a.id and (r.id=a.revision_id or (exists(select from milk.open_previews p where p.id=r.id))) order by action)`;
 
 type Row = Pick<Binding, "id" | "label" | "definition" | "app_id" | "enabled" | "revision" | "secret_id"> & {
   updated_at: Date; allowed: string[];
@@ -28,17 +29,17 @@ async function list(ctx: ServiceContext, db: PoolClient, org: string, appId?: st
     from milk.integrations i where organization_id=$1 and (app_id is null or app_id=$2)
     order by label,id`, [org, appId ?? null]);
   const actions: AppConfig["actions"] = [];
-  const schemas = new Map<string, Map<string, string[]>>();
+  const schemas = new Map<string, Map<string, ApprovedTool>>();
   for (const row of rows) {
     const definition = IntegrationSchema.parse(row.definition);
     let enabled = row.enabled;
-    let fields = new Map<string, string[]>();
+    let fields = new Map<string, ApprovedTool>();
     if (definition.kind === "mcp") {
       const key = definition.connector;
       if (!schemas.has(key)) {
         const connector = await ctx.mcp?.(org, key, db).catch(() => undefined);
         schemas.set(key, new Map(connector?.tools.map(tool => [
-          tool.name, Object.keys(tool.inputSchema.properties ?? {}),
+          tool.name, tool,
         ])));
       }
       fields = schemas.get(key)!;
@@ -46,8 +47,8 @@ async function list(ctx: ServiceContext, db: PoolClient, org: string, appId?: st
     }
     for (const action of definition.actions) {
       actions.push({
-        provider: providerOf(definition), name: action.name, title: action.title, method: action.method, label: row.label,
-        fields: action.method === "MCP" ? fields.get(action.tool) ?? [] : action.method === "SLACK" ? ["text"] : action.fields,
+        provider: providerOf(definition), title: action.title, label: row.label,
+        ...signature(definition, action, action.method === "MCP" ? fields.get(action.tool)?.inputSchema : undefined),
         source: row.app_id ? "app" : "team", authorized: row.allowed.includes(action.name), enabled,
       });
     }
@@ -61,8 +62,9 @@ async function management(db: PoolClient, rows: Row[]): Promise<IntegrationInfo[
   const { rows: grants } = await db.query<{ id: string; appId: string; allow: string[] }>(`
     select integration_id as id,app_id as "appId",array_agg(name order by name) as allow
     from milk.api_grants where integration_id=any($1) group by integration_id,app_id order by app_id`, [ids]);
-  const { rows: counts } = await db.query<{ id: string; calls: number; failures: number }>(`
-    select integration_id as id,count(*)::int as calls,count(*) filter (where not success)::int as failures
+  const { rows: counts } = await db.query<{ id: string; calls: number; failures: number; uncertain: number }>(`
+    select integration_id as id,count(*)::int as calls,count(*) filter (where not success)::int as failures,
+      count(*) filter (where outcome='unknown')::int as uncertain
     from milk.api_events where integration_id=any($1) and created_at>=now()-interval '24 hours'
     group by integration_id`, [ids]);
   return rows.map(({ id, label, definition, enabled, revision, secret_id, updated_at }) => {
@@ -70,7 +72,7 @@ async function management(db: PoolClient, rows: Row[]): Promise<IntegrationInfo[
     return {
       id, label, definition, enabled, revision, ...(secret_id && { secretId: secret_id }), updatedAt: updated_at.toISOString(),
       grants: grants.filter(g => g.id === id).map(({ appId, allow }) => ({ appId, allow })),
-      calls: count?.calls ?? 0, failures: count?.failures ?? 0,
+      calls: count?.calls ?? 0, failures: count?.failures ?? 0, uncertain: count?.uncertain ?? 0,
     };
   });
 }
@@ -96,6 +98,10 @@ export async function catalog(ctx: ServiceContext, db: PoolClient, org: string, 
   if (admin) {
     const { rows: apps } = await db.query(`select a.id,a.slug,a.name,u.name as "ownerName",
       a.organization_access as organization, ${requested} as requested,
+      array(select jsonb_build_object('revisionId', r.id, 'live', r.id is not distinct from a.revision_id,
+          'names', r.manifest#>'{services,api}') from milk.revisions r where r.app_id=a.id
+        and (r.id=a.revision_id or exists(select from milk.open_previews p where p.id=r.id))
+        and jsonb_array_length(r.manifest#>'{services,api}') > 0 order by r.created_at desc, r.id) as requests,
       (select count(*)::int from milk.workspace_members w where w.organization_id=a.organization_id and not w.disabled
         and (a.organization_access or a.owner_id=w.user_id or exists
         (select from milk.app_members m where m.user_id=w.user_id and m.app_id=a.id))) as audience

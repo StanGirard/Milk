@@ -26,7 +26,7 @@ async function connection(ctx: ServiceContext, scope: Scope, db: PoolClient, wri
   if (scope.environment === "preview") {
     const { rowCount } = await db.query(`select from milk.apps a join milk.revisions r on r.app_id=a.id
       where a.id=$1 and r.id=$2 and r.base_version=a.version and r.id is distinct from a.revision_id
-      and not exists(select from milk.activations h where h.app_id=a.id and h.revision_id=r.id) for share of a`,
+      and exists(select from milk.open_previews p where p.id=r.id) for share of a`,
     [scope.appId, scope.revisionId]);
     if (!rowCount) problem(409, "STALE_REVISION");
     return;

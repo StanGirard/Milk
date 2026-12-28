@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronUp, LogOut, RefreshCw, SlidersHorizontal } from "lucide-react";
-import { PortRequestSchema, ReadySchema, type PortResponse } from "../../../../packages/core/src/index.js";
+import { PortRequestSchema, ReadySchema, UnwatchSchema, type PortResponse } from "../../../../packages/core/src/index.js";
 import type { PlayerProps } from "../features.js";
 import { useAction } from "../api.js";
 import { call, FailureResponse, message } from "./api.js";
@@ -88,8 +88,23 @@ function mount(
     const asset = new URL(url);
     if (!asset.pathname.startsWith("/_milk/")) throw new Error();
 
+    // Record three browser observations, never a click, payload or user ID.
+    // These are hints for the reviewer, not a substitute for testing the app.
+    const reported = new Set<string>();
+    function observe(event: "opened" | "ready" | "used") {
+      if (!preview || reported.has(event) || signal.aborted) return;
+      reported.add(event);
+      void call("observation", { slug, revisionId }, { event }, signal).catch(() => {});
+    }
+
+    const watches = new Map<string, AbortController>();
     async function forward(event: MessageEvent<unknown>) {
       if (signal.aborted) return;
+      if ((event.data as { type?: unknown } | null)?.type === "milk:unwatch") {
+        const cancel = UnwatchSchema.safeParse(event.data);
+        if (cancel.success) watches.get(cancel.data.id)?.abort();
+        return;
+      }
       const result = PortRequestSchema.safeParse(event.data);
       if (!result.success) {
         // Answer at once instead of letting the app wait for its timeout.
@@ -101,14 +116,19 @@ function mount(
       }
       const request = result.data;
       const { id } = request;
+      if (watches.has(id)) return;
+      const watch = request.op === "db.watch" ? new AbortController() : undefined;
+      const requestSignal = watch ? AbortSignal.any([signal, watch.signal]) : signal;
+      if (watch) watches.set(id, watch);
       let response: PortResponse;
       try {
         await checkSession();
-        if (signal.aborted) return;
-        response = await call("runtime", { slug }, { revisionId, request }, signal, headers);
+        if (requestSignal.aborted) return;
+        response = await call("runtime", { slug }, { revisionId, request }, requestSignal, headers);
         if (response.id !== id) throw new Error();
+        if (response.ok && request.op !== "app.report" && request.op !== "db.watch") observe("used");
       } catch (reason) {
-        if (signal.aborted) return;
+        if (requestSignal.aborted) return;
         const failure = reason instanceof FailureResponse ? reason : undefined;
         response = {
           id,
@@ -120,8 +140,10 @@ function mount(
           end(reason);
           return;
         }
+      } finally {
+        if (watch) watches.delete(id);
       }
-      if (!signal.aborted) port?.postMessage(response);
+      if (!requestSignal.aborted) port?.postMessage(response);
     }
 
     const label = preview === undefined ? "En ligne · v" + detail.version : "Connexions de test uniquement";
@@ -132,6 +154,7 @@ function mount(
       () => {
         if (loaded) return end(new FailureResponse(403));
         loaded = true;
+        observe("opened");
         if (!port) status(label);
       },
       { signal },
@@ -148,6 +171,7 @@ function mount(
           !ReadySchema.safeParse(event.data).success
         )
           return;
+        observe("ready");
         const channel = new MessageChannel();
         port = channel.port1;
         port.onmessage = (event) => void forward(event).catch(end);

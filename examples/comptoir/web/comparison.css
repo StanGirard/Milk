@@ -7,7 +7,7 @@
 }
 .milk-comparison {
   --mc-current: var(--mc-c0, #4151cc);
-  --mc-previous: #a4afc8;
+  --mc-previous: #75829f;
   display: grid;
   align-items: stretch;
   grid-template-columns: max-content minmax(0, 1fr);

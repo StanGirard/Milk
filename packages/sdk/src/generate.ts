@@ -1,3 +1,23 @@
+import type { ActionSignature } from "../../core/src/integrations.js";
+import { standardAction } from "../../core/src/actions.js";
+
+function argumentsFor(name: string, contracts?: readonly ActionSignature[]) {
+  const descriptor = contracts ? contracts.find(item => item.name === name) : standardAction(name);
+  const target = "name: " + JSON.stringify(name);
+  if (!descriptor) return "[" + target + ", input?: Record<string, Json>]";
+  const required = new Set(descriptor.required ?? []);
+  const fields = [...new Set([...descriptor.fields, ...required])].map(field => {
+    const kind = descriptor.types && Object.hasOwn(descriptor.types, field) ? descriptor.types[field] : undefined;
+    const type = kind === "integer" ? "number" : kind === "object" ? "Record<string, Json>" :
+      kind === "array" ? "Json[]" : kind && kind !== "json" ? kind :
+        descriptor.method === "GET" ? "string | number | boolean" : "Json";
+    return JSON.stringify(field) + (required.has(field) ? ": " : "?: ") + type;
+  });
+  const input = fields.length ? "{ " + fields.join("; ") + " }" + (descriptor.additional ? " & Record<string, Json>" : "")
+    : descriptor.additional ? "Record<string, Json>" : "Record<string, never>";
+  return "[" + target + (required.size ? ", input: " : ", input?: ") + input + "]";
+}
+
 const columnTypes = {
   text: "string | null",
   number: "number | null",
@@ -32,6 +52,7 @@ export function generateClient(
   tables: Tables = {},
   connections: Connections = {},
   actions: readonly string[] = [],
+  contracts?: readonly ActionSignature[],
 ): string {
   const rows = Object.entries(tables).map(([name, table]) => {
     const columns = Object.entries(table.columns).map(
@@ -94,6 +115,16 @@ interface Selection<R, Selected = R> extends Returned<Selected> {
   /** Inclusive zero-based server page. Order is applied before slicing. */
   range(first: number, last: number): Selection<R, Selected>;
 }
+/** Prevent awaiting a write until it has at least one equality condition. */
+interface NeedsFilter<R, Selected = R> {
+  eq<K extends keyof R>(column: K, value: R[K]): Filtered<R, Selected>;
+  select(columns?: "*"): NeedsFilter<R>;
+  select<S extends string>(
+    columns: S & (Columns<S> extends keyof R ? S : never)
+  ): NeedsFilter<R, Pick<R, Columns<S> & keyof R>>;
+  /** Call eq(column, value) before awaiting this query. */
+  then(missingFilter: never): never;
+}
 /** Writes return the affected rows. Updates and deletes need at least one eq(). */
 interface Filtered<R, Selected = R> extends Mutation<R, Selected> {
   eq<K extends keyof R>(column: K, value: R[K]): Filtered<R, Selected>;
@@ -110,6 +141,11 @@ type Trim<S extends string> =
 type Columns<S extends string> =
   S extends \`\${infer First},\${infer Rest}\` ? Trim<First> | Columns<Rest> : Trim<S>;
 type Numeric<F> = { [K in keyof F]: F[K] extends number | null ? K : never }[keyof F];
+type GroupColumn<R> = { [K in keyof R]: R[K] extends string | number | boolean | null ? K : never }[keyof R];
+type TimeWindow<R> = {
+  [K in Exclude<keyof R, "id" | "user_id">]: R[K] extends string | number | null
+    ? { column: K; from: NonNullable<R[K]>; to: NonNullable<R[K]> } : never
+}[Exclude<keyof R, "id" | "user_id">];
 type Metric<F> = "count" | { op: "sum" | "avg" | "min" | "max"; column: Numeric<F> };
 interface Summary<R, S> extends Returned<S> {
   eq<K extends keyof R>(column: K, value: R[K]): Summary<R, S>;
@@ -117,8 +153,8 @@ interface Summary<R, S> extends Returned<S> {
 type Table<R, F> = {
   /** Refresh immediately and when visible rows change. Returns unsubscribe. */
   subscribe(refresh: () => void | Promise<void>, onError?: (error: unknown) => void): () => void;
-  aggregate<const Metrics extends Record<string, Metric<F>>, Group extends keyof R | undefined = undefined>(
-    metrics: Metrics, options?: { groupBy?: Group; window?: { column: keyof R; from: string | number; to: string | number } }
+  aggregate<const Metrics extends Record<string, Metric<F>>, Group extends GroupColumn<R> | undefined = undefined>(
+    metrics: Metrics, options?: { groupBy?: Group; window?: TimeWindow<R> }
   ): Summary<R, Record<keyof Metrics, number> & (Group extends keyof R ? { group: R[Group] } : {})>;
   increment(column: Numeric<F>, by: number, options: { id: string; min?: number; max?: number }): Mutation<R>;
   select(columns?: "*"): Selection<R>;
@@ -128,8 +164,8 @@ type Table<R, F> = {
   insert<const V extends Write<F> | readonly Write<F>[]>(
     values: V & Checked<V, F>
   ): Mutation<R>;
-  update<V extends Write<F>>(values: V & Checked<V, F>): Filtered<R>;
-  delete(): Filtered<R>;
+  update<V extends Write<F>>(values: V & Checked<V, F>): NeedsFilter<R>;
+  delete(): NeedsFilter<R>;
 };
 
 export type ServiceStatus = {
@@ -144,7 +180,7 @@ export interface MilkClient {
   /** Public values for this environment. Undefined settings return null. */
   env: { get(name: string): Promise<string | null> };
   /** Calls only actions declared under services.api. Authentication stays on the server. */
-  api: { call(name: ApiAction, input?: Record<string, Json>): Promise<Json> };
+  api: { call(...args: ${actions.map(name => argumentsFor(name, contracts)).join(" | ") || "[name: never]"}): Promise<Json> };
   services: { status(): Promise<ServiceStatus> };
   /** In local development and previews, this returns a simulated receipt without contacting Resend. */
   email: { send(message: Email): Promise<{ id: string; simulated: boolean }> };

@@ -177,7 +177,9 @@ const stop = sales.subscribe(async () => {
 
 A subscription refreshes immediately and on changes. Milk holds each request
 for up to 18 seconds, with a single batched check for changes from other
-replicas and scheduled jobs. No row contents are broadcast. Personal tables
+replicas and scheduled jobs. A long-poll expiry also refreshes the data
+to reconcile missed notifications. Calling stop releases an in-flight watch.
+No row contents are broadcast. Personal tables
 only signal their own viewer. A subscription pauses in a hidden document
 and coalesces changes while refresh is busy. Treat signals as hints. Keep
 a manual refresh action for reconnects. Limit subscriptions to the active

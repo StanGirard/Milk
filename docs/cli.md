@@ -22,6 +22,7 @@ deploy creates a private app. Open the returned `url` as a signed-in member.
 | --- | --- |
 | Rules for building an app, for you or your agent | `milk guide` |
 | Try an app locally, without an account | `milk dev` |
+| Generate types for an existing app’s configured actions | `milk types --connected` |
 | Check for release blockers offline | `milk check --json` (add `--strict` in CI) |
 | Review the files to publish | `milk deploy --dry-run --json` |
 | See what is live, what is proposed, every revision ID and the errors people met | `milk status --json` |
@@ -113,7 +114,11 @@ The CLI never installs your app's dependencies, runs its build or executes
 downloaded project scripts.
 
 To add tables and connector calls, see [the contract](contract.md) and
-[the browser SDK](sdk.md). Run `milk types` after editing the schema or
+[the browser SDK](sdk.md). With a linked app, `milk types --connected`
+and `milk dev --connected` fetch the declared actions’ parameter names
+and types before generating the client. The server keeps credentials.
+Without the option, generation stays offline and knows the built-in
+Slack and Stripe action names. Run `milk types` after editing the schema or
 connections and before building. It writes the typed module
 `milk/client.ts` and refuses to replace a custom module. Load `/sdk.js`
 before importing the generated module.

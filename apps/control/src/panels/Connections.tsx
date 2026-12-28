@@ -9,7 +9,7 @@ import { call, useLoad } from "./api.js";
 import { Providers } from "./IntegrationEditor.js";
 import { TeamBuckets } from "./Buckets.js";
 import { Install } from "./Install.js";
-import { Catalog, IntegrationCard } from "./IntegrationAccess.js";
+import { Catalog, IntegrationCard, Requests } from "./IntegrationAccess.js";
 import { TeamSenders } from "./Resend.js";
 import { SecretEditor, SecretList } from "./Secrets.js";
 import { TeamZones } from "./Zones.js";
@@ -69,6 +69,7 @@ export function Connections({ isAdmin }: PanelProps) {
       {notice && <p role="status">{notice}</p>}
       {localDemo ? <p>Les e-mails et les connexions sont simulés en local. Configurez les services sur votre instance.</p> :
         <>
+          {management && <Requests management={management} saved={done} />}
           {data?.services && <section className="sheet team-api" id="api" aria-labelledby="team-api-heading">
             <div className="row flow">
               <h2 id="team-api-heading">Services de l’organisation</h2>

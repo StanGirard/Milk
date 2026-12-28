@@ -143,7 +143,7 @@ test("mobile editor, obsolete preview, admin reader and expired access", async (
   const { page, state, button, shot } = await fixture(t, true);
   state.app.role = "editor";
   await page.goto("/studio/signal#acces");
-  await expect(button("Versions")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("Section du Studio")).toHaveValue("Versions");
   await expect(page.getByText("Voir l’aperçu")).toBeVisible();
   await shot("studio");
   for (const name of ["Accès", "Journal", "Publier", "Restaurer"]) await expect(button(name)).toHaveCount(0);
@@ -151,13 +151,13 @@ test("mobile editor, obsolete preview, admin reader and expired access", async (
   await button("Actualiser").tap();
   await expect(page.getByText(/Obsolète/)).toBeVisible();
   await expect(page.getByText("Voir l’aperçu")).toHaveCount(0);
-  await button("Données").tap();
+  await page.getByLabel("Section du Studio").selectOption("Données");
   await expect(page.getByText("À relire")).toBeVisible();
   await shot("data");
   state.app.role = "viewer";
   state.requests.length = 0;
   await page.reload();
-  await expect(page.getByText("Accès en lecture")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Accès à l’application" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Studio" })).toHaveCount(0);
   // Session and organization must resolve before the parallel Studio reads.
   expect(state.requests.slice(0, 2)).toEqual(["/api/me", "/api/organizations"]);

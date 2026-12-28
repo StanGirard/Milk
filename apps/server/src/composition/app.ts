@@ -160,7 +160,7 @@ export function compose(config: Config, pool: Pool, data: PortalData, resolver?:
   });
   const connections = registerConnections(app, { pool, secret, requireActor, requireAdmin, crispyUrl });
   registerPublisher(app, {
-    pool, publicOrigin, requireActor, requireAdmin, provisionDatabase, connectionStatus: connections.status, simulatedApis,
+    pool, publicOrigin, requireActor, requireAdmin, provisionDatabase, connectionStatus: connections.status, mcp: connections.shared, simulatedApis,
   });
   registerMcp(app, { pool, publicOrigin, requireActor });
   registerGallery(app);

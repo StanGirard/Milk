@@ -4,7 +4,7 @@ import { CalendarClock, CircleCheck, CircleX, Pause, Play, Plus, Timer } from "l
 import type { JobRun, JobStatus } from "../../../../packages/core/src/index.js";
 import { CopyLine, Failure, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
-import { type DraftProps } from "./Draft.js";
+import { type DraftProps, workingId } from "./Draft.js";
 import { JobEditor } from "./JobEditor.js";
 import { Confirm, date, useMutation } from "./shared.js";
 
@@ -29,32 +29,36 @@ export function Jobs(props: DraftProps) {
   const [notice, setNotice] = useState("");
   const change = useMutation();
   if (!data) return <Loading error={error} retry={retry} />;
+  const preview = app.review?.state === "draft";
+  const jobs: JobStatus[] = preview ? app.review!.jobs.flatMap(({ name, after }) =>
+    after ? [{ name, enabled: false, nextRun: null, definition: after }] : []) : data.jobs;
   return (
     <div className="jobs">
       <div className="row flow">
         <h2>Tâches planifiées</h2>
         {app.database === "ready" && <button className="button primary" onClick={() => setEdit("create")}><Plus /> Nouvelle tâche</button>}
       </div>
-      <p>Les tâches s’exécutent sur le serveur, même quand l’app est fermée.
+      <p>{preview ? "Ces tâches ne tournent pas dans le brouillon. Revenez à la version en ligne pour gérer leur exécution." :
+        "Les tâches s’exécutent sur le serveur, même quand l’app est fermée."}
         {app.role !== "owner" && " Seul le propriétaire peut les activer ou les exécuter."}</p>
       {notice && <p role="status">{notice}</p>}
       <Failure error={change.error} />
       <div className="studio-grid">
         <div className="stack">
-          {!data.jobs.length && <div className="sheet jobs-intro">
+          {!jobs.length && <div className="sheet jobs-intro">
             <CalendarClock />
             <h3>Un point chaque matin</h3>
             <p>Enregistrez par exemple le nombre de commandes à 8 h pour afficher son évolution dans un tableau de bord.</p>
             {app.database !== "ready" && <p>Commencez par déclarer une base de données et une table d’équipe dans votre projet.</p>}
             <details><summary>Exemple à ajouter dans milk.yaml</summary><CopyLine label="la tâche" value={sample} /></details>
           </div>}
-          {data.jobs.map(job => {
+          {jobs.map(job => {
             const { name, enabled, definition: { cron, timezone, action } } = job;
             const params = { slug, job: name };
             return <article className="sheet job-card" key={name}>
               <div className="row flow">
                 <strong><Timer /> {name}</strong>
-                <span className={enabled ? "tag live" : "tag"}>{enabled ? "Active" : !version ? "Brouillon" : "En pause"}</span>
+                <span className={enabled ? "tag live" : "tag"}>{enabled ? "Active" : !version || preview ? "Brouillon" : "En pause"}</span>
               </div>
               <p>{action.type === "insert" ? "Ajout dans " : "Mise à jour de "}<code>{action.table}</code>
                 <small><code>{cron}</code> · {timezone ?? "UTC"}</small></p>
@@ -63,7 +67,7 @@ export function Jobs(props: DraftProps) {
                 <CopyLine label="la définition" value={JSON.stringify(action, null, 2)} />
               </details>
               <div className="actions">
-                {app.role === "owner" && version > 0 && <>
+                {app.role === "owner" && version > 0 && !preview && <>
                   <button className="button primary" disabled={change.busy} onClick={() => change.run(async () => {
                     await call("toggleJob", params, { version, enabled: !enabled });
                     setNotice(name + (enabled ? " est en pause." : " est active."));
@@ -77,15 +81,15 @@ export function Jobs(props: DraftProps) {
                 </>}
                 <button className="button" onClick={() => setEdit(job)}>Modifier la fréquence</button>
                 <Confirm label="Retirer" title="Retirer la tâche ?" action={async () => {
-                  await call("createDraft", { slug }, { revisionId: app.revisionId, version, job: { name, definition: null } });
-                  props.drafted("Brouillon créé. La tâche sera retirée à la publication.");
+                  const { revisionId } = await call("createDraft", { slug }, { revisionId: workingId(app), version, job: { name, definition: null } });
+                  props.drafted("Brouillon créé. La tâche sera retirée à la publication.", revisionId);
                 }}><p>Milk préparera un brouillon sans la tâche <strong>{name}</strong>. Vous pouvez la suspendre dès maintenant si nécessaire.</p></Confirm>
               </div>
             </article>;
           })}
         </div>
         <aside className="sheet job-history">
-          <div className="row flow"><strong>Dernières exécutions</strong><button className="text-link" onClick={retry}>Rafraîchir</button></div>
+          <div className="row flow"><strong>Dernières exécutions{preview && " en ligne"}</strong><button className="text-link" onClick={retry}>Rafraîchir</button></div>
           {!data.runs.length && <p>Aucune exécution pour le moment.</p>}
           <ol>{data.runs.map(run => <li key={run.id}>
             {run.error ? <CircleX className="danger" /> : <CircleCheck />}

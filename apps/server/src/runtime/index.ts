@@ -50,7 +50,7 @@ function serviceFailure(error: unknown) {
   return { status: 503 as const, error: { code: "UNAVAILABLE", message: "Service indisponible." } };
 }
 
-async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest: Manifest, request: PortRequest, signal: AbortSignal) {
+async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest: Manifest, request: PortRequest, signal: AbortSignal, version: number) {
   const denied = { error: { code: "FORBIDDEN", message: "Opération non autorisée." } };
   if (scope.guestSession && (request.op === "connections.call" || request.op === "email.send" || request.op === "api.call")) return denied;
   switch (request.op) {
@@ -79,7 +79,7 @@ async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest:
       if (!deps.services) return denied;
       return { data: await deps.services(scope, manifest, request) };
     case "app.report":
-      await recordProblem(deps.pool, scope, request.args);
+      await recordProblem(deps.pool, scope, version, request.args);
       return { data: null };
   }
 }
@@ -133,17 +133,20 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
     async function reject(error: { code: string; message: string }) {
       const message = rejection(request, error.code);
       // Diagnostics must never change the answer the app receives.
-      if (message) await recordProblem(deps.pool, selected.scope, { message }).catch(() => {});
+      if (message) await recordProblem(deps.pool, selected.scope, selected.version, { message }).catch(() => {});
       return c.json({ id, ok: false, error });
     }
     try {
-      const result = await dispatch(deps, actor, selected.scope, selected.manifest, request, c.req.raw.signal);
+      const result = await dispatch(deps, actor, selected.scope, selected.manifest, request, c.req.raw.signal, selected.version);
       if ("error" in result) return await reject(result.error);
       const response = PortResponseSchema.parse({ id, ok: true, data: result.data });
       return c.json(response);
     } catch (error) {
       const failure = serviceFailure(error);
-      if (failure.status === 400 || failure.status === 413) return reject(failure.error);
+      if (failure.status === 400 || failure.status === 413 ||
+          /^(API_|SLACK_|S3_|RESEND_|EMAIL_|SERVICE_|PREVIEW_DENIED$|DISCONNECTED$|UNDECLARED_SERVICE$)/.test(failure.error.code)) {
+        return reject(failure.error);
+      }
       return c.json({ id, ok: false, error: failure.error });
     }
   });
@@ -153,15 +156,16 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
     const actor = await deps.requireActor(c);
     const table = identifier.safeParse(c.req.param("table"));
     if (!table.success) fail(400);
-    const { role, scope, manifest } = await selectRevision(deps.pool, c.req.param("slug"), actor.id, organization(c), null);
-    if (role === "viewer" || !manifest.services?.database) fail(403);
-    try {
-      const raw = c.req.query();
-      const page = routes.data.input.safeParse({ ...raw,
+    const raw = c.req.query();
+    const page = routes.data.input.safeParse({ ...raw,
         ...(raw.limit !== undefined && { limit: Number(raw.limit) }),
         ...(raw.offset !== undefined && { offset: Number(raw.offset) }),
-      });
-      if (!page.success) return c.json({ error: { code: "INVALID_QUERY", message: "Vérifiez la pagination." } }, 400);
+    });
+    if (!page.success) return c.json({ error: { code: "INVALID_QUERY", message: "Vérifiez la pagination." } }, 400);
+    const { role, scope, manifest } = await selectRevision(deps.pool, c.req.param("slug"), actor.id,
+      organization(c), page.data.revisionId ?? null);
+    if (role === "viewer" || !manifest.services?.database) fail(403);
+    try {
       const { limit, offset = 0, sort = "created_at", direction = "desc" } = page.data;
       if (limit) {
         const [rows, [count]] = await Promise.all([

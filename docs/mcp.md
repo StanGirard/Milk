@@ -49,7 +49,7 @@ Milk contrôle les fichiers, le schéma et les droits. Ouvrez l’aperçu pour e
 | `list_apps` | Lister les applications accessibles | membre |
 | `get_app` | Voir la version en ligne, les aperçus, les tables et les fichiers | lecteur |
 | `read_files` | Lire les sources de la version en ligne ou d’un aperçu en cours. Le propriétaire lit aussi les versions précédentes | éditeur |
-| `read_data` | Parcourir une table en ligne ou celle du dernier brouillon avant la première publication | éditeur |
+| `read_data` | Parcourir une table en ligne ou celle du brouillon choisi | éditeur |
 | `check_app` | Analyser un projet sans l’enregistrer | membre |
 | `create_app` | Publier en privé ou créer un premier brouillon, depuis des fichiers ou un modèle | membre |
 | `update_app` | Préparer un aperçu ou publier avec une version attendue | éditeur pour le brouillon, propriétaire pour la publication |
@@ -57,7 +57,7 @@ Milk contrôle les fichiers, le schéma et les droits. Ouvrez l’aperçu pour e
 | `rollback_app` | Revenir à une version déjà publiée, sans toucher aux données | propriétaire |
 | `share_app` | Ouvrir à l’organisation, ou régler l’accès d’un membre | propriétaire |
 
-`read_data` accepte `limit` (50 par défaut, 500 au maximum), `offset` (0 au départ), `sort` et `direction`. Si la réponse omet `total`, continuez par pas de `limit` tant que la page est pleine. Une page partielle ou vide marque la fin des résultats.
+`get_app`, `read_files` et `read_data` acceptent `revisionId` pour travailler sur le même brouillon. `read_data` accepte `limit` (50 par défaut, 500 au maximum), `offset` (0 au départ), `sort` et `direction`. Si la réponse omet `total`, continuez par pas de `limit` tant que la page est pleine. Une page partielle ou vide marque la fin des résultats.
 
 Si l’application est compilée, avec Vite par exemple, l’agent doit envoyer les sources et le dossier produit. Milk ne lance aucune compilation. Pour un projet de ce type, la [CLI](cli.md) est plus pratique.
 
@@ -74,7 +74,13 @@ Le serveur accepte les révisions `2026-07-28`, `2025-11-25` et `2025-06-18` du 
 ## Vérifier et choisir le moment de publication
 
 Utilisez `check_app` avec `slug` et les fichiers complets pour obtenir
-`canPublish` et des diagnostics localisés sans réserver d’adresse.
+`codeValid`, `canPublish` et les diagnostics localisés sans réserver d’adresse.
+Un projet correct peut attendre une autorisation. Ouvrez la révision avec
+`get_app` et transmettez le lien `review.actions[].approvalUrl` à
+l’administrateur. Une approbation autorise le projet pour cette action.
+Vérifiez aussi les réponses de test dans `milk/fixtures.json`. Les
+horodatages d’ouverture, de chargement du SDK et d’appel réussi indiquent
+un usage de l’aperçu. Vérifiez le parcours métier avant de publier.
 `create_app` utilise désormais `mode: "draft"` par défaut. La version 0 n’a aucune activation et
 aucune base de production. Corrigez un brouillon avec `update_app`, vérifiez
 le lien et consultez `get_app` pour voir les contrôles et les erreurs du

@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import { JobRunSchema, JobSchema, type Job, type JobRun } from "../../../../packages/core/src/index.js";
 import { schedule } from "../../../../packages/core/src/schedules.js";
 import { MetadataStore } from "../base/index.js";
+import { reapPreviews } from "../data/drop.js";
 import { execute } from "./execute.js";
 
 export type Task = { app_id: string; version: number; name: string; definition: Job; next_run: Date | null };
@@ -85,6 +86,10 @@ export function startJobs(pool: Pool) {
       }
     } catch {
       console.error("Milk could not process scheduled jobs. Retrying.");
+    }
+    if (!stopped && delay !== 100) {
+      try { await reapPreviews(pool); }
+      catch { console.error("Milk could not remove a retired preview. Retrying."); }
     }
     if (!stopped) timer = setTimeout(() => { active = tick(); }, delay);
   }
