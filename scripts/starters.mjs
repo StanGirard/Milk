@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 // Keep the source list explicit. No local settings, browser artifacts or
 // credentials from a developer's example directory can join the distribution.
 const files = {
-  comptoir: ["comparison.js", "comparison.css", "ledger.js", "style.css"],
+  comptoir: ["comparison.js", "comparison.css", "ledger.js", "format.js", "report.js", "style.css"],
   conges: ["holidays.js", "style.css"],
   dejeuner: ["style.css"],
   stock: ["style.css"],

@@ -68,6 +68,7 @@ async function dispatch(deps: RuntimeDeps, actor: Actor, scope: Scope, manifest:
       if (!entries || !Object.hasOwn(entries, alias) || !entries[alias].allow.includes(tool)) return denied;
       return { data: await deps.connections.call({ ...scope, call: request.args }) };
     }
+    case "services.status":
     case "storage.list":
     case "storage.get":
     case "storage.upload":

@@ -57,6 +57,13 @@
           <button data-metric="average"><span>Panier moyen</span><strong>—</strong><small></small></button>
         </div>
         <div id="chart" class="placeholder"></div>
+        <div class="explore" id="explore" hidden>
+          <button type="button" class="text" id="drill"></button>
+          <button type="button" id="report">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 6l9 7 9-7"/></svg>
+            Préparer le bilan
+          </button>
+        </div>
       </div>
       <div class="card split">
         <h2>Canaux de vente</h2>
@@ -68,7 +75,11 @@
       <div class="section-title">
         <div><h2 id="subtitle">Dernières ventes</h2><p id="detail">Toutes périodes confondues</p></div>
         <button id="more" class="text">Voir le journal <svg viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
-        <select id="channel" aria-label="Filtrer par canal" hidden><option value="">Tous les canaux</option></select>
+        <div id="filters" hidden>
+          <label>Jour<input id="date" type="date" aria-label="Filtrer par jour"></label>
+          <label>Canal<select id="channel" aria-label="Filtrer par canal"><option value="">Tous les canaux</option></select></label>
+          <button type="button" id="reset" class="text" hidden>Tout effacer</button>
+        </div>
       </div>
       <div id="rows"></div>
       <div id="pages" hidden>
@@ -97,6 +108,29 @@
         <button id="save" type="button" class="primary">Enregistrer</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="summary" aria-labelledby="summary-heading">
+    <div class="report-body">
+      <div class="section-title">
+        <h2 id="summary-heading">Bilan de la période</h2>
+        <button id="dismiss" type="button" aria-label="Fermer le bilan">×</button>
+      </div>
+      <p id="subtitle-report"></p>
+      <div id="report-card">
+        <div id="report-stats"></div>
+        <div id="report-bars"></div>
+        <p id="report-highlight"></p>
+      </div>
+      <details>
+        <summary>Texte du message</summary>
+        <pre id="report-text"></pre>
+      </details>
+      <p role="status" id="delivery"></p>
+      <div class="actions">
+        <button id="done" type="button">Fermer</button>
+        <button id="send" class="primary" type="button" hidden>M’envoyer le bilan</button>
+      </div>
+    </div>
   </dialog>
 </body>
 </html>

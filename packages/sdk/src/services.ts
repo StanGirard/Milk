@@ -1,5 +1,11 @@
 import { invalidResponse, isRecord, MilkError, type Transport } from "./transport.js";
 
+export type ServiceStatus = {
+  environment: "preview" | "production";
+  email: "off" | "simulated" | "members" | "any";
+  storage: "off" | "personal" | "team";
+};
+
 const maxBytes = 5 * 1024 * 1024;
 const images = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"];
 const types = [...images, "application/pdf", "text/plain", "text/csv", "application/json", "application/octet-stream"];
@@ -25,6 +31,18 @@ export function services(transport: Transport) {
   }
 
   return {
+    services: {
+      async status(): Promise<ServiceStatus> {
+        const response = await transport.request("services.status", {});
+        if (!isRecord(response)) throw invalidResponse();
+        const { environment, email, storage } = response;
+        if ((environment !== "preview" && environment !== "production") ||
+            (email !== "off" && email !== "simulated" && email !== "members" && email !== "any") ||
+            (storage !== "off" && storage !== "personal" && storage !== "team") ||
+            (email !== "off" && (environment === "preview") !== (email === "simulated"))) throw invalidResponse();
+        return { environment, email, storage };
+      },
+    },
     email: {
       async send(message: { to: string; subject: string; text: string; idempotencyKey?: string }) {
         const receipt = await transport.request("email.send", message);

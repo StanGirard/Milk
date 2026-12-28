@@ -24,7 +24,7 @@ export function tickStep(peak) {
   return exponent * [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find(n => n * exponent >= raw)
 }
 
-export function comparison({ label, points, format = normal, tick = compact,
+export function comparison({ label, points, format = normal, tick = compact, onChange, initialIndex,
   current = "Cette période", previous = "Période précédente" }) {
   if (points.length > 366 || points.some(p => !isValue(p.value) || !isValue(p.previous))) {
     throw new RangeError("Série invalide")
@@ -88,9 +88,11 @@ export function comparison({ label, points, format = normal, tick = compact,
   const legend = node("figcaption", "mc-legend")
   legend.append(node("span", "", current), node("span", "", previous))
   figure.append(axis, surface, labels, legend)
-  let active = last
+  let active = -1
   function select(index) {
-    active = clamp(index, 0, last)
+    const next = clamp(index, 0, last)
+    if (active === next) return
+    active = next
     const p = points[active]
     const observed = p.label + " · " + format(p.value)
     const before = (p.previousLabel || previous) + " · " + format(p.previous)
@@ -101,6 +103,7 @@ export function comparison({ label, points, format = normal, tick = compact,
     bubble.replaceChildren(node("strong", "", observed), node("span", "", before))
     bubble.style.left = "clamp(0px, " + x(active) + "% - 85px, 100% - min(170px, 100%))"
     bubble.style.top = y(p.value) < 48 ? "55%" : "4%"
+    onChange?.(p, active)
   }
   function locate(event) {
     const box = surface.getBoundingClientRect()
@@ -118,7 +121,7 @@ export function comparison({ label, points, format = normal, tick = compact,
     event.preventDefault()
     select(steps[event.key])
   }
-  select(last)
+  select(Number.isInteger(initialIndex) ? initialIndex : last)
   return figure
 }
 

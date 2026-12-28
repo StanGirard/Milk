@@ -16,6 +16,24 @@ to call the SDK where the service is useful. Every draft gets its own database
 and file area. No mail is delivered and no schedules run from a preview.
 Publishing drops test files and leaves production data intact.
 
+## Check the active services
+
+`await milk.services.status()` returns the capabilities of the current
+viewer and revision. Use them to decide which actions to show. It returns
+no email address, provider endpoint, key or bucket name.
+
+| Field | Values |
+| --- | --- |
+| `environment` | `preview` or `production` |
+| `email` | `off`, `simulated` for a draft with email declared, `members` or `any` |
+| `storage` | `off`, `personal` or `team` |
+
+A guest always sees email as `off`. A successful status request does not
+reserve quota or guarantee provider availability. Handle failures when
+the user acts. [Comptoir](../examples/comptoir/web/report.js) shows how
+to preview a fixed set of totals, send it on an explicit click and reuse
+the same idempotency key on retry.
+
 ## Resend
 
 Declare `email: true` under `services`. Choose an existing team sender or use a

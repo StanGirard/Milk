@@ -26,7 +26,7 @@ type Dependencies = {
   pool: Pool; publicOrigin: string; secret: string;
   requireActor(c: Context): Promise<Actor>;
 } & Partial<Pick<ServiceContext, "resend" | "objects">>;
-export type ServiceRequest = Extract<PortRequest, { op: "email.send" | `storage.${string}` }>;
+export type ServiceRequest = Extract<PortRequest, { op: "services.status" | "email.send" | `storage.${string}` }>;
 export type ServiceHandler = (scope: Scope, manifest: Manifest, request: ServiceRequest) => Promise<unknown>;
 
 export function serviceContext(deps: Dependencies): ServiceContext {
@@ -212,6 +212,23 @@ export function registerServices(app: Hono, deps: Dependencies): ServiceHandler 
     }));
   }
   return async (scope, manifest, request) => {
+    if (request.op === "services.status") {
+      const environment = scope.environment;
+      const files = manifest.services?.storage?.visibility ?? "off";
+      const email = !scope.guestSession && manifest.services?.email;
+      if (environment === "preview") return { environment, email: email ? "simulated" : "off", storage: files };
+      if (!email && files === "off") return { environment, email: "off", storage: "off" };
+      // Only public capability flags cross the sandbox boundary. The player
+      // never learns which key, sender address or bucket implements them.
+      const { rows } = await ctx.pool.query<{ service: string; recipients: string }>(
+        `select service,settings->>'recipients' as recipients from milk.app_services where app_id=$1
+           and enabled and (ciphertext is not null or settings->>'provider'='milk')`, [scope.appId]);
+      const allowed = email ? rows.find(r => r.service === "email")?.recipients : undefined;
+      return {
+        environment, email: allowed === "members" || allowed === "any" ? allowed : "off",
+        storage: rows.some(r => r.service === "storage") ? files : "off",
+      };
+    }
     if (request.op === "email.send") {
       if (!manifest.services?.email) problem(403, "UNDECLARED_SERVICE");
       return sendEmail(ctx, scope, request.args);

@@ -21,9 +21,10 @@ type Operations = {
   "db.query": QueryArgs;
   "db.watch": { table: string; cursor?: string };
   "connections.call": { alias: string; tool: string; input: JsonObject };
+  "services.status": Record<string, never>;
   "email.send": { to: string; subject: string; text: string; idempotencyKey?: string };
   "storage.upload": { name: string; type: string; base64: string };
-  "storage.list": { before?: string; limit?: number };
+  "storage.list": { before?: string; limit?: number; imagesOnly?: boolean };
   "storage.get": { id: string };
   "storage.remove": { id: string };
   "app.report": { message: string; file?: string; line?: number };

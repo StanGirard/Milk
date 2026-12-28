@@ -17,6 +17,11 @@ See [app services](services.md) for private files, images, S3, Resend
 and scheduled writes. The owner manages provider settings in Studio. The
 SDK uses the current app, revision and viewer for every call.
 
+Use `const { environment, email, storage } = await milk.services.status()`
+to show actions available to this viewer. The [status fields](services.md#check-the-active-services)
+distinguish a draft from production and simulated mail from real sending.
+The server checks access again when processing each request.
+
 ## Form controls
 
 The Milk player blocks form submission before `onSubmit` or `preventDefault()` can run.

@@ -6,7 +6,10 @@ import { build } from "esbuild";
 import { esbuildNotices, notices, portalNotices } from "./notices.mjs";
 import { buildStarters } from "./starters.mjs";
 
-if (existsSync("examples/pistes/milk.yaml")) await buildStarters();
+if (existsSync("examples/pistes/milk.yaml")) {
+  await buildStarters();
+  execFileSync(process.execPath, ["--import", "tsx", "scripts/check-starters.mjs"], { stdio: "inherit" });
+}
 
 for (const [entry, name] of [
   ["apps/server/src/main.ts", "server"],

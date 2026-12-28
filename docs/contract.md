@@ -384,6 +384,11 @@ PortRequest {id:string,op,args} is discriminated by op.
   establishes a baseline. Each later request waits at most 18 seconds
   for a different cursor. Only invalidation signals cross this port. The
   caller reads through the normal scoped SDK. Personal cursors are per actor.
+- services.status takes {} and returns {environment, email, storage}.
+  environment is preview or production. Email is off, simulated, members
+  or any. Guests always see off. Storage is off, personal or team. The
+  response includes neither provider identity nor secrets. This is a UI
+  hint only. The server checks every operation on its own.
 - email.send takes {to,subject,text,idempotencyKey?} and returns {id,simulated}.
 - storage.upload takes {name,type,base64} and returns StoredFile
   {id,name,type,size,createdAt}. storage.list takes {before?,limit?,imagesOnly?} and

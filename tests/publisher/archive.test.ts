@@ -58,7 +58,7 @@ test("enforce count and decoded per-file and total byte limits", () => {
 
 test("accept complete static pilots including JS modules, tests, design, and SVG posters", () => {
   const pilots = {
-    comptoir: ["comparison.js", "comparison.css", "ledger.js"],
+    comptoir: ["comparison.js", "comparison.css", "ledger.js", "format.js", "report.js"],
     conges: ["holidays.js"],
     dejeuner: [],
     stock: [],

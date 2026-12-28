@@ -44,6 +44,9 @@ a clock (now for ISO UTC, today for the local day), count, sum, min, max or avg.
 activates new or changed jobs in Studio → Tâches. Avoid personal rows and secrets in jobs.
 
 \`\`\`js
+const { environment, email, storage } = await milk.services.status();
+// Hide sending if email === "off". Label "simulated" explicitly in previews.
+// On an explicit send action, with an active sender:
 const user = await milk.auth.getUser();
 const receipt = await milk.email.send({
   to: user.email, subject: "Report", text: "Ready", idempotencyKey: "report/" + reportId
@@ -53,7 +56,8 @@ image.src = await milk.storage.image(file.id);
 const files = await milk.storage.list({ limit: 20 });
 \`\`\`
 
-These methods reject with a MilkError. Render an error and support retry. Reuse an
+Environment is "preview" or "production". Live mail allows "members" or "any".
+Storage is "off", "personal" or "team". These methods reject with a MilkError. Render an error and support retry. Reuse an
 idempotencyKey only for exactly the same message. Test receipt.simulated before claiming
 delivery. The default recipients are app members. Files are personal or team-wide, up to
 5 MiB each. Store ids in the database, never data URLs. Page with before set to the last

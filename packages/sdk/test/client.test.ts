@@ -290,9 +290,11 @@ test("email and file helpers cross the port with just the declared payload", asy
   const mail = { to: "team@sample.example", subject: "News", text: "Hello" };
   const receipt = { id: "receipt", simulated: true };
   const operations = [
+    ["services.status", {}, { environment: "production", email: "members", storage: "personal" }],
+    ["services.status", {}, { environment: "preview", email: "any", storage: "personal" }],
     ["email.send", mail, receipt],
     ["storage.upload", upload, file],
-    ["storage.list", { limit: 1 }, [file]],
+    ["storage.list", { limit: 1, imagesOnly: true }, [file]],
     ["storage.get", { id: file.id }, { ...file, base64: upload.base64 }],
     ["storage.get", { id: file.id }, { ...file, base64: upload.base64 }],
     ["storage.remove", { id: file.id }, { ok: true }],
@@ -305,9 +307,11 @@ test("email and file helpers cross the port with just the declared payload", asy
     assert.deepEqual(args, values);
     parent.postMessage({ id, ok: true, data });
   };
+  assert.deepEqual(await milk.services.status(), { environment: "production", email: "members", storage: "personal" });
+  await assert.rejects(milk.services.status(), { code: "INVALID_RESPONSE" });
   assert.deepEqual(await milk.email.send(mail), receipt);
   assert.deepEqual(await milk.storage.upload(image), file);
-  assert.deepEqual(await milk.storage.list({ limit: 1 }), [file]);
+  assert.deepEqual(await milk.storage.list({ limit: 1, imagesOnly: true }), [file]);
   assert.equal(await milk.storage.image(file.id), "data:image/png;base64," + upload.base64);
   assert.deepEqual(new Uint8Array(await (await milk.storage.download(file.id)).arrayBuffer()), bytes);
   await milk.storage.remove(file.id);

@@ -119,7 +119,7 @@ Chaque fonction renvoie une section HTML et reçoit un objet avec `label: string
 |---|---|
 | `dataTable` | `columns: Record<string,string>`, `rows?: Row[]`, `pageSize?: number` (10 par défaut), `load?: () => PromiseLike<Row[] \| Result>` |
 | `kanban` | `columns: Record<string,string>`, `tasks: Task[]`, `onMove?: (id: string, next: string, previous: string) => Promise<void>` |
-| `comparison` | `points: Array<{ label, value, previous, previousLabel? }>`, 2 à 366 mesures positives ou nulles. `format` et `tick` règlent les formats des valeurs et graduations |
+| `comparison` | `points: Array<{ label, value, previous, previousLabel? }>`, 2 à 366 mesures positives ou nulles. `format` et `tick` règlent les formats des valeurs et graduations. `initialIndex` choisit un jour (indice à partir de zéro). `onChange(point, index)` reçoit le point initial puis chaque changement du repère à la souris, au clavier ou au toucher. |
 | `breakdown` | Dans `comparison.js`, `items: Array<{ label, value }>`, jusqu’à 8 catégories. Voir le [tableau de bord Comptoir](../examples/comptoir/web/app.js) |
 | `pivot` | `rowName`, `columnName`, `entries: Array<{row, column, value}>`, `format?`, `onSelect?({row, column, count, sum})` |
 | `mediaLibrary` | `storage: milk.storage`, `allowDelete?: boolean`, `onSelect?(file)` |

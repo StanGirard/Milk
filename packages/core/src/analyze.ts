@@ -194,7 +194,7 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     }
     if (target.object.type === "MemberExpression" && milk(target.object.object)) {
       const capability = property(target.object);
-      const available = capability === "auth" ? ["getUser"] : capability === "email" ? ["send"]
+      const available = capability === "services" ? ["status"] : capability === "auth" ? ["getUser"] : capability === "email" ? ["send"]
         : capability === "storage" ? ["upload", "list", "download", "image", "remove"] : undefined;
       if (available) {
         usesSdk ??= at;

@@ -143,7 +143,8 @@ export function serve(frame: HTMLIFrameElement, demo: Example) {
           return;
         }
         response = { id, ok: true, data: op === "db.query" ? query(tables, args) : op === "db.watch"
-          ? { cursor: "0" } : op === "auth.user" ? visitor : null } as PortResponse;
+          ? { cursor: "0" } : op === "auth.user" ? visitor : op === "services.status"
+          ? { environment: "preview", email: "off", storage: "off" } : null } as PortResponse;
       } catch {
         response = { id, ok: false, error: { code: "INVALID_QUERY", message: "Requête invalide." } };
       }

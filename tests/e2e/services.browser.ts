@@ -25,6 +25,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   const key = "re_" + random();
   const deliveries: string[] = [];
   let signIn: string | undefined;
+  let report = "";
   const config = configuration({ PUBLIC_ORIGIN: origin, MILK_SECRET: random(), MILK_BOOTSTRAP_TOKEN: bootstrap,
     DATABASE_URL: databaseUrl, PORT: String(info.port) });
   process.env.MILK_DOMAINS_ENABLED = "true";
@@ -42,6 +43,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
         assert.equal(input, key);
         assert.equal(from, "Rapports <bonjour@example.org>");
         deliveries.push(mail.to);
+        if (mail.subject.startsWith("Comptoir ·")) report = mail.text;
         if (mail.to === "guest@example.org") signIn = mail.text.match(/http:\S+/)?.[0];
       },
     },
@@ -240,5 +242,28 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await expect(page.getByText("Expéditeur retiré et apps déconnectées.")).toBeVisible();
   await page.goto("/studio/studio#services");
   await expect(button("Configurer Resend")).toBeVisible();
+  await post("starters", { template: "comptoir", slug: "ventes" });
+  const enable = await page.request.put("/api/apps/ventes/email", { headers: { origin },
+    data: { key, name: "Rapports", from: "bonjour@example.org", recipients: "members" } });
+  assert.equal(enable.status(), 200);
+  await page.goto("/apps/ventes");
+  const sales = page.frameLocator("iframe");
+  await sales.getByRole("button", { name: "Nouvelle vente" }).click();
+  await sales.getByLabel("Libellé").fill("Coffret privé");
+  await sales.getByLabel("Montant").fill("42.86");
+  await sales.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(sales.locator("#connection")).toHaveText("Données de l’équipe");
+  await sales.getByRole("button", { name: "Préparer le bilan" }).click();
+  await expect(sales.locator("#delivery")).toContainText("camille@example.org");
+  await shot("report-live");
+  assert.equal(deliveries.length, 4);
+  await sales.getByRole("button", { name: "M’envoyer le bilan" }).click();
+  await expect(sales.locator("#delivery")).toContainText("Resend a accepté");
+  await expect(sales.locator("#send")).toBeHidden();
+  assert.equal(deliveries.length, 5);
+  assert.equal(deliveries.at(-1), "camille@example.org");
+  assert.match(report, /42,86/);
+  assert.doesNotMatch(report, /Coffret/);
+  assert.equal(report, await sales.locator("#report-text").textContent());
   assert.deepEqual(errors, []);
 });

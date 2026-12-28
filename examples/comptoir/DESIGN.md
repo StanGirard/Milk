@@ -13,6 +13,15 @@ observés avant les corrections ultérieures.
 - Les exemples restent en mémoire, en lecture seule. La première vente
   enregistrée bascule sur les données partagées. Le bouton « Voir l’exemple »
   permet de revenir à la démonstration sans modifier les ventes.
+- Le lien sous la courbe ouvre les ventes du jour sélectionné. Les flèches
+  du clavier, le survol et le toucher déplacent le repère. Le journal filtre
+  par date et par canal.
+- **Préparer le bilan** fige les totaux de la période, leur évolution,
+  le meilleur jour et la répartition par canal. Le message affiche uniquement
+  ces agrégats. Les libellés des ventes restent dans l’application.
+  Avec un expéditeur Resend actif dans Studio → Services, le membre peut
+  se l’envoyer après relecture. Le brouillon simule cet envoi. Les données
+  fictives restent en lecture seule.
 - Les lignes visibles sont paginées. Les totaux et les répartitions sont
   calculés côté serveur. Un abonnement à la table affichée relance les
   lectures. Une correction vérifie que les valeurs précédentes sont intactes.

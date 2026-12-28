@@ -1,3 +1,5 @@
+import { delta, integer, money } from "./format.js";
+import { openReport } from "./report.js";
 import { breakdown, comparison } from "./comparison.js";
 import { change, channels, read, today, totals } from "./ledger.js";
 
@@ -6,12 +8,10 @@ const buttons = name => [...document.querySelectorAll("button[data-" + name + "]
 const titles = { overview: "Activité des ventes", ledger: "Journal des ventes", history: "Relevés quotidiens" };
 const longDay = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const shortDay = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
-const euros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
-const integer = new Intl.NumberFormat("fr-FR");
 const compact = new Intl.NumberFormat("fr-FR", { notation: "compact", maximumFractionDigits: 2 });
-const money = value => euros.format(value / 100);
 const day = value => Number.isFinite(Date.parse(value)) ? shortDay.format(Date.parse(value)) : "Date inconnue";
-const state = { view: "overview", days: 14, channel: "", page: 0, source: "auto" };
+const state = { view: "overview", days: 14, channel: "", date: "", page: 0, source: "auto" };
+let selectedDay;
 let metric = "total";
 let data;
 let pending = 0;
@@ -35,15 +35,23 @@ function analytics() {
     const value = current[key];
     button.setAttribute("aria-pressed", String(key === metric));
     button.querySelector("strong").textContent = key === "volume" ? integer.format(value) : money(value);
-    const delta = button.querySelector("small");
-    const percent = previous[key] ? Math.round((value / previous[key] - 1) * 100) : null;
-    delta.className = percent > 0 ? "up" : percent < 0 ? "down" : "";
-    delta.textContent = percent === null ? "Sans référence" : percent === 0 ? "Stable" :
-      (percent > 0 ? "↗ +" : "↘ ") + integer.format(percent) + " %";
+    const trend = button.querySelector("small");
+    const { direction, text } = delta(value, previous[key]);
+    trend.className = direction;
+    trend.textContent = (direction === "up" ? "↗ " : direction === "down" ? "↘ " : "") + text;
   }
   const format = metric === "volume" ? integer.format : money;
   const period = rows => day(rows[0].day) + " – " + day(rows.at(-1).day);
+  const focusedDay = data.current.findIndex(row => row.day === selectedDay);
+  get("explore").hidden = false;
   const chart = comparison({
+    initialIndex: focusedDay < 0 ? undefined : focusedDay,
+    onChange(_, index) {
+      const row = data.current[index];
+      selectedDay = row.day;
+      get("drill").textContent = day(row.day) + " · " + integer.format(row.volume) +
+        (row.volume > 1 ? " ventes" : " vente") + " →";
+    },
     label: document.querySelector("#metrics [aria-pressed=true] span").textContent + " par jour",
     format,
     tick: value => metric === "volume" ? compact.format(value) : compact.format(value / 100) + " €",
@@ -72,14 +80,16 @@ function records() {
     ? "Le relevé reprend toutes les ventes à l’heure du calcul. Activez « releve » dans Studio → Tâches pour un enregistrement chaque matin à 6 h (Paris)."
     : overview ? "Toutes périodes confondues" : data.demo ? "Exemple en lecture seule" : "Sélectionnez une vente pour la corriger.";
   get("more").hidden = !overview;
-  get("channel").hidden = overview || history;
+  get("filters").hidden = overview || history;
+  get("reset").hidden = !state.channel && !state.date;
+  get("date").max = today();
   get("pages").hidden = overview || (!state.page && !data.more);
   get("prev").disabled = state.page === 0;
   get("next").disabled = !data.more;
   get("page").textContent = "Page " + (state.page + 1);
   if (!data.rows.length) {
     rows.replaceChildren(el("p", history ? "Aucun relevé pour le moment." :
-      state.channel || state.page ? "Aucune vente sur cette page." : "Créez une vente pour commencer à suivre votre activité.", "empty"));
+      state.channel || state.date || state.page ? "Aucune vente sur cette page." : "Créez une vente pour commencer à suivre votre activité.", "empty"));
     return;
   }
   const list = document.createDocumentFragment();
@@ -144,11 +154,12 @@ function listen() {
   unsubscribe = milk.from(state.view === "history" ? "releves" : "ventes").subscribe(refresh, failed);
 }
 
-function navigate(view) {
+function navigate(view, date = "") {
   if (state.source === "auto" && data?.demo && view !== "overview") state.source = "example";
   state.view = view;
   state.page = 0;
   state.channel = get("channel").value = "";
+  state.date = get("date").value = date;
   get("notice").textContent = "";
   document.querySelector("h1").textContent = titles[view];
   for (const button of buttons("view")) {
@@ -206,6 +217,7 @@ async function save() {
     state.source = "live";
     if (!edited) {
       state.channel = get("channel").value = "";
+      state.date = get("date").value = "";
       state.page = 0;
       if (state.view === "history") navigate("overview");
     }
@@ -248,6 +260,16 @@ get("switch").onclick = () => {
   void refresh();
 };
 get("more").onclick = () => navigate("ledger");
+get("drill").onclick = () => navigate("ledger", selectedDay);
+get("report").onclick = () => openReport(data);
+get("date").onchange = event => { state.date = event.target.value; state.page = 0; void refresh(); };
+get("reset").onclick = () => {
+  state.date = get("date").value = "";
+  state.channel = get("channel").value = "";
+  state.page = 0;
+  void refresh();
+  get("date").focus();
+};
 get("refresh").onclick = get("retry").onclick = () => void refresh();
 get("prev").onclick = () => { state.page--; void refresh(); };
 get("next").onclick = () => { state.page++; void refresh(); };

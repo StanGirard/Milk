@@ -55,6 +55,7 @@ export const PortRequestSchema = z.discriminatedUnion("op", [
     table: identifier, cursor: z.union([z.literal("0"), z.uuid()]).optional(),
   }) }),
   z.strictObject({ id, op: z.literal("connections.call"), args: ConnectionCallSchema }),
+  z.strictObject({ id, op: z.literal("services.status"), args: z.strictObject({}) }),
   z.strictObject({ id, op: z.literal("email.send"), args: SendEmailSchema }),
   z.strictObject({ id, op: z.literal("storage.upload"), args: UploadSchema }),
   z.strictObject({ id, op: z.literal("storage.list"), args: ListFilesSchema }),

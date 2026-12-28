@@ -47,7 +47,7 @@ async function unwrap(query) {
   return data;
 }
 
-export async function read({ view, channel, page, days, source }) {
+export async function read({ view, channel, date, page, days, source }) {
   const end = today();
   const to = shift(end, 1);
   const from = shift(to, -days);
@@ -63,6 +63,7 @@ export async function read({ view, channel, page, days, source }) {
     let list = (history ? milk.from("releves") : sales).select()
       .order("jour", { ascending: false }).order("created_at", { ascending: false });
     if (channel && !history) list = list.eq("canal", channel);
+    if (date && !history) list = list.eq("jour", date);
     const requests = [unwrap(list.range(offset, offset + count))];
     if (view === "overview") requests.push(
       unwrap(sales.aggregate(metrics, { groupBy: "jour", window: { column: "jour", from: start, to } })),
@@ -73,7 +74,7 @@ export async function read({ view, channel, page, days, source }) {
   const demo = source === "example" || (source === "auto" && view === "overview" && !rows.length);
   if (demo) {
     const { sales, history: snapshots } = example(end);
-    const filtered = history ? snapshots : sales.filter(row => !channel || row.canal === channel);
+    const filtered = history ? snapshots : sales.filter(row => (!channel || row.canal === channel) && (!date || row.jour === date));
     rows = filtered.slice(offset, offset + count + 1);
     trend = group(sales, "jour", start, to);
     distribution = group(sales, "canal", from, to);

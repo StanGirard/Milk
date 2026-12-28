@@ -35,6 +35,8 @@ test("Resend domains, owner settings, private credentials, idempotent delivery a
   const editor = await invite("editor");
   const { revisionId } = await admin("deploy", "POST", bundle());
   await admin(path + "members/" + editor.id, "PUT", { role: "editor" });
+  const capabilities = async (revision = revisionId) => (await admin(path + "runtime", "POST", call(revision, "services.status"))).data;
+  assert.deepEqual(await capabilities(), { environment: "production", email: "off", storage: "off" });
   const send = (args = mail) => admin(path + "runtime", "POST", call(revisionId, "email.send", args));
   assert.equal((await send()).error.code, "SERVICE_DISABLED");
   await editor.request(path + "email", "PUT", { ...sender, key }, 403);
@@ -43,6 +45,7 @@ test("Resend domains, owner settings, private credentials, idempotent delivery a
   await admin(path + "email", "PUT", { ...sender, key });
   await admin(path + "email", "PUT", sender);
   assert.deepEqual((await admin(path + "services")).email.settings, sender);
+  assert.deepEqual(await capabilities(), { environment: "production", email: "members", storage: "off" });
   assert.equal((await editor.request(path + "services")).email.settings, undefined);
   const saved = (await pool.query("select * from milk.app_services")).rows;
   assert.ok(saved[0].ciphertext);
@@ -52,6 +55,7 @@ test("Resend domains, owner settings, private credentials, idempotent delivery a
   const draft = await admin("deploy", "POST", { ...bundle(), version: 1, mode: "draft" });
   const simulated = await admin(path + "runtime", "POST", call(draft.revisionId, "email.send", mail));
   assert.equal(simulated.data.simulated, true);
+  assert.deepEqual(await capabilities(draft.revisionId), { environment: "preview", email: "simulated", storage: "personal" });
   assert.equal(deliveries.length, 0);
   const [a, b] = await Promise.all([send(), send()]);
   const first = a.data ?? b.data;
@@ -64,6 +68,7 @@ test("Resend domains, owner settings, private credentials, idempotent delivery a
   assert.equal((await admin(path + "services")).email.sent, 2);
   await admin(path + "services", "PATCH", { service: "email", enabled: false });
   assert.equal((await send()).error.code, "SERVICE_DISABLED");
+  assert.equal((await capabilities()).email, "off");
   await admin(path + "email", "PUT", { ...sender, recipients: "any" });
   refuse = true;
   const retry = { ...options, idempotencyKey: "retry" };

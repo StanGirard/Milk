@@ -4,6 +4,7 @@ description: Ventes, panier moyen et chiffre d’affaires en direct.
 frontend: web
 design: DESIGN.md
 services:
+  email: true
   database:
     schema: milk/schema.yaml
   jobs:
