@@ -1,5 +1,7 @@
 import { invalidResponse, isRecord, MilkError, type Transport } from "./transport.js";
 
+const refreshInterval = 15_000;
+
 // Subscribe before the first read to avoid a lost update between the read and
 // the subscription. Handlers never overlap. Reconcile on long-poll expiry
 // too, in case the change notice after a committed write was lost.
@@ -36,12 +38,21 @@ export function subscribe(transport: Transport, table: string, refresh: () => vo
     const controller = new AbortController();
     pending = controller;
     try {
-      const reading = await transport.request("db.watch", { table, cursor }, controller.signal);
-      if (stopped) return;
-      if (!isRecord(reading) || typeof reading.cursor !== "string" || !reading.cursor) throw invalidResponse();
-      if ((reading.cursor !== cursor || performance.now() - refreshed >= 15000) && !page?.hidden) {
+      let next = cursor;
+      try {
+        const reading = await transport.request("db.watch", { table, cursor }, controller.signal);
+        if (!isRecord(reading) || typeof reading.cursor !== "string" || !reading.cursor) throw invalidResponse();
+        next = reading.cursor;
+      } catch (reason) {
+        // A busy public site can still serve scoped reads. Keep the last
+        // cursor and try to resume notifications at the next refresh.
+        if (!(reason instanceof MilkError && reason.code === "PUBLIC_WATCH_LIMIT")) throw reason;
+        delay = refreshInterval;
+      }
+      if (stopped || controller.signal.aborted) return;
+      if ((next !== cursor || performance.now() - refreshed >= refreshInterval) && !page?.hidden) {
         await refresh();
-        cursor = reading.cursor;
+        cursor = next;
         refreshed = performance.now();
       }
       retry = 500;

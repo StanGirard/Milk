@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import type { DatabaseSchema } from "../../../../packages/core/src/index.js";
 import { DataError, invalid } from "./validation.js";
 
-type Resolved = { schema: DatabaseSchema; profile: string; actorId: string };
+type Resolved = { schema: DatabaseSchema; profile: string; actorId: string; visitor?: boolean };
 export function topic({ schema, profile, actorId }: Resolved, table: string) {
   if (!Object.hasOwn(schema.tables, table)) invalid();
   const personal = schema.tables[table].visibility === "personal";
@@ -18,14 +18,15 @@ export async function changed(db: Pick<PoolClient, "query">, scope: Resolved, ta
 }
 
 type Listener = { cursor: string; finish(cursor: string): void };
-const saturated = () => new DataError(429, "WATCH_LIMIT", "Too many active subscriptions");
+const saturated = (visitor?: boolean) =>
+  new DataError(429, visitor ? "PUBLIC_WATCH_LIMIT" : "WATCH_LIMIT", "Too many active subscriptions");
 
 // The common case (a write on this replica) wakes clients immediately.
 // One indexed batch per second across all active topics catches changes
 // made by another replica or the scheduler. No pool connection waits for HTTP.
 export function changeFeed(pool: Pool) {
   const topics = new Map<string, Set<Listener>>();
-  const actors = new Map<string, number>();
+  const subscriptions = new Map<string, number>();
   let total = 0;
   let timer: NodeJS.Timeout | undefined;
   let closed = false;
@@ -45,13 +46,16 @@ export function changeFeed(pool: Pool) {
     }
   }
   async function watch(scope: Resolved, table: string, cursor: string | undefined, signal: AbortSignal) {
-    if (closed || total >= 4000 || (actors.get(scope.actorId) ?? 0) >= 32) throw saturated();
     const key = topic(scope, table);
+    // Visitors all have actor ID "public". Charge idle waits to the site's
+    // live database profile instead, without changing who receives updates.
+    const bucket = scope.visitor ? "site:" + scope.profile : "actor:" + scope.actorId;
+    if (closed || total >= 4000 || (subscriptions.get(bucket) ?? 0) >= 32) throw saturated(scope.visitor);
     const { rows } = await pool.query<{ cursor: string }>("select cursor from milk.table_changes where topic=$1", [key]);
     const current = rows[0]?.cursor ?? "0";
     if (cursor !== current || signal.aborted || closed) return { cursor: current };
-    const count = actors.get(scope.actorId) ?? 0;
-    if (total >= 4000 || count >= 32) throw saturated();
+    const count = subscriptions.get(bucket) ?? 0;
+    if (total >= 4000 || count >= 32) throw saturated(scope.visitor);
     return new Promise<{ cursor: string }>(resolve => {
       const group = topics.get(key) ?? new Set<Listener>();
       function done() { listener.finish(current); }
@@ -61,15 +65,15 @@ export function changeFeed(pool: Pool) {
         if (!group.delete(listener)) return;
         if (!group.size) topics.delete(key);
         total--;
-        const active = actors.get(scope.actorId)! - 1;
-        if (active) actors.set(scope.actorId, active);
-        else actors.delete(scope.actorId);
+        const active = subscriptions.get(bucket)! - 1;
+        if (active) subscriptions.set(bucket, active);
+        else subscriptions.delete(bucket);
         resolve({ cursor: next });
       } };
       const timeout = setTimeout(done, 18000);
       group.add(listener);
       topics.set(key, group);
-      actors.set(scope.actorId, count + 1);
+      subscriptions.set(bucket, count + 1);
       total++;
       signal.addEventListener("abort", done, { once: true });
       timer ??= setTimeout(poll, 1000);

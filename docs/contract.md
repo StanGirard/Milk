@@ -703,6 +703,10 @@ PortRequest {id:string,op,args} is discriminated by op.
   establishes a baseline. Each later request waits at most 18 seconds
   for a different cursor. Only invalidation signals cross this port. The
   caller reads through the normal scoped SDK. Personal cursors are per actor.
+  Active waits are limited to 32 per authenticated actor or per public app
+  on each server, with 4,000 total. A full public queue returns
+  PUBLIC_WATCH_LIMIT. The SDK still reads the visible data and retries the
+  watch every 15 seconds. Other errors follow the usual subscription path.
 - env.get takes {name} and returns a public string or null. Development and
   previews use the separate preview value or the $env fixture.
 - apps.call takes {name,input,idempotencyKey?}. A metric takes {} and returns
