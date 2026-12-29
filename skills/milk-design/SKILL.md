@@ -34,6 +34,16 @@ Other hooks include `--milk-text`, `--milk-muted`, `--milk-control-radius`, `--m
 
 Place a button inside a panel with `slot="actions"`. Style table cells with `::part(primary)` for the first column and `::part(column-statut)` for a field named statut. Check that controls stay visible at narrow widths. Pair `row-action` with `record-form` from the registry to generate a form from `describe()`. Read `milk-data` before wiring writes.
 
+## Design the shared link
+
+Give the published `index.html` a concise `<title>` and `<meta name="description">`.
+For an open public app include local, data-free branded artwork named
+`milk-share.png` in the published root (1200 × 630, at most 512 KiB).
+In Vite place it in `public/`. An explicit local `og:image` also works.
+Milk uses the app cover or a generated poster when there is no custom file.
+Inspect the result after publication with `milk share <slug> --json`.
+Never publish or change access just to inspect a preview.
+
 ## Editable source and shadcn/ui
 
 - Pick the smallest block that handles the interaction. Send `blocks` and the returned `registryRevision` with `check_app` and the matching draft tool. The CLI equivalent is `milk add kanban --dry-run` then `milk add kanban`. Keep customized copies. The resolver installs transitive modules and styles. Import from `./milk-ui/kanban.js` in a module beside the entry. Mount the returned element with `append`. The `deadlines` utility returns rows.

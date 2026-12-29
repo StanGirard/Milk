@@ -13,7 +13,7 @@ export async function bundleDev(cwd) {
   for (const file of ["Dockerfile", "compose.yaml", "init-db.sql"]) {
     await copyFile(join("packages/dev/docker", file), join(cwd, file));
   }
-  for (const file of ["package.json", "package-lock.json", "apps/server/migrations/001_metadata.sql", "dist/sdk.js", "dist/milk-vite.tgz"]) {
+  for (const file of ["package.json", "package-lock.json", "apps/server/migrations/001_metadata.sql", "dist/sdk.js", "dist/share-font.woff2", "dist/milk-vite.tgz"]) {
     await mkdir(dirname(join(cwd, file)), { recursive: true });
     await copyFile(file, join(cwd, file));
   }

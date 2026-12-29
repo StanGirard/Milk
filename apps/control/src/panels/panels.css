@@ -18,6 +18,17 @@
 .public-recap small { color: var(--ink); }
 .public-fields { list-style: none; padding: 0; color: var(--muted); font-size: 14px; }
 .public-fields code { color: var(--ink); }
+.shared-link { margin-block: 16px; }
+.shared-link summary { font-weight: 600; cursor: pointer; color: var(--accent); font-size: 15px; }
+.shared-preview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 20px; margin-top: 16px; }
+.shared-preview figure { margin: 0; border-radius: 14px; border: 1px solid var(--line); overflow: hidden; min-width: 0; }
+.shared-preview img { width: 100%; aspect-ratio: 1200 / 630; object-fit: cover; display: block; border-bottom: 1px solid var(--line); }
+.shared-preview figcaption { display: grid; gap: 4px; padding: 14px; font-size: 15px; }
+.shared-preview figcaption, .shared-preview > div { overflow-wrap: anywhere; min-width: 0; }
+.shared-preview span, .shared-preview small { color: var(--muted); font-size: 14px; line-height: 1.45; }
+.shared-preview > div { align-self: center; }
+.shared-preview > div p { font-size: 15px; margin: 6px 0 12px; }
+
 .workbench .flow { flex-wrap: wrap; }
 .studio-panel { padding-top: clamp(26px, 3.2vw, 48px); }
 .studio-panel .heading { padding-bottom: 26px; border-bottom: 1px solid var(--line); }

@@ -20,6 +20,12 @@ Use `create_app` or `update_app` with draft mode, or `milk deploy --draft --json
 - For services inspect simulated fixtures, required approvals, `jobTests` and `recentRuns`. Job tests are advisory. Report failed and untested jobs explicitly. A passing fixture does not establish a working production integration. Avoid sending live messages or repeating a POST.
 - Check browser problems for this revision again. Resolve failures and start a new draft based on the one just tested. Do not lose edits to copied blocks.
 
+For authorized real tests use `milk jobs <preview-url> --test-all --if-version <live-version> --json`.
+This consumes quota for GET requests and validates local jobs without saving report rows.
+Report unavailable tasks separately. POSTs are always skipped in this mode. Inspect the
+target, authorization and side effects before testing one by name with `--confirm-post`.
+Never automatically retry an unknown outcome.
+
 ## Activate deliberately
 
 Give the preview link, the expected data and access changes, and any unverified behavior. Publishing and widening access are separate decisions. Once the owner has authorized release, promote the tested revision with `publish_update` or `milk promote <revisionId>`. Verify the resulting version, private or public access, the live URL, service status and paused tasks. Keep the prior revision available. A rollback restores the old app and visible schema while retaining stored data.

@@ -22,15 +22,59 @@ export function localDay(date: Date, zone = "UTC") {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 }
 
+// Treat wall-clock fields as a UTC number only to measure the local offset.
+// The formatter and cached boundaries live for a single request and timezone.
+function dayBoundaries(zone = "UTC") {
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  });
+  const cache = new Map<number, string>();
+  const day = 86_400_000;
+  function wall(instant: number) {
+    const parts: Record<string, number> = {};
+    for (const { type, value } of clock.formatToParts(instant)) if (type !== "literal") parts[type] = Number(value);
+    return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  }
+  return (midnight: number, end: boolean) => {
+    const target = midnight + (end ? day - 1000 : 0);
+    const known = cache.get(target);
+    if (known) return known;
+    // Sample from the outside so a repeated time resolves to its first
+    // occurrence for a start, or its last occurrence for an inclusive end.
+    const outside = target + (end ? day : -day);
+    const first = target - (wall(outside) - outside);
+    const second = target - (wall(first) - first);
+    let instant = second;
+    if (first !== second && wall(second) !== target) {
+      // The requested second is in a gap. The two offsets bracket the
+      // transition. Locate the nearest actual second on the requested day.
+      let low = Math.min(first, second), high = Math.max(first, second);
+      while (high - low > 1000) {
+        const mid = Math.floor((low + high) / 2000) * 1000;
+        if (wall(mid) < target) low = mid;
+        else high = mid;
+      }
+      instant = end ? low : high;
+      const local = wall(instant);
+      if (local < midnight || local >= midnight + day) throw new Error("JOB_INPUT");
+    }
+    const value = new Date(instant).toISOString().replace(".000Z", "Z");
+    cache.set(target, value);
+    return value;
+  };
+}
+
 // The job's local day is a calendar date, not the instant the job ran.
 // Use UTC calendar arithmetic on that day so DST never moves the boundary.
 export function snapshotInput(action: Request, date: Date, zone?: string): ApiCall {
   const midnight = Date.parse(localDay(date, zone));
-  function resolve(_: string, name?: TimeName, offset?: string, asId?: string) {
+  let boundary: ReturnType<typeof dayBoundaries> | undefined;
+  function resolve(_: string, name?: TimeName, offset?: string, format?: string) {
     const n = Number(offset ?? 0);
     if (!name || !Object.hasOwn(maxOffset, name) || Math.abs(n) > maxOffset[name]) throw new Error("JOB_INPUT");
     if (name === "now" || name === "hour_ago") {
-      if (asId) throw new Error("JOB_INPUT");
+      if (format) throw new Error("JOB_INPUT");
       return name === "now" ? date.toISOString() : new Date(date.getTime() - 3_600_000).toISOString();
     }
     const day = new Date(midnight);
@@ -42,12 +86,16 @@ export function snapshotInput(action: Request, date: Date, zone?: string): ApiCa
     } else {
       day.setUTCDate(day.getUTCDate() + (name === "yesterday" ? -1 : name === "week_ago" ? -7 : n));
     }
+    if (format === "start" || format === "end") {
+      boundary ??= dayBoundaries(zone);
+      return boundary(day.getTime(), format === "end");
+    }
     const label = day.toISOString().slice(0, 10);
-    return asId ? label.replaceAll("-", "_") : label;
+    return format === "id" ? label.replaceAll("-", "_") : label;
   }
   // Only string values in the authorized input can change. Reject every
   // unmatched opening delimiter. Adjacent closing braces are valid GraphQL.
-  const placeholder = /\{\{([a-z_]+)([+-][1-9]\d{0,2})?(\|id)?\}\}|\{\{/g;
+  const placeholder = /\{\{([a-z_]+)([+-][1-9]\d{0,2})?(?:\|(id|start|end))?\}\}|\{\{/g;
   function expand(value: Json, depth: number): Json {
     if (depth > 32) throw new Error("JOB_INPUT");
     if (typeof value === "string") return value.replace(placeholder, resolve);
@@ -67,7 +115,7 @@ export function snapshotIssue(action: Request, known?: ActionSignature) {
     if (known) return inputIssue(known, input);
   } catch {
     return "Check the job input, 32 KiB maximum. Date variables: " + timeNames.join(", ") +
-      ". Examples: {{today-6}}, {{week_start-1|id}}, {{month_start+1}}.";
+      ". Examples: {{today-6|start}}, {{week_end-1|end}}, {{week_start-1|id}}, {{month_start+1}}.";
   }
 }
 

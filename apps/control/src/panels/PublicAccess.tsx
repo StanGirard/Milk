@@ -97,8 +97,33 @@ function Publication({ slug, current, refresh, close, mode }: Props & { current:
   </Dialog>;
 }
 
+function LinkCard({ slug }: { slug: string }) {
+  const { data, error, retry } = useLoad(signal => call("publicCard", { slug }, {}, signal));
+  const [unavailable, setUnavailable] = useState(false);
+  if (!data) return <Loading error={error} retry={retry} />;
+  return <div className="shared-preview">
+    <figure>
+      {unavailable ? <button className="button" onClick={() => { setUnavailable(false); retry(); }}>Recharger l’image</button> :
+        <img alt="" src={`/share/${slug}/${data.file}`} onError={() => setUnavailable(true)} />}
+      <figcaption>
+        <small>{location.host}</small>
+        <strong>{data.title}</strong>
+        <span>{data.description}</span>
+      </figcaption>
+    </figure>
+    <div>
+      <strong>Version en ligne · v{data.version}</strong>
+      <p>{data.artwork === "generated" ? "Image créée à partir du titre public." :
+        data.artwork === "cover" ? "Image de couverture de l’application." : "Image de partage fournie par l’application."}</p>
+      <small>Votre agent peut changer le titre et la description dans <code>index.html</code> et ajouter une image
+        <code> milk-share.png</code> de 1 200 × 630 pixels. Les messageries peuvent conserver une ancienne carte.</small>
+    </div>
+  </div>;
+}
+
 export function PublicAccess({ slug, published, refresh }: Props & { published: boolean }) {
   const [editing, setEditing] = useState<Share>();
+  const [showCard, setShowCard] = useState(false);
   const { data, error, retry } = useLoad(async signal => published ? call("publicAccess", { slug }, {}, signal) : null);
   const url = location.origin + "/apps/" + slug;
   if (data === undefined) return <Loading error={error} retry={retry} />;
@@ -115,6 +140,11 @@ export function PublicAccess({ slug, published, refresh }: Props & { published: 
         {Object.entries(data.fields).map(([name, cols]) => <li key={name}><code>{name}</code> · {cols.join(", ")}</li>)}
       </ul> : <small>Aucune donnée de la base n’est publique.</small>}
       <CopyLine value={url} label={data.passwordProtected ? "le lien protégé" : "le lien public"} />
+      {data.passwordProtected ? <small>L’aperçu partagé masque le titre, la description et l’image du site.</small> :
+        <details className="shared-link" onToggle={event => setShowCard(event.currentTarget.open)}>
+          <summary>Aperçu du lien partagé</summary>
+          {showCard && <LinkCard key={data.shareId + data.revisionId} slug={slug} />}
+        </details>}
       <div className="actions">
         <button className="button" onClick={() => setEditing(data.passwordProtected ? "protected" : "open")}>Gérer le lien</button>
         {!data.passwordProtected && <button className="button" onClick={() => setEditing("protected")}><KeyRound /> Ajouter un mot de passe</button>}

@@ -45,7 +45,7 @@ test("hosted JS, offline CLI install and nested dev assets carry the locked lice
   const options = { cwd: root, env: { PATH: process.env.PATH, HOME: root }, encoding: "utf8" };
   execFileSync("npm", ["install", "--offline", "-g", "--prefix", root, archive], options);
   const milkBin = join(root, "bin/milk");
-  assert.equal(execFileSync(milkBin, ["--version"], options).trim(), "1.8.0");
+  assert.equal(execFileSync(milkBin, ["--version"], options).trim(), "1.8.1");
   const pkg = join(root, "lib/node_modules/milk-cli");
   const cli = read(join(pkg, "cli.mjs"));
   assert.ok(cli.startsWith("#!/usr/bin/env node\n"));
@@ -71,7 +71,8 @@ test("hosted JS, offline CLI install and nested dev assets carry the locked lice
   const sdk = await get("/sdk.js");
   assert.deepEqual(sdk, readFileSync(join(pkg, "sdk.js")));
   const plugin = await get("/downloads/milk-vite.tgz");
-  const expected = new Map([["dist/sdk.js", sdk], ["dist/milk-vite.tgz", plugin]]);
+  const expected = new Map([["dist/sdk.js", sdk], ["dist/milk-vite.tgz", plugin],
+    ["dist/share-font.woff2", readFileSync("node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2")]]);
   const pluginDir = join(root, "vite");
   mkdirSync(pluginDir);
   const pluginPath = join(pluginDir, "milk-vite.tgz");

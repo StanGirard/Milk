@@ -1,16 +1,16 @@
 import { crc32 } from "node:zlib";
 
 const maxBytes = 512 * 1024;
-const maxEncoded = Math.ceil(maxBytes / 3) * 4;
+export const maxCoverEncoded = Math.ceil(maxBytes / 3) * 4;
 const maxSide = 2048;
 
 // Only project the two candidate assets. Keep one extra character to detect truncation.
-export const coverFields = `left(r.assets->>'milk-cover.png', ${maxEncoded + 1}) as png,
-  left(r.assets->>'milk-cover.webp', ${maxEncoded + 1}) as webp`;
+export const coverFields = `left(r.assets->>'milk-cover.png', ${maxCoverEncoded + 1}) as png,
+  left(r.assets->>'milk-cover.webp', ${maxCoverEncoded + 1}) as webp`;
 // CASE avoids detoasting either asset for releases with checked metadata.
 export const legacyCoverFields = `r.has_cover as checked,
-  case when r.has_cover is null then left(r.assets->>'milk-cover.png', ${maxEncoded + 1}) end as png,
-  case when r.has_cover is null then left(r.assets->>'milk-cover.webp', ${maxEncoded + 1}) end as webp`;
+  case when r.has_cover is null then left(r.assets->>'milk-cover.png', ${maxCoverEncoded + 1}) end as png,
+  case when r.has_cover is null then left(r.assets->>'milk-cover.webp', ${maxCoverEncoded + 1}) end as webp`;
 export type CoverFields = { png: string | null; webp: string | null };
 
 function fits(width: number, height: number) {
@@ -78,7 +78,7 @@ function webp(data: Buffer) {
 export function cover(fields: CoverFields) {
   for (const format of ["png", "webp"] as const) {
     const encoded = fields[format];
-    if (!encoded || encoded.length > maxEncoded) continue;
+    if (!encoded || encoded.length > maxCoverEncoded) continue;
     const bytes = Buffer.from(encoded, "base64");
     if (bytes.length <= maxBytes && (format === "png" ? png(bytes) : webp(bytes))) {
       return { bytes, mime: "image/" + format };

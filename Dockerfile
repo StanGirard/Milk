@@ -31,7 +31,7 @@ COPY --from=build /milk/examples/registry ./examples/registry
 ENV NODE_ENV=production PORT=3000 POSTGREST_BIN=/usr/local/bin/postgrest
 USER 1000:1000
 RUN postgrest --version && test -r package.json && test -r dist/server.mjs && test -r dist/cli.mjs \
-    && test -s dist/script-worker.mjs && test -s dist/web/index.html && test -s dist/sdk.js && test -s dist/milk-cli.tgz \
+    && test -s dist/share-font.woff2 && test -s dist/script-worker.mjs && test -s dist/web/index.html && test -s dist/sdk.js && test -s dist/milk-cli.tgz \
     && test -s dist/starters/conges.json && test -s dist/starters/dejeuner.json && test -s dist/starters/stock.json \
     && test -s dist/starters/dossiers.json && test -s dist/milk-vite.tgz \
     && test -s dist/starters/comptoir.json && test -s dist/starters/tresorerie.json \

@@ -22,11 +22,12 @@ const definition = (table: string) => ({
   action: { type: "insert" as const, table, values: { body: privateValue } },
 });
 
-async function client(t: TestContext, fetch: (req: Request) => Response | Promise<Response>) {
+async function client(t: TestContext, fetch: (req: Request) => Response | Promise<Response>, testJobs = false) {
   const calls: string[] = [];
   const server = serve({ fetch: req => {
     const call = req.method + " " + new URL(req.url).pathname;
     calls.push(call);
+    if (testJobs && /^(GET|POST) \/api\/apps\/sales\/(config|review\/[\w-]+|job-tests\/[\w-]+(?:\/[\w-]+)?)$/.test(call)) return fetch(req);
     if (!["GET /api/apps/sales", "GET /api/apps/sales/jobs", "POST /api/apps/sales/runtime"].includes(call)) {
       return new Response(null, { status: 405 });
     }
@@ -42,7 +43,7 @@ async function client(t: TestContext, fetch: (req: Request) => Response | Promis
   const cli = join(cwd, "cli.mjs");
   await build({ entryPoints: ["packages/cli/src/index.ts"], outfile: cli, define: kitDefine(),
     bundle: true, packages: "external", platform: "node", target: "node22", format: "esm" });
-  async function run(token: string, error?: string, args = ["sales", "--verify"], json = true) {
+  async function run(token: string, error?: string, args = ["sales", "--verify"], json = true, incomplete = false) {
     calls.length = 0;
     const result = await exec(process.execPath, [cli, "jobs", ...args, ...(json ? ["--json"] : [])], {
       cwd, env: { PATH: process.env.PATH, HOME: cwd, MILK_ORIGIN: origin, MILK_TOKEN: token },
@@ -50,7 +51,7 @@ async function client(t: TestContext, fetch: (req: Request) => Response | Promis
     for (const secret of [privateValue, token]) {
       assert.ok(!result.stdout.includes(secret) && !result.stderr.includes(secret), "unexpected sensitive output");
     }
-    assert.equal(result.code, error ? 1 : 0, result.stdout);
+    assert.equal(result.code, error || incomplete ? 1 : 0, result.stdout);
     assert.equal(result.stderr, "");
     if (json) assert.equal(result.stdout.trim().split("\n").length, 1);
     const output = JSON.parse(result.stdout);
@@ -179,10 +180,10 @@ test("verify separates scheduled runs, stale clocks, provider failures and missi
   for (const args of [["--verify"], ["sales", "--verify", "--confirm-post"], ["sales", "--verify", "--test", "sales"],
     ["sales", "--verify", "--enable", "sales"], ["sales", "--verify", "--if-version", "0"]]) {
     await run(token, "USAGE", args);
-    assert.deepEqual(calls, []);
+    assert.equal(calls.length, 0);
   }
   await run(token, "DRAFT_ONLY", [origin + "/apps/sales/preview/test", "--verify"]);
-  assert.deepEqual(calls, []);
+  assert.equal(calls.length, 0);
   await run(token, "VERSION_CONFLICT", ["sales", "--verify", "--if-version", "3"]);
   assert.deepEqual(calls, ["GET /api/apps/sales"]);
   for (const final of [{ version: 5 }, { revisionId: "replacement" }, { role: "editor" }, { role: "viewer" }]) {
@@ -199,4 +200,74 @@ test("verify separates scheduled runs, stale clocks, provider failures and missi
   runs.unshift(record("sales", 1, { version: 5 }));
   await run(token, "VERSION_CONFLICT");
   assert.deepEqual(calls, ["GET /api/apps/sales", "GET /api/apps/sales/jobs"]);
+});
+
+test("owner CLI --test-all checks a draft once, skips POST, keeps samples private and leaves clocks and rows untouched", async t => {
+  let reads = 0;
+  let malformed = false;
+  const { app, owner: { request }, invite } = await fixture(t, { async externalApi() {
+    reads++;
+    return malformed ? { items: [] } : { items: [{ amount: 42137 }] };
+  } });
+  const definition = { kind: "http", origin: "https://metrics.example", auth: "bearer", actions: [
+    { name: "bills", title: "Bills", method: "GET", path: "/bills", fields: [], execution: "scheduled" },
+    { name: "issues", title: "Issues", method: "POST", path: "/issues", fields: ["query"], execution: "scheduled" },
+  ] };
+  await request("integrations", "POST", { definition, label: "Reports", key: random() });
+  const input = project("sales");
+  const hourly = (action: object) => ({ cron: "0 * * * *", timezone: "Europe/Paris", action });
+  const manifest = { ...input.manifest, services: { ...input.manifest.services, api: ["bills", "issues"], jobs: {
+    read_invoices: hourly({ type: "api_snapshot", table: "history", api: "bills", method: "GET", fields: { total: "items.0.amount" } }),
+    local_sum: hourly({ type: "script", table: "history", code: "return {total: 3124}" }),
+    send_report: hourly({ type: "script", table: "history", code: "return {total: 1}", source: {
+      type: "api", api: "issues", method: "POST", input: { query: "sample" },
+    } }),
+  } } };
+  const encode = (data: object) => Buffer.from(JSON.stringify(data)).toString("base64");
+  const deployment = { ...input, manifest, source: { ...input.source, "milk.yaml": encode(manifest),
+    "schema.yaml": encode({ tables: { history: { visibility: "report", columns: { total: "number" } } } }) } };
+  const live = await request("deploy", "POST", { ...deployment, mode: "draft" });
+  const { management } = await request("integrations");
+  const [{ id, revision }] = management.integrations;
+  await request("integrations/" + id + "/apps/sales", "PUT",
+    { revision, appId: management.apps[0].id, allow: ["bills", "issues"] });
+  await request("revisions/" + live.revisionId + "/promote", "POST", { version: 0 });
+  const { revisionId } = await request("deploy", "POST", { ...deployment, version: 1, mode: "draft" });
+  const { token } = await request("tokens", "POST", { name: "Agent" });
+  const editor = await invite("editor");
+  await request("apps/sales/members/" + editor.id, "PUT", { role: "editor" });
+  const other = await editor.request("tokens", "POST", { name: "Other" });
+  const { origin, run, calls } = await client(t, req => app.fetch(req), true);
+  const draft = origin + "/apps/sales/preview/" + revisionId;
+  const args = [draft, "--test-all", "--if-version", "1"];
+  await run(token, "USAGE", [...args, "--confirm-post"]);
+  assert.equal(calls.length, 0);
+  await run(token, "USAGE", [...args, "--test", "local_sum"]);
+  assert.equal(calls.length, 0);
+  await run(token, "VERSION_CONFLICT", [draft, "--test-all", "--if-version", "0"]);
+  await run(other.token, "OWNER_REQUIRED", args);
+  assert.equal(reads, 0);
+  const clocks = await request("apps/sales/jobs");
+  const report = await run(token, undefined, args);
+  assert.equal(report.revisionId, revisionId);
+  assert.equal(report.draft, true);
+  assert.deepEqual(report.summary, { passed: 2, skipped: 1, failed: 0, unknown: 0, unavailable: 0 });
+  assert.equal(report.persisted, false);
+  assert.doesNotMatch(JSON.stringify(report), /stamp|target|sample|metrics\.example|42137|3124/);
+  assert.deepEqual(report.tests.find((item: { name: string }) => item.name === "send_report"),
+    { name: "send_report", status: "skipped", reason: "confirm_post" });
+  assert.equal(reads, 1);
+  assert.ok(calls.filter(s => s.startsWith("POST")).every(s => s.includes("/job-tests/" + revisionId + "/")));
+  assert.equal(calls.filter(s => s.startsWith("POST")).length, 2);
+  malformed = true;
+  const next = await run(token, undefined, ["sales", "--test-all"], true, true);
+  assert.equal(next.revisionId, live.revisionId);
+  assert.equal(next.draft, false);
+  assert.equal(reads, 2);
+  assert.equal(next.summary.failed, 1);
+  assert.equal(next.tests.find((item: { name: string }) => item.name === "read_invoices").result.error, "JOB_FIELDS");
+  assert.deepEqual(await request("apps/sales/jobs"), clocks);
+  const rows = await request("apps/sales/runtime", "POST", { revisionId: live.revisionId,
+    request: { id: "history", op: "db.query", args: { table: "history", action: "select", columns: "*" } } });
+  assert.deepEqual(rows.data, []);
 });

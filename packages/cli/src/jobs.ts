@@ -1,25 +1,26 @@
 import { apiSource } from "../../core/src/api-snapshot.js";
-import { identifier } from "../../core/src/index.js";
+import { identifier, type JobTest } from "../../core/src/index.js";
 import { request } from "./api.js";
 import { CliError, fail } from "./errors.js";
 import { verifyJobs } from "./verify-jobs.js";
 import { jobs } from "./workflow.js";
 
-type Options = { enable?: string[]; disable?: string[]; test?: string; verify?: boolean; confirmPost?: boolean; ifVersion?: string };
+type Options = { enable?: string[]; disable?: string[]; test?: string; testAll?: boolean; verify?: boolean; confirmPost?: boolean; ifVersion?: string };
 
 export async function manageJobs(app: string | undefined, options: Options) {
-  const { enable, disable, test, verify, confirmPost, ifVersion: pin } = options;
-  if ([enable, disable, test, verify].filter(value => value !== undefined).length !== 1 || (confirmPost && (disable || verify))) {
-    fail("USAGE", "Choose one operation: --enable <names...>, --disable <names...>, --test <name> or --verify.");
+  const { enable, disable, test, testAll, verify, confirmPost, ifVersion: pin } = options;
+  if ([enable, disable, test, testAll, verify].filter(value => value !== undefined).length !== 1 || (confirmPost && (disable || verify || testAll))) {
+    fail("USAGE", "Choose one operation: --enable <names...>, --disable <names...>, --test <name>, --test-all or --verify. Use --confirm-post only with a named test or activation.");
   }
   if (verify) return verifyJobs(app, pin);
   const names = [...new Set(test ? [test] : (enable ?? disable ?? []).flatMap(n => n.split(",")))];
-  if (!names.length || names.length > 12 || names.some(name => !identifier.safeParse(name).success)) {
+  if (!testAll && (!names.length || names.length > 12 || names.some(name => !identifier.safeParse(name).success))) {
     fail("INVALID_JOB", "Choose up to 12 existing job names. List them with milk jobs <slug> --json.");
   }
   const state = await jobs(app);
   const { origin, slug, version, revisionId } = state;
   if (pin !== undefined && pin !== String(version)) fail("VERSION_CONFLICT", "The live version changed. Review milk jobs again.");
+  if (testAll) return testReadOnly(state);
   if (!test && state.draft) fail("DRAFT_ONLY", "Use the live app address to change its schedule. Draft jobs can only be tested.");
   const selected = names.map(name => {
     const job = state.jobs.find(j => j.name === name);
@@ -64,4 +65,59 @@ export async function manageJobs(app: string | undefined, options: Options) {
     fail("VERSION_CONFLICT", "One or more schedules changed meanwhile. Review milk jobs " + slug + " --json.");
   }
   return { origin, slug, version, revisionId, schedules, studio: state.studio };
+}
+
+type TestStatus = "passed" | "failed" | "unknown" | "skipped" | "unavailable";
+type Check = Pick<JobTest, "name" | "result" | "durationMs" | "unavailable"> & {
+  status: TestStatus; reason?: string;
+};
+
+// Test only the selected, pinned revision. Reserve and run sequentially so
+// one provider cannot receive a burst. Never re-send an uncertain request.
+async function testReadOnly(state: Awaited<ReturnType<typeof jobs>>) {
+  const { origin, slug, version, revisionId, draft, studio } = state;
+  const report = await request(origin, "jobTests", {}, { slug, revisionId }, undefined, { intent: "test" });
+  if (report.version !== version || report.revisionId !== revisionId) fail("VERSION_CONFLICT", "Review this revision again.");
+  const definitions = new Map(state.jobs.map(j => [j.name, j.definition.action]));
+  if (report.tests.length !== definitions.size || new Set(report.tests.map(t => t.name)).size !== definitions.size ||
+      report.tests.some(item => !definitions.has(item.name))) {
+    fail("VERSION_CONFLICT", "The scheduled tasks changed. Review milk jobs again.");
+  }
+  if (report.tests.some(t => !t.stamp && !t.unavailable)) {
+    fail("OWNER_REQUIRED", "Testing requires the owner token and a compatible server. See " + studio);
+  }
+  async function check(item: JobTest): Promise<Check> {
+    const { name, target, stamp, unavailable } = item;
+    if (target?.method === "POST" || apiSource(definitions.get(name)!)?.method === "POST") {
+      return { name, status: "skipped", reason: "confirm_post" };
+    }
+    if (unavailable || !stamp) return { name, status: "unavailable", unavailable };
+    if (item.status === "unknown" || item.status === "running") return { name, status: "unknown", reason: item.status };
+    try {
+      const { test } = await request(origin, "testJob", { version, stamp, confirm: true },
+        { slug, revisionId, job: name }, undefined, { intent: "test" });
+      if (test.name !== name) fail("BAD_RESPONSE", "Unexpected test result.");
+      const { status, durationMs, result } = test;
+      return { name, status: status === "passed" || status === "failed" ? status : "unknown", durationMs, result };
+    } catch (reason) {
+      if (!(reason instanceof CliError)) throw reason;
+      if (["JOB_BUSY", "JOB_ACCESS", "JOB_TEST_CHANGED", "INVALID_JOB"].includes(reason.code)) {
+        return { name, status: "unavailable", reason: reason.code };
+      }
+      throw reason;
+    }
+  }
+  const tests: Check[] = [];
+  const summary = { passed: 0, failed: 0, unknown: 0, skipped: 0, unavailable: 0 };
+  for (const item of report.tests) {
+    const result = await check(item);
+    tests.push(result);
+    summary[result.status]++;
+  }
+  const latest = await request(origin, "detail", {}, slug);
+  if (latest.version !== version || (!draft && latest.revisionId !== revisionId)) {
+    fail("VERSION_CONFLICT", "The version changed during testing. Review results on the tested revision in " + studio);
+  }
+  if (summary.failed || summary.unknown || summary.unavailable) process.exitCode = 1;
+  return { origin, slug, version, revisionId, draft, tests, summary, persisted: false, studio };
 }

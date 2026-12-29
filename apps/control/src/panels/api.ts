@@ -45,7 +45,7 @@ export async function call<K extends Operation>(
   });
   const parsed = route.input.safeParse(input);
   if (!parsed.success) throw new FailureResponse(400);
-  const visitor = operation === "publicApp" || operation === "publicRuntime" ||
+  const visitor = operation === "publicCard" || operation === "publicApp" || operation === "publicRuntime" ||
     operation === "unlockPublic" || operation === "lockPublic";
   const scope = visitor ? {} : organizationHeaders();
   const search = operation === "data" || operation === "senders" || operation === "buckets"
@@ -55,7 +55,7 @@ export async function call<K extends Operation>(
     signal,
     cache: "no-store",
     // The visit cookie is HttpOnly. Public routes never resolve a Milk actor.
-    credentials: "same-origin",
+    credentials: operation === "publicCard" ? "omit" : "same-origin",
     // See request() in ../api.ts for the origin sent by Firefox and Safari.
     mode: "cors",
     redirect: "error",

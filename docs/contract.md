@@ -78,6 +78,7 @@ Never return stored token hashes or encrypted credentials.
 |apps|GET /apps|{}|{apps:AppSummary[]}|
 |publicAccess|GET /apps/:slug/public-access|{}|PublicSettings|
 |setPublicAccess|PUT /apps/:slug/public-access|{version,revisionId,shareId,fields,password?}|PublicSettings|
+|publicCard|GET /public/:slug/card|{}|{slug,version,title,description,file,artwork}|
 |publicApp|GET /public/:slug|{}|{slug,name,revisionId,version,shareId,url,passwordProtected?:true}|
 |unlockPublic|POST /public/:slug/unlock|{password}|Ok|
 |lockPublic|POST /public/:slug/lock|{}|Ok|
@@ -392,6 +393,31 @@ aggregate, browse, describe, series and watch against the approved fields. Filte
 ordering use the same permission check. Other calls return FORBIDDEN.
 A browser that has already displayed content may retain its local copy.
 
+## Link previews
+
+GET `/apps/:slug` returns the application shell with Open Graph and Twitter
+metadata in the initial head. The homepage retains its own metadata.
+The current production release must be readable by a new anonymous visitor.
+Private sites, password-protected links and draft URLs use a neutral title
+based only on the URL slug and omit the image. No session can override this.
+
+GET `/api/public/:slug/card` returns the public title, description, version,
+slug, artwork kind (`custom`, `cover` or `generated`) and image basename. Send
+no credentials. Private, protected and unknown apps return 404. Fetch the
+image at `/share/:slug/:file` on the same origin. The basename changes on
+publication or a new grant. Every request rechecks anonymous live access,
+even on cache hits. Old images become unavailable after revocation. External
+services can retain previously downloaded previews.
+
+Milk reads the first 48 KiB of the published index. It takes og:title,
+twitter:title, title and the published app name in order. It reads descriptions
+from og:description, twitter:description or the HTML description. It prefers a
+local og:image or twitter:image, then milk-share.png, milk-share.webp and
+milk-cover.png or milk-cover.webp at the frontend root. Only static PNG and
+WebP files up to 512 KiB and 2048 pixels per side are eligible. Without
+artwork Milk renders a 1200 × 630 PNG from public text and a hex theme color.
+It never executes an app, follows remote URLs or reads app tables for a card.
+
 ## Manual editing in Studio
 
 The editor, editDraft and exchangeLayout operations require a same-origin
@@ -671,8 +697,23 @@ Each successful read adds a row to a report. Fields map 1–24 column names
 to dot-separated paths, including zero-based array indexes, length and
 $ for the whole result. An absent, null, oversized or ill-typed field or
 GraphQL errors leave the last row intact. The result map is limited to 64 KiB.
-In input string values {{now}} and {{hour_ago}} are UTC instants. {{today}},
-{{yesterday}}, {{week_ago}} and {{month_start}} are dates in the job zone.
+
+In scheduled API input string values, including script sources, `{{now}}`
+and `{{hour_ago}}` are UTC instants without modifiers. Calendar variables
+use the job timezone (UTC by default). `today` accepts a signed offset of
+up to 366 days, `week_start` (Monday) and `week_end` (Sunday) up to 53 weeks,
+and `month_start` up to 24 months. Omit a zero offset. `yesterday` and
+`week_ago` are fixed aliases for `today-1` and `today-7`.
+
+Calendar variables produce `YYYY-MM-DD` or accept one suffix after the
+offset. `|id` produces `YYYY_MM_DD`. `{{today-6|start}}` and `{{week_end-1|end}}`
+give the first and last actual seconds of their respective local dates in
+UTC (`YYYY-MM-DDTHH:mm:ssZ`). Both bounds are inclusive. This accounts for
+short or long days and skipped or repeated midnight. A wholly skipped date
+has no valid instant and fails expansion. For an exclusive monthly upper
+bound use `{{month_start+1|start}}`. The 32 KiB input limit and the action’s
+field, path and query checks apply after substitution.
+
 The CLI exposes schedules and sources through milk jobs and checks connected
 contracts through milk check --connected. The owner's scoped CLI token can
 change a live schedule with X-Milk-Job-Intent set to enable, enable-post

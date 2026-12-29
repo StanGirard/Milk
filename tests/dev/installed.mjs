@@ -125,7 +125,7 @@ exit 1
   assert.equal(services.postgres.volumes[0], "pgdata18:/var/lib/postgresql");
   assert.equal(services.postgres.ports, undefined);
   assert.deepEqual(services.milk.ports, ["127.0.0.1:${DEV_PORT}:${DEV_PORT}"]);
-  assert.deepEqual(readdirSync(join(cwd, "dist")).sort(), ["local.mjs", "milk-vite.tgz", "registry", "script-worker.mjs", "sdk.js", "starters", "sync.mjs", "web"]);
+  assert.deepEqual(readdirSync(join(cwd, "dist")).sort(), ["local.mjs", "milk-vite.tgz", "registry", "script-worker.mjs", "sdk.js", "share-font.woff2", "starters", "sync.mjs", "web"]);
   const starters = join(cwd, "dist/starters");
   assert.deepEqual(readdirSync(starters).sort(), [
     "comptoir.json", "conges.json", "dejeuner.json", "dossiers.json", "pistes.json", "point-du-matin.json", "signal.json", "stock.json", "tresorerie.json",

@@ -221,7 +221,22 @@ dimanche. Utilisez un décalage signé, sans espace ni zéro initial, de
 de 1 à 24 mois pour `month_start`. Pour la période en cours, omettez le
 décalage. `{{yesterday}}` et `{{week_ago}}` équivalent à `{{today-1}}` et `{{today-7}}`.
 
-Les dates sortent au format `YYYY-MM-DD`. Pour un alias GraphQL, ajoutez
+Les dates utilisent le format `YYYY-MM-DD` par défaut. Si l’API attend des
+instants, ajoutez `|start` pour obtenir la première seconde de la journée
+locale ou `|end` pour inclure sa dernière seconde. Milk renvoie chaque borne
+en UTC au format `YYYY-MM-DDTHH:mm:ssZ`. Par exemple, pour chercher les
+éléments créés au cours des sept derniers jours, aujourd’hui compris,
+vous pouvez utiliser `created:{{today-6|start}}..{{today|end}}`.
+
+Avec `Europe/Paris`, la journée du 29 mars 2026 commence le
+`2026-03-28T23:00:00Z` et se termine le `2026-03-29T21:59:59Z`. Milk calcule
+chaque borne avec le décalage applicable à cet instant. Pour la semaine
+précédente, utilisez `{{week_start-1|start}}` et `{{week_end-1|end}}`.
+Pour tout le mois avec une borne de fin exclue, utilisez `{{month_start|start}}`
+et `{{month_start+1|start}}`. `{{month_start|end}}` termine le premier jour du
+mois. `{{now}}` et `{{hour_ago}}` ne prennent aucun suffixe.
+
+Pour un alias GraphQL, ajoutez
 `|id` et préfixez le résultat par une lettre. Exemple fictif pour un
 paramètre `body.query` dans le YAML de la tâche.
 

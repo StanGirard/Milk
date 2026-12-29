@@ -3,11 +3,13 @@ import { Command, CommanderError } from "commander";
 import { ZodError } from "zod";
 import { addBlocks } from "./blocks.js";
 import { createConnection } from "./connections.js";
+import { share } from "./share.js";
 import { skills } from "./skills.js";
 import { BlockError, listBlocks } from "../../kit/src/catalog.js";
 import { manageJobs } from "./jobs.js";
 import { login } from "./api.js";
 import { dev, stop } from "./dev.js";
+import { terminal } from "./display.js";
 import { CliError, fail } from "./errors.js";
 import { describe } from "./explain.js";
 import { guide } from "./guide.js";
@@ -17,14 +19,14 @@ import { destroy, transfer } from "./lifecycle.js";
 import { access, actionTypes, activate, check, checkout, create, deploy, exchanges, integrations, jobs, link, listApps, status, templates, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
-const cli = new Command().name("milk").version("1.8.0").description("Author and publish private Milk apps")
+const cli = new Command().name("milk").version("1.8.1").description("Author and publish private Milk apps")
   .option("--json", "print one JSON object, also for errors").exitOverride()
   .configureOutput({ writeErr: () => {} }).configureHelp({ showGlobalOptions: true })
   .addHelpText("after", `
 New app      milk init mon-app, cd mon-app, edit web/, milk dev
 Blocks       milk blocks, milk add data-table brief, milk check --strict --json
 Check        milk check --json, or milk check --strict --json in CI
-Schedule     milk jobs [slug-or-preview-url] --json, milk jobs <slug> --verify --json
+Schedule     milk jobs [slug-or-preview-url] --test-all --json, milk jobs <slug> --verify --json
 Publish      milk deploy --dry-run --json, then milk deploy --json (needs milk login)
 Draft        milk deploy --draft --json, test the URL, then milk promote <revisionId>
 Update       milk checkout <url>, edit, milk deploy --preview --json or milk deploy --publish --json
@@ -32,8 +34,10 @@ Rules        milk guide explains the data model, the browser SDK and what an app
 
 Exit code 0 means success, 1 any failure. With --json a failure prints {"error":{"code","message"}}.`);
 
-async function run(result: unknown) {
-  console.log(JSON.stringify(await result, null, json ? undefined : 2));
+const view = !json && process.stdout.isTTY ? terminal(process.stdout.columns) : undefined;
+async function run<T>(result: T | Promise<T>, format?: (report: T) => string) {
+  const report = await result;
+  console.log(format ? format(report) : JSON.stringify(report, null, json ? undefined : 2));
 }
 
 cli.command("guide").description("Print the rules for building an app: data, SDK, sandbox limits, checklist")
@@ -48,7 +52,7 @@ cli.command("skills [name]").description("List or read skills offline, export pr
     return run(result);
   });
 cli.command("blocks [names...]").description("Explore connected elements and editable Milk blocks, including imports and examples")
-  .action(names => run(listBlocks(names)));
+  .action(names => run(listBlocks(names), view?.blocks));
 cli.command("add <blocks...>").description("Add editable Milk blocks with local styles and dependencies, keeping customized files")
   .option("--dry-run", "show the exact plan without changing files")
   .option("--compiled", "put modules in src/milk-ui for a custom build")
@@ -91,7 +95,7 @@ cli.command("connections").description("Manage project or organization connectio
   .option("--key-stdin", "read one fresh provider key from standard input")
   .action((name, options) => run(createConnection(name, options)));
 cli.command("apps").description("List apps available to this token in the current organization")
-  .action(() => run(listApps()));
+  .action(() => run(listApps(), view?.apps));
 cli.command("create <template> <slug>").description("Start a private release or a draft from " + templates.join(", "))
   .option("--draft", "make a private draft without activating a live version")
   .option("--balance-action <name>", "Stripe balance action for tresorerie (draft only)")
@@ -102,13 +106,16 @@ cli.command("create <template> <slug>").description("Start a private release or 
 cli.command("jobs [app]").description("List scheduled jobs, advisory tests and live runs for the current project, slug, app or preview URL")
   .option("--enable <names...>", "enable the named schedules on the live version as its owner")
   .option("--disable <names...>", "pause the named schedules on the live version as its owner")
+  .option("--test-all", "test read-only sources and local jobs once, skip external POSTs, never store rows")
   .option("--test <name>", "test a job with its real source without storing a report or changing its schedule")
   .option("--verify", "check the latest scheduled runs and count target rows on a live app, without running jobs")
   .option("--confirm-post", "confirm that the selected POST operations can have external effects")
   .option("--if-version <integer>", "refuse to change, test or verify a different live version")
-  .action((app, options) => run(Object.keys(options).length ? manageJobs(app, options) : jobs(app)));
+  .action((app, options) => run(Object.keys(options).length ? manageJobs(app, options) : jobs(app), view?.jobs));
 cli.command("status").description("Compare this directory with the live app, list revision IDs and errors met in browsers")
-  .action(() => run(status()));
+  .action(() => run(status(), view?.status));
+cli.command("share [app]").description("Inspect the live link and anonymous sharing card without changing visibility or sending it")
+  .action(app => run(share(app), view?.share));
 cli.command("access [mode]").description("Show public visibility and change organization access (private or organization). Manage public access in Studio")
   .action(mode => run(access(mode)));
 cli.command("transfer <slug> <email>").description("Hand an app over to another active member. You become an editor")
@@ -127,7 +134,7 @@ cli.command("check").description("Check local files and report blocking errors b
   .action(async options => {
     const report = await check(options, options.connected ? await actionTypes() : undefined);
     if ("error" in report) process.exitCode = 1;
-    return run(report);
+    return run(report, view?.checks);
   });
 function scheduleOptions(command: Command) {
   return command.option("--jobs <policy>", "auto (default) or paused for new or changed jobs. Existing pauses are kept.")
@@ -140,14 +147,14 @@ scheduleOptions(cli.command("deploy").description("Publish a new private app, sa
   .option("--dry-run", "check the project offline: files, exclusions and warnings")
   .option("--artifact", "with --dry-run, save the payload to .milk/artifact.json")
   .option("--source <path...>", "replace the default choice of editable source files")
-  .action(options => run(deploy(options)));
+  .action(options => run(deploy(options), view?.deploy));
 cli.command("checkout <url>").description("Copy the source from a live URL, a current preview URL or an app slug to a new directory")
   .option("--into <directory>", "use a new directory instead of ./<slug>")
   .action((url, options) => run(checkout(url, options.into)));
 scheduleOptions(cli.command("promote <revision>").description("Put a proposed preview live, as the owner"))
-  .action((id, options) => run(activate("promote", id, options)));
+  .action((id, options) => run(activate("promote", id, options), view?.promote));
 cli.command("rollback <revision>").description("Restore a previous live revision. Data stays. Changed schedules remain paused.")
-  .action(id => run(activate("rollback", id)));
+  .action(id => run(activate("rollback", id), view?.rollback));
 cli.command("stop").description("Stop the local server of this project and keep its data").action(() => run(stop()));
 cli.command("dev").description("Start the local server with Docker, or send it the current files")
   .option("--connected", "use the project's remote action definitions for local type generation")
@@ -192,6 +199,6 @@ try {
     process.exitCode = 1;
     const { code, message } = explain(error);
     if (json) console.log(JSON.stringify({ error: { code, message } }));
-    else console.error(code + ": " + message);
+    else console.error(process.stderr.isTTY ? terminal(process.stderr.columns).error(code, message) : code + ": " + message);
   }
 }
