@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { ArrowLeftRight, ArrowUpRight, CircleCheck, CircleDashed, Clock3, Eye, ShieldAlert, Users } from "lucide-react";
 import type { AppDetail, Diagnostic, Problem, RevisionReview, RevisionSummary } from "../../../../packages/core/src/index.js";
+import { apiSource } from "../../../../packages/core/src/api-snapshot.js";
+import { ReviewTests } from "./JobTests.js";
 import { CopyLine, Dialog, Failure, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
 import { describe, modes } from "./exchanges/shared.js";
@@ -33,14 +35,14 @@ function ActionRow({ action, admin }: { action: Action; admin: boolean }) {
   return <li>
     {ok ? <CircleCheck /> : <ShieldAlert className="danger" />}
     <div><strong>{name}</strong> · {access[status]}
-      {fixture !== "ready" && <small>{fixture === "missing" ? "Réponse de test absente" : "Réponse de test invalide"} dans milk/fixtures.json</small>}
+      {fixture !== "ready" && <small>{fixture === "missing" ? "Exemple d’aperçu absent" : "Exemple d’aperçu invalide"} dans milk/fixtures.json</small>}
       {status === "denied" && <ApprovalLink url={action.approvalUrl} admin={admin} />}
     </div>
   </li>;
 }
 
-type SummaryProps = { report: RevisionReview; admin: boolean };
-export function ReviewSummary({ report, admin }: SummaryProps) {
+type SummaryProps = { report: RevisionReview; admin: boolean; slug: string; close?(): void };
+export function ReviewSummary({ report, admin, slug, close }: SummaryProps) {
   const { preview, canPublish, actions, codeValid, state } = report;
   const stamp = preview.usedAt ?? preview.readyAt ?? preview.openedAt;
   const activity = preview.usedAt ? "Appel SDK réussi" : preview.readyAt ? "SDK chargé" :
@@ -53,6 +55,8 @@ export function ReviewSummary({ report, admin }: SummaryProps) {
       {state === "outdated" ? "Brouillon obsolète" : !canPublish ? "Publication bloquée" :
         disabled ? "Publication possible · service à activer" : "Publication possible"}
     </strong>}
+    {state === "draft" && report.jobs.some(job => job.after) && <ReviewTests key={report.revisionId} slug={slug}
+      revisionId={report.revisionId} version={report.version} close={close} />}
     <ul className="review-list">
       {state === "draft" && <li><Eye /><div>{activity}{stamp && <small>{date(stamp)}</small>}
         <small>Vérifiez le parcours dans l’aperçu. Les appels externes y sont simulés.</small></div></li>}
@@ -80,6 +84,12 @@ export function ReviewSummary({ report, admin }: SummaryProps) {
             Solde Stripe · {after.action.currency.toUpperCase()} via {after.action.api} · montant dans {after.action.amountColumn}
           </small>}
           {after?.action.type === "api_snapshot" && <small>{after.action.method} · {after.action.api} vers {Object.keys(after.action.fields).join(", ")}{after.action.method === "POST" && " · Peut modifier des données chez le fournisseur"}</small>}
+          {after?.action.type === "script" && <>
+            <small>JavaScript · {after.action.source?.type === "rows" ? "Lecture de " + after.action.source.table :
+              after.action.source?.type === "api" ? after.action.source.method + " · " + after.action.source.api : "Calcul autonome"}
+              {apiSource(after.action)?.method === "POST" && " · Peut modifier des données chez le fournisseur"}</small>
+            <details><summary>Lire le script</summary><pre>{after.action.code}</pre></details>
+          </>}
           {after?.action.type === "app_snapshot" && <small>Indicateur partagé · {after.action.app} dans {after.action.column}</small>}
           {after && <small>{after.cron} · {after.timezone ?? "UTC"} · {after.action.table}</small>}
           {status === "restart" && before && after && <details>
@@ -139,7 +149,7 @@ function Confirmation({ app, revision, admin, done, close, label }: ReleaseProps
     {!result ? <Loading error={report.error} retry={report.retry} /> : !matches
       ? <p role="alert">La version a changé. Fermez cette fenêtre et actualisez le Studio.</p>
       : <>
-        <ReviewSummary report={result} admin={admin} />
+        <ReviewSummary report={result} admin={admin} slug={app.slug} close={close} />
         <p className="review-audience"><Users /> {result.audience} membre{result.audience !== 1 ? "s" : ""} de l’équipe
           {result.organization ? " · toute l’organisation, y compris les futurs membres" : " · accès individuel"}</p>
         {!!result.otherDrafts && <p>{result.otherDrafts === 1 ? "Un autre brouillon deviendra obsolète." :

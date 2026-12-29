@@ -10,6 +10,8 @@ version of these notes, \`milk <command> --help\` describes a command.
 
 For a dashboard, start with \`milk jobs <slug> --json\` and the Hourly background API refresh
 section below. Use services.jobs and report tables for scheduled data, including while closed.
+Choose type script to transform an approved API response or selected rows with JavaScript.
+Share jobsUrl with the owner to test the draft. Inspect tests with \`milk jobs <preview-url> --json\`.
 Apps require Milk sign-in by default. Only the owner can explicitly enable anonymous access
 in Studio. For visitors, \`(await milk.auth.getUser()).publicFields\` lists the readable team columns.
 Hide write controls, private data and account features in that mode. Never embed confidential

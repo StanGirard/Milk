@@ -56,9 +56,10 @@ export async function setupStudio(t: TestContext, providers: Parameters<typeof c
     return response.json();
   }
   async function save(slug = "atelier") {
-    const response = page.waitForResponse(r => r.url().endsWith("/api/apps/" + slug + "/drafts"));
-    await modal.getByRole("button", { name: "Créer le brouillon" }).click();
-    const result = await response;
+    const [result] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith("/api/apps/" + slug + "/drafts")),
+      modal.getByRole("button", { name: "Créer le brouillon" }).click(),
+    ]);
     assert.equal(result.status(), 200);
     const { revisionId } = await result.json();
     await expect(modal).toHaveCount(0);

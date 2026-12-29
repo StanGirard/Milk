@@ -411,6 +411,37 @@ test("check, draft with blockers, fix, publish and safely replace a live version
   await member.request("apps/" + slug + "/checks", "GET", undefined, 403);
 });
 
+test("get_app exposes advisory results for an exact draft without supplying a dispatch stamp or sample", async t => {
+  const { owner, agent } = await setup(t);
+  const call = await agent(owner);
+  const slug = "daily-report";
+  const manifest = { app: slug, frontend: "web", services: { database: { schema: "milk/schema.yaml" }, jobs: {
+    daily: { cron: "0 6 * * *", action: { type: "script", code: "return { total: 45 };", table: "history" } },
+  } } };
+  const files = [
+    { path: "web/index.html", content: "<h1>Daily</h1>" },
+    { path: "milk.yaml", content: JSON.stringify(manifest) },
+    { path: "milk/schema.yaml", content: "tables: {history: {visibility: report, columns: {total: number}}}" },
+  ];
+  const draft = await call("create_app", { slug, files, mode: "draft" });
+  assert.equal(draft.preview, true);
+  const revisionId = draft.revisionId;
+  const inspect = () => call("get_app", { slug, revisionId });
+  const before = await inspect();
+  assert.deepEqual(before.jobTests.tests, [{ name: "daily", status: "untested" }]);
+  assert.equal(before.jobsUrl, origin + "/studio/" + slug + "?revision=" + revisionId + "#taches");
+  const path = "apps/" + slug + "/job-tests/" + revisionId;
+  const [{ stamp }] = (await owner.request(path)).tests;
+  const taken = await owner.request(path + "/daily", "POST", { stamp, version: 0, confirm: true });
+  assert.deepEqual(taken.sample, [{ name: "total", value: 45 }]);
+  const after = await inspect();
+  assert.equal(after.review.canPublish, true);
+  assert.equal(after.jobTests.tests[0].status, "passed");
+  assert.deepEqual(after.jobTests.tests[0].result, { ok: true, rows: 1, columns: ["total"] });
+  assert.doesNotMatch(JSON.stringify(after.jobTests), /"stamp"|"sample"|"target"/);
+  assert.deepEqual(after.recentRuns, []);
+});
+
 test("agents can discover the team catalog before creation, declare an action, inspect app grants and fix mistakes", async t => {
   const { owner, agent } = await setup(t);
   const call = await agent(owner);

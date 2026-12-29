@@ -24,12 +24,24 @@ deploy creates a private app. Open the returned `url` as a signed-in member.
 | Try an app locally, without an account | `milk dev` |
 | See operations offered to the current project | `milk exchanges --json` |
 | Generate types for an existing app’s configured actions | `milk types --connected` |
-| Inspect scheduled jobs, granted sources and recent runs | `milk jobs [slug-or-app-url] --json` |
+| Inspect scheduled jobs, granted sources, advisory tests and live runs | `milk jobs [slug-or-app-or-preview-url] --json` |
 | Check local API parameters and job contracts against the connected project | `milk check --connected --json` |
 | Check for release blockers offline | `milk check --json` (add `--strict` in CI) |
 | Review the files to publish | `milk deploy --dry-run --json` |
 | See what is live, what is proposed, every revision ID and the errors people met | `milk status --json` |
 | Options of a command | `milk deploy --help` |
+
+### Test a draft before publishing
+
+From the checkout run `milk check --connected --json` and `milk deploy --draft --json`.
+For a draft with jobs, open the returned `jobsUrl` as the owner. Choose **Tester la tâche**
+and review any real provider call. The CLI has read-only access to the results.
+`milk jobs --json` follows the checked-out preview when present. Pass a slug
+to inspect the live installation or an exact preview URL for another draft.
+Check `revisionId`, `draft`, `tests` and `missing`. A stale, missing or unavailable
+result is not evidence of success. `recentRuns` always shows live execution history.
+`milk status --json` also returns `jobTests` for the working revision. Test outcomes
+are advisory. Only publish a draft when the owner requested publication.
 
 ## Choose an organization and start from a template
 

@@ -150,6 +150,9 @@ Never return stored token hashes or encrypted credentials.
 |configureStorage|PUT /apps/:slug/storage|{provider:"milk"} or {provider:"team",bucketId} or {provider:"s3",endpoint,bucket,region,(accessKeyId,secretAccessKey) or secret}|Ok|
 |forgetStorage|DELETE /apps/:slug/storage|{}|Ok|
 |jobs|GET /apps/:slug/jobs|{}|{jobs:JobStatus[],runs:JobRun[]}|
+|scriptExample|POST /apps/:slug/script-example|{code,timezone,data? or rows?}|ScriptExampleOutput|
+|jobTests|GET /apps/:slug/job-tests/:revisionId|{}|JobTests|
+|testJob|POST /apps/:slug/job-tests/:revisionId/:job|{version,stamp,confirm:true,confirmPost?}|TestedJob|
 |toggleJob|PATCH /apps/:slug/jobs/:job|{version,enabled}|Ok|
 |runJob|POST /apps/:slug/jobs/:job/run|{version}|JobRun|
 |review|GET /apps/:slug/review/:revisionId|{}|RevisionReview|
@@ -512,6 +515,18 @@ object body. Never supply an origin or credentials in call inputs. Auth
 use only. "scheduled" restricts the action to tasks. "both" permits both
 modes. An optional projects selection grants newly created team actions to
 specific current projects after checking their owner IDs.
+
+The optional HTTP definition field `accept: "json-sse"` sends
+`Accept: application/json, text/event-stream`. The default remains JSON.
+This setting is part of the reviewed action contract and applies to all of
+its paths. The transport consumes one JSON response or a complete JSON
+event, capped at 1 MiB and nine seconds. For a JSON-RPC 2.0 request with a
+string or numeric id the response id must match. Notifications are skipped.
+A JSON-RPC error or a tool result with isError=true fails the observation.
+The HTTP transport does not initialize MCP sessions or stream to a browser.
+HTTP 400, 404, 405, 406, 415 and 422 refusals identify the status without
+disclosing a response body. An uncertain POST is never retried automatically.
+
 A key with no actions is inert. A Slack bot permits plain messages to fixed
 channels. An MCP service account uses a registered version and approved tools.
 Shared actions require a per-application grant and a declaration on the live
@@ -567,6 +582,28 @@ decision. A POST advances the slot and creates a JOB_OUTCOME_UNKNOWN receipt
 before dispatch. The final transaction updates this receipt. A lost lease
 never causes an automatic replay of that POST.
 
+A script job has `{type:"script", table, code, source?}`. The script is
+a strict synchronous JavaScript function body up to 16 KiB, parsed by
+Acorn before publication. Milk supplies `now` (ISO UTC), `today` (local
+date), `timezone`, `data` (null by default) and `rows` (empty by default).
+Choose one input or omit source for a standalone calculation.
+
+- `{type:"api", api, method, input?}` uses the declared, approved HTTP
+  action and date expansion of api_snapshot. Milk fetches JSON before
+  evaluation. The same POST receipts and credential rechecks apply.
+- `{type:"rows", table, columns, limit}` reads 1–24 explicitly selected
+  columns of a team or report table in the same revision, optionally
+  including created_at. Rows are ordered by created_at and id descending.
+  Limit is 1–500. The complete script input must fit in 1 MiB.
+
+A fresh QuickJS WebAssembly instance in a disposable worker runs each
+script. It has no host callbacks, module loader, network or credentials.
+Interpreter limits are 16 MiB, 256 KiB stack and 300 ms, with a separate
+three-second worker deadline and at most four concurrent interpreters per
+process. Return a JSON object of 1–24 non-null, typed report columns up to
+64 KiB. Only Milk writes the row after rechecking the current job. Script
+failures, excess input, invalid outputs and oversize reports never append.
+
 The dedicated Stripe job uses {type:"stripe_balance",api,currency,table,
 amountColumn,currencyColumn}. The API must be a declared and approved
 Stripe balance GET. The table must be a report. A successful response must
@@ -584,6 +621,38 @@ active app revision, schedule, action grant, enabled integration and
 credential revision before writing. A pause invalidates in-flight work
 even after a rapid resume. Approving a separate project has no effect. Publication, ownership change or a toggle cancels the lease.
 An expired worker cannot commit, even if its replacement has already finished.
+
+### Advisory job checks
+
+GET jobTests reads the latest result per job for an exact live or current
+draft revision. It never schedules a run. JobTests contains version, revisionId
+and tests with name, status (untested, running, passed, failed, unknown or
+stale), optional unavailable (access, busy or local), at, durationMs and
+result. A success has {ok:true, rows, columns}. Failures have {ok:false,
+error, detail?, fault?}. Detail names the declared column, optional input path,
+expected type and actual type or missing/null. A script fault can report a
+line number and a fixed error category. The message and stack stay in the
+worker. A change of owner, version,
+grant, credential or selected integration invalidates old results.
+
+Editors and CLI tokens get metadata only. An owner browser can additionally
+see a destination and one-use stamp. POST testJob requires this stamp and
+current version. Each POST to a provider requires confirmPost:true. The
+request only selects a saved job. The server verifies the owner, active
+revision and grant before dispatch and again before committing the check.
+Only the owner who requested it gets a transient sample of numeric/boolean
+fields. A test uses SELECT for the report or update and the exact preview
+or production environment for local data. A shared metric reads the approved
+producer's published data and counts against its scheduled quota, including
+when the consumer is a draft. External calls consume real quota
+and may have effects at the provider. The test stores its own lease, audit
+event and safe result metadata. No test appends an observation, changes
+the calendar or adds a job_run. Tests never change canPublish.
+
+POST scriptExample accepts editor browser sessions and caller-supplied
+synthetic JSON up to 32 KiB. It runs the same interpreter with no provider or
+table access. Its sample values are returned to that editor. It does not
+create a check for any revision.
 
 ## MCP
 

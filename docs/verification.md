@@ -73,6 +73,7 @@ After `npm run build`, the following subset also runs inside the built suite.
 ```sh
 node --import tsx --test --test-concurrency=2 tests/e2e/loading.browser.mjs tests/e2e/comptoir.browser.mjs tests/e2e/services.browser.ts
 node --import tsx --test --test-concurrency=2 tests/e2e/editor.browser.ts tests/e2e/backend-editor.browser.ts tests/e2e/exchanges.browser.ts
+node --import tsx --test --test-concurrency=2 tests/e2e/api-jobs.browser.ts tests/e2e/script-jobs.browser.ts
 ```
 
 - The loading budget uses cold Chromium contexts for sign-in and the
@@ -86,6 +87,10 @@ node --import tsx --test --test-concurrency=2 tests/e2e/editor.browser.ts tests/
   and updates an existing task. Exchanges links two separate apps, tries
   both operations on a draft, publishes, writes one sale, snapshots its
   total, then revokes just the metric and verifies the task is paused.
+- Task checks use synthetic providers. Convert an hourly sync into a script,
+  try fictional data, then test the saved draft against its own tables.
+  Grouped reads must skip POST. Confirming a POST performs one request.
+  A failed test remains visible and the owner can still publish.
 - Services uses local DNS and Resend substitutes, a real PostgreSQL server
   and the sandboxed SDK. It tests team senders, key selection, guest entry
   and revocation, provider receipts, file access, jobs and DNS forms.

@@ -306,6 +306,23 @@ requires publication and activation. Use `milk jobs <slug> --json` to see
 schedules, recent results and missing access. A POST with an unknown
 outcome should be investigated at the provider before another manual run.
 
+## JavaScript and checks before publication
+
+In **Studio → Tâches → Script JavaScript**, choose a standalone calculation,
+rows from a team or report table, or one HTTP action authorized for tasks.
+Use **Tester le calcul** with synthetic JSON. Return an object matching the
+report table. The [dashboard guide](dashboard.md) includes complete examples.
+
+Use **Tester la tâche** on a draft to check the selected input and output
+without writing app data. Local inputs come from the preview database.
+An authorized shared metric reads the other application's published value.
+Requests to providers use real credentials and count against quotas.
+Review the destination and inputs. Confirm each POST separately and check
+the provider before repeating any uncertain operation. The result appears
+in the release dialog. A failure is advisory and does not change the usual
+code or authorization requirements. Starting the schedule remains a separate
+decision after publication.
+
 ## Daily Stripe snapshot
 
 Choose a saved balance read in **Studio → Tâches → Nouvelle tâche**.

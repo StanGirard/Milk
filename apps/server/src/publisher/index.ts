@@ -250,7 +250,7 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
           await writeConfig(client, current, "storage", { provider: "milk" }, null);
           await client.query("insert into milk.audit(actor_id,app_id,action,details) values ($1,$2,'storage.put','{}')", [id, current.id]);
         }
-        return deploy({ ...deps, actor: id, organizationId, client }, archive, diagnostics);
+        return deploy({ ...deps, actor: id, organizationId, client, via: c.req.header("Authorization") ? "token" : "browser" }, archive, diagnostics);
       }));
     });
   }
@@ -263,7 +263,7 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
       // Analyze outside the transaction so parsing never holds the app lock.
       const diagnostics = analyze(archive.input, archive.db?.schema);
       return c.json(await run(c, id, (client, organizationId) =>
-        deploy({ ...deps, actor: id, organizationId, client }, archive, diagnostics)));
+        deploy({ ...deps, actor: id, organizationId, client, via: c.req.header("Authorization") ? "token" : "browser" }, archive, diagnostics)));
     });
   }
   for (const action of ["promote", "rollback"] as const) {
@@ -273,7 +273,7 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
       if (!parsed.success) fail(400, "INVALID_INPUT", "Expected live version");
       const revision = parameter(c, "revisionId");
       return c.json(await run(c, id, (client, organizationId) =>
-        activate({ ...deps, actor: id, organizationId, client }, action, revision, parsed.data.version)));
+        activate({ ...deps, actor: id, organizationId, client, via: c.req.header("Authorization") ? "token" : "browser" }, action, revision, parsed.data.version)));
     });
   }
 }

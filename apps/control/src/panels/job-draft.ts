@@ -125,6 +125,7 @@ export function simulateJob(job: Job, tables: Tables, now = new Date()) {
       Object.entries(where).every(([key, value]) => row[key] === value));
   }
   const result: Conditions = {};
+  if (action.type === "script") throw new JobFormError("Enregistrez le brouillon pour tester le script sur le serveur.");
   if (action.type === "api_snapshot") {
     for (const column of Object.keys(action.fields)) {
       const field = exampleRows(tables[action.table].columns)[0][column];

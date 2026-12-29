@@ -13,6 +13,7 @@ if (existsSync("examples/pistes/milk.yaml")) {
 
 for (const [entry, name] of [
   ["apps/server/src/main.ts", "server"],
+  ["apps/server/src/jobs/script-worker.ts", "script-worker"],
   ["packages/cli/src/index.ts", "cli"],
 ]) {
   if (!existsSync(entry)) continue;

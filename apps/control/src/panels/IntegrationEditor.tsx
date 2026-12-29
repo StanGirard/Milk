@@ -97,6 +97,7 @@ function Flexible({ source, suggested, scheduled }: { source?: HttpIntegration; 
 
 function HttpFields({ source, label, scheduled }: { source?: HttpIntegration; label: string; scheduled?: boolean }) {
   const [flexible, setFlexible] = useState(!source || source.actions.some(a => a.dynamic));
+  const [stream, setStream] = useState(!!source?.accept);
   const [rows, setRows] = useState(() => (source?.actions.some(a => a.dynamic) ? [blank()] : source?.actions ?? [blank()]).map((route, id) => ({ id, route })));
   const [next, setNext] = useState(rows.length);
   return <>
@@ -112,6 +113,14 @@ function HttpFields({ source, label, scheduled }: { source?: HttpIntegration; la
       </label>
     </div>
     <small>La clé reste sur le serveur. Seul ce domaine HTTPS la recevra, pour les méthodes autorisées.</small>
+    <label>Format de réponse
+      <select name="accept" value={stream ? "json-sse" : "json"} onChange={event => setStream(event.target.value === "json-sse")}>
+        <option value="json">JSON</option>
+        <option value="json-sse">JSON et flux d’événements (SSE)</option>
+      </select>
+      {stream && <small>Milk envoie <code>Accept: application/json, text/event-stream</code> et lit une réponse JSON, y compris dans un événement du flux.</small>}
+      {source && !!source.accept !== stream && <small className="api-warning">Après cette modification, vérifiez les autorisations des projets et créez un nouveau brouillon pour chaque app concernée.</small>}
+    </label>
     <div className="service-choice api-mode" role="group" aria-label="Choix des chemins">
       <button type="button" aria-pressed={flexible} onClick={() => setFlexible(true)}>
         Domaine entier<small>Le code choisit les chemins</small>
@@ -233,16 +242,17 @@ function parseDefinition(kind: Provider, form: FormData, source?: Integration) {
   const column = (key: string, index: number) => String(form.getAll(key)[index] ?? "").trim();
   const origin = field(form, "origin").replace(/\/+$/, "");
   const auth = field(form, "auth");
+  const format = field(form, "accept") === "json-sse" ? { accept: "json-sse" } : {};
   const usage = (i: number) => column("usage", i) === "interactive" ? {} : { execution: column("usage", i) };
   if (form.has("dynamicName")) {
     const name = field(form, "dynamicName");
     const verbs = field(form, "verbs");
     const methods = verbs === "BOTH" ? ["GET", "POST"] : [verbs];
-    return { kind, origin, auth, actions: methods.map((method, i) => ({
+    return { kind, origin, auth, ...format, actions: methods.map((method, i) => ({
       name: i ? name + "_post" : name, title: method + " · Chemin libre", method, path: "/", fields: [], dynamic: true, ...usage(0),
     })) };
   }
-  return { kind, origin, auth,
+  return { kind, origin, auth, ...format,
     actions: form.getAll("action").map((name, i) => ({
       name, ...usage(i), title: column("title", i) || name, path: column("path", i), method: column("method", i),
       fields: column("fields", i).split(",").map(f => f.trim()).filter(Boolean),

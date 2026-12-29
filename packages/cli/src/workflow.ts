@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import { routes, SlugSchema, type ActionSignature, type DeployInput, type DeployResult } from "../../core/src/index.js";
 import { appUrl, defaultOrigin, originOf, request } from "./api.js";
+import { apiSource } from "../../core/src/api-snapshot.js";
 import { blockers } from "../../core/src/analyze.js";
 import { CliError, fail } from "./errors.js";
 import { incompatible } from "./explain.js";
@@ -102,23 +103,40 @@ export async function jobs(value?: string) {
   const target = !value ? project(manifestFrom().app) : SlugSchema.safeParse(value).success ?
     { origin: currentOrigin(), slug: value } : appUrl(value);
   const { origin, slug } = target;
-  if (!SlugSchema.safeParse(slug).success || ("previewId" in target && target.previewId)) {
-    fail("INVALID_URL", "Use the live app address or its slug. Review draft jobs with milk status.");
-  }
-  const [tasks, config] = await Promise.all([
-    request(origin, "jobs", {}, slug), request(origin, "appConfig", {}, slug),
+  if (!SlugSchema.safeParse(slug).success) fail("INVALID_URL", "Expected an app slug or preview URL.");
+  const requested = "previewId" in target ? target.previewId : "base" in target ? target.base?.previewId : undefined;
+  const [tasks, config, app] = await Promise.all([
+    request(origin, "jobs", {}, slug), request(origin, "appConfig", {}, slug), request(origin, "detail", {}, slug),
   ]);
-  const studio = origin + "/studio/" + slug;
+  const revisionId = requested ?? app.revisionId;
+  const [review, report] = await Promise.all([
+    requested ? request(origin, "review", {}, { slug, revisionId }) : undefined,
+    request(origin, "jobTests", {}, { slug, revisionId }).catch(() => undefined),
+  ]);
+  if (app.slug !== slug || (review && (review.revisionId !== revisionId || review.version !== app.version ||
+      (review.state !== "draft" && review.state !== "live"))) ||
+      (report && (report.revisionId !== revisionId || report.version !== app.version))) {
+    fail("VERSION_CONFLICT", "The selected revision changed. Run milk status before checking the jobs again.");
+  }
+  const draft = review?.state === "draft" || app.version === 0;
+  const jobs = draft && review ? review.jobs.flatMap(({ name, after }) =>
+    after ? [{ name, enabled: false, nextRun: null, definition: after }] : []) : tasks.jobs;
+  const studio = origin + "/studio/" + slug + (draft ? "?revision=" + encodeURIComponent(revisionId) : "");
   const actions = config.actions.filter(action => action.execution || action.response === "balance")
     .map(({ name, method, fields, dynamic, execution, response, enabled, authorized }) => ({
       name, method, fields, dynamic, execution, type: response === "balance" ? "stripe_balance" : "api_snapshot", enabled, authorized,
     }));
-  const declared = tasks.jobs.map(job => job.definition.action).flatMap(action => "api" in action ? [action.api] : []);
+  const declared = jobs.flatMap(({ definition: { action } }) => {
+    const name = action.type === "stripe_balance" ? action.api : apiSource(action)?.api;
+    return name ? [name] : [];
+  });
   const missing = [...new Set(declared.filter(name => !actions.some(action => action.name === name && action.enabled && action.authorized)))];
-  return { origin, slug, jobs: tasks.jobs, recentRuns: tasks.runs, actions, missing,
+  return { origin, slug, version: app.version, revisionId, draft, jobs, recentRuns: tasks.runs, actions, missing,
+    ...(report ? { tests: report.tests } : { unavailable: ["tests"] }), advisory: true,
     studio: studio + "#taches", connections: studio + "#api", secrets: origin + "/variables",
-    next: "Define services.jobs in milk.yaml. Use api_snapshot and a report table for hourly refresh. " +
-      "Read milk guide for an example. The owner can run or activate each published job in Studio → Tâches." };
+    next: "Use api_snapshot or script in services.jobs. The owner can test a draft in Studio → Tâches. " +
+      "Tests are advisory. Review POST effects before sending, never repeat an unknown outcome automatically. " +
+      "Recent runs are live. Publish and enable schedules separately." };
 }
 
 export async function listApps() {
@@ -152,13 +170,14 @@ export async function status() {
   function optionalReport<T>(name: string, operation: Promise<T>) {
     return operation.catch(() => { unavailable.push(name); return undefined; });
   }
-  const [problems, checks, services, tasks, config, review] = role === "viewer" ? [] : await Promise.all([
+  const [problems, checks, services, tasks, config, review, jobTests] = role === "viewer" ? [] : await Promise.all([
     optionalReport("problems", request(origin, "problems", {}, slug).then(result => result.problems)),
     optionalReport("checks", request(origin, "checks", {}, slug).then(result => result.checks)),
     optionalReport("services", request(origin, "services", {}, slug)),
     optionalReport("jobs", request(origin, "jobs", {}, slug)),
     optionalReport("config", request(origin, "appConfig", {}, slug)),
     optionalReport("review", request(origin, "review", {}, { slug, revisionId: target })),
+    optionalReport("jobTests", request(origin, "jobTests", {}, { slug, revisionId: target })),
   ]);
   const upToDate = !!base && base.version === version && !base.needsCheckout &&
     (base.revisionId === revisionId || (!version && app.revisions.some(r => r.preview && r.id === base.previewId)));
@@ -171,7 +190,8 @@ export async function status() {
     slug, origin, published: version > 0, public: app.public, url, studio: origin + "/studio/" + slug, role, version, revisionId,
     checkout: base && { version: base.version, revisionId: base.revisionId, previewId: base.previewId },
     upToDate, revisions, problems, checks, services, config, review, ...(unavailable.length && { unavailable: unavailable.sort() }), jobs: tasks?.jobs, recentRuns: tasks?.runs.slice(0, 10),
-    ...(tasks && { jobsUrl: origin + "/studio/" + slug + "#taches" }),
+    ...(jobTests && jobTests.revisionId === target && jobTests.version === version && { jobTests }),
+    ...(tasks && { jobsUrl: origin + "/studio/" + slug + (base?.previewId ? "?revision=" + encodeURIComponent(target) : "") + "#taches" }),
     next: !base ? "This directory is not a checkout of the published app. " + refresh({ origin, slug })
       : !upToDate ? "The live version changed since this checkout. " + refresh({ origin, slug })
       : role === "viewer" ? "Your account can use this app but not change it."
@@ -334,7 +354,11 @@ export async function deploy(options: DeployOptions) {
   const result = await explained(link, request(link.origin, "deploy", {
     ...payload, ...(link.base && { version: link.base.version, expectedRevisionId: link.base.previewId ?? link.base.revisionId }), ...(mode ? { mode } : preview && { preview: true }),
   }), payload);
-  return { ...notice, ...record(link, result, preview) };
+  return { ...notice, ...record(link, result, preview),
+    ...(preview && Object.keys(payload.manifest.services?.jobs ?? {}).length && {
+      jobsUrl: link.origin + "/studio/" + slug + "?revision=" + encodeURIComponent(result.revisionId) + "#taches",
+      testJobs: "The owner can test tasks before publishing. Use milk jobs --json for advisory results. No jobs ran during deployment.",
+    }) };
 }
 
 export async function activate(operation: "promote" | "rollback", id: string) {

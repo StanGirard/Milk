@@ -98,12 +98,15 @@ test("Studio can provision a report and hourly read in one draft on a project wi
   assert.equal(runs[0]?.rows, 1);
   assert.equal(calls, 2);
   assert.equal((await list()).length, 2);
-  for (next of [{}, { ...data, name: null }, { ...data, stargazers_count: "155" },
-    { ...data, detail: "x".repeat(65536) }, { ...data, errors: [{ message: "incomplete" }] }]) {
+  for (next of [{}, { ...data, name: null }, { ...data, stargazers_count: "155" }]) {
     assert.equal((await manual()).error, "JOB_FIELDS");
   }
+  next = { ...data, detail: "x".repeat(65536) };
+  assert.equal((await manual()).error, "JOB_SIZE");
+  next = { ...data, errors: [{ message: "incomplete" }] };
+  assert.equal((await manual()).error, "JOB_GRAPHQL");
   next = { ...data, detail: key };
-  assert.equal((await manual()).error, "JOB_PROVIDER");
+  assert.equal((await manual()).error, "JOB_FORMAT");
   beforeReply = async () => { throw Error("offline"); };
   assert.equal((await manual()).error, "JOB_PROVIDER");
   assert.equal((await list()).length, 2);

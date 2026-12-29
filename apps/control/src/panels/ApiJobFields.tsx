@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, CalendarClock, Check, Plus, Trash2 } from "lucide-react";
 import { type ApiSnapshot, type RevisionReview } from "../../../../packages/core/src/index.js";
 import { timeNames } from "../../../../packages/core/src/api-snapshot.js";
@@ -16,7 +16,21 @@ const asJson = (value: unknown) => value === undefined ? "" : JSON.stringify(val
 const types = { number: "Nombre", text: "Texte", boolean: "Vrai ou faux", json: "JSON" };
 const input = { autoCapitalize: "none", autoComplete: "off", spellCheck: false } as const;
 
-function Parameters({ source, current }: { source: Operation; current?: ApiSnapshot }) {
+// Move focus as soon as the new step exists. A later animation frame could
+// scroll the dialog out from under a pointer already on the next field.
+export function useStepTitle(step: number) {
+  const title = useRef<HTMLOListElement>(null);
+  const previous = useRef(step);
+  useLayoutEffect(() => {
+    if (previous.current === step) return;
+    previous.current = step;
+    title.current?.focus({ preventScroll: true });
+    title.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, [step]);
+  return title;
+}
+
+export function Parameters({ source, current }: { source: Operation; current?: Request }) {
   const values = current?.input;
   return <>
     {!source.authorized && <small className="api-warning">Vous pourrez enregistrer un brouillon. Un administrateur devra autoriser cette action avant la publication.</small>}
@@ -118,7 +132,7 @@ export function ApiJobFields({ app, review, current, close, mutation, drafted, c
   const [request, prepare] = useState<Request>();
   const [mapping, map] = useState<Mapping>();
   const [when, predict] = useState("");
-  const title = useRef<HTMLOListElement>(null);
+  const title = useStepTitle(step);
   const tables = review.schema?.tables ?? {};
   const actions = (data?.actions ?? []).filter(a => a.enabled && a.execution && ["GET", "POST"].includes(a.method))
     .sort((a, b) => Number(b.authorized) - Number(a.authorized));
@@ -126,7 +140,6 @@ export function ApiJobFields({ app, review, current, close, mutation, drafted, c
   const go = (n: number) => {
     warn("");
     show(n);
-    requestAnimationFrame(() => { title.current?.focus(); title.current?.scrollIntoView({ block: "nearest" }); });
   };
   function process(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

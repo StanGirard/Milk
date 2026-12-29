@@ -1,8 +1,9 @@
 import type { Context, Hono } from "hono";
 import type { PoolClient } from "pg";
 import { JobSchema, routes, type JobStatus, type Manifest } from "../../../../packages/core/src/index.js";
+import { apiSource } from "../../../../packages/core/src/api-snapshot.js";
 import { schedule } from "../../../../packages/core/src/schedules.js";
-import { body, param, requireBrowser } from "../auth/http.js";
+import { attemptLimit, body, param, requireBrowser } from "../auth/http.js";
 import { contracts, recorded } from "../integrations/contracts.js";
 import { MetadataStore } from "../base/index.js";
 import { access, activeMembers, authorize, hidden, type Access } from "../publisher/catalog.js";
@@ -10,7 +11,15 @@ import { fail } from "../publisher/errors.js";
 import type { PublisherDependencies } from "../publisher/index.js";
 import { organization } from "../runtime/organization.js";
 import type { ServiceContext } from "../services/common.js";
+import { scriptExample } from "./example.js";
+import { inspectJobs } from "./checks.js";
+import { reserveTest, finishTest } from "./test-run.js";
 import { begin, finish, history, type Task } from "./runner.js";
+
+function connectedJob(task: Task) {
+  const { action } = task.definition;
+  return !!apiSource(action) || action.type === "stripe_balance" || action.type === "app_snapshot";
+}
 
 export async function listJobs(client: PoolClient, app: Access) {
   const { rows } = await client.query<Task & { enabled: boolean }>(
@@ -42,7 +51,8 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
       authorize(app.role, write ? "owner" : "editor");
       const result = await work(client, app);
       if (write) await client.query("insert into milk.audit(app_id,actor_id,action,details) values ($1,$2,$3,$4)",
-        [app.id, id, c.req.method === "PATCH" ? "job.toggle" : "job.run", { job: param(c, "job") }]);
+        [app.id, id, c.req.method === "PATCH" ? "job.toggle" : c.req.param("revisionId") ? "job.test" : "job.run",
+          { job: param(c, "job"), revisionId: c.req.param("revisionId") }]);
       return result;
     });
   }
@@ -54,16 +64,36 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
     return { ...job, version };
   }
   app.get(routes.jobs.path, async c => c.json(await scoped(c, false, listJobs)));
+  const limitExamples = attemptLimit();
+  app.post(routes.scriptExample.path, async c => {
+    requireBrowser(c, deps.publicOrigin);
+    const input = await body(c, routes.scriptExample.input);
+    await scoped(c, false, async (_db, app) => limitExamples(app.id));
+    return c.json(await scriptExample(input));
+  });
+  app.get(routes.jobTests.path, async c => {
+    const revision = param(c, "revisionId");
+    const browser = c.req.header("Authorization") === undefined;
+    return c.json(await scoped(c, false, async (db, app) =>
+      (await inspectJobs(db, app, revision, !!ctx.simulation, browser)).report));
+  });
+  app.post(routes.testJob.path, async c => {
+    const input = await body(c, routes.testJob.input);
+    const pending = await scoped(c, true, (db, app) =>
+      reserveTest(db, app, param(c, "revisionId"), param(c, "job"), input, !!ctx.simulation));
+    return c.json(await finishTest(ctx, pending));
+  });
   app.patch(routes.toggleJob.path, async c => {
     const { version, enabled } = await body(c, routes.toggleJob.input);
     const name = param(c, "job");
     return c.json(await scoped(c, true, async (client, app) => {
       const current = await task(client, app, version, name);
-      if (enabled && ctx.simulation && ["stripe_balance", "app_snapshot", "api_snapshot"].includes(current.definition.action.type)) {
+      if (enabled && ctx.simulation && connectedJob(current)) {
         fail(403, "LOCAL_ONLY", "Connected reads require a published installation.");
       }
-      if (enabled && current.definition.action.type === "api_snapshot") {
-        const { api, method } = current.definition.action;
+      const request = apiSource(current.definition.action);
+      if (enabled && request) {
+        const { api, method } = request;
         const contract = (await contracts(ctx, client, app.organization_id, app.id, [api], true)).get(api);
         const binding = (await recorded(client, app.id, app.revision_id)).get(api);
         if (!contract?.enabled || !contract.approved || !contract.signature.execution ||
@@ -91,7 +121,7 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
     const name = param(c, "job");
     const pending = await scoped(c, true, async (client, app) => {
       const current = await task(client, app, version, name);
-      if (ctx.simulation && ["stripe_balance", "app_snapshot", "api_snapshot"].includes(current.definition.action.type)) {
+      if (ctx.simulation && connectedJob(current)) {
         fail(403, "LOCAL_ONLY", "Connected reads require a published installation.");
       }
       return await begin(client, current, "manual", new Date());

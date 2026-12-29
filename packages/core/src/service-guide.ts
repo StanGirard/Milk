@@ -115,9 +115,43 @@ and \`fields: {tickets: data.issues.nodes.length}\`. Restrict keys to read acces
 Use {{now}} or {{hour_ago}} for UTC timestamps and {{today}}, {{yesterday}},
 {{week_ago}} or {{month_start}} for local calendar dates. Supply only non-secret parameters.
 Use \`milk check --connected --json\` in a checkout to validate the configured API contract.
-Draft and preview never dispatch jobs. The owner can test a live job with Exécuter maintenant
-before activation. A changed job needs reactivation. Check the provider before repeating
-an uncertain POST.
+Saving or opening a draft never dispatches a job. Share jobsUrl with the owner. In Studio →
+Tâches, Tester la tâche checks the actual input and report without writing app rows or
+moving a schedule. API requests are real and each POST needs explicit confirmation.
+Use \`milk jobs <preview-url> --json\` or get_app with the exact revisionId to read advisory
+results. Distinguish tests from live recentRuns and simulated fixtures. Never automatically
+retry an unknown POST. Exécuter maintenant writes a live row. Changed jobs need reactivation.
+
+## JavaScript jobs
+
+Instead of mapping fixed paths, use a synchronous script to compute a report. For example,
+add this entry to services.jobs and declare a report table totals with amount:number.
+
+\`\`\`yaml
+daily:
+  cron: "0 8 * * *"
+  timezone: Europe/Paris
+  action:
+    type: script
+    table: totals
+    source: {type: rows, table: orders, columns: [amount, paid], limit: 100}
+    code: |
+      const paid = rows.filter(row => row.paid)
+      return { amount: paid.reduce((sum, row) => sum + row.amount, 0) }
+\`\`\`
+
+Choose up to 24 team/report columns and the latest 1–500 rows. No personal tables.
+For a single approved HTTP response as data, use source: {type: api, api: stats,
+method: GET, input: {path: /v1/stats}} and declare stats in services.api. Omit source
+for standalone calculations. The script sees now (UTC), today (local) and timezone.
+Use a strict function body up to 16 KiB, no imports, async I/O or keys. Return 1–24
+non-null report fields within 64 KiB. Limits are 300 ms, 16 MiB interpreter memory and
+1 MiB input. Test synthetic JSON in Studio before trying a real service.
+
+HTTP 406 can indicate a missing Accept format. The owner can select JSON et flux
+d’événements (SSE) in the custom HTTP connection. For JSON-RPC include a unique id
+and inspect result.structuredContent. This accepts one JSON reply and does not manage
+a multi-step MCP session.
 
 ## Resend, files and scheduled jobs
 

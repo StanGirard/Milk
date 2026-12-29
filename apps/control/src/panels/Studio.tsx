@@ -208,7 +208,7 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
             {page === "Services" && <Services app={app} drafted={transferred} variables={() => setPage("Variables et secrets")} />}
             {page === "Variables et secrets" && <ProjectResources slug={slug} owner={owner} />}
             {page === "Connexions" && <ProjectConnections app={app} drafted={transferred} admin={isAdmin} />}
-            {page === "Tâches" && <Jobs app={working} drafted={transferred} />}
+            {page === "Tâches" && <Jobs key={workingId(app)} app={working} drafted={transferred} />}
             {page === "Code" && <Code app={app} />}
             {owner && page === "Accès" && (
               <>
@@ -320,7 +320,7 @@ function Versions({ app, refresh, choose, edit, admin }: ChangesProps & { choose
               <h3>
                 {r.authorName} · <code title={r.id}>{r.id.slice(0, 8)}</code>
               </h3>
-              {focused && app.review && <ReviewSummary report={app.review} admin={admin} />}
+              {focused && app.review && <ReviewSummary report={app.review} admin={admin} slug={app.slug} />}
               <Diff revision={r} />
               <Checks items={diagnostics(r.id)} />
               <Problems revisionId={r.id} all={problems} />
@@ -357,7 +357,10 @@ function Versions({ app, refresh, choose, edit, admin }: ChangesProps & { choose
             <Diff revision={r} />
           </div>)}
         </details>}
-        {history.length > 0 && <h2 className="subhead">Historique des publications</h2>}
+        {history.length > 0 && <div className="row flow">
+          <h2 className="subhead">Historique des publications</h2>
+          {app.role === "owner" && <a className="text-link" href="#journal">Qui a publié ?</a>}
+        </div>}
         <ul className="records">
           {history.map((r) => (
             <li key={r.id}>
@@ -495,7 +498,7 @@ function Access({ app, refresh }: ChangesProps) {
 }
 
 const events: Record<string, string> = {
-  deploy: "Première publication",
+  deploy: "Publication directe",
   preview: "Aperçu proposé",
   "draft.discard": "Brouillon écarté",
   promote: "Aperçu publié",
@@ -512,6 +515,7 @@ const events: Record<string, string> = {
   "exchange.access": "Autorisation d’échange modifiée",
   "job.toggle": "Planification modifiée",
   "job.run": "Exécution manuelle",
+  "job.test": "Test d’une tâche",
   "service.toggle.patch": "Activation d’un service modifiée",
   "guest.add": "Adresse invitée autorisée",
   "guest.remove": "Accès invité révoqué",
@@ -519,14 +523,24 @@ const events: Record<string, string> = {
 };
 
 function Audit({ app }: { app: AppDetail }) {
+  const [filter, select] = useState("all");
   const { data, error, retry } = useLoad((signal) => call("audit", { slug: app.slug }, {}, signal));
   if (!data) return <Loading error={error} retry={retry} />;
+  const matches = data.events.filter(({ action }) => filter === "all" ||
+    (filter === "jobs" ? action.startsWith("job.") : ["promote", "rollback", "deploy"].includes(action)));
   return (
     <>
-      <h2>Journal d’activité</h2>
-      {!data.events.length && <p>Aucun événement.</p>}
+      <div className="row flow">
+        <h2>Journal d’activité</h2>
+        <select aria-label="Filtrer le journal" value={filter} onChange={event => select(event.target.value)}>
+          <option value="all">Toutes les activités</option>
+          <option value="releases">Publications</option>
+          <option value="jobs">Tâches</option>
+        </select>
+      </div>
+      {!matches.length && <p>Aucun événement.</p>}
       <ul className="records">
-        {data.events.map((event) => (
+        {matches.map((event) => (
           <li key={event.id}>
             <div>
               <strong>{events[event.action] ?? event.action}</strong>
@@ -534,7 +548,12 @@ function Audit({ app }: { app: AppDetail }) {
                 {app.members.find((m) => m.id === event.actorId)?.name ?? event.actorId ?? "Système"} ·{" "}
                 {date(event.createdAt)}
               </small>
-              <code>{JSON.stringify(event.details)}</code>
+              {typeof event.details.version === "number" && ["promote", "deploy", "rollback"].includes(event.action) &&
+                <small>Version {event.details.version}
+                  {event.details.via === "browser" ? " · Session web" : event.details.via === "token" ? " · Jeton CLI ou MCP" : ""}
+                </small>}
+              {typeof event.details.job === "string" && <code>{event.details.job}</code>}
+              <details><summary>Détails de l’événement</summary><code>{JSON.stringify(event.details)}</code></details>
             </div>
           </li>
         ))}

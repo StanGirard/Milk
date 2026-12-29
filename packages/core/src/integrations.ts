@@ -48,7 +48,7 @@ export const IntegrationSchema = z.discriminatedUnion("kind", [
       const url = URL.parse(value);
       return !!url && url.origin === value && !url.port;
     }),
-    auth: ApiAuthSchema, actions: z.array(http).max(8),
+    auth: ApiAuthSchema, accept: z.literal("json-sse").optional(), actions: z.array(http).max(8),
   }),
   z.strictObject({
     kind: z.literal("mcp"), connector: z.string().max(128).regex(/^[a-z][a-z0-9_-]*@[1-9]\d*$/),

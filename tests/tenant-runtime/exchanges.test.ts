@@ -197,6 +197,13 @@ test("a scheduled grant feeds a private report once per tick, pauses on revocati
   const proposal = await propose({ income }, { jobs });
   const revision = proposal.revisionId;
   assert.equal((await review(revision)).jobs[0].status, "start");
+  const tests = targetPath + "job-tests/" + revision;
+  const [check] = (await pilot(tests)).tests;
+  assert.equal(check.status, "untested");
+  const tested = await pilot(tests + "/morning", "POST", { version: 0, stamp: check.stamp, confirm: true });
+  assert.equal(tested.test.status, "passed");
+  assert.deepEqual(tested.sample, [{ name: "amount", value: 871 }]);
+  assert.equal((await pilot(targetPath + "jobs")).runs.length, 0);
   await pilot(promote(revision), "POST", { version: 0 });
   assert.equal((await pilot(targetPath + "runtime", "POST", op(revision, "income"))).error.code, "APP_MODE");
   const manual = (version: number) => pilot(job + "/run", "POST", { version });
@@ -214,7 +221,7 @@ test("a scheduled grant feeds a private report once per tick, pauses on revocati
   assert.equal(ticks.filter(Boolean).length, 1);
   assert.equal((await history()).length, 2);
   const { grants, events } = await provider();
-  assert.deepEqual(events.map(e => e.mode), ["scheduled", "scheduled"]);
+  assert.deepEqual(events.map(e => e.mode), ["scheduled", "scheduled", "scheduled"]);
   const same = await propose({ income }, { version: 1, jobs });
   assert.equal((await review(same.revisionId)).jobs[0].status, "active");
   const before = (await state()).nextRun;

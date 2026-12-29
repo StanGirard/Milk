@@ -23,7 +23,10 @@ export async function bundleDev(cwd) {
     ["../services/index.js", "app-services"],
   ]);
   await build({
-    entryPoints: { local: "apps/server/src/main.ts", sync: "packages/dev/src/sync.ts" },
+    entryPoints: {
+      local: "apps/server/src/main.ts", sync: "packages/dev/src/sync.ts",
+      "script-worker": "apps/server/src/jobs/script-worker.ts",
+    },
     // Keep production middleware and startup intact. Substitute dependencies
     // only at the composition boundary and fail closed if it changes.
     plugins: [{ name: "local-services", setup(builder) {
