@@ -76,8 +76,12 @@ Never return stored token hashes or encrypted credentials.
 |mintToken|POST /tokens|{name}|{token,id,expiresAt}|
 |revokeToken|DELETE /tokens/:tokenId|{}|Ok|
 |apps|GET /apps|{}|{apps:AppSummary[]}|
-|audience|GET /apps/:slug/audience|{}|{organization:boolean}|
-|setAudience|PUT /apps/:slug/audience|{organization:boolean}|{organization:boolean}|
+|publicAccess|GET /apps/:slug/public-access|{}|PublicSettings|
+|setPublicAccess|PUT /apps/:slug/public-access|{version,revisionId,shareId,fields}|PublicSettings|
+|publicApp|GET /public/:slug|{}|{slug,name,revisionId,version,shareId,url}|
+|publicRuntime|POST /public/:slug/runtime|{version,revisionId,shareId,request}|PortResponse|
+|audience|GET /apps/:slug/audience|{}|{organization:boolean,public?:boolean}|
+|setAudience|PUT /apps/:slug/audience|{organization:boolean}|{organization:boolean,public?:boolean}|
 |domains|GET /apps/:slug/domains|{}|{domains:Domain[],managed?:string,allowCustom?:false,inactive?:string[]}|
 |zones|GET /domain-zones|{}|{zones:Zone[],admin:boolean}|
 |addZone|POST /domain-zones|{host}|Zone {host,verified,target,challenge?,assigned}|
@@ -111,8 +115,11 @@ Never return stored token hashes or encrypted credentials.
 |guestRequest|POST /apps/:slug/guest/request|{email}|Ok|
 |guestEnter|POST /apps/:slug/guest/enter|{ticket}|Ok|
 |guestLeave|POST /apps/:slug/guest/leave|{}|Ok|
+|resources|GET /resources|{}|{admin,projects,owned,secrets,variables,serviceKeys}|
+|setTeamVariable|PUT /variables/:name|{value,previewValue?,revision?,allowed}|Ok|
+|removeTeamVariable|DELETE /variables/:name|{revision}|Ok|
 |integrations|GET /integrations|{}|ApiCatalog|
-|createSecret|POST /secrets|{app?,name,value}|Ok|
+|createSecret|POST /secrets|{app?,name,value,returnRef?}|Ok with optional secret reference|
 |rotateSecret|PUT /secrets/:secret|{app?,revision,value,confirmAccountChange?}|Ok|
 |removeSecret|DELETE /secrets/:secret|{app?,revision}|Ok|
 |newIntegration|POST /integrations|{app?,label,key? or secret?,definition}|Ok|
@@ -124,6 +131,7 @@ Never return stored token hashes or encrypted credentials.
 |removeVariable|DELETE /apps/:slug/variables/:name|{revision}|Ok|
 |buckets|GET /buckets|app? or manage=1 (query)|{buckets:TeamBucket[],projects?:ResourceProject[]}|
 |grantBucket|PUT /buckets/:bucket/access|{revision,allowed}|Ok|
+|provisionBucket|POST /buckets/aws|{app?,confirm:true,bucket,region,(accessKeyId,secretAccessKey) or secret}|Ok|
 |addBucket|POST /buckets|{allowed?,provider:"s3",endpoint,region,bucket,(accessKeyId,secretAccessKey) or secret}|Ok|
 |rotateBucket|PUT /buckets/:bucket|{accessKeyId,secretAccessKey} or {secret}|Ok|
 |deleteBucket|DELETE /buckets/:bucket|{}|Ok|
@@ -307,6 +315,33 @@ isolated draft. Optional email (true), storage ({visibility}), api (action name)
 ({name,definition}, null definition removes a task) update milk.yaml in
 the copied sources. The same analysis and promotion rules apply.
 
+Setting `storage.provision` to true also creates the first integrated file
+space in the draft transaction. This requires an owner in a browser and
+fails if storage is already configured. Publishing the draft enables its SDK
+declaration. Storage credentials never enter a revision.
+
+## Public access
+
+An installation starts with no rows in milk.public_apps. The owner's browser
+reads PublicSettings {version,revisionId,shareId,fields,available} and must
+return the same version, live revision and previous share ID to change it.
+A null shareId means private. A null fields input revokes the grant. An empty
+object allows only the live site and its bundled assets. A nonempty map selects
+team tables and exact columns, applying to all present and future rows plus
+id and created_at. No personal data, report tables or user_id are eligible.
+A selection continues across releases for matching columns. New columns
+require a new selection. Transfer or owner deactivation revokes access.
+
+The public entry at /apps/:slug uses publicApp and publicRuntime with no
+workspace identity. Members can use ?visiteur to check this path. Every
+visitor grant change rotates shareId. Assets and database requests check
+the current live revision, version and grant. Previews never enter this path.
+The visitor sees auth.user {id:"public",name:"Visiteur",email:"",publicFields},
+null env values and disabled services. Data operations allow only select,
+aggregate and watch against the approved fields. Filters, grouping and
+ordering use the same permission check. Other calls return FORBIDDEN.
+A browser that has already displayed content may retain its local copy.
+
 ## Manual editing in Studio
 
 The editor, editDraft and exchangeLayout operations require a same-origin
@@ -436,7 +471,20 @@ app slug on a connection mutation selects the organization and requires an
 administrator. A slug selects one application and requires its owner.
 All writes require a browser session and a same-origin request.
 
-The same scope rules apply to named secrets. A value is a nonempty string
+The browser-only resources operation lists managed scope metadata. It
+includes the administrator's organization resources, the caller's own
+project resources and variables that are shared with those projects.
+Service keys are labels only. The optional X-Milk-Visibility header opts
+the current client into additional visibility and variable metadata.
+A team variable requires an administrator. The allowed selection is null
+for current and future projects or a list of {id,ownerId} pairs, possibly
+empty. Project entries take priority over inherited values. A project
+secret suppresses a team variable of the same name. Preview values and
+fixtures never fall back to production values. Explicit grants use durable
+app IDs and are removed on transfer. Updates require the current revision.
+
+The same scope rules apply to named secrets. With returnRef:true, creation
+returns the opaque {id,revision} under secret for subsequent configuration. A value is a nonempty string
 of up to 4096 UTF-8 bytes or a pair {accessKeyId,secretAccessKey}. Secret
 names are unique within each scope, with the same format as variable names.
 Project secrets cannot shadow public variables. The administrator's management
@@ -454,7 +502,16 @@ shared API grants. Stripe mode does not establish a merchant identity.
 Transferring ownership removes private secrets with the private connections.
 
 Integration definitions are strict. A fixed HTTPS origin and authentication
-strategy allow up to eight named GET or POST routes with allowed input fields.
+strategy allow up to eight named GET or POST routes. A fixed action admits
+only declared fields in GET parameters or the POST JSON body. A dynamic
+action has dynamic:true, path:"/" and no fixed fields. It accepts a required
+relative path, optional scalar query parameters and, for POST only, a JSON
+object body. Never supply an origin or credentials in call inputs. Auth
+"authorization" places a raw key in Authorization. Other strategies include
+"bearer" and "x-api-key". An absent execution field retains interactive
+use only. "scheduled" restricts the action to tasks. "both" permits both
+modes. An optional projects selection grants newly created team actions to
+specific current projects after checking their owner IDs.
 A key with no actions is inert. A Slack bot permits plain messages to fixed
 channels. An MCP service account uses a registered version and approved tools.
 Shared actions require a per-application grant and a declaration on the live
@@ -496,7 +553,21 @@ value in a numeric report column. It never uses the browser or a generic
 provider. The schedule is tied to the grant and pauses on loss or replacement
 of that grant. A failed call does not insert a value.
 
-The only external provider job action is {type:"stripe_balance",api,currency,table,
+An API job uses {type:"api_snapshot",api,method,input?,table,fields}.
+The declared HTTP action must authorize scheduled use and the same method.
+Each successful read adds a row to a report. Fields map 1–24 column names
+to dot-separated paths, including zero-based array indexes, length and
+$ for the whole result. An absent, null, oversized or ill-typed field or
+GraphQL errors leave the last row intact. The result map is limited to 64 KiB.
+In input string values {{now}} and {{hour_ago}} are UTC instants. {{today}},
+{{yesterday}}, {{week_ago}} and {{month_start}} are dates in the job zone.
+The CLI exposes schedules and sources through milk jobs and checks connected
+contracts through milk check --connected. Scheduling is an owner browser
+decision. A POST advances the slot and creates a JOB_OUTCOME_UNKNOWN receipt
+before dispatch. The final transaction updates this receipt. A lost lease
+never causes an automatic replay of that POST.
+
+The dedicated Stripe job uses {type:"stripe_balance",api,currency,table,
 amountColumn,currencyColumn}. The API must be a declared and approved
 Stripe balance GET. The table must be a report. A successful response must
 contain exactly one available amount for the requested three-letter lowercase
@@ -507,7 +578,7 @@ include JOB_ACCESS, JOB_PROVIDER and JOB_RATE_LIMIT. No failed read inserts
 a row. A concurrent manual request during a reservation returns JOB_BUSY.
 
 The jobs row holds a nullable claim and claim_until. A 60-second lease
-reserves the occurrence without moving next_run. The GET runs outside any
+reserves each GET occurrence without moving next_run. Network I/O runs outside any
 database transaction. The completion transaction checks the lease, owner,
 active app revision, schedule, action grant, enabled integration and
 credential revision before writing. A pause invalidates in-flight work
@@ -583,6 +654,9 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
   Revisions, activations, connectors and audit are append-only. Deleting an
   app removes its own revisions and activations.
 - variables(app_id,name,value,preview_value,revision) PK (app_id,name).
+- public_apps(app_id,share_id,fields,updated_at) uses a single live grant per app.
+- team_variables(organization_id,name,value,preview_value,revision,all_apps).
+- variable_grants(organization_id,name,app_id) binds a variable to a project.
 - integrations(id,organization_id,app_id,label,definition,ciphertext,enabled,revision,updated_at).
   A null app_id denotes organization scope.
 - api_grants(organization_id,app_id,integration_id,name,revision) PK (app_id,name).

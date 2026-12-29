@@ -202,6 +202,7 @@ test("reject unrelated, non-opaque and invalid ready events, never rebind a navi
   await expect(page.getByRole("alert")).toContainText(/Accès/);
   await expect(page.locator("iframe")).toHaveCount(0);
   expect(state.frames).toHaveLength(1);
+  expect(state.requests).not.toContain("/api/public/signal");
 });
 
 test("reject external frame URL and prevent preview fallback or stale session reuse", async (t) => {

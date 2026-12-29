@@ -88,6 +88,11 @@
 .api-editor small, .api-variable small, .api-checks small { font-weight: 450; font-size: 13px; }
 .api-editor select, .api-grant select, .api-choose select { width: 100%; min-width: 0; height: 47px; font-size: 15px; font-weight: 440; }
 .api-endpoint { grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); align-items: end; }
+.api-sample {
+  display: block; min-width: 0; max-width: 100%; padding: 11px 14px; border-radius: 10px;
+  overflow-wrap: anywhere; white-space: pre-wrap; color: var(--ink); background: var(--soft);
+}
+.api-mode button { text-align: left; }
 .api-editor label, .api-grant label, .api-choose label { min-width: 0; }
 .api-secret { gap: 6px; }
 .api-secret svg { color: var(--success); width: 15px; }

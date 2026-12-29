@@ -38,6 +38,8 @@ test("live posters, publication guide and Studio on the signed-in shelf", async 
   await post("join", join("Camille Martin"));
   await page.goto("/");
   await expect(page.getByText("Votre première application")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Créer une app vierge" })).toBeVisible();
+  await page.locator(".cli-guide > summary").click();
   await expect(page.locator(".guide a[href='/tokens']")).toBeVisible();
 
   // An intentionally wide, offline poster exercises cropping as well as real browser decoding.
@@ -110,13 +112,14 @@ test("live posters, publication guide and Studio on the signed-in shelf", async 
     await expect(date).toHaveText(await date.getAttribute("title"));
     await shot(`time-${width}`);
     await date.tap();
-    await page.getByRole("button", { name: /^Publier/ }).click();
+    await page.getByRole("button", { name: /^Créer/ }).click();
+    await page.locator(".cli-guide > summary").click();
     await expect(page.locator(".guide a[href='/registry/']")).toBeVisible();
     await page.getByLabel("Copier la commande de création").click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
       `milk init mon-app --design --registry ${baseURL}\ncd mon-app`,
     );
-    await page.getByLabel("Copier la consigne pour l’agent").click();
+    await page.getByLabel("Copier la commande de vérification").click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("milk deploy --dry-run --json");
     await shot(`guide-${width}`);
     await page.keyboard.press("Escape");

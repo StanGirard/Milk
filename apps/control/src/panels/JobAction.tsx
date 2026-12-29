@@ -114,7 +114,7 @@ function BalanceFields({ slug, columns, current }: {
   const text = targets("text");
   if (!numbers.length || !text.length) return <p role="status">Choisissez une table avec une colonne numérique pour le montant et une colonne texte pour la devise.</p>;
   if (!data) return <Loading error={error} retry={retry} />;
-  if (!data.length && !current) return <p role="status">Dans <a className="text-link" href="#variables">Variables</a>, ajoutez Stripe et choisissez « Consulter le solde ». Vous pourrez ensuite planifier ce relevé.</p>;
+  if (!data.length && !current) return <p role="status">Dans <a className="text-link" href="#api">Connexions</a>, ajoutez Stripe et choisissez « Consulter le solde ». Vous pourrez ensuite planifier ce relevé.</p>;
   return <fieldset className="job-fields">
     <legend>Solde disponible</legend>
     <div className="job-pair">

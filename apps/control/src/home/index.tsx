@@ -55,7 +55,7 @@ const included = [
   [FileCheck2, "Contrôles du code", "Un script manquant ou une erreur de syntaxe peut bloquer la publication. L’agent reçoit le détail pour corriger."],
   [GitBranch, "Versions", "Essayez un brouillon avec des données à part, publiez-le ou rétablissez une version précédente."],
   [Plug, "Stripe et Slack", "Relevez le solde d’un compte Stripe ou préparez un bilan à partager sur le canal Slack de l’équipe."],
-  [FileCode2, "Connexions MCP", "Reliez les outils de l’équipe avec le compte de la personne qui les utilise."],
+  [FileCode2, "API sur mesure", "Enregistrez une clé une fois et choisissez les appels à faire dans votre code."],
 ] as const;
 
 function TryDashboard() {
@@ -199,12 +199,12 @@ export default function Home() {
         <section className="begin" id="brancher" tabIndex={-1}>
           <div className="recipe">
             <span className="imprint"><i aria-hidden="true" /> Mode d’emploi</span>
-            <h2>La vôtre commence par une phrase.</h2>
+            <h2>Votre application en trois étapes.</h2>
             <ol>
               <li>
                 <h3>Choisissez votre point de départ</h3>
-                <p>Créez votre organisation et ouvrez un modèle. Pour partir de zéro, connectez votre agent par MCP. Voici la commande pour Claude Code.</p>
-                <Command>{`claude mcp add --transport http milk ${location.origin}/mcp --header "Authorization: Bearer VOTRE_JETON"`}</Command>
+                <p>Ouvrez un modèle ou une page vierge dans le Studio. Si vous développez en local, installez la CLI Milk.</p>
+                <Command>{`npm install -g ${location.origin}/downloads/milk-cli.tgz`}</Command>
               </li>
               <li>
                 <h3>Essayez un brouillon</h3>
@@ -212,7 +212,7 @@ export default function Home() {
               </li>
               <li>
                 <h3>Ouvrez l’app à votre équipe</h3>
-                <p>Choisissez qui peut l’utiliser. L’adresse reste la même à chaque nouvelle version.</p>
+                <p>Gardez la connexion Milk pour votre équipe ou ouvrez le site au public en lecture seule. L’adresse reste la même.</p>
               </li>
             </ol>
           </div>

@@ -8,7 +8,7 @@ import { date, useMutation } from "./shared.js";
 
 type Action = RevisionReview["actions"][number];
 const access = {
-  missing: "Connexion à ajouter dans Variables", denied: "Autorisation requise", paused: "Connexion en pause",
+  missing: "Connexion à ajouter dans Connexions", denied: "Autorisation requise", paused: "Connexion en pause",
   changed: "Action modifiée · créez un nouveau brouillon", ready: "Accès accordé", simulated: "Simulation locale",
 };
 const imported = {
@@ -79,6 +79,7 @@ export function ReviewSummary({ report, admin }: SummaryProps) {
           {after?.action.type === "stripe_balance" && <small>
             Solde Stripe · {after.action.currency.toUpperCase()} via {after.action.api} · montant dans {after.action.amountColumn}
           </small>}
+          {after?.action.type === "api_snapshot" && <small>{after.action.method} · {after.action.api} vers {Object.keys(after.action.fields).join(", ")}{after.action.method === "POST" && " · Peut modifier des données chez le fournisseur"}</small>}
           {after?.action.type === "app_snapshot" && <small>Indicateur partagé · {after.action.app} dans {after.action.column}</small>}
           {after && <small>{after.cron} · {after.timezone ?? "UTC"} · {after.action.table}</small>}
           {status === "restart" && before && after && <details>
@@ -134,6 +135,7 @@ function Confirmation({ app, revision, admin, done, close, label }: ReleaseProps
     <p>Révision <code>{revision.id}</code>{app.version
       ? " · remplace la v" + app.version + " et conserve les données en ligne."
       : " · première publication. Les données de test resteront séparées."}</p>
+    {app.public && <p className="callout">Cette application est publique. Le contenu de cette version sera visible sans compte Milk.</p>}
     {!result ? <Loading error={report.error} retry={report.retry} /> : !matches
       ? <p role="alert">La version a changé. Fermez cette fenêtre et actualisez le Studio.</p>
       : <>

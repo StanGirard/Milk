@@ -38,3 +38,46 @@
   .job-conditions .text-link { min-height: 44px; }
   .job-controls .button, .job-edit-action .button { width: 100%; }
 }
+.sync-progress {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px;
+  padding: 6px; border-radius: 14px; background: var(--soft); margin: 0 0 20px; list-style: none;
+}
+.sync-progress li {
+  display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--muted);
+  padding: 8px 0; border-radius: 9px; font-size: 14px; font-weight: 560;
+}
+.sync-progress li span {
+  display: inline-grid; place-items: center; border: 1px solid var(--field);
+  width: 21px; height: 21px; border-radius: 100%; font-size: 12px;
+}
+.sync-progress [aria-current] { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); }
+.sync-progress [aria-current] span { background: var(--accent); color: var(--surface); border: none; }
+.sync-form[hidden] { display: none; }
+.sync-form details, .sync-fields { min-width: 0; }
+.sync-form details > summary { cursor: pointer; font-size: 14px; font-weight: 560; }
+.sync-form details[open] > summary { margin-bottom: 12px; }
+.sync-form textarea { font-family: var(--mono, monospace); font-size: 14px; line-height: 1.5; }
+.sync-form .api-tags { margin-top: 12px; }
+.sync-form .text-link { justify-self: start; display: inline-flex; gap: 6px; align-items: center; }
+.sync-form .job-simulation dl { margin-top: 12px; overflow-wrap: anywhere; }
+.sync-form .job-simulation p, .sync-form .job-simulation small { margin-bottom: 8px; }
+.sync-fields { display: grid; gap: 12px; }
+.sync-pair { display: grid; grid-template-columns: minmax(0,1.3fr) repeat(2, minmax(0,1fr)) auto; align-items: end; gap: 10px; }
+.sync-pair:not(:has(select[name="type"])) { grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) auto; }
+.sync-pair label, .sync-form select { min-width: 0; width: 100%; }
+.sync-pair select { padding-right: 28px; }
+.sync-pair .icon-button { min-height: 46px; }
+.snapshot-target { overflow-wrap: anywhere; margin: -4px 0 12px; }
+.snapshot-target details { margin-top: 6px; }
+@media (max-width: 580px) {
+  .sync-progress { gap: 2px; padding: 4px; }
+  .sync-progress li { font-size: 12px; gap: 4px; }
+  .sync-progress li span { width: 17px; height: 17px; font-size: 11px; }
+  .sync-pair, .sync-pair:not(:has(select[name="type"])) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line); padding-top: 12px;
+  }
+  .sync-pair > label:first-child { grid-column: 1 / -1; }
+  .sync-pair:not(:has(select[name="type"])) label:nth-child(2) { grid-column: 1 / -1; }
+  .sync-pair .icon-button { grid-column: 2; grid-row: 1; justify-self: end; align-self: start; min-height: 32px; width: 44px; margin-top: -6px; }
+  .sync-pair:has(.icon-button) label:first-child { grid-row: 1; }
+}

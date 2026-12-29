@@ -130,7 +130,7 @@ async function publish(ctx: Context, action: Action, appId: string, release: Dep
         and (i.app_id is null or i.app_id=$2) for share of g,i`, [ctx.organizationId, appId, required]);
     const missing = required.filter(name => !known.get(name)?.enabled || !rows.some(row => row.name === name));
     if (missing.length) fail(409, "API_NOT_CONNECTED", "Missing API access for " + missing.join(", ") +
-      ". Save a draft, then authorize the actions in " + ctx.publicOrigin + "/studio/" + manifest.app + "#variables");
+      ". Save a draft, then authorize the actions in " + ctx.publicOrigin + "/studio/" + manifest.app + "#api");
   }
   if (!preview && !ctx.simulatedApis && (manifest.services?.imports || shares)) {
     await activateExchanges(client, appId, manifest, db?.schema);

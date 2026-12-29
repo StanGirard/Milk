@@ -91,7 +91,7 @@ export function registerStatic(app: Hono, origin?: string) {
     response.headers.set("Cache-Control", "public, max-age=31536000, immutable");
     return response;
   });
-  for (const path of ["/", "/login", "/register", "/join", "/reset", "/members", "/tokens", "/connections",
+  for (const path of ["/", "/login", "/register", "/join", "/reset", "/members", "/tokens", "/connections", "/variables",
     "/acces/:slug", "/studio/:slug", "/apps/:slug", "/apps/:slug/preview/:revisionId"]) {
     app.get(path, c => shell(c, origin));
     if (path !== "/") app.get(path + "/", c => shell(c, origin));

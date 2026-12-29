@@ -24,6 +24,8 @@ deploy creates a private app. Open the returned `url` as a signed-in member.
 | Try an app locally, without an account | `milk dev` |
 | See operations offered to the current project | `milk exchanges --json` |
 | Generate types for an existing app’s configured actions | `milk types --connected` |
+| Inspect scheduled jobs, granted sources and recent runs | `milk jobs [slug-or-app-url] --json` |
+| Check local API parameters and job contracts against the connected project | `milk check --connected --json` |
 | Check for release blockers offline | `milk check --json` (add `--strict` in CI) |
 | Review the files to publish | `milk deploy --dry-run --json` |
 | See what is live, what is proposed, every revision ID and the errors people met | `milk status --json` |
@@ -68,7 +70,11 @@ The owner can run `milk access organization --json` inside a linked checkout
 to let every active member use that app. Members can submit data and use
 the tools declared in its manifest. `milk access private --json` removes
 this organization-wide permission. Both commands keep individual grants.
-Use Studio to review or revoke individual access.
+The `public` flag in `milk access`, `milk apps` and `milk status` reports
+anonymous read access on compatible servers. The organization switch keeps
+that flag unchanged. A public app includes a warning and link in the
+`milk access` result. Use **Studio → Accès → Rendre privée** to disable
+the public site, and review or revoke individual access there.
 
 ## Author locally
 

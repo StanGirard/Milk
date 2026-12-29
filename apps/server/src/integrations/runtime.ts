@@ -1,3 +1,4 @@
+import { inherited } from "./resources.js";
 import type { Pool, PoolClient } from "pg";
 import { IntegrationSchema, isStripePreset, type ApiCall, type Manifest } from "../../../../packages/core/src/index.js";
 import { jsonObject, jsonValue } from "../../../../packages/core/src/records.js";
@@ -37,9 +38,12 @@ async function fixture(pool: Pool, scope: Scope, group: "$env" | "$api", name: s
 export async function readVariable(ctx: ServiceContext, scope: Scope, name: string) {
   const preview = ctx.simulation || scope.environment === "preview";
   const { rows: [row] } = await ctx.pool.query<{ value: string | null }>(`
-    select case when $4 then v.preview_value else v.value end as value
-    from milk.variables v join milk.apps a on a.id=v.app_id
-    where v.app_id=$1 and v.name=$2 and a.organization_id=$3 and ($4 or a.revision_id=$5)`,
+    select case when $4 then case when v.name is null then t.preview_value else v.preview_value end
+                else coalesce(v.value,t.value) end as value
+    from milk.apps a
+    left join milk.variables v on v.app_id=a.id and v.name=$2
+    left join milk.team_variables t on t.organization_id=a.organization_id and t.name=$2 and ${inherited}
+    where a.id=$1 and a.organization_id=$3 and ($4 or a.revision_id=$5)`,
   [scope.appId, name, scope.organizationId ?? "default", preview, scope.revisionId]);
   if (row?.value != null || !preview) return row?.value ?? null;
   const mock = await fixture(ctx.pool, scope, "$env", name);
@@ -100,6 +104,7 @@ export async function apiCall(ctx: ServiceContext, scope: Scope, manifest: Manif
     const known = ctx.simulation ? undefined : (await contracts(ctx, ctx.pool, scope.organizationId ?? "default",
       scope.appId, [call.name])).get(call.name);
     const contract = known?.signature ?? standardAction(call.name);
+    if (contract?.execution === "scheduled") problem(403, "API_SCHEDULED_ONLY");
     if (contract && call.method && contract.method !== call.method) problem(409, "API_CONTRACT_CHANGED");
     if (contract && inputIssue(contract, call.input)) problem(400, "API_INPUT");
     if (contract?.method === "MCP") {
@@ -112,15 +117,21 @@ export async function apiCall(ctx: ServiceContext, scope: Scope, manifest: Manif
         (known?.tool?.outputSchema && !validator(known.tool.outputSchema)(result))) problem(400, "API_FIXTURE");
     return result;
   }
-  return (await connected(ctx, scope, call, false)).result;
+  return (await connected(ctx, scope, call, "interactive")).result;
 }
 
-// A scheduled task cannot call the generic runtime endpoint. The only
-// background read is the approved Stripe balance GET, with no user input.
-export async function readBalance(ctx: ServiceContext, scope: Scope, manifest: Manifest, name: string, currency: string) {
+// Scheduled calls have their own permission. A browser cannot ask for
+// this execution mode, and an existing interactive grant never implies it.
+export async function scheduledApi(ctx: ServiceContext, scope: Scope, manifest: Manifest, call: ApiCall, beforeSend: () => Promise<void>) {
+  if (ctx.simulation || scope.guestSession || scope.environment !== "production" ||
+      !manifest.services?.api?.includes(call.name)) problem(403, "UNDECLARED_SERVICE");
+  return connected(ctx, scope, call, "scheduled", beforeSend);
+}
+
+export async function readBalance(ctx: ServiceContext, scope: Scope, manifest: Manifest, name: string, currency: string, beforeSend?: () => Promise<void>) {
   if (ctx.simulation || scope.guestSession || scope.environment !== "production" ||
       !manifest.services?.api?.includes(name)) problem(403, "UNDECLARED_SERVICE");
-  const { result, recheck } = await connected(ctx, scope, { name, input: {} }, true);
+  const { result, recheck } = await connected(ctx, scope, { name, input: {} }, "balance", beforeSend);
   if (!result || typeof result !== "object" || Array.isArray(result) || !Array.isArray(result.available)) {
     problem(502, "API_FORMAT");
   }
@@ -136,13 +147,19 @@ export async function readBalance(ctx: ServiceContext, scope: Scope, manifest: M
   return { amount, recheck };
 }
 
-async function connected(ctx: ServiceContext, scope: Scope, call: ApiCall, balanceOnly: boolean) {
+async function connected(ctx: ServiceContext, scope: Scope, call: ApiCall, mode: "balance" | "interactive" | "scheduled",
+  beforeSend?: () => Promise<void>) {
   const binding = await authorized(ctx.pool, scope, call.name);
   const { definition } = binding;
   const action = definition.actions.find(a => a.name === call.name);
-  if (!action || (balanceOnly && (
+  if (!action || (mode === "balance" && (
     !isStripePreset(definition) || action.method !== "GET" || action.path !== "/v1/balance"
   ))) problem(403, "API_NOT_CONNECTED");
+  if (mode === "scheduled" && (!("execution" in action) || !action.execution ||
+      (action.method !== "GET" && action.method !== "POST"))) problem(403, "JOB_ACCESS");
+  if (mode === "interactive" && "execution" in action && action.execution === "scheduled") {
+    problem(403, "API_SCHEDULED_ONLY");
+  }
   if (call.method && action.method !== call.method) problem(409, "API_CONTRACT_CHANGED");
   const target = await resolveTarget(ctx, binding.organization_id, definition);
   const tool = action.method === "MCP" ? target.mcp?.tools.find(t => t.name === action.tool) : undefined;
@@ -165,6 +182,7 @@ async function connected(ctx: ServiceContext, scope: Scope, call: ApiCall, balan
   const send = action.method === "SLACK" || action.method === "POST";
   try {
     await recheck();
+    await beforeSend?.();
     let response: unknown;
     if (send) outcome = "unknown";
     if (action.method === "SLACK") {

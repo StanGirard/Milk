@@ -4,13 +4,15 @@ Pour créer ou modifier une application sans dossier local, [connectez votre age
 
 Ouvrez le dossier contenant `milk.yaml` avec votre outil habituel. Pour reprendre une application publiée, utilisez les commandes de **Studio → Code** dans un dossier neuf. Inspectez les sources avant de les exécuter. La [connexion CLI](quickstart.md#publier-et-partager) se fait dans votre terminal. Gardez jetons et données privées hors de la conversation.
 
-Avec la CLI 1.5, vérifiez l’organisation cible avec `milk whoami --json` et retrouvez ses applications accessibles avec `milk apps --json`. Le jeton garde la même organisation quand vous changez d’équipe dans le navigateur. Pour partir d’un exemple, `milk create signal mon-journal --json` publie immédiatement une copie privée et renvoie la commande de récupération des sources. Pour travailler uniquement en local, utilisez `milk init`.
+Avec la CLI 1.6, vérifiez l’organisation cible avec `milk whoami --json` et retrouvez ses applications accessibles avec `milk apps --json`. Le jeton garde la même organisation quand vous changez d’équipe dans le navigateur. Pour partir d’un exemple, `milk create signal mon-journal --json` publie immédiatement une copie privée et renvoie la commande de récupération des sources. Pour travailler uniquement en local, utilisez `milk init`.
 
 Pour exploiter un chiffre publié par une autre application, ouvrez le dossier du projet destinataire. `milk exchanges --json` liste les opérations proposées à ce projet. Les propriétaires peuvent autoriser les usages dans **Studio → Échanges**. Retrouvez [le parcours complet](echanges.md) et les exemples isolés pour les brouillons.
 
 ## Préparer un tableau de bord à valider
 
-Dans **Agents**, vous pouvez copier des instructions adaptées à votre instance. Pour essayer un flux complet, donnez cette consigne à un agent déjà connecté à l’organisation souhaitée.
+Pour [actualiser les données chaque heure](dashboard.md), lancez `milk jobs <app> --json`. Préparez une tâche `api_snapshot` et une table `report` par source. Dans le dossier du projet, vérifiez les paramètres avec `milk check --connected --json`. Le propriétaire choisit les accès, publie puis active la tâche dans le Studio.
+
+Pour essayer un flux complet, donnez cette consigne à un agent déjà connecté à l’organisation souhaitée.
 
 > Crée un brouillon privé avec `milk create comptoir ventes --draft --json`. Reprends cette proposition dans un dossier neuf. Ajoute au journal un filtre sur le montant minimal et garde les valeurs en centimes. Teste le seuil exact, le résultat vide, la navigation au clavier et la vue à 390 px. Exécute `milk check --strict --json` et corrige les problèmes. Vérifie les fichiers avec `milk deploy --dry-run --json`, puis envoie un nouveau brouillon avec `milk deploy --draft --json`. Donne-moi son URL, sa révision et les contrôles restants. Laisse la publication, la planification et les envois réels à ma charge.
 

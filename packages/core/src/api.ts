@@ -8,14 +8,14 @@ import { jsonObject, record } from "./records.js";
 import { connectionAlias, connectorId, DatabaseSchemaSchema, JobSchema, FilesSchema, identifier, ManifestSchema, SlugSchema, validateFiles, toolName } from "./project.js";
 import {
   ConfigureEmailSchema, ConfigureStorageSchema, MailDomainsSchema, ReceiptSchema, MailKeyInput, SenderKeyInput,
-  ResourceQuery, ResourceProjects, GrantResourceSchema,
-  AddBucketSchema, BucketKeyInput, TeamBucketSchema, AddSenderSchema, ServiceOverviewSchema, TeamSenderSchema, serviceSwitch,
+  ResourceQuery, ResourceProjects, ResourceSelection, GrantResourceSchema,
+  AddBucketSchema, ProvisionBucketSchema, BucketKeyInput, TeamBucketSchema, AddSenderSchema, ServiceOverviewSchema, TeamSenderSchema, serviceSwitch,
 } from "./services.js";
 import {
   ActionSignatureSchema, ApiCatalogSchema, ApiNameSchema, AppConfigSchema, ChangeIntegrationSchema, GrantApiSchema,
   NewIntegrationSchema, PublicVariableSchema, RemoveIntegrationSchema,
 } from "./integrations.js";
-import { CreateSecretSchema, RotateSecretSchema, RemoveSecretSchema } from "./secrets.js";
+import { CreateSecretSchema, RotateSecretSchema, RemoveSecretSchema, SecretInfoSchema, SecretRefSchema, VariableNameSchema } from "./secrets.js";
 import { PortRequestSchema, PortResponseSchema } from "./port.js";
 import {
   AudienceSchema, MembershipsSchema, OrganizationNameSchema, OrganizationSchema, PortalOptionsSchema,
@@ -31,6 +31,15 @@ const changes = z.array(z.string());
 const empty = z.strictObject({});
 export const OkSchema = z.strictObject({ ok: z.literal(true) });
 export type Ok = z.infer<typeof OkSchema>;
+// Public access is distinct from workspace, viewer and invited guest permissions.
+// Only the owner's exact selection is shared, never a wildcard.
+export const PublicFieldsSchema = record(identifier, z.array(identifier).min(1)
+  .refine(fields => new Set(fields).size === fields.length));
+const audienceStatus = AudienceSchema.extend({ public: z.boolean().optional() });
+const publicSettings = z.strictObject({
+  version: z.int().nonnegative(), revisionId: id, shareId: z.uuid().nullable(),
+  fields: PublicFieldsSchema, available: PublicFieldsSchema,
+});
 export const ActorSchema = z.strictObject({ id, name, email });
 const guestEmail = z.email().max(254).toLowerCase();
 const GuestSessionSchema = z.strictObject({
@@ -83,7 +92,7 @@ export const InventoryItemSchema = z.strictObject({
 export type InventoryItem = z.infer<typeof InventoryItemSchema>;
 // Released CLIs reject unknown summary keys. Only administrators get ownerDisabled.
 export const AppSummarySchema = InventoryItemSchema.omit({ ownerDisabled: true }).extend({
-  role: RoleSchema, favorite: z.boolean(), hasCover: z.literal(true).optional(), draftCount: z.int().positive().optional(),
+  public: z.boolean().optional(), role: RoleSchema, favorite: z.boolean(), hasCover: z.literal(true).optional(), draftCount: z.int().positive().optional(),
 });
 export type AppSummary = z.infer<typeof AppSummarySchema>;
 export const AppDetailSchema = AppSummarySchema.extend({
@@ -236,8 +245,19 @@ export const routes = {
   mintToken: route("POST", "/api/tokens", z.strictObject({ name }), issued.extend({ id })),
   revokeToken: route("DELETE", "/api/tokens/:tokenId", empty, OkSchema),
   apps: route("GET", "/api/apps", empty, z.strictObject({ apps: z.array(AppSummarySchema) })),
-  audience: route("GET", "/api/apps/:slug/audience", empty, AudienceSchema),
-  setAudience: route("PUT", "/api/apps/:slug/audience", AudienceSchema, AudienceSchema),
+  publicAccess: route("GET", "/api/apps/:slug/public-access", empty, publicSettings),
+  setPublicAccess: route("PUT", "/api/apps/:slug/public-access", z.strictObject({
+    version: z.int().positive(), revisionId: id, shareId: z.uuid().nullable(),
+    fields: PublicFieldsSchema.nullable(),
+  }), publicSettings),
+  publicApp: route("GET", "/api/public/:slug", empty, z.strictObject({
+    slug: SlugSchema, name, revisionId: id, version: z.int().positive(), shareId: z.uuid(), url: z.httpUrl(),
+  })),
+  publicRuntime: route("POST", "/api/public/:slug/runtime", z.strictObject({
+    revisionId: id, shareId: z.uuid(), version: z.int().positive(), request: PortRequestSchema,
+  }), PortResponseSchema),
+  audience: route("GET", "/api/apps/:slug/audience", empty, audienceStatus),
+  setAudience: route("PUT", "/api/apps/:slug/audience", AudienceSchema, audienceStatus),
   domains: route("GET", "/api/apps/:slug/domains", empty, z.strictObject({
     domains: z.array(domain), managed: name.optional(), allowCustom: z.literal(false).optional(),
     inactive: z.array(name).optional(),
@@ -262,7 +282,8 @@ export const routes = {
   transfer: route("POST", "/api/apps/:slug/transfer", z.strictObject({ userId: id.regex(/^[^\0]+$/) }), OkSchema),
   deploy: route("POST", "/api/deploy", DeployInputSchema, DeployResultSchema),
   starter: route("POST", "/api/starters", z.strictObject({
-    template: z.enum(["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin", "comptoir", "tresorerie"]),
+    template: z.enum(["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin", "comptoir", "tresorerie", "vierge"]),
+    title: z.string().trim().min(1).max(80).regex(/^[^\x00-\x1f\x7f]+$/).optional(),
     slug: SlugSchema, mode: mode.optional(), balanceAction: ApiNameSchema.optional(), slackAction: ApiNameSchema.optional(),
   }), DeployResultSchema),
   schema: route("GET", "/api/apps/:slug/schema", empty, z.strictObject({
@@ -292,7 +313,7 @@ export const routes = {
       format: z.enum(metricFormats).optional(),
       sample: z.union([z.strictObject({ value: z.number() }), z.strictObject({ id: id.max(128) })]).optional(),
     }).refine(op => !op.format || (typeof op.card === "string" && op.definition?.type === "metric")).optional(),
-    storage: z.strictObject({ visibility: z.enum(["personal", "team"]) }).optional(),
+    storage: z.strictObject({ visibility: z.enum(["personal", "team"]), provision: z.literal(true).optional() }).optional(),
     api: ApiNameSchema.optional(), job: z.strictObject({ name: identifier, definition: JobSchema.nullable() }).optional(),
   }), DeployResultSchema),
   guests: route("GET", "/api/apps/:slug/guests", empty, z.strictObject({
@@ -308,8 +329,21 @@ export const routes = {
     ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   }), OkSchema),
   guestLeave: route("POST", "/api/apps/:slug/guest/leave", empty, OkSchema),
+  resources: route("GET", "/api/resources", empty, z.strictObject({
+    admin: z.boolean(), projects: ResourceProjects, owned: z.array(SlugSchema),
+    secrets: z.array(SecretInfoSchema.extend({ app: SlugSchema.optional() })),
+    variables: z.array(PublicVariableSchema.extend({
+      name: VariableNameSchema, revision: z.uuid(), app: SlugSchema.optional(),
+      allowed: z.array(id).nullable().optional(),
+    })),
+    serviceKeys: z.array(z.strictObject({
+      label: z.string(), app: SlugSchema.optional(), service: z.enum(["email", "storage", "api"]),
+    })),
+  })),
+  setTeamVariable: route("PUT", "/api/variables/:name", PublicVariableSchema.extend({ allowed: ResourceSelection }), OkSchema),
+  removeTeamVariable: route("DELETE", "/api/variables/:name", z.strictObject({ revision: z.uuid() }), OkSchema),
   integrations: route("GET", "/api/integrations", empty, ApiCatalogSchema),
-  createSecret: route("POST", "/api/secrets", CreateSecretSchema, OkSchema),
+  createSecret: route("POST", "/api/secrets", CreateSecretSchema, OkSchema.extend({ secret: SecretRefSchema.optional() })),
   rotateSecret: route("PUT", "/api/secrets/:secret", RotateSecretSchema, OkSchema),
   removeSecret: route("DELETE", "/api/secrets/:secret", RemoveSecretSchema, OkSchema),
   newIntegration: route("POST", "/api/integrations", NewIntegrationSchema, OkSchema),
@@ -321,6 +355,7 @@ export const routes = {
   removeVariable: route("DELETE", "/api/apps/:slug/variables/:name", z.strictObject({ revision: z.uuid() }), OkSchema),
   buckets: route("GET", "/api/buckets", ResourceQuery, z.strictObject({ buckets: z.array(TeamBucketSchema), projects: ResourceProjects.optional() })),
   grantBucket: route("PUT", "/api/buckets/:bucket/access", GrantResourceSchema, OkSchema),
+  provisionBucket: route("POST", "/api/buckets/aws", ProvisionBucketSchema, OkSchema),
   addBucket: route("POST", "/api/buckets", AddBucketSchema, OkSchema),
   rotateBucket: route("PUT", "/api/buckets/:bucket", BucketKeyInput, OkSchema),
   deleteBucket: route("DELETE", "/api/buckets/:bucket", empty, OkSchema),

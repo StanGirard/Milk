@@ -1,35 +1,39 @@
 import { useState, type FormEvent } from "react";
 import { ArrowRight, Braces, Cloud, CreditCard, Hash, Mail, KeyRound, LockKeyhole, Plus, Server, Trash2 } from "lucide-react";
 import {
-  ApiAuthSchema, IntegrationSchema, isStripePreset, providers as directory, stripePreset, type ProviderId,
+  ApiAuthSchema, IntegrationSchema, isStripePreset, stripePreset, type ProviderId, type ResourceProject, type Input,
   type Connector, type HttpIntegration, type Integration, type IntegrationInfo, type SecretRef,
 } from "../../../../packages/core/src/index.js";
 import { Dialog, Failure } from "../ui.js";
 import { call } from "./api.js";
 import { SecretPicker, useAccountCheck } from "./Secrets.js";
+import { ProjectPicker } from "./ProjectAccess.js";
+import "./services.css";
 import { useMutation } from "./shared.js";
 import "./integrations.css";
 
 export type Provider = Exclude<ProviderId, "resend" | "s3">;
-export type Setup = { slug?: string; saved(message: string): void; close(): void };
+export type Setup = { slug?: string; preset?: SecretRef; saved(message: string): void; close(): void };
 const providers = {
   stripe: { title: "Stripe", text: "Suivre le solde et les virements", Icon: CreditCard },
   slack: { title: "Slack", text: "Publier dans un canal choisi", Icon: Hash },
   resend: { title: "Resend", text: "Envoyer depuis votre domaine", Icon: Mail },
   s3: { title: "Stockage S3", text: "Conserver des images et fichiers", Icon: Cloud },
-  http: { title: "API sur mesure", text: "Votre clé et vos routes HTTPS", Icon: Braces },
-  mcp: { title: "Serveur MCP", text: "Opérations approuvées par l’équipe", Icon: Server },
+  http: { title: "API sur mesure", text: "Enregistrer une clé, limiter les appels si besoin", Icon: Braces },
+  mcp: { title: "Compte de service", text: "Opérations approuvées par l’équipe", Icon: Server },
 };
 export function Mark({ kind }: { kind: ProviderId }) {
   const { Icon } = providers[kind];
   return <span aria-hidden className={"api-mark " + kind}><Icon /></span>;
 }
 
-export function Providers({ pick, mcp }: { pick(kind: ProviderId): void; mcp: boolean }) {
+export function Providers({ pick, choices = ["http", "stripe", "slack", "resend", "s3"] }: {
+  pick(kind: ProviderId): void; choices?: ProviderId[];
+}) {
   return <div className="api-picks">
-    {(Object.keys(directory) as ProviderId[]).map(kind => <button key={kind} type="button" onClick={() => pick(kind)}>
+    {choices.map(kind => <button key={kind} type="button" onClick={() => pick(kind)}>
       <Mark kind={kind} />
-      <span>{providers[kind].title}<small>{kind === "mcp" && !mcp ? "Importer un serveur de confiance" : providers[kind].text}</small></span>
+      <span>{providers[kind].title}<small>{providers[kind].text}</small></span>
       <ArrowRight />
     </button>)}
   </div>;
@@ -44,13 +48,56 @@ export function SecretField({ required = true, mcp = false }) {
 }
 
 const field = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
-const headers = { bearer: "Authorization · Bearer", token: "Authorization · Token", "x-api-key": "X-API-Key",
+const headers = { authorization: "Authorization · clé seule", bearer: "Authorization · Bearer", token: "Authorization · Token", "x-api-key": "X-API-Key",
   "api-key": "api-key", apikey: "apikey", "x-goog-api-key": "X-Goog-Api-Key", "x-auth-token": "X-Auth-Token" };
 type Route = HttpIntegration["actions"][number];
 const blank = (): Route => ({ name: "", title: "", method: "GET", path: "", fields: [] });
 
-function HttpFields({ source }: { source?: HttpIntegration }) {
-  const [rows, setRows] = useState(() => (source?.actions ?? [blank()]).map((route, id) => ({ id, route })));
+function Usage({ current, scheduled, onChange }: { current?: Route; scheduled?: boolean; onChange?: (usage: string) => void }) {
+  return <label>Utilisation autorisée
+    <select name="usage" onChange={event => onChange?.(event.target.value)} defaultValue={current?.execution ?? (current ? "interactive" : scheduled ? "scheduled" : "both")}>
+      <option value="both">Application et tâches planifiées</option>
+      <option value="scheduled">Tâches uniquement</option>
+      {!scheduled && <option value="interactive">Application uniquement</option>}
+    </select>
+  </label>;
+}
+
+function Flexible({ source, suggested, scheduled }: { source?: HttpIntegration; suggested: string; scheduled?: boolean }) {
+  const first = source?.actions.find(a => a.dynamic);
+  const [name, rename] = useState(first?.name);
+  const [method, select] = useState(first ? source!.actions.length > 1 ? "BOTH" : first.method : "GET");
+  const [usage, changeUsage] = useState<string | undefined>(first?.execution ?? (scheduled ? "scheduled" : undefined));
+  const key = name ?? suggested;
+  const post = method === "BOTH" ? key + "_post" : key;
+  return <>
+    <div className="api-duo">
+      <label>Identifiant SDK
+        <input required name="dynamicName" maxLength={method === "BOTH" ? 58 : 63} placeholder="mon_api" pattern="[a-z][a-z0-9_]*"
+          spellCheck={false} autoCapitalize="none" value={key} onChange={event => rename(event.target.value)} />
+      </label>
+      <label>Méthodes autorisées
+        <select name="verbs" value={method} onChange={event => select(event.target.value)}>
+          <option value="GET">GET · Lecture</option>
+          <option value="POST">POST · JSON ou GraphQL</option>
+          <option value="BOTH">GET et POST</option>
+        </select>
+      </label>
+    </div>
+    <Usage current={first} scheduled={scheduled} onChange={changeUsage} />
+    <small>Chaque projet autorisé pourra choisir le chemin sur ce domaine. Utilisez une clé limitée aux données utiles.</small>
+    {usage === "scheduled" && <small className="api-sample">Studio → Tâches → Synchroniser une API → {key}</small>}
+    {usage !== "scheduled" && method !== "POST" && <code className="api-sample">{'milk.api.call("' + (key || "mon_api") + '", { path: "/v1/stats" })'}</code>}
+    {method !== "GET" && <>
+      {usage !== "scheduled" && <code className="api-sample">{'milk.api.call("' + (post || "mon_api") + '", { path: "/graphql", body: { query: "…" } })'}</code>}
+      <small className="api-warning">POST peut modifier des données. Pour un relevé automatique, utilisez des droits de lecture seule.</small>
+    </>}
+  </>;
+}
+
+function HttpFields({ source, label, scheduled }: { source?: HttpIntegration; label: string; scheduled?: boolean }) {
+  const [flexible, setFlexible] = useState(!source || source.actions.some(a => a.dynamic));
+  const [rows, setRows] = useState(() => (source?.actions.some(a => a.dynamic) ? [blank()] : source?.actions ?? [blank()]).map((route, id) => ({ id, route })));
   const [next, setNext] = useState(rows.length);
   return <>
     <div className="api-endpoint">
@@ -64,9 +111,19 @@ function HttpFields({ source }: { source?: HttpIntegration }) {
         </select>
       </label>
     </div>
-    <small>Milk enverra la clé uniquement à cette adresse. Vérifiez le domaine avant d’enregistrer.</small>
+    <small>La clé reste sur le serveur. Seul ce domaine HTTPS la recevra, pour les méthodes autorisées.</small>
+    <div className="service-choice api-mode" role="group" aria-label="Choix des chemins">
+      <button type="button" aria-pressed={flexible} onClick={() => setFlexible(true)}>
+        Domaine entier<small>Le code choisit les chemins</small>
+      </button>
+      <button type="button" aria-pressed={!flexible} onClick={() => setFlexible(false)}>
+        Limiter par endpoint<small>Choisir les chemins et les paramètres autorisés</small>
+      </button>
+    </div>
+    {!flexible && <small>Tous les autres endpoints sont bloqués. Pour chaque chemin, choisissez la méthode et les champs que l’app pourra transmettre.</small>}
+    {flexible ? <Flexible source={source} scheduled={scheduled} suggested={alias(label).slice(0, 58)} /> : <>
     {rows.map(({ id, route }, index) => <fieldset className="api-route" key={id}>
-      <legend>Action {index + 1}</legend>
+      <legend>Endpoint {index + 1}</legend>
       <div className="api-verb">
         <select aria-label={"Méthode " + (index + 1)} name="method" defaultValue={route.method}>
           <option value="GET">GET</option><option value="POST">POST</option>
@@ -79,7 +136,7 @@ function HttpFields({ source }: { source?: HttpIntegration }) {
       <div className="api-duo">
         <label>Identifiant SDK
           <input required name="action" maxLength={63} placeholder="commandes" pattern="[a-z][a-z0-9_]*"
-            spellCheck={false} autoCapitalize="none" defaultValue={route.name} title="Minuscules, chiffres et tirets bas" />
+            spellCheck={false} autoCapitalize="none" defaultValue={route.name || (index === 0 ? alias(label).slice(0, 63) : "")} title="Minuscules, chiffres et tirets bas" />
         </label>
         <label>Libellé
           <input name="title" maxLength={88} defaultValue={route.title} placeholder="Dernières commandes" />
@@ -88,13 +145,15 @@ function HttpFields({ source }: { source?: HttpIntegration }) {
       <label>Paramètres autorisés
         <input name="fields" autoCapitalize="none" spellCheck={false} maxLength={1600} defaultValue={route.fields.join(", ")} placeholder="page, limit" />
       </label>
+      <Usage scheduled={scheduled} current={route.name ? route : undefined} />
       <small>Noms séparés par des virgules. Laissez vide pour ne transmettre aucun paramètre. POST envoie du JSON et peut modifier vos données.</small>
     </fieldset>)}
     {!rows.length && <small>Sans action, la clé est conservée pour plus tard. Aucune app ne pourra l’utiliser.</small>}
     {rows.length < 8 && <button className="button" type="button" onClick={() => {
       setRows([...rows, { id: next, route: blank() }]);
       setNext(next + 1);
-    }}><Plus /> Ajouter une action</button>}
+    }}><Plus /> Ajouter un endpoint</button>}
+    </>}
   </>;
 }
 
@@ -172,18 +231,32 @@ function parseDefinition(kind: Provider, form: FormData, source?: Integration) {
       { name: alias(tool), title: tool.slice(0, 88), method: "MCP", tool }) };
   }
   const column = (key: string, index: number) => String(form.getAll(key)[index] ?? "").trim();
-  return { kind, origin: field(form, "origin").replace(/\/+$/, ""), auth: field(form, "auth"),
+  const origin = field(form, "origin").replace(/\/+$/, "");
+  const auth = field(form, "auth");
+  const usage = (i: number) => column("usage", i) === "interactive" ? {} : { execution: column("usage", i) };
+  if (form.has("dynamicName")) {
+    const name = field(form, "dynamicName");
+    const verbs = field(form, "verbs");
+    const methods = verbs === "BOTH" ? ["GET", "POST"] : [verbs];
+    return { kind, origin, auth, actions: methods.map((method, i) => ({
+      name: i ? name + "_post" : name, title: method + " · Chemin libre", method, path: "/", fields: [], dynamic: true, ...usage(0),
+    })) };
+  }
+  return { kind, origin, auth,
     actions: form.getAll("action").map((name, i) => ({
-      name, title: column("title", i) || name, path: column("path", i), method: column("method", i),
+      name, ...usage(i), title: column("title", i) || name, path: column("path", i), method: column("method", i),
       fields: column("fields", i).split(",").map(f => f.trim()).filter(Boolean),
     })) };
 }
 
 type EditorProps = Setup & {
-  provider: Provider; source?: IntegrationInfo; connectors: Connector[];
+  suggestedName?: string;
+  provider: Provider; source?: IntegrationInfo; connectors: Connector[]; eligible?: ResourceProject[]; scheduled?: boolean;
 };
-export function IntegrationEditor({ provider: kind, source, connectors, slug, saved, close }: EditorProps) {
-  const [secret, choose] = useState<SecretRef>();
+export function IntegrationEditor({ provider: kind, source, connectors, slug, saved, close, preset, scheduled, suggestedName, eligible = [] }: EditorProps) {
+  const [secret, choose] = useState<SecretRef | undefined>(preset);
+  const [grants, select] = useState<Input<"grantSender">["allowed"]>([]);
+  const [label, setLabel] = useState(source?.label ?? suggestedName ?? (kind === "stripe" || kind === "slack" ? providers[kind].title : ""));
   const account = useAccountCheck();
   const [invalid, setInvalid] = useState("");
   const { busy, run, error } = useMutation();
@@ -220,8 +293,11 @@ export function IntegrationEditor({ provider: kind, source, connectors, slug, sa
           { ...scope, revision: source.revision, definition, ...credential, ...account.input }));
         saved(slug ? "Connexion mise à jour." : "Connexion mise à jour. Vérifiez les accès aux actions modifiées.");
       } else {
-        await call("newIntegration", {}, { ...scope, label, definition, ...credential });
-        saved(slug ? "Clé enregistrée pour cette app." : "Connexion ajoutée. Choisissez les applications qui pourront l’utiliser.");
+        await call("newIntegration", {}, { ...scope, label, definition, ...credential,
+          ...(!slug && grants?.length && { projects: grants }),
+        });
+        saved(slug ? "Clé enregistrée pour cette app." : grants?.length ?
+          "Connexion ajoutée et partagée avec les projets sélectionnés." : "Connexion ajoutée. Choisissez les applications qui pourront l’utiliser.");
       }
     });
   }
@@ -229,12 +305,12 @@ export function IntegrationEditor({ provider: kind, source, connectors, slug, sa
     "Connecter " + providers[kind].title : providers[kind].title;
   return <Dialog title={title} close={close} busy={busy} stage={kind}>
     {kind === "mcp" && !available.length ?
-      <p>Un administrateur doit d’abord importer un serveur dans <a href="/connections#comptes" className="text-link">Connexions</a>.</p> :
+      <p>Ce service est indisponible. Contactez un administrateur de l’organisation.</p> :
       <form className="api-editor" autoComplete="off" onChange={account.edited} onSubmit={submit}>
         <small className="api-scope">{slug ? "Application · /" + slug : "Organisation"}</small>
         <label>Nom de la connexion
           <input name="label" required data-autofocus maxLength={88} disabled={!!source} pattern=".*\S.*"
-            placeholder={kind === "http" ? "Commandes" : "Annuaire"} defaultValue={source?.label ?? (kind === "stripe" || kind === "slack" ? providers[kind].title : "")} />
+            placeholder={kind === "http" ? "Commandes" : "Annuaire"} value={label} onChange={event => setLabel(event.currentTarget.value)} />
         </label>
         {kind === "stripe" && <>
           <div className="api-checks">
@@ -254,7 +330,7 @@ export function IntegrationEditor({ provider: kind, source, connectors, slug, sa
           <small>Utilisez une <a className="text-link" href="https://dashboard.stripe.com/apikeys" target="_blank" rel="noreferrer">clé restreinte Stripe ↗</a> avec les droits de lecture choisis. Milk vérifie chaque lecture avec la nouvelle clé, sans conserver les résultats.</small>
         </>}
         {kind === "slack" && <SlackFields source={previous?.kind === "slack" ? previous : undefined} />}
-        {kind === "http" && <HttpFields source={previous?.kind === "http" ? previous : undefined} />}
+        {kind === "http" && <HttpFields scheduled={scheduled} label={label} source={previous?.kind === "http" ? previous : undefined} />}
         {kind === "mcp" && <McpFields connectors={available} source={previous?.kind === "mcp" ? previous : undefined} />}
         {source?.secretId && !secret && <small>Un secret enregistré est lié à cette connexion. Laissez le champ vide pour le conserver.</small>}
         <SecretPicker provider={kind} slug={slug} value={secret} onChange={choose}>
@@ -263,11 +339,12 @@ export function IntegrationEditor({ provider: kind, source, connectors, slug, sa
             placeholder={source ? "Conserver le jeton actuel" : "xoxb-…"} maxLength={4096} />
         </label> : <SecretField required={!source} mcp={kind === "mcp"} />}
         </SecretPicker>
+        {!slug && !source && !!eligible.length && <ProjectPicker api projects={eligible} allowed={grants} change={select} />}
         {account.warning}
         {source && <small>Changer de domaine, d’en-tête ou de serveur demande une nouvelle clé.
           {!slug && " Les actions modifiées devront être autorisées à nouveau."}</small>}
-        {!source && <small>{slug ? "Seuls les membres qui ouvrent cette app pourront appeler les actions publiées. Les invités sont exclus." :
-          "Les membres verront les actions dans le catalogue. Aucune application n’aura accès sans votre accord."}</small>}
+        {!source && <small>{slug ? "Cette connexion est réservée à l’application. Les invités et le public sont exclus." :
+          "Les membres verront le nom des actions. Seuls les projets autorisés pourront les utiliser."}</small>}
         <Failure error={invalid || error} />
         <button className="button primary" disabled={busy}><KeyRound />{busy ? "Enregistrement…" : source ?
           "Enregistrer les modifications" : kind === "stripe" || kind === "slack" ? "Vérifier et connecter" : slug ? "Enregistrer la connexion" : "Créer la connexion"}</button>

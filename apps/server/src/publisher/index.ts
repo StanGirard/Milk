@@ -4,16 +4,17 @@ import type { Context, Hono } from "hono";
 import type { Pool, PoolClient } from "pg";
 import { MAX_DEPLOY_BYTES, routes, type Actor } from "../../../../packages/core/src/index.js";
 import { MetadataStore, type ProvisionDatabase } from "../base/index.js";
-import type { ServiceContext } from "../services/common.js";
+import { stored, writeConfig, type ServiceContext } from "../services/common.js";
 import { organization } from "../runtime/organization.js";
 import { activeSchema, baseForDraft, prepareDraft } from "./drafts.js";
 import { exchangeLayout } from "./cards.js";
 import { editorFiles, editFiles } from "./editor.js";
+import { publicAccess } from "./public-access.js";
 import { audience } from "./audience.js";
 import { validateArchive } from "./archive.js";
 import { fail } from "./errors.js";
 import {
-  access, audit, catalog, checkout, checkoutDraft, detail, favorite, inventory, liveCover, type ConnectionStatusReader,
+  access, audit, authorize, catalog, checkout, checkoutDraft, detail, favorite, inventory, liveCover, type ConnectionStatusReader,
 } from "./catalog.js";
 import { control, remove, transfer } from "./lifecycle.js";
 import { discard, observe, review } from "./review.js";
@@ -80,7 +81,7 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
     const drafts = c.req.header("X-Milk-Drafts") === "1";
     // Old CLIs require a positive version and reject extra summary keys.
     const legacy = !drafts && !!c.req.header("Authorization");
-    return c.json(await run(c, id, (client, org) => catalog(client, id, org, drafts, legacy)));
+    return c.json(await run(c, id, (client, org) => catalog(client, id, org, drafts, legacy, c.req.header("X-Milk-Visibility") === "1")));
   });
   app.get(routes.cover.path, async (c, next) => {
     // A grant or rollback can make a 404 valid again. Include Hono's error responses.
@@ -113,20 +114,35 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
         if (operation === "audit") return audit(client, scope);
         if (operation === "checkout") return checkout(client, scope);
         if (operation === "checkoutDraft") return checkoutDraft(client, scope, parameter(c, "revisionId"));
-        return detail(client, scope, id, deps.connectionStatus);
+        return detail(client, scope, id, deps.connectionStatus, c.req.header("X-Milk-Visibility") === "1");
       });
       return c.json(data);
     });
   }
   for (const method of ["get", "put"] as const) {
+    app[method](routes.publicAccess.path, async c => {
+      requireBrowser(c, deps.publicOrigin);
+      const { id } = await deps.requireActor(c);
+      c.header("Cache-Control", "private, no-store");
+      const write = method === "put";
+      const update = write ? await body(c, 65536) : undefined;
+      const slug = parameter(c, "slug");
+      return c.json(await run(c, id, async (client, org) =>
+        publicAccess(client, await access(client, id, org, slug, write), id, update)));
+    });
     app[method](routes.audience.path, async c => {
       const { id } = await deps.requireActor(c);
       c.header("Cache-Control", "private, no-store");
       const slug = parameter(c, "slug");
       const write = method === "put";
       const update = write ? await body(c) : undefined;
-      return c.json(await run(c, id, async (client, org) =>
-        audience(client, await access(client, id, org, slug, write), id, update)));
+      return c.json(await run(c, id, async (client, org) => {
+        const scope = await access(client, id, org, slug, write);
+        const result = await audience(client, scope, id, update);
+        if (c.req.header("X-Milk-Visibility") !== "1") return result;
+        const grant = await client.query("select from milk.public_apps where app_id=$1", [scope.id]);
+        return { ...result, public: !!grant.rowCount };
+      }));
     });
   }
   app.put(routes.favorite.path, async c => {
@@ -212,6 +228,8 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
       const limit = operation === "editDraft" ? MAX_DEPLOY_BYTES : 64 * 1024;
       const parsed = routes[operation].input.safeParse(await body(c, limit));
       if (!parsed.success) fail(400, "INVALID_INPUT", "Check draft parameters");
+      const provision = "storage" in parsed.data && parsed.data.storage?.provision;
+      if (provision) requireBrowser(c, deps.publicOrigin);
       const slug = parameter(c, "slug");
       const base = await run(c, id, async (client, org) =>
         baseForDraft(client, await access(client, id, org, slug), parsed.data));
@@ -220,6 +238,18 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
       return c.json(await run(c, id, async (client, organizationId) => {
         const current = await access(client, id, organizationId, slug, true);
         if (base.appId !== current.id || archive.input.manifest.app !== slug) fail(409, "VERSION_CONFLICT", "Refresh this app");
+        if (provision) {
+          authorize(current.role, "owner");
+          // Only a new space, and only while a live page cannot use it.
+          // The configuration and the draft are committed together.
+          const declared = await client.query(`select from milk.revisions
+            where app_id=$1 and id=$2 and manifest#>'{services,storage}' is not null`, [current.id, current.revision_id]);
+          if (declared.rowCount || await stored(client, current.id, "storage")) {
+            fail(409, "CONFIG_CHANGED", "Storage already exists. Review the current settings in Studio.");
+          }
+          await writeConfig(client, current, "storage", { provider: "milk" }, null);
+          await client.query("insert into milk.audit(actor_id,app_id,action,details) values ($1,$2,'storage.put','{}')", [id, current.id]);
+        }
         return deploy({ ...deps, actor: id, organizationId, client }, archive, diagnostics);
       }));
     });

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { parseDocument, stringify } from "yaml";
 import { FilesSchema, ManifestSchema, routes } from "../../../../packages/core/src/index.js";
+import { blank } from "./blank.js";
 import { validateArchive } from "./archive.js";
 import { fail } from "./errors.js";
 
@@ -25,6 +26,11 @@ export async function starter(input: unknown) {
   const { template, slug, balanceAction, slackAction, mode } = parsed.data;
   const treasury = template === "tresorerie";
   if (!treasury && (balanceAction || slackAction)) fail(400, "INVALID_INPUT", "Only tresorerie accepts action names");
+  if (template === "vierge") {
+    if (mode === "publish") fail(400, "INVALID_INPUT", "Start a blank app in the editor");
+    return blank(slug, parsed.data.title ?? slug);
+  }
+  if (parsed.data.title !== undefined) fail(400, "INVALID_INPUT", "Only blank projects accept a title");
   if (treasury && mode === "publish") fail(409, "API_NOT_CONNECTED", "Create a draft first and review the Stripe access.");
   const balance = balanceAction ?? "stripe_solde";
   if (slackAction === balance) fail(400, "INVALID_INPUT", "Choose different actions for Stripe and Slack");

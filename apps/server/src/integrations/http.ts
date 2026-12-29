@@ -1,4 +1,4 @@
-import type { ApiCall, HttpIntegration } from "../../../../packages/core/src/index.js";
+import { ApiPathSchema, ApiQuerySchema, type ApiCall, type HttpIntegration } from "../../../../packages/core/src/index.js";
 import { jsonValue } from "../../../../packages/core/src/records.js";
 import { endpoint, openClient } from "../connections/network.js";
 import { problem, ServiceError } from "../services/common.js";
@@ -9,6 +9,15 @@ export type ExternalApi = (
 ) => Promise<unknown>;
 
 export function validateInput(action: Operation, input: ApiCall["input"]) {
+  if (action.dynamic) {
+    if (!ApiPathSchema.safeParse(input.path).success ||
+        (input.query !== undefined && !ApiQuerySchema.safeParse(input.query).success) ||
+        (input.body !== undefined && (!input.body || Array.isArray(input.body) || typeof input.body !== "object")) ||
+        Object.keys(input).some(k => k !== "path" && k !== "query" && !(k === "body" && action.method === "POST"))) {
+      problem(400, "API_INPUT");
+    }
+    return;
+  }
   for (const [field, value] of Object.entries(input)) {
     if (!action.fields.includes(field) ||
         (action.method === "GET" && !["string", "boolean", "number"].includes(typeof value))) {
@@ -17,27 +26,27 @@ export function validateInput(action: Operation, input: ApiCall["input"]) {
   }
 }
 
-// A fixed HTTPS target and credential header come only from the saved
+// A fixed HTTPS origin and credential header come only from the saved
 // connection. No URL, headers, cookies or redirects are taken from the app.
 export function externalApi(connect = openClient): ExternalApi {
   return async (definition, action, key, input) => {
     validateInput(action, input);
     const target = endpoint(definition.origin);
     const { auth } = definition;
-    const headers: Record<string, string> = { accept: "application/json" };
+    const headers: Record<string, string> = { accept: "application/json", "user-agent": "Milk/1.0" };
     if (auth === "bearer" || auth === "token") headers.authorization = (auth === "bearer" ? "Bearer " : "Token ") + key;
     else headers[auth] = key;
     const query = new URLSearchParams();
-    if (action.method === "GET") {
-      for (const [name, value] of Object.entries(input)) query.set(name, String(value));
-    } else headers["content-type"] = "application/json";
-    const path = action.path + (query.size ? "?" + query : "");
+    const params = action.dynamic ? input.query ?? {} : action.method === "GET" ? input : {};
+    for (const [name, value] of Object.entries(params)) query.set(name, String(value));
+    if (action.method === "POST") headers["content-type"] = "application/json";
+    const path = (action.dynamic ? String(input.path) : action.path) + (query.size ? "?" + query : "");
     if (path.length > 4096) problem(400, "API_INPUT");
     const client = connect(target);
     try {
       const result = await client.request({
         path, method: action.method, headers, signal: AbortSignal.timeout(9000),
-        ...(action.method === "POST" && { body: JSON.stringify(input) }),
+        ...(action.method === "POST" && { body: JSON.stringify(action.dynamic ? input.body ?? {} : input) }),
       });
       const { statusCode, body } = result;
       if (statusCode === 401 || statusCode === 403) problem(403, "API_ACCESS");

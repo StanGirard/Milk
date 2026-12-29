@@ -9,21 +9,21 @@ import { SecretPicker } from "./Secrets.js";
 import { Confirm, useMutation } from "./shared.js";
 import "./services.css";
 
-type Setup = { projects?: ResourceProject[]; close(): void; saved(text: string): void };
+type Setup = { projects?: ResourceProject[]; preset?: SecretRef; close(): void; saved(text: string): void };
 type Sender = Output<"senders">["senders"][number];
 const access = (sender: Sender) => sender.recipients === "any"
   ? "Toute adresse, y compris les liens invités" : "Membres de l’app uniquement · sans liens invités";
 
-export function Email({ slug, close, saved, settings, projects = [] }: Setup & { slug?: string; settings?: EmailConfig }) {
+export function Email({ slug, close, saved, settings, preset, projects = [] }: Setup & { slug?: string; settings?: EmailConfig }) {
   const { busy, error, run } = useMutation();
-  const [allowed, change] = useState<Input<"grantSender">["allowed"]>([]);
-  const [secret, choose] = useState<SecretRef>();
+  const [allowed, change] = useState<Input<"grantSender">["allowed"]>(null);
+  const [secret, choose] = useState<SecretRef | undefined>(preset);
   const key = useRef<HTMLInputElement>(null);
   const [discovery, setDiscovery] = useState<Output<"mailDomains">>();
   const [domain, setDomain] = useState(settings?.from.split("@")[1] ?? "");
   const [local, setLocal] = useState(settings?.from.split("@")[0] ?? "bonjour");
   const [external, setExternal] = useState(!settings?.senderId && settings?.recipients === "any");
-  const [choice, setChoice] = useState(settings ? settings.senderId ?? "key" : undefined);
+  const [choice, setChoice] = useState(preset ? "key" : settings ? settings.senderId ?? "key" : undefined);
   const team = useLoad<Output<"senders">>(signal =>
     slug ? call("senders", {}, { app: slug }, signal) : Promise.resolve({ senders: [] }));
   const senders = team.data?.senders ?? [];

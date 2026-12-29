@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isStripePreset, SlackMessageSchema, stripePreset, type ActionSignature, type Integration } from "./integrations.js";
+import { ApiPathSchema, ApiQuerySchema, isStripePreset, SlackMessageSchema, stripePreset, type ActionSignature, type Integration } from "./integrations.js";
 
 const property = z.object({ type: z.enum(["string", "boolean", "number", "integer", "array", "object"]) });
 const object = z.object({
@@ -21,11 +21,16 @@ export function signature(definition: Integration, action: Integration["actions"
       additional: input?.additionalProperties !== false,
     };
   }
+  const execution = action.execution ? { execution: action.execution } : {};
+  if (action.dynamic) return {
+    name, method, dynamic: true, ...execution, fields: method === "GET" ? ["path", "query"] : ["path", "query", "body"],
+    required: ["path"], types: { path: "string", query: "object", ...(method === "POST" && { body: "object" as const }) },
+  };
   if (isStripePreset(definition)) {
     if (action.path === "/v1/balance") return { name, method, fields: [], response: "balance" };
     return { name, method, fields: ["limit"], types: { limit: "integer" }, response: "payouts" };
   }
-  return { name, method, fields: action.fields };
+  return { name, method, fields: action.fields, ...execution };
 }
 
 // Offline authoring knows the stock examples only. Configured schemas take
@@ -56,7 +61,13 @@ export function inputIssue(action: ActionSignature, input: Record<string, unknow
     if (action.response === "payouts" && (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 100)) {
       return "Use an integer limit between 1 and 100.";
     }
-    if (action.method === "GET" && !["string", "number", "boolean"].includes(typeof value)) {
+    if (action.dynamic && field === "path" && !ApiPathSchema.safeParse(value).success) {
+      return 'Use a relative path such as "/v1/orders". Pass parameters separately in query.';
+    }
+    if (action.dynamic && field === "query" && !ApiQuerySchema.safeParse(value).success) {
+      return "Query must contain at most 64 named strings, numbers or booleans.";
+    }
+    if (action.method === "GET" && !action.dynamic && !["string", "number", "boolean"].includes(typeof value)) {
       return "GET parameters must be strings, numbers or booleans. " + expects;
     }
     const type = action.types && Object.hasOwn(action.types, field) ? action.types[field] : undefined;

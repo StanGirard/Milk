@@ -85,9 +85,9 @@ export async function namedPair(ctx: ServiceContext, db: PoolClient, scope: Loca
   return S3KeysSchema.parse(await material(ctx, db, scope, ref, s3Target(endpoint)));
 }
 
-export async function secretList(db: PoolClient, org: string, appId: string | null): Promise<SecretInfo[]> {
-  const { rows } = await db.query<SecretInfo>(`
-    select id,name,kind,revision,updated_at as "updatedAt",
+// This projection is shared by the organization inventory and the scoped
+// connection picker. Keep it limited to display metadata.
+export const secretInfoColumns = `s.id,s.name,s.kind,s.revision,s.updated_at as "updatedAt",
       case when destination like 'mcp:%' then 'MCP · ' || split_part(destination,':',2) else destination end as destination,
       array(select label from (
         select label from milk.integrations where secret_id=s.id
@@ -95,7 +95,10 @@ export async function secretList(db: PoolClient, org: string, appId: string | nu
         union all select 'S3 · ' || (settings->>'bucket') from milk.team_buckets where secret_id=s.id
         union all select case when service='email' then 'Resend · ' || (settings->>'from')
           else 'S3 · ' || (settings->>'bucket') end from milk.app_services where secret_id=s.id
-      ) refs order by label) as uses
+      ) refs order by label) as uses`;
+
+export async function secretList(db: PoolClient, org: string, appId: string | null): Promise<SecretInfo[]> {
+  const { rows } = await db.query<SecretInfo>(`select ${secretInfoColumns}
     from milk.secrets s where organization_id=$1 and app_id is not distinct from $2 order by name`, [org, appId]);
   return rows.map(row => ({ ...row, updatedAt: new Date(row.updatedAt).toISOString() }));
 }

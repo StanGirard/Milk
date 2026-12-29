@@ -91,7 +91,7 @@ export function dailyTime(cron: string) {
   return match ? match[2].padStart(2, "0") + ":" + match[1].padStart(2, "0") : undefined;
 }
 
-export function jobFromForm(form: FormData, tables: Tables, current?: Job): Job {
+export function jobFromForm(form: FormData, tables: Tables, current?: Job, action?: Job["action"]): Job {
   const timezone = get(form, "timezone").trim();
   let cron = get(form, "preset") || get(form, "cron");
   if (cron === "daily") {
@@ -104,7 +104,7 @@ export function jobFromForm(form: FormData, tables: Tables, current?: Job): Job 
     cron,
     // An implicit UTC must remain implicit to avoid pausing an unchanged task.
     ...(!current || current.timezone !== undefined || timezone !== "UTC" ? { timezone } : {}),
-    action: current && !form.has("action") ? current.action : readAction(form, tables),
+    action: action ?? (current && !form.has("action") ? current.action : readAction(form, tables)),
   });
   if (!result.success) throw new JobFormError("Vérifiez les colonnes, leurs valeurs et les conditions.");
   const problem = jobIssue(result.data, { tables });
@@ -125,7 +125,12 @@ export function simulateJob(job: Job, tables: Tables, now = new Date()) {
       Object.entries(where).every(([key, value]) => row[key] === value));
   }
   const result: Conditions = {};
-  if (action.type === "stripe_balance") {
+  if (action.type === "api_snapshot") {
+    for (const column of Object.keys(action.fields)) {
+      const field = exampleRows(tables[action.table].columns)[0][column];
+      result[column] = typeof field === "object" ? JSON.stringify(field) : field;
+    }
+  } else if (action.type === "stripe_balance") {
     result[action.amountColumn] = 12345;
     result[action.currencyColumn] = action.currency;
   } else if (action.type === "app_snapshot") {

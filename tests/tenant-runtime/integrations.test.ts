@@ -67,7 +67,7 @@ test("one team connection, separate action approvals, local previews, no agent e
   const promote = "revisions/" + draft.revisionId + "/promote";
   const refused = await member(promote, "POST", { version: 0 }, 409);
   assert.equal(refused.error.code, "API_NOT_CONNECTED");
-  assert.match(refused.error.message, /balance.*studio\/cash#variables/);
+  assert.match(refused.error.message, /balance.*studio\/cash#api/);
   const { apps, integrations: [service] } = await team(admin);
   assert.deepEqual(apps.map(a => [a.slug, a.requested, a.audience]), [["billing", ["invoices"], 1], ["cash", ["balance"], 1]]);
   const url = "integrations/" + service.id;

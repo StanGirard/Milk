@@ -11,7 +11,9 @@
 Un lundi, vous publiez un tableau de suivi. Le mardi, une collègue récupère les sources depuis Milk, ajoute un filtre avec son agent local et vous envoie un aperçu. Vous l’essayez, puis vous mettez la nouvelle version en ligne. Chacun retrouve ses données et ses accès.
 
 - **Publier** · Commencez par un brouillon privé ou publiez directement. Le CLI et le serveur [vérifient le code](docs/contract.md) et signalent les erreurs à l’agent.
-- **Partager** · Vous seul voyez la première version. Ouvrez ensuite l’accès aux membres, à l’organisation ou à des invités par lien e-mail.
+- **Partager** · Chaque app démarre en privé avec la connexion Milk. Invitez l’équipe ou rendez le site public en lecture seule. Vous choisissez les colonnes visibles.
+- **Gérer les clés** · Ouvrez **Variables et secrets** pour l’organisation ou un projet. Vous pouvez enregistrer une clé seule, puis autoriser un domaine ou des endpoints précis.
+- **Actualiser un dashboard** · [Planifiez un relevé d’API toutes les heures](docs/dashboard.md), même quand l’app est fermée.
 - **Enregistrer** · Des tables PostgreSQL personnelles ou d’équipe, accessibles depuis le navigateur avec le [SDK](docs/sdk.md).
 - **Activer des services** · [Resend, fichiers, images, bucket S3 et tâches planifiées](docs/services.md) depuis le Studio de chaque app.
 - **Personnaliser les adresses** · Reliez une [zone DNS](docs/domains.md) à l’organisation, puis attribuez ses sous-domaines aux apps.

@@ -49,6 +49,7 @@ function fixtures(origin) {
     switch (operation) {
       case "GET /api/organizations":
       case "GET /api/options":
+      case "GET /api/apps/signal/public-access":
       case "GET /api/apps/point-du-matin/audience":
         return 404; // v1 installation
       case "GET /api/me":
@@ -241,11 +242,13 @@ test("Control Center browser contract", async (t) => {
   await expect(link("Pistes")).toHaveCount(0);
   await button("Toutes").click();
   await button("Afficher en grille").click();
-  await button("Publier une application").click();
+  await button("Créer une application").click();
+  // A v1 instance without organizations still gets the local CLI guide.
+  await expect(button("Créer une app vierge")).toHaveCount(0);
   await expect(page.getByText("milk deploy --json", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(button("Publier une application")).toBeFocused();
+  await expect(button("Créer une application")).toBeFocused();
   await page.emulateMedia({ colorScheme: "dark" });
   await screenshot("shelf-dark");
   await page.emulateMedia({ colorScheme: "light" });
@@ -289,9 +292,10 @@ test("Control Center browser contract", async (t) => {
   await expect(button("Publier")).toHaveCount(0);
   await link("Connexions").click();
   await page.waitForURL("**/connections");
-  await expect(heading("Crispy")).toBeVisible();
-  await expect(button("Connecter")).toBeVisible();
-  expect(requests).toContain("GET /api/connectors");
+  await expect(heading("Services de l’organisation")).toBeVisible();
+  await expect(heading("Crispy")).toHaveCount(0);
+  expect(requests).toContain("GET /api/integrations");
+  expect(requests).not.toContain("GET /api/connectors");
   expect(requests).toContain("GET /api/connections");
   await link("Équipe").click();
   await expect(button("Désactiver")).toBeVisible();

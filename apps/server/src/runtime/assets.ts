@@ -5,11 +5,12 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { SlugSchema } from "../../../../packages/core/src/index.js";
 import { fail, selectRevision, type Scope } from "./access.js";
+import { selectPublic, type PublicScope } from "./public.js";
 import { representations, respond, variant } from "./representations.js";
 import { mime, opaqueResource } from "./static.js";
 
 const claims = z.object({
-  organizationId: z.string().default("default"), guestSession: z.uuid().optional(),
+  organizationId: z.string().default("default"), guestSession: z.uuid().optional(), publicShare: z.uuid().optional(),
   slug: SlugSchema, appId: z.string(), actorId: z.string(), revisionId: z.string(),
   version: z.int().nonnegative(), environment: z.enum(["preview", "production"]),
   exp: z.int(),
@@ -63,8 +64,9 @@ export function registerAssets(app: Hono, pool: Pool, origin: string, secret: st
     const format = variant(c, type);
     const fileKey = JSON.stringify([grant.appId, revisionId, path, format]);
     const cached = files.get(fileKey);
-    const { scope, version, asset } = await selectRevision(pool, slug, actorId, grant.organizationId,
-      revisionId, cached ? null : path, grant.guestSession);
+    const { scope, version, asset } = grant.publicShare
+      ? await selectPublic(pool, slug, { shareId: grant.publicShare, version: grant.version, revisionId }, cached ? null : path)
+      : await selectRevision(pool, slug, actorId, grant.organizationId, revisionId, cached ? null : path, grant.guestSession);
     if (version !== grant.version || scope.appId !== grant.appId ||
         scope.environment !== grant.environment || (!cached && asset === null)) fail(404);
 
@@ -74,7 +76,7 @@ export function registerAssets(app: Hono, pool: Pool, origin: string, secret: st
     return respond(c, cached ?? await files.prepare(fileKey, Buffer.from(asset!, "base64"), format));
   });
 
-  return async (slug: string, scope: Scope, version: number) => {
+  return async (slug: string, scope: Scope | PublicScope, version: number) => {
     const token = await new EncryptJWT({ ...scope, slug, version })
       .setProtectedHeader(header).setAudience(origin).setExpirationTime("5m").encrypt(key);
     return origin + "/_milk/" + token + "/index.html";

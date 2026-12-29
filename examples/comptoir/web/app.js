@@ -11,6 +11,7 @@ const shortDay = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "shor
 const compact = new Intl.NumberFormat("fr-FR", { notation: "compact", maximumFractionDigits: 2 });
 const day = value => Number.isFinite(Date.parse(value)) ? shortDay.format(Date.parse(value)) : "Date inconnue";
 const state = { view: "overview", days: 14, channel: "", date: "", page: 0, source: "auto" };
+let visitor = false;
 let selectedDay;
 let metric = "total";
 let data;
@@ -78,7 +79,7 @@ function records() {
   get("subtitle").textContent = history ? "Cumuls enregistrés" : overview ? "Dernières ventes" : "Toutes les ventes";
   get("detail").textContent = history
     ? "Le relevé reprend toutes les ventes à l’heure du calcul. Activez « releve » dans Studio → Tâches pour un enregistrement chaque matin à 6 h (Paris)."
-    : overview ? "Toutes périodes confondues" : data.demo ? "Exemple en lecture seule" : "Sélectionnez une vente pour la corriger.";
+    : overview ? "Toutes périodes confondues" : data.demo ? "Exemple en lecture seule" : visitor ? "Lecture seule" : "Sélectionnez une vente pour la corriger.";
   get("more").hidden = !overview;
   get("filters").hidden = overview || history;
   get("reset").hidden = !state.channel && !state.date;
@@ -94,7 +95,7 @@ function records() {
   }
   const list = document.createDocumentFragment();
   for (const row of data.rows) {
-    const canEdit = !history && !data.demo;
+    const canEdit = !visitor && !history && !data.demo;
     const record = el(canEdit ? "button" : "div", "", "record");
     if (history) {
       record.append(el("strong", row.jour), el("span", integer.format(row.volume) + " ventes"),
@@ -133,11 +134,11 @@ async function refresh() {
     data = result;
     get("error").hidden = true;
     get("today").textContent = longDay.format(Date.parse(result.end));
-    get("connection").textContent = result.demo ? "Données d’exemple" : "Données de l’équipe";
+    get("connection").textContent = result.demo ? "Données d’exemple" : visitor ? "Données publiques" : "Données de l’équipe";
     get("connection").dataset.mode = result.demo ? "demo" : "live";
-    get("switch").hidden = false;
+    get("switch").hidden = visitor;
     get("switch").textContent = result.demo ? "Voir mes données" : "Voir l’exemple";
-    get("new").disabled = false;
+    get("new").disabled = visitor;
     get("overview").hidden = get("period").hidden = view !== "overview";
     if (view === "overview") analytics();
     records();
@@ -151,6 +152,10 @@ async function refresh() {
 
 function listen() {
   unsubscribe?.();
+  if (visitor && state.source === "example") {
+    void refresh();
+    return;
+  }
   unsubscribe = milk.from(state.view === "history" ? "releves" : "ventes").subscribe(refresh, failed);
 }
 
@@ -292,5 +297,16 @@ window.addEventListener("pagehide", () => unsubscribe?.());
 milk.auth.getUser().then(user => {
   get("name").textContent = user.name;
   get("avatar").textContent = user.name.trim().slice(0, 1).toUpperCase();
-}).catch(() => { get("name").textContent = "Équipe"; });
-listen();
+  visitor = !!user.publicFields;
+  if (visitor) {
+    get("new").hidden = true;
+    const fields = user.publicFields;
+    const sales = ["jour", "centimes", "canal"].every(column => fields.ventes?.includes(column));
+    const history = ["jour", "volume", "total"].every(column => fields.releves?.includes(column));
+    state.source = sales ? "live" : "example";
+    for (const button of buttons("view")) {
+      if (button.dataset.view === "history") button.hidden = sales && !history;
+    }
+  }
+  listen();
+}).catch(failed);

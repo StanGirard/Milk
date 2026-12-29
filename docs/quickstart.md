@@ -23,7 +23,7 @@ Pour ouvrir Comptoir à des invités, lisez les [conditions d’accès par e-mai
 ## Suivre le solde Stripe sans terminal
 
 1. Dans **Mes applications**, choisissez **Trésorerie**. Indiquez une adresse et choisissez la lecture de solde. Vous pouvez aussi ouvrir le brouillon avant d’avoir connecté Stripe. Gardez **Copie manuelle** pour le bilan ou sélectionnez une opération Slack disponible.
-2. Essayez la courbe et le bilan de démonstration. Les données sont fictives. Ouvrez **Studio → Variables** pour connecter Stripe au projet ou faites approuver sa lecture du solde dans **Connexions**. Vérifiez le compte marchand et, pour Slack, le canal de destination.
+2. Essayez la courbe et le bilan de démonstration. Les données sont fictives. Ouvrez **Studio → Connexions** pour connecter Stripe au projet ou faites approuver sa lecture du solde dans **Connexions**. Vérifiez le compte marchand et, pour Slack, le canal de destination.
 3. Publiez le brouillon. Dans **Studio → Tâches**, exécutez **matin** une fois, contrôlez le solde disponible en euros et activez le relevé de 8 h à Paris. Les relevés sont réservés aux membres internes ayant accès au projet.
 4. Si le relevé manque, le tableau conserve la date et le dernier solde connu. Consultez le journal dans **Tâches**. Avant de partager, relisez le bilan et vérifiez sa date. Si Slack ne confirme pas l’envoi, vérifiez le canal avant de recommencer.
 

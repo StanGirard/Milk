@@ -5,7 +5,7 @@ import {
   type DbQuery, type Manifest, type PortRequest,
 } from "../../../../packages/core/src/index.js";
 import { identity } from "../guests/session.js";
-import { fail as authFailure } from "../auth/http.js";
+import { fail as authFailure, requireBrowser } from "../auth/http.js";
 import type { DataService } from "../data/index.js";
 import type { ServiceHandler } from "../services/index.js";
 import { checkPlayer, fail, selectRevision, type Scope } from "./access.js";
@@ -13,6 +13,7 @@ import { registerAssets } from "./assets.js";
 import { registerDemos } from "./demos.js";
 import { organization } from "./organization.js";
 import { recordProblem, registerProblems } from "./problems.js";
+import { selectPublic, visitorCall } from "./public.js";
 import { registerStatic } from "./static.js";
 
 export type RuntimeDeps = {
@@ -110,6 +111,32 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
     const actor = await deps.requireActor(c);
     return { actor, org: organization(c), session: undefined };
   }
+  app.get(routes.publicApp.path, async c => {
+    c.header("Cache-Control", "private, no-store");
+    requireBrowser(c, origin);
+    const slug = c.req.param("slug");
+    const { scope, name, version } = await selectPublic(deps.pool, slug);
+    return c.json({ slug, name, version, revisionId: scope.revisionId,
+      shareId: scope.publicShare, url: await frameURL(slug, scope, version) });
+  });
+
+  app.post(routes.publicRuntime.path, async c => {
+    c.header("Cache-Control", "private, no-store");
+    requireBrowser(c, origin);
+    const parsed = routes.publicRuntime.input.safeParse(await body(c, origin));
+    if (!parsed.success) fail(400);
+    const { request } = parsed.data;
+    const { id } = request;
+    const { scope, fields } = await selectPublic(deps.pool, c.req.param("slug"), parsed.data, null, request.op === "auth.user");
+    try {
+      const result = await visitorCall(deps, scope, request, c.req.raw.signal, fields);
+      if ("error" in result) return c.json({ id, ok: false, error: result.error });
+      return c.json(PortResponseSchema.parse({ id, ok: true, data: result.data }));
+    } catch (reason) {
+      return c.json({ id, ok: false, error: serviceFailure(reason).error });
+    }
+  });
+
   app.post(routes.frame.path, async c => {
     c.header("Cache-Control", "private, no-store");
     const { actor, org, session } = await principal(c);

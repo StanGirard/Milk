@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+// A user's approval is for the projects *and* owners seen in the picker.
+const projectId = z.string().min(1).max(128).regex(/^[^\0]+$/);
+export const ProjectTarget = z.strictObject({ id: projectId, ownerId: projectId });
+export const ProjectSelection = z.array(ProjectTarget).max(1000)
+  .refine(rows => new Set(rows.map(r => r.id)).size === rows.length);
+
 export const VariableNameSchema = z.string().regex(/^[A-Z][A-Z0-9_]{0,62}$/);
 export const S3KeysSchema = z.strictObject({
   accessKeyId: z.string().regex(/^[A-Za-z0-9_~-]{3,256}$/),
@@ -16,7 +22,7 @@ export const SecretValueSchema = z.union([
 ]);
 export type SecretValue = z.infer<typeof SecretValueSchema>;
 const scope = { app: z.string().min(1).max(63).optional() };
-export const CreateSecretSchema = z.strictObject({ ...scope, name: VariableNameSchema, value: SecretValueSchema });
+export const CreateSecretSchema = z.strictObject({ ...scope, name: VariableNameSchema, value: SecretValueSchema, returnRef: z.literal(true).optional() });
 export const RemoveSecretSchema = z.strictObject({ ...scope, revision: z.uuid() });
 export const RotateSecretSchema = RemoveSecretSchema.extend({ value: SecretValueSchema, confirmAccountChange: z.literal(true).optional() });
 export const SecretInfoSchema = SecretRefSchema.extend({

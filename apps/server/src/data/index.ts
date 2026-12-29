@@ -3,6 +3,7 @@ import { MetadataStore } from "../base/index.js";
 import { changed, changeFeed } from "./changes.js";
 import { analytics } from "./analytics.js";
 import type { Pool, PoolClient } from "pg";
+import { sharedColumns } from "./visibility.js";
 import type { DbQuery } from "../../../../packages/core/src/index.js";
 import { launch, safe } from "./postgrest.js";
 import { DataError, definition, extendsSchema, requestFor, revisionSchema } from "./validation.js";
@@ -13,6 +14,7 @@ export { DataError } from "./validation.js";
 export interface DataRequest {
   organizationId?: string;
   guestSession?: string;
+  publicShare?: string;
   appId: string;
   environment: "production" | "preview";
   revisionId: string;
@@ -29,14 +31,21 @@ export interface DataService {
 }
 
 async function resolveScope(pool: Pool | PoolClient, request: Omit<DataRequest, "query">, lock = false) {
-  const { appId, environment, revisionId, actorId, guestSession } = request;
+  const { appId, environment, revisionId, actorId, guestSession, publicShare } = request;
+  const visitor = publicShare !== undefined;
+  if (visitor && (guestSession || environment !== "production" || !publicShare || actorId !== "public")) {
+    throw new DataError(403, "FORBIDDEN", "Invalid public access");
+  }
   if (guestSession && environment !== "production") throw new DataError(403, "FORBIDDEN", "Published apps only");
-  const principal = guestSession ? guestJoin("$4") :
+  const principal = visitor ? `
+    JOIN milk.public_apps p ON p.app_id=a.id AND p.share_id=$6
+    JOIN milk.workspace_members w ON w.organization_id=a.organization_id AND w.user_id=a.owner_id
+      AND NOT w.disabled AND $4::text='public'` : guestSession ? guestJoin("$4") :
     "JOIN milk.workspace_members w ON w.organization_id = a.organization_id AND w.user_id = $4 AND NOT w.disabled";
   // A rollback can leave more columns installed than are visible to the
   // active code. Use the checked revision schema, with a file fallback for older releases.
   const { rows } = await pool.query(`
-    SELECT e.schema_name, e.role_name, e.definition, r.db_schema,
+    SELECT e.schema_name, e.role_name, e.definition, r.db_schema, ${visitor ? "p.fields," : ""}
       CASE WHEN r.db_schema IS NULL THEN r.source ->> (r.manifest #>> '{services,database,schema}') END AS file
     FROM milk.apps a
     ${principal}
@@ -47,22 +56,35 @@ async function resolveScope(pool: Pool | PoolClient, request: Omit<DataRequest, 
       AND e.role_name = replace(e.schema_name, 'milk_data_', 'milk_role_')
     WHERE a.id = $1 AND a.organization_id = $5 AND e.revision_id = r.id AND (
       ($2 = 'production' AND a.revision_id = r.id
-        AND ${guestSession ? "true" : "(a.owner_id = w.user_id OR m.role IS NOT NULL OR a.organization_access)"})
+        AND ${guestSession || visitor ? "true" : "(a.owner_id = w.user_id OR m.role IS NOT NULL OR a.organization_access)"})
       OR ($2 = 'preview' AND r.base_version = a.version AND r.id IS DISTINCT FROM a.revision_id
         AND exists(select from milk.open_previews p where p.id=r.id)
         AND (a.owner_id = w.user_id OR m.role = 'editor'))
-    ) ${lock ? "for share of a,e,w" : ""}`, [appId, environment, revisionId, actorId, request.organizationId ?? "default", ...(guestSession ? [guestSession] : [])]);
+    ) ${lock ? "for share of a,e,w" : ""}`, [appId, environment, revisionId, actorId, request.organizationId ?? "default", ...(visitor ? [publicShare] : guestSession ? [guestSession] : [])]);
   const scope = rows[0];
   if (!scope?.file && !scope?.db_schema) throw new DataError(404, "NO_DATABASE", "Database not available");
   const schema = scope.db_schema ? definition(scope.db_schema) : revisionSchema(scope.file);
   extendsSchema(schema, definition(scope.definition));
+  // Recheck the grant with the live environment, including for subscriptions.
+  // Intersect with the current schema so a new release cannot publish new fields.
+  if (visitor) {
+    const { fields: allowed } = sharedColumns(schema, scope.fields);
+    for (const [name, table] of Object.entries(schema.tables)) {
+      if (table.visibility !== "team" || !Object.hasOwn(allowed, name)) {
+        delete schema.tables[name];
+        continue;
+      }
+      table.columns = Object.fromEntries(Object.entries(table.columns).filter(([field]) => allowed[name].includes(field)));
+      if (!Object.keys(table.columns).length) delete schema.tables[name];
+    }
+  }
   // Hide report subscriptions as well as rows from external guests.
   if (guestSession) {
     for (const [name, table] of Object.entries(schema.tables)) {
       if (table.visibility === "report") delete schema.tables[name];
     }
   }
-  return { actorId, schema, role: scope.role_name, profile: scope.schema_name };
+  return { actorId, schema, visitor, role: scope.role_name, profile: scope.schema_name };
 }
 
 export async function startData(options: {
@@ -82,6 +104,9 @@ export async function startData(options: {
     watch: (request, signal) => safe(async () =>
       feed.watch(await resolveScope(pool, request), request.table, request.cursor, signal)),
     query: request => safe(async () => {
+      if (request.publicShare !== undefined && request.query.action !== "select" && request.query.action !== "aggregate") {
+        throw new DataError(403, "FORBIDDEN", "Public access is read-only");
+      }
       if (request.query.action === "increment" || request.query.action === "aggregate") {
         const { rows, event } = await new MetadataStore(pool).transaction(async client => {
           const scope = await resolveScope(client, request, true);
@@ -93,8 +118,8 @@ export async function startData(options: {
         if (event) feed.notify(event);
         return rows;
       }
-      const { actorId, profile, role, schema } = await resolveScope(pool, request);
-      const rows = await rest.execute(profile, role, actorId, requestFor(schema, request.query));
+      const { actorId, profile, role, schema, visitor } = await resolveScope(pool, request);
+      const rows = await rest.execute(profile, role, actorId, requestFor(schema, request.query, visitor));
       if (request.query.action !== "select" && rows.length) {
         // A committed write must never appear to have failed because an
         // advisory update couldn't be recorded after PostgREST returned.

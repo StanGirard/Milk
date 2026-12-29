@@ -6,12 +6,12 @@ import type { Scope } from "../runtime/access.js";
 import type { ResendProvider } from "./resend.js";
 import type { service } from "../connections/service.js";
 import type { ExternalApi } from "../integrations/http.js";
-import type { ObjectStore } from "./s3.js";
+import type { BucketCreator, ObjectStore } from "./s3.js";
 
 export type Service = "email" | "storage";
 export type Settings = { email: EmailConfig; storage: StorageSettings };
 export type ServiceContext = {
-  pool: Pool; vault: ReturnType<typeof vault>; resend: ResendProvider; objects: ObjectStore;
+  pool: Pool; vault: ReturnType<typeof vault>; resend: ResendProvider; objects: ObjectStore; createBucket: BucketCreator;
   externalApi: ExternalApi; mcp?: ReturnType<typeof service>["runtime"]["shared"]; simulation?: boolean;
 };
 export type Binding = { id: string; organization_id: string; owner_id: string };

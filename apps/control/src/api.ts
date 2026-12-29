@@ -49,7 +49,7 @@ export async function request<T = { ok: true }>(
     redirect: "error",
     headers: {
       ...scope,
-      ...(path === "/apps" && { "X-Milk-Drafts": "1" }),
+      ...(path === "/apps" && { "X-Milk-Drafts": "1", "X-Milk-Visibility": "1" }),
       ...(method === "GET" ? {} : { "Content-Type": "application/json" }),
     },
     body: method === "GET" ? undefined : JSON.stringify(body),

@@ -1,7 +1,7 @@
 import "./workspace.css";
 import { useState, type FormEvent } from "react";
 import { routes, type Output } from "../../../packages/core/src/index.js";
-import { ConnectAgent, type FreshToken } from "./agents.js";
+import { CliSetup, type FreshToken } from "./cli.js";
 import { useOptions, useOrganization } from "./organizations.js";
 import { KeyRound, Mail, Search, UserPlus } from "lucide-react";
 import type { Actor, CliToken, InventoryItem, WorkspaceMember } from "./model.js";
@@ -201,7 +201,7 @@ export function Tokens() {
             dans le navigateur.</>
         )}
       </p>
-      <ConnectAgent fresh={fresh} create={() => setCreating(true)} />
+      <CliSetup fresh={fresh} create={() => setCreating(true)} />
       <h2 className="subhead" ref={heading} tabIndex={-1}>Jetons actifs</h2>
       <p className="feedback" role="status">{notice}</p>
       {!data || error ? (

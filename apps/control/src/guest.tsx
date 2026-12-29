@@ -13,7 +13,7 @@ export default function Guest({ slug, ticket }: { slug: string; ticket?: string 
   if (!data) return <Loading page error={error} retry={retry} />;
   if (data.session && !confirmation) {
     return <Player slug={slug} guest={data.session} user={data.session.user}
-      isAdmin={false} navigate={url => location.assign(url)} refresh={retry} />;
+      refresh={retry} />;
   }
   return <Entry guest>
     <title>{slug + " · Accès invité"}</title>

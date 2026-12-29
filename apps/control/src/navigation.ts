@@ -6,7 +6,7 @@ export const currentPath = () => location.pathname.replace(/\/+$/, "") || "/";
 // Pages under the shared header change without reloading the document. Apps,
 // sign-in and organization changes always start from a fresh one.
 function shared(path: string) {
-  return ["/", "/tokens", "/connections", "/members"].includes(path) || appRoute(path)?.panel === "studio";
+  return ["/", "/tokens", "/connections", "/variables", "/members"].includes(path) || appRoute(path)?.panel === "studio";
 }
 
 export function navigate(target: string) {

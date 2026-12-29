@@ -7,6 +7,7 @@ import {
 import type { App } from "../publisher/catalog.js";
 import { problem, type ServiceContext } from "../services/common.js";
 import { location, namedKey } from "../secrets/values.js";
+import { checkProjects } from "./selection.js";
 import { changedAccount } from "./verify.js";
 import { decrypt, destination, encrypt, resolveTarget, type Binding } from "./binding.js";
 
@@ -70,12 +71,23 @@ export async function create(ctx: ServiceContext, s: Session, app: App | null, i
   const id = randomUUID();
   const appId = app?.id ?? null;
   await available(s, id, appId, definition);
+  const projects = input.projects ? await checkProjects(s, input.projects) : [];
   const ciphertext = await encrypt(ctx, {
     id, organization_id: s.org, secret_id: secret, app_id: appId, owner_id: app?.owner_id ?? null, label, definition, enabled: true,
   }, key, s.db);
   await s.db.query(`insert into milk.integrations(id,organization_id,app_id,label,definition,ciphertext,secret_id,account_id)
     values ($1,$2,$3,$4,$5,$6,$7,$8)`, [id, s.org, appId, label, definition, ciphertext, secret, accountId]);
   if (app) await allow(s, app, id, definition.actions.map(a => a.name));
+  if (projects.length) {
+    // Bind all explicitly selected projects atomically. No implicit access
+    // for future apps or additional operations introduced later.
+    await s.db.query(`insert into milk.api_grants(organization_id,integration_id,app_id,name)
+      select $1,$2,project,action from unnest($3::text[]) as project cross join unnest($4::text[]) as action`,
+    [s.org, id, projects, definition.actions.map(a => a.name)]);
+    await s.db.query(`insert into milk.audit(actor_id,app_id,action,details)
+      select $1,project,'api.grant',$2 from unnest($3::text[]) as project`,
+    [s.actor, { organizationId: s.org, id, allow: definition.actions.map(a => a.name) }, projects]);
+  }
   return audit(s, app, "api.create", { id });
 }
 

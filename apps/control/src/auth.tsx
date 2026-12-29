@@ -92,7 +92,7 @@ function AuthForm({ invitation, signedIn, expired, onSuccess }: AuthProps) {
         <p className="intro">{joining
           ? "Utilisez l’adresse qui a reçu votre invitation."
           : register ? "Donnez un nom à votre espace. Vous pourrez ensuite y inviter votre équipe."
-            : application ? "Connectez-vous pour ouvrir cette application." : "Retrouvez les applications de votre équipe."}</p>
+            : application ? "Application privée. Connectez-vous avec le compte Milk autorisé à l’ouvrir." : "Retrouvez les applications de votre équipe."}</p>
       )}
       {expired && !signedIn && !joining && !register && !error && (
         <p role="alert" className="callout">Votre session a expiré. Reconnectez-vous pour reprendre où vous en étiez.</p>
