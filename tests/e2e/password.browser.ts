@@ -111,8 +111,11 @@ test("the owner protects a site, rotates the password, tests the visitor link an
   const preview = page.locator(".shared-preview");
   await expect(preview.locator("figcaption strong")).toHaveText("Comptoir · Ventes");
   await expect(preview.locator("img")).toHaveJSProperty("naturalWidth", 1200);
+  await expect(preview.getByRole("button", { name: "Copier le lien pour actualiser l’aperçu" })).toBeVisible();
+  await expect(preview.locator(".copy code")).toHaveText(origin + url + "?v=1");
   await shot("link-public-card");
   await page.setViewportSize(mobile);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await shot("link-public-card-mobile");
   await viewer.context().clearCookies();
   await viewer.reload();

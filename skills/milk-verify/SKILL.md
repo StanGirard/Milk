@@ -32,4 +32,6 @@ Give the preview link, the expected data and access changes, and any unverified 
 
 Review the schedule impact before publishing. The CLI and MCP start new or modified append jobs by default. Existing pauses stay. Defer activation with `--jobs paused` or MCP `schedulePolicy: "paused"`. Only approve scheduled POSTs explicitly after reviewing their effects. Local row updates need manual activation. Check `schedules` on the release, then run `milk jobs <slug> --verify --if-version <version> --json` after the next slot. A successful manual run cannot verify a scheduled trigger.
 
+Check `milk share <slug-or-live-url> --json` to verify the audience and link preview. Managed and custom HTTPS app domains work too. For a cached public preview, use `freshUrl` to open the same live app with a fresh link. Protected links omit the card. Review bundled assets for private snapshots before opening access.
+
 After a version conflict retrieve the new live revision, reconcile changes and test again. Do not overwrite another agent’s work. If the result of a command is unknown, inspect state before retrying.

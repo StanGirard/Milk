@@ -82,6 +82,7 @@ function Publication({ slug, current, refresh, close, mode }: Props & { current:
         <strong>{count === 0 ? "Site seul · Aucune donnée de la base" :
           protectedLink ? (count === 1 ? "1 colonne partagée" : count + " colonnes partagées") :
             count === 1 ? "1 colonne publique" : count + " colonnes publiques"}</strong>
+        <small>Les visiteurs peuvent télécharger les fichiers inclus dans le site, y compris les données JSON. Vérifiez leur contenu avant de partager.</small>
         <small>Les visiteurs ne pourront ni modifier la base, ni lire les fichiers du stockage, ni utiliser vos variables, connexions ou e-mails.</small>
       </div>
       <Failure error={save.error} />
@@ -115,8 +116,10 @@ function LinkCard({ slug }: { slug: string }) {
       <strong>Version en ligne · v{data.version}</strong>
       <p>{data.artwork === "generated" ? "Image créée à partir du titre public." :
         data.artwork === "cover" ? "Image de couverture de l’application." : "Image de partage fournie par l’application."}</p>
-      <small>Votre agent peut changer le titre et la description dans <code>index.html</code> et ajouter une image
-        <code> milk-share.png</code> de 1 200 × 630 pixels. Les messageries peuvent conserver une ancienne carte.</small>
+      <small>Votre agent peut modifier le titre et la description dans <code>index.html</code> et ajouter
+        une image <code>milk-share.png</code> de 1 200 × 630 pixels.</small>
+      <p>Slack affiche encore l’ancien aperçu ? Copiez ce lien. Il ouvre toujours la dernière version.</p>
+      <CopyLine value={location.origin + "/apps/" + slug + "?v=" + data.version} label="le lien pour actualiser l’aperçu" />
     </div>
   </div>;
 }
@@ -138,7 +141,7 @@ export function PublicAccess({ slug, published, refresh }: Props & { published: 
         "Les visiteurs accèdent à la version en ligne en lecture seule."} Les membres autorisés conservent leurs droits une fois connectés à Milk.</p>
       {Object.keys(data.fields).length ? <ul className="public-fields">
         {Object.entries(data.fields).map(([name, cols]) => <li key={name}><code>{name}</code> · {cols.join(", ")}</li>)}
-      </ul> : <small>Aucune donnée de la base n’est publique.</small>}
+      </ul> : <small>Aucune table n’est partagée. Les fichiers inclus dans le site restent accessibles aux visiteurs.</small>}
       <CopyLine value={url} label={data.passwordProtected ? "le lien protégé" : "le lien public"} />
       {data.passwordProtected ? <small>L’aperçu partagé masque le titre, la description et l’image du site.</small> :
         <details className="shared-link" onToggle={event => setShowCard(event.currentTarget.open)}>

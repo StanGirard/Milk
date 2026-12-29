@@ -64,6 +64,13 @@ test("owner session, org isolation, global collision, proof rotation and host ga
     });
   }
   const body = { host: alias };
+  const resolveLink = "/api/links/resolve";
+  await api(resolveLink, "", { host: managed }, 401);
+  await api(resolveLink, owner, { host: "not-an-app." + host }, 404);
+  await api(resolveLink, owner, { host: "https://" + managed + "/" }, 400);
+  await api(resolveLink, owner, { host: managed, extra: true }, 400);
+  assert.deepEqual((await api(resolveLink, owner, { host: managed.toUpperCase() })).json, { slug: "brief" });
+  await api(resolveLink, member, { host: managed }, 404);
   const verify = domains + "/verify";
   for (const reserved of [host, target, managed, "old.example.org", "localhost", "*.example.org"]) {
     await api(domains, owner, { host: reserved }, 400);
@@ -73,6 +80,7 @@ test("owner session, org isolation, global collision, proof rotation and host ga
   assert.match(pending.challenge, /^[0-9a-f]{64}$/);
   assert.deepEqual(pending, { host: alias, verified: false, target, challenge: pending.challenge });
   assert.deepEqual((await api(domains, owner)).json, { domains: [pending], managed });
+  await api(resolveLink, owner, body, 404);
   const managedVisit = (name: string, path = "/") =>
     app.request("https://" + name + path, { headers: { host: name } });
   for (const slug of ["brief", "unknown-app"]) {
@@ -96,6 +104,7 @@ test("owner session, org isolation, global collision, proof rotation and host ga
   await api(other, member, body, 404, "DELETE");
   const switched = await api("/api/organizations", owner, { name: "Isolated" });
   assert.notEqual(switched.json.current, "default");
+  await api(resolveLink, owner, { host: managed }, 404);
   await api(domains, owner, undefined, 404);
   await api(verify, owner, body, 404);
   await api(domains, owner, body, 404, "DELETE");
@@ -111,6 +120,8 @@ test("owner session, org isolation, global collision, proof rotation and host ga
   assert.equal((await api(verify, owner, body)).json.verified, false);
   cname = target;
   assert.deepEqual((await api(verify, owner, body)).json, { ...pending, verified: true });
+  assert.deepEqual((await api(resolveLink, owner, body)).json, { slug: "brief" });
+  await api(resolveLink, member, body, 404);
   const redirect = await visit();
   assert.equal(redirect.status, 302);
   assert.equal(redirect.headers.get("location"), publicOrigin + "/apps/brief#");
@@ -135,6 +146,7 @@ test("owner session, org isolation, global collision, proof rotation and host ga
   }
   assert.equal((await visit("/", "POST")).status, 421);
   txt = "expired";
+  await api(resolveLink, owner, body, 404);
   assert.equal((await visit()).status, 421);
   assert.equal((await api(verify, owner, body)).json.verified, false);
   await api(other, member, body, 409); // A failed recheck starts a fresh repair window.

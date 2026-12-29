@@ -26,7 +26,7 @@ function clean(value: string) {
   if ((process.env.MILK_TOKEN && text.includes(process.env.MILK_TOKEN)) || hasArchiveCredential("output", text) ||
       /\bBearer\s+\S+|:\/\/[^/\s]+@/i.test(text)) return "[redacted]";
   return text.replace(/(https?:\/\/[^\s?#]+)([?#]\S*)/gi, (url, path, tail) =>
-    /^(?:\?revision=[\w-]{1,128})?#(?:taches|api)$/.test(tail) ? url : path);
+    /^(?:(?:\?revision=[\w-]{1,128})?#(?:taches|api|acces)|\?v=[1-9]\d{0,14})$/.test(tail) ? url : path);
 }
 
 function cells(text: string) {
@@ -85,7 +85,7 @@ export function terminal(columns = 80, env: NodeJS.ProcessEnv = process.env) {
   const title = (subject: string, detail: string) => style("Milk", 36) + "  " + style(clean(subject), 1) + "  " + clean(detail);
   const next = (action: string) => "\n" + style("Next", 36) + "  " + clean(action);
   const join = (...lines: (string | false | undefined)[]) => lines.filter(Boolean).join("\n");
-  const field = (label: string, value: string) => style(label.padEnd(10), 2) + clean(value);
+  const field = (label: string, value: string) => style(label.padEnd(9) + " ", 2) + clean(value);
   function table(labels: string[], rows: string[][]) {
     if (!rows.length) return "";
     const data = rows.map(row => row.map(clean));
@@ -237,9 +237,11 @@ export function terminal(columns = 80, env: NodeJS.ProcessEnv = process.env) {
       const { slug, version, url, access, card, settings } = report;
       return join(title(slug, "Live · v" + version + " · " + access),
         field("Link", link(url, slug)),
+        !!report.alias && field("Domain", report.alias),
+        !!card && field("Fresh link", report.freshUrl),
         !!card && field("Title", card.title), !!card && field("Description", card.description),
         !!card && field("Image", card.image + " (" + card.artwork + ")"),
-        !!!card && field("Settings", settings), next(report.next));
+        !card && field("Settings", settings), next(report.next));
     },
     apps(report: Report<typeof listApps>) {
       const { apps, origin } = report;

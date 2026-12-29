@@ -127,6 +127,9 @@ function reason(error: unknown) {
 }
 
 function advice(origin: string, operation: Endpoint, status: number, code: unknown) {
+  if (operation === "resolveAppLink" && (status === 400 || status === 404)) {
+    return "Check the live domain and the selected organization. You can also run milk share <slug> on the current server.";
+  }
   if (operation === "newIntegration" || operation === "connectionTarget") {
     if (code === "API_NAME_TAKEN") return "Choose an unused action name. Check milk integrations --json and the app's Connections tab.";
     if (code === "API_LIMIT") return "This scope already has 24 connections.";
@@ -165,7 +168,7 @@ function advice(origin: string, operation: Endpoint, status: number, code: unkno
   return "Check project files and request parameters.";
 }
 
-type Endpoint = "runtime" | "newIntegration" | "connectionTarget" |
+type Endpoint = "runtime" | "newIntegration" | "connectionTarget" | "resolveAppLink" |
   "detail" | "me" | "deploy" | "checkout" | "checkoutDraft" | "promote" | "rollback" | "schema" | "schemaPlan" |
   "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp" | "problems" | "checks" | "review" | "services" | "jobs" | "jobTests" | "toggleJob" | "testJob" | "integrations" | "appConfig" | "exchanges";
 export async function request<K extends Endpoint>(
@@ -240,6 +243,6 @@ export async function request<K extends Endpoint>(
   } catch (error) {
     if (error instanceof CliError) throw error;
     fail("REQUEST_FAILED", "Cannot reach " + origin + ": " + reason(error) + "." +
-      (route.method === "GET" ? "" : " The change may still have been applied. Check milk status --json before retrying."));
+      (route.method === "GET" || operation === "resolveAppLink" ? "" : " The change may still have been applied. Check milk status --json before retrying."));
   }
 }

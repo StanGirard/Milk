@@ -85,6 +85,7 @@ Never return stored token hashes or encrypted credentials.
 |publicRuntime|POST /public/:slug/runtime|{version,revisionId,shareId,request}|PortResponse|
 |audience|GET /apps/:slug/audience|{}|{organization:boolean,public?:boolean,passwordProtected?:boolean}|
 |setAudience|PUT /apps/:slug/audience|{organization:boolean}|{organization:boolean,public?:boolean,passwordProtected?:boolean}|
+|resolveAppLink|POST /links/resolve|{host}|{slug}|
 |domains|GET /apps/:slug/domains|{}|{domains:Domain[],managed?:string,allowCustom?:false,inactive?:string[]}|
 |zones|GET /domain-zones|{}|{zones:Zone[],admin:boolean}|
 |addZone|POST /domain-zones|{host}|Zone {host,verified,target,challenge?,assigned}|
@@ -288,8 +289,8 @@ restore stale grants or drop data. Check policy and schema compatibility.
 Review accepts an immutable revision id. It reports the active version,
 base version, state (draft, live, history or outdated), schema, diagnostics,
 codeValid, canApprove (owner), canPublish, otherDrafts, audience, organization
-access and changes. Job changes include before, after and status. Changing
-a job definition pauses it at publication. Email and storage say off,
+access and changes. Job changes include before, after and status. The
+publication policy determines which changed jobs start. Email and storage say off,
 disabled or ready. A declared API action has a contract, access status,
 fixture status and, where applicable, a link to the organization's approval
 screen. The preview section contains optional timestamps openedAt, readyAt
@@ -395,11 +396,20 @@ A browser that has already displayed content may retain its local copy.
 
 ## Link previews
 
+An authenticated member can resolve a managed or verified custom hostname
+with `POST /api/links/resolve`. This read-only operation reuses the live
+domain rules, including current DNS proofs, then checks the caller’s
+organization, app access and published version. Unknown and inaccessible
+apps return 404. The request accepts a bare hostname. Neither the CLI nor
+the server sends HTTP requests to that hostname.
+
 GET `/apps/:slug` returns the application shell with Open Graph and Twitter
 metadata in the initial head. The homepage retains its own metadata.
 The current production release must be readable by a new anonymous visitor.
 Private sites, password-protected links and draft URLs use a neutral title
 based only on the URL slug and omit the image. No session can override this.
+The optional `?v=<version>` on a central app link gives messaging clients
+a new URL for a fresh preview. Every such link opens the current live app.
 
 GET `/api/public/:slug/card` returns the public title, description, version,
 slug, artwork kind (`custom`, `cover` or `generated`) and image basename. Send
