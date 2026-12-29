@@ -20,6 +20,19 @@ const hidden = "synthetic-private-data";
 const summary = { ...app, name: "Sales", description: hidden, role: "owner" as const, public: true, passwordProtected: true,
   url: stableUrl, ownerName: hidden, favorite: false, updatedAt: instant };
 
+test("shared links retain their public version hint while protected links show only access settings", () => {
+  const info = { ...app, url: stableUrl, settings: origin + "/studio/sales#acces", alias: "https://sales.example.org", next: "Open the link." };
+  const shared = plain.share({ ...info, access: "public", freshUrl: stableUrl + "?v=4",
+    card: { title: "Sales", description: "Sales report", image: origin + "/share/sales/a.png", artwork: "custom" } });
+  assert.match(shared, /Fresh link +https:\/\/milk\.example\/apps\/sales\?v=4/);
+  assert.match(shared, /Domain +https:\/\/sales\.example\.org/);
+  assert.match(shared, /Description +Sales report/);
+  const protectedLink = plain.share({ ...info, access: "password", card: null });
+  assert.match(protectedLink, /Settings +https:\/\/milk\.example\/studio\/sales#acces/);
+  assert.doesNotMatch(protectedLink, /Image|Title|Fresh link/);
+  assert.ok(!plain.error("ERROR", stableUrl + "?v=4&token=" + hidden).includes(hidden));
+});
+
 test("terminal tables bound long fields and reject control sequences, link credentials and secrets", () => {
   const name = "海".repeat(12) + "\x1b[2J\x1b]8;;https://unsafe.example\x07\nfake\rvalue\u202e";
   const report = { origin, apps: [{ ...summary, name }, { ...summary, name: "password=" + hidden }] };

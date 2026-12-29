@@ -112,16 +112,25 @@ discards the report. Check `milk jobs sales --json` before verifying again.
 
 ## Check a shared link
 
-Run `milk share sales` or `milk share --json` inside an existing checkout.
+Run `milk share sales` from anywhere or `milk share --json` inside a checkout.
+You can paste a central app URL or the HTTPS root of a managed or verified
+custom domain, for example `milk share https://sales.apps.example.org`.
+Milk checks the hostname against the current server and organization.
+The CLI never sends your token to the domain you paste.
 The command shows the live address and audience. For an open public app it
 also checks the image as a new anonymous visitor. It never publishes an
 app, changes a password or sends a message. The Studio access panel shows
-the same card under **Aperçu du lien partagé**.
+the same card under **Aperçu du lien partagé**. If an old preview persists,
+copy the fresh link there or use `freshUrl` in the public CLI result.
+Its version query gives the messenger a new address to fetch. The link
+continues to open the latest release.
 
 Set a title, description and optional local PNG or WebP in the released head.
 Put `milk-share.png` in `web/` for direct HTML or `public/` in a Vite project.
 Prefer 1200 × 630 pixels and stay within 512 KiB and 2048 pixels per side.
 Use artwork safe for public sharing without any customer or financial data.
+Check every bundled file, including JSON snapshots. Visitors can download
+these files even when access to all database columns is disabled.
 
 ```html
 <title>Agenda des ateliers</title>

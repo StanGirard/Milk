@@ -19,7 +19,7 @@ import { destroy, transfer } from "./lifecycle.js";
 import { access, actionTypes, activate, check, checkout, create, deploy, exchanges, integrations, jobs, link, listApps, status, templates, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
-const cli = new Command().name("milk").version("1.8.1").description("Author and publish private Milk apps")
+const cli = new Command().name("milk").version("1.8.2").description("Author and publish private Milk apps")
   .option("--json", "print one JSON object, also for errors").exitOverride()
   .configureOutput({ writeErr: () => {} }).configureHelp({ showGlobalOptions: true })
   .addHelpText("after", `
@@ -114,7 +114,7 @@ cli.command("jobs [app]").description("List scheduled jobs, advisory tests and l
   .action((app, options) => run(Object.keys(options).length ? manageJobs(app, options) : jobs(app), view?.jobs));
 cli.command("status").description("Compare this directory with the live app, list revision IDs and errors met in browsers")
   .action(() => run(status(), view?.status));
-cli.command("share [app]").description("Inspect the live link and anonymous sharing card without changing visibility or sending it")
+cli.command("share [app]").description("Check a slug, live URL or app domain and get a fresh public preview link without changing access")
   .action(app => run(share(app), view?.share));
 cli.command("access [mode]").description("Show public visibility and change organization access (private or organization). Manage public access in Studio")
   .action(mode => run(access(mode)));

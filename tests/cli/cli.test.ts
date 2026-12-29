@@ -95,6 +95,10 @@ test("installed milk CLI against the HTTP contract", async t => {
     await auth.requireActor(c);
     const send = (data: unknown, status = 200) => Response.json(data, { status });
     const req = { url: c.req.path, method: c.req.method };
+    if (req.url === "/api/links/resolve" && req.method === "POST") {
+      const { host } = routes.resolveAppLink.input.parse(await c.req.json());
+      return host === "app.example.org" ? send({ slug: "sample" }) : send({ error: { code: "NOT_FOUND" } }, 404);
+    }
     if (req.url === "/api/apps/sample/schema/plan" && req.method === "POST") {
       const body = routes.schemaPlan.input.parse(await c.req.json());
       return send(migrationPlan({ version: 1, schema: { tables: { history: {
@@ -327,7 +331,7 @@ test("installed milk CLI against the HTTP contract", async t => {
   });
 
   await t.test("named init isolates a new app and configures a public shadcn consumer", async () => {
-    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.8.1");
+    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.8.2");
     const parent = join(root, "parent");
     mkdirSync(parent);
     writeFileSync(join(parent, "milk.yaml"), "unrelated");
@@ -920,6 +924,14 @@ test("installed milk CLI against the HTTP contract", async t => {
     assert.equal((await run(edit, ["share"])).access, "private");
     sharing = "password";
     assert.equal((await run(root, ["share", "sample"])).card, null);
+    const locked = await run(root, ["share", "https://app.example.org"]);
+    assert.equal(locked.access, "password");
+    assert.equal(locked.card, null);
+    assert.ok(!("freshUrl" in locked));
+    await run(root, ["share", "https://missing.example.org"], { error: "NOT_FOUND" });
+    await run(root, ["share", "https://app.example.org/?code=synthetic"], { error: "INVALID_URL" });
+    await run(root, ["share", "https://user@app.example.org"], { error: "INVALID_URL" });
+    await run(root, ["share", url + "?v=1&token=synthetic"], { error: "INVALID_URL" });
     await run(root, ["share", url + "/preview/candidate"], { error: "DRAFT_ONLY" });
     await run(root, ["share", "https://other.example.org/apps/sample"], { error: "WRONG_SERVER" });
     assert.equal(anonymous.length, 0);
@@ -928,6 +940,12 @@ test("installed milk CLI against the HTTP contract", async t => {
     assert.deepEqual(shared.card, { title: "Sales summary", description: "Activity", artwork: "custom",
       image: origin + "/share/sample/" + picture });
     assert.deepEqual(anonymous, ["GET", "HEAD"]);
+    assert.equal(shared.freshUrl, url + "?v=1");
+    const domain = await run(root, ["share", "https://APP.example.org/"]);
+    assert.deepEqual(domain, { ...shared, alias: "https://app.example.org" });
+    assert.deepEqual(await run(root, ["share", shared.freshUrl]), shared);
+    assert.deepEqual(await run(root, ["share", url + "#"]), shared);
+    assert.deepEqual(await run(root, ["share", url + "?visiteur"]), shared);
     sharing = "private";
     const tasks = await run(edit, ["jobs"]);
     assert.equal(tasks.jobs[0].definition.cron, "0 * * * *");

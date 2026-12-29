@@ -7,6 +7,7 @@ import { MAX_DEPLOY_BYTES, routes, SchedulePolicySchema, type Actor } from "../.
 import { MetadataStore, type ProvisionDatabase } from "../base/index.js";
 import { stored, writeConfig, type ServiceContext } from "../services/common.js";
 import { organization } from "../runtime/organization.js";
+import { hostname } from "../domains/dns.js";
 import { activeSchema, baseForDraft, planSchema, prepareDraft } from "./drafts.js";
 import { exchangeLayout } from "./cards.js";
 import { editorFiles, editFiles } from "./editor.js";
@@ -15,7 +16,7 @@ import { audience } from "./audience.js";
 import { validateArchive } from "./archive.js";
 import { fail } from "./errors.js";
 import {
-  access, audit, authorize, catalog, checkout, checkoutDraft, detail, favorite, inventory, liveCover, type ConnectionStatusReader,
+  access, audit, authorize, catalog, checkout, checkoutDraft, detail, favorite, hidden, inventory, liveCover, type ConnectionStatusReader,
 } from "./catalog.js";
 import { control, remove, transfer } from "./lifecycle.js";
 import { discard, observe, review } from "./review.js";
@@ -29,6 +30,7 @@ export type PublisherDependencies = {
   requireAdmin(c: Context): Promise<Actor>;
   provisionDatabase: ProvisionDatabase;
   connectionStatus?: ConnectionStatusReader;
+  domainDestination?(host: string): Promise<string | undefined>;
   simulatedApis?: boolean;
   mcp?: ServiceContext["mcp"];
 };
@@ -92,6 +94,20 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
     });
   }
 
+  // Resolve only configured app hosts. Complete any DNS checks before
+  // locking current membership and app access. Never fetch the URL.
+  app.post(routes.resolveAppLink.path, async c => {
+    const { id } = await deps.requireActor(c);
+    const parsed = routes.resolveAppLink.input.safeParse(await body(c));
+    const host = parsed.success && hostname(parsed.data.host, true);
+    if (!host) fail(400, "INVALID_INPUT", "Expected an app hostname");
+    const slug = await deps.domainDestination?.(host) ?? hidden();
+    return c.json(await run(c, id, async (client, org) => {
+      const current = await access(client, id, org, slug);
+      if (!current.version) hidden();
+      return { slug };
+    }));
+  });
   app.get(routes.apps.path, async c => {
     const { id } = await deps.requireActor(c);
     const drafts = c.req.header("X-Milk-Drafts") === "1";

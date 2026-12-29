@@ -284,6 +284,7 @@ export const routes = {
   }), PortResponseSchema),
   audience: route("GET", "/api/apps/:slug/audience", empty, audienceStatus),
   setAudience: route("PUT", "/api/apps/:slug/audience", AudienceSchema, audienceStatus),
+  resolveAppLink: route("POST", "/api/links/resolve", host, z.strictObject({ slug: SlugSchema })),
   domains: route("GET", "/api/apps/:slug/domains", empty, z.strictObject({
     domains: z.array(domain), managed: name.optional(), allowCustom: z.literal(false).optional(),
     inactive: z.array(name).optional(),

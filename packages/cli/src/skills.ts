@@ -32,7 +32,7 @@ export function skills(name: string | undefined, options: Options) {
     // Codex CLI 0.179 accepts the portable manifest but omits the MCP entry
     // with fixed bearer auth. Its compatibility format resolves the env var.
     files.set("plugins/milk/.codex-plugin/plugin.json", json({
-      name: "milk", version: "1.8.1", description: "Build, check and release internal apps with Milk.",
+      name: "milk", version: "1.8.2", description: "Build, check and release internal apps with Milk.",
       skills: "./skills/", mcpServers: "./.mcp.json",
     }));
     files.set("plugins/milk/.mcp.json", json({

@@ -28,6 +28,8 @@
 .shared-preview span, .shared-preview small { color: var(--muted); font-size: 14px; line-height: 1.45; }
 .shared-preview > div { align-self: center; }
 .shared-preview > div p { font-size: 15px; margin: 6px 0 12px; }
+.shared-preview > div small + p { margin: 16px 0 6px; }
+.shared-preview .copy { max-width: 100%; }
 
 .workbench .flow { flex-wrap: wrap; }
 .studio-panel { padding-top: clamp(26px, 3.2vw, 48px); }
