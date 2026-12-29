@@ -24,6 +24,7 @@ test("a visible vault from first visit, with reusable credentials, shared variab
   const api = page.getByRole("article", { name: "LINEAR_API_KEY" });
   await expect(api).toContainText("Organisation");
   await expect(api).toContainText("Aucun service associé");
+  await expect(api.getByRole("button", { name: /LINEAR_API_KEY Secret/ })).toHaveAttribute("aria-expanded", "false");
   assert.ok(!(await page.content()).includes(key));
   await api.getByRole("button", { name: "Utiliser" }).click();
   await modal.getByRole("button", { name: /^API sur mesure/ }).click();
@@ -202,6 +203,19 @@ test("an API can be just a key, or an exact endpoint with explicit fields and pr
   ]);
   assert.deepEqual(final.integrations[0].grants[0].allow, ["metrics"]);
   assert.ok(!(await page.content() + JSON.stringify(final)).includes(next));
+
+  await button("Ajouter une connexion").click();
+  await modal.getByRole("button", { name: /^API sur mesure/ }).click();
+  await modal.getByLabel("Utiliser un secret enregistré").selectOption(initial.secrets[0].id);
+  await button("Configurer les appels").click();
+  await modal.getByLabel("Adresse de l’API").fill("https://notes.example");
+  await modal.getByLabel("Méthodes autorisées").selectOption("BOTH");
+  await button("Créer la connexion").click();
+  await expect(modal).toHaveCount(0);
+  await page.getByText("Utiliser ces actions dans le SDK").click();
+  const examples = page.locator(".api-reference");
+  await expect(examples).toContainText('await milk.api.call("note", {"path":"/v1/stats"})');
+  await expect(examples).toContainText('await milk.api.call("note_post", {"path":"/graphql","body":{"query":"…"}})');
 });
 
 test("AWS creation is explicit, then a verification failure retries only the attachment", async t => {

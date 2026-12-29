@@ -28,7 +28,7 @@ const data = { stargazers_count: 155, contributors: [10, 11], name: "Milk", acti
 const columns = { stars: "number", members: "number", title: "text", active: "boolean", detail: "json" };
 const hourly = { cron: "0 * * * *", timezone: "Europe/Paris" };
 const encode = (input: unknown) => Buffer.from(JSON.stringify(input)).toString("base64");
-const path = "apps/dashboard-tvc/jobs";
+const path = "apps/dashboard-demo/jobs";
 const job = path + "/hourly";
 
 test("Studio can provision a report and hourly read in one draft on a project without a database", async t => {
@@ -50,22 +50,22 @@ test("Studio can provision a report and hourly read in one draft on a project wi
     },
   });
   const { request: build } = await invite("builder");
-  const { assets } = project("dashboard-tvc");
-  const manifest = { app: "dashboard-tvc", frontend: "web" };
+  const { assets } = project("dashboard-demo");
+  const manifest = { app: "dashboard-demo", frontend: "web" };
   const initial = await build("deploy", "POST", { manifest, source: { "milk.yaml": encode(manifest) }, assets });
   await admin("secrets", "POST", { name: "METRICS_KEY", value: key });
   const catalog: ApiCatalog = await admin("integrations");
   const { apps: [{ id, ownerId }], secrets: [secret] } = catalog.management!;
   await admin("integrations", "POST", { definition: setup, label: "Metrics",
     secret: { id: secret.id, revision: secret.revision }, projects: [{ id, ownerId }] });
-  const draft = await build("apps/dashboard-tvc/drafts", "POST", {
+  const draft = await build("apps/dashboard-demo/drafts", "POST", {
     version: 1, revisionId: initial.revisionId, schemaChange: { type: "createTable", table: "history",
       visibility: "report", columns, examples: true }, api: action.api, job: { name: "hourly", definition: { ...hourly, action } },
   });
   assert.equal((await build(path)).jobs.length, 0);
   assert.equal(calls, 0, "preparing and inspecting the draft never calls the provider");
   await build("revisions/" + draft.revisionId + "/promote", "POST", { version: 1 });
-  const list = async () => (await build("apps/dashboard-tvc/data/history?limit=100")).rows;
+  const list = async () => (await build("apps/dashboard-demo/data/history?limit=100")).rows;
   assert.deepEqual(await list(), [], "preview examples are never loaded in production");
   assert.equal((await build(path)).jobs[0].enabled, false);
   assert.equal(calls, 0);
@@ -111,7 +111,7 @@ test("Studio can provision a report and hourly read in one draft on a project wi
   beforeReply = async () => {
     const { management }: ApiCatalog = await admin("integrations");
     const [{ id: service, revision }] = management!.integrations;
-    await admin("integrations/" + service + "/apps/dashboard-tvc", "PUT", { revision, appId: id, allow: [] });
+    await admin("integrations/" + service + "/apps/dashboard-demo", "PUT", { revision, appId: id, allow: [] });
   };
   assert.equal((await manual()).error, "JOB_ACCESS");
   const count = calls;
@@ -138,7 +138,7 @@ test("GraphQL snapshots validate scheduled use and never replay a POST after los
   } });
   await request("integrations", "POST", { label: "Tickets", key: random(), definition: setup });
   const bundle = (current: ApiSnapshot, names = [current.api]) => {
-    const input = project("dashboard-tvc");
+    const input = project("dashboard-demo");
     const jobs = { hourly: { ...hourly, action: current } };
     const tables = { work: { visibility: "report", columns: { tickets: "number" } },
       shared: { visibility: "team", columns: { tickets: "number" } } };
@@ -160,7 +160,7 @@ test("GraphQL snapshots validate scheduled use and never replay a POST after los
   const draft = await request("deploy", "POST", bundle(issueCount));
   const { management }: ApiCatalog = await request("integrations");
   const [{ id, revision }] = management!.integrations;
-  await request("integrations/" + id + "/apps/dashboard-tvc", "PUT",
+  await request("integrations/" + id + "/apps/dashboard-demo", "PUT",
     { revision, appId: management!.apps[0].id, allow: ["linear"] });
   await request("revisions/" + draft.revisionId + "/promote", "POST", { version: 0 });
   assert.equal(calls, 0);
@@ -171,7 +171,7 @@ test("GraphQL snapshots validate scheduled use and never replay a POST after los
   const results = await Promise.all([tick(), tick()]);
   assert.equal(results.filter(Boolean)[0]?.rows, 1);
   assert.equal(calls, 1);
-  assert.equal((await request("apps/dashboard-tvc/data/work?limit=100")).rows[0].tickets, 2);
+  assert.equal((await request("apps/dashboard-demo/data/work?limit=100")).rows[0].tickets, 2);
   await due();
   beforeReply = async () => {
     await pool.query("update milk.jobs set claim_until=now()-interval '1 second'");
@@ -183,7 +183,7 @@ test("GraphQL snapshots validate scheduled use and never replay a POST after los
   assert.equal(state.runs.length, 2);
   assert.equal(state.runs[0].error, "JOB_OUTCOME_UNKNOWN");
   assert.ok(Date.parse(state.jobs[0].nextRun) > Date.now());
-  assert.equal((await request("apps/dashboard-tvc/data/work?limit=100")).rows.length, 1);
+  assert.equal((await request("apps/dashboard-demo/data/work?limit=100")).rows.length, 1);
   beforeReply = async () => { throw Error("unconfirmed"); };
   assert.equal((await request(job + "/run", "POST", { version: 1 })).error, "JOB_OUTCOME_UNKNOWN");
   assert.equal((await request(path)).runs.length, 3);

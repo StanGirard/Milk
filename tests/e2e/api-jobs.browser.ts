@@ -19,7 +19,7 @@ test("from a private dashboard without a database to an hourly sync, with a dry 
       return { data: { unique: 216, views: 984 } };
     },
   });
-  const slug = "dashboard-tvc";
+  const slug = "dashboard-demo";
   await deploy(slug);
   await page.goto("/studio/" + slug + "#taches");
   await expect(button("Synchroniser une API")).toBeVisible();

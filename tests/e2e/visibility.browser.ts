@@ -70,6 +70,21 @@ test("a private dashboard returns to the same page after Milk login, then offers
     await expect(publicPage.locator("#rows button")).toHaveCount(0);
     await expect(user.getByRole("link", { name: "Modifier l’application" })).toHaveCount(0);
   }
+  // A member whose session expires gets a new anonymous frame. A stale
+  // member port must never continue operating on behalf of the visitor.
+  for (const unauthorized of [false, true]) {
+    const member = await browser.newPage({ baseURL: origin, storageState: await page.context().storageState() });
+    await member.goto(url);
+    await expect(member.frameLocator("iframe").locator("#name")).toHaveText("Camille");
+    await member.context().clearCookies();
+    if (unauthorized) await member.route("**/api/me", route =>
+      route.fulfill({ status: 401, json: { error: { code: "EXPIRED", message: "Session expirée" } } }), { times: 1 });
+    await member.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(member.frameLocator("iframe").locator("#name")).toHaveText("Visiteur");
+    await expect(member.frameLocator("iframe").locator("#new")).toBeHidden();
+    await expect(member.locator("iframe")).toHaveCount(1);
+    await member.close();
+  }
   await button("Rendre privée").click();
   await modal.getByRole("button", { name: "Rendre privée" }).click();
   await expect(button("Privé")).toBeVisible();

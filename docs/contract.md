@@ -80,8 +80,8 @@ Never return stored token hashes or encrypted credentials.
 |setPublicAccess|PUT /apps/:slug/public-access|{version,revisionId,shareId,fields}|PublicSettings|
 |publicApp|GET /public/:slug|{}|{slug,name,revisionId,version,shareId,url}|
 |publicRuntime|POST /public/:slug/runtime|{version,revisionId,shareId,request}|PortResponse|
-|audience|GET /apps/:slug/audience|{}|{organization:boolean}|
-|setAudience|PUT /apps/:slug/audience|{organization:boolean}|{organization:boolean}|
+|audience|GET /apps/:slug/audience|{}|{organization:boolean,public?:boolean}|
+|setAudience|PUT /apps/:slug/audience|{organization:boolean}|{organization:boolean,public?:boolean}|
 |domains|GET /apps/:slug/domains|{}|{domains:Domain[],managed?:string,allowCustom?:false,inactive?:string[]}|
 |zones|GET /domain-zones|{}|{zones:Zone[],admin:boolean}|
 |addZone|POST /domain-zones|{host}|Zone {host,verified,target,challenge?,assigned}|

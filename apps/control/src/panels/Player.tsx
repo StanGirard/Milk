@@ -58,7 +58,11 @@ function mount(
   function end(reason: unknown, tryPublic = false) {
     if (signal.aborted) return;
     stop();
-    fail({ tryPublic, status: reason instanceof FailureResponse ? reason.status : undefined, text: message(reason) });
+    const status = reason instanceof FailureResponse ? reason.status : undefined;
+    // A session check may report a signed-out user with HTTP 200. Destroy
+    // the member frame before asking for a fresh anonymous grant.
+    const signedOut = status === 401 && !visitor && !guest && preview === undefined;
+    fail({ tryPublic: tryPublic || signedOut, status, text: message(reason) });
   }
   let checking: Promise<void> | undefined;
   function checkSession() {
@@ -87,8 +91,8 @@ function mount(
     const detail = visitor ? { ...visitor, role: "viewer" as const, revisions: [] } : guest
       ? { ...guest, slug, role: "viewer" as const, revisions: [] }
       : (await Promise.all([call("detail", { slug }, {}, signal).catch(reason => {
-        // Only a denied initial live lookup may enter the public route.
-        // Never reopen a closed, disconnected or navigated member frame.
+        // A denial can fall back to the public site only at initial lookup.
+        // Never reopen a navigated or revoked member frame.
         if (preview === undefined && reason instanceof FailureResponse && [403, 404].includes(reason.status)) {
           end(reason, true);
           return;

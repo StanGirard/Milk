@@ -168,7 +168,7 @@ export async function status() {
     state: version === 0 ? "draft" : id === revisionId ? "live" : !preview ? "previous" : baseVersion === version ? "preview" : "outdated",
   }));
   return {
-    slug, origin, published: version > 0, url, studio: origin + "/studio/" + slug, role, version, revisionId,
+    slug, origin, published: version > 0, public: app.public, url, studio: origin + "/studio/" + slug, role, version, revisionId,
     checkout: base && { version: base.version, revisionId: base.revisionId, previewId: base.previewId },
     upToDate, revisions, problems, checks, services, config, review, ...(unavailable.length && { unavailable: unavailable.sort() }), jobs: tasks?.jobs, recentRuns: tasks?.runs.slice(0, 10),
     ...(tasks && { jobsUrl: origin + "/studio/" + slug + "#taches" }),
@@ -191,7 +191,10 @@ export async function access(mode?: string) {
   const audience = mode === undefined
     ? await request(origin, "audience", {}, slug)
     : await request(origin, "setAudience", { organization: mode === "organization" }, slug);
-  return { origin, slug, ...audience };
+  return { origin, slug, ...audience, ...(audience.public && {
+    warning: "This app is publicly readable without signing in. Manage public access separately in Studio.",
+    accessUrl: origin + "/studio/" + slug + "#acces",
+  }) };
 }
 
 export const templates = routes.starter.input.shape.template.options;

@@ -174,7 +174,7 @@ export async function request<K extends Endpoint>(
   try {
     const response = await fetch(origin + path, {
       method: route.method, body, redirect: "error", signal: AbortSignal.timeout(60000),
-      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "X-Milk-Drafts": "1" },
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "X-Milk-Drafts": "1", "X-Milk-Visibility": "1" },
     });
     let size = 0;
     const chunks: Uint8Array[] = [];

@@ -62,7 +62,7 @@ cli.command("jobs [app]").description("List scheduled jobs, recent runs and appr
   .action(app => run(jobs(app)));
 cli.command("status").description("Compare this directory with the live app, list revision IDs and errors met in browsers")
   .action(() => run(status()));
-cli.command("access [mode]").description("Show or change organization access (private or organization). Individual grants stay active")
+cli.command("access [mode]").description("Show public visibility and change organization access (private or organization). Manage public access in Studio")
   .action(mode => run(access(mode)));
 cli.command("transfer <slug> <email>").description("Hand an app over to another active member. You become an editor")
   .option("--yes", "confirm the transfer")

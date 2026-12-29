@@ -35,6 +35,7 @@ export type Ok = z.infer<typeof OkSchema>;
 // Only the owner's exact selection is shared, never a wildcard.
 export const PublicFieldsSchema = record(identifier, z.array(identifier).min(1)
   .refine(fields => new Set(fields).size === fields.length));
+const audienceStatus = AudienceSchema.extend({ public: z.boolean().optional() });
 const publicSettings = z.strictObject({
   version: z.int().nonnegative(), revisionId: id, shareId: z.uuid().nullable(),
   fields: PublicFieldsSchema, available: PublicFieldsSchema,
@@ -255,8 +256,8 @@ export const routes = {
   publicRuntime: route("POST", "/api/public/:slug/runtime", z.strictObject({
     revisionId: id, shareId: z.uuid(), version: z.int().positive(), request: PortRequestSchema,
   }), PortResponseSchema),
-  audience: route("GET", "/api/apps/:slug/audience", empty, AudienceSchema),
-  setAudience: route("PUT", "/api/apps/:slug/audience", AudienceSchema, AudienceSchema),
+  audience: route("GET", "/api/apps/:slug/audience", empty, audienceStatus),
+  setAudience: route("PUT", "/api/apps/:slug/audience", AudienceSchema, audienceStatus),
   domains: route("GET", "/api/apps/:slug/domains", empty, z.strictObject({
     domains: z.array(domain), managed: name.optional(), allowCustom: z.literal(false).optional(),
     inactive: z.array(name).optional(),

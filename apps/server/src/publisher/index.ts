@@ -136,8 +136,13 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
       const slug = parameter(c, "slug");
       const write = method === "put";
       const update = write ? await body(c) : undefined;
-      return c.json(await run(c, id, async (client, org) =>
-        audience(client, await access(client, id, org, slug, write), id, update)));
+      return c.json(await run(c, id, async (client, org) => {
+        const scope = await access(client, id, org, slug, write);
+        const result = await audience(client, scope, id, update);
+        if (c.req.header("X-Milk-Visibility") !== "1") return result;
+        const grant = await client.query("select from milk.public_apps where app_id=$1", [scope.id]);
+        return { ...result, public: !!grant.rowCount };
+      }));
     });
   }
   app.put(routes.favorite.path, async c => {

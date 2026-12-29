@@ -86,7 +86,7 @@ function ResourceRow({ entry, data, saved, edit, slug }: {
   const target = secret?.destination === "resend" ? "email" : secret?.kind === "s3" ? "storage" : "api";
   return <article className="vault-row" id={secret?.id} aria-label={name}>
     <div className="vault-line">
-      <button className="vault-name" aria-expanded={expanded} onClick={() => show(!expanded)} aria-label={"Détails de " + name}>
+      <button className="vault-name" aria-expanded={expanded} onClick={() => show(!expanded)}>
         <span className={variable ? "vault-icon plain" : "vault-icon"}>{variable ? <Braces /> : <KeyRound />}</span>
         <span><strong><code>{name}</code></strong>
           <small>{description}{overrides ? " · Prioritaire" : inherited ? " · Partagée" : ""}</small>

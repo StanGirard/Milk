@@ -116,7 +116,25 @@ test("organization signup, real starters, private checkout, sharing and a cross-
   await guest.goto("/apps/festival");
   await button(guest, "Ouvrir dans Mon organisation").tap();
   await expect(guest.frameLocator("iframe").getByRole("link", { name: /Votes/ })).toBeVisible();
-  assert.equal(cli(folder, token, "access", "private").organization, false);
+  const visibility = "/api/apps/festival/public-access";
+  const setPublic = async fields => {
+    const { version, revisionId, shareId } = await api(owner, "apps/festival/public-access");
+    const result = await owner.request.put(origin + visibility, {
+      headers: { origin }, data: { version, revisionId, shareId, fields },
+    });
+    assert.equal(result.status(), 200);
+  };
+  assert.equal(cli(folder, token, "access").public, false);
+  await setPublic({});
+  const change = cli(folder, token, "access", "private");
+  assert.equal(change.organization, false);
+  assert.equal(change.public, true);
+  assert.match(change.warning, /publicly readable/);
+  assert.equal(change.accessUrl, origin + "/studio/festival#acces");
+  assert.equal(cli(folder, token, "status").public, true);
+  assert.equal(cli(root, token, "apps").apps.find(app => app.slug === "festival").public, true);
+  await setPublic(null);
+  assert.equal(cli(folder, token, "access").public, false);
   await api(guest, "apps/festival", undefined, 404);
   await guest.goto("/join#token=" + encodeURIComponent(invitation));
   await button(guest, "Accepter l’invitation").tap();

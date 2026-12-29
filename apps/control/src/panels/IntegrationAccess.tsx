@@ -27,7 +27,7 @@ export function Snippet({ action }: { action: Action }) {
   const values = action.dynamic ? { path: action.method === "GET" ? "/v1/stats" : "/graphql",
     ...(action.method === "POST" && { body: { query: "…" } }) } : Object.fromEntries(action.fields.map(name => [name,
     name === "limit" ? 10 : name === "page" ? 1 : name === "deadline_within_days" ? 7 : "exemple"]));
-  const args = action.fields.length ? ", " + JSON.stringify(values) : "";
+  const args = Object.keys(values).length ? ", " + JSON.stringify(values) : "";
   return <>
     <CopyLine label={"la déclaration de " + action.name} value={"services:\n  api: [" + action.name + "]"} />
     {action.execution === "scheduled" ?
