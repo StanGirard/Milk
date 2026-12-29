@@ -61,6 +61,48 @@ function checks(request: Session, id: string) {
   return { url, list, check, submit };
 }
 
+test("owner CLI can test a draft and select live schedules with explicit, scoped intents", async t => {
+  let calls = 0;
+  const { owner: { request }, app, invite } = await fixture(t, { async externalApi() {
+    calls++;
+    return { items: [{ amount: 3141 }] };
+  } });
+  await request("integrations", "POST", { definition, label: "Reports", key: random() });
+  const { revisionId } = await request("deploy", "POST", bundle({ fetch_bills: apiJob, script: scriptJob }, ["bills", "issues"]));
+  await grant(request);
+  const editor = await invite("editor");
+  await request(path + "/members/" + editor.id, "PUT", { role: "editor" });
+  const { token } = await request("tokens", "POST", { name: "Agent" });
+  const second = await editor.request("tokens", "POST", { name: "Other" });
+  const call = (uri: string, method: string, intent: string, data?: object, bearer = token, headers = {}) =>
+    app.request("https://milk.example/api/" + path + uri, { method, headers: { authorization: "Bearer " + bearer,
+      "content-type": "application/json", "X-Milk-Job-Intent": intent, ...headers }, body: JSON.stringify(data) });
+  const url = "/job-tests/" + revisionId;
+  const read = async (bearer = token) => (await (await call(url, "GET", "test", undefined, bearer)).json() as JobTests).tests.find(t => t.name === "fetch_bills")!;
+  assert.ok(!(await read(second.token)).stamp);
+  const input = { stamp: (await read()).stamp, version: 0, confirm: true };
+  const run = url + "/fetch_bills";
+  assert.equal((await call(run, "POST", "test", input, second.token)).status, 403);
+  const result = await call(run, "POST", "test", input);
+  assert.equal(result.status, 200);
+  const test = await result.json();
+  assert.equal(test.test.status, "passed");
+  assert.doesNotMatch(JSON.stringify(test), /3141|stamp|target/);
+  assert.equal((await call(run, "POST", "test", input)).status, 409);
+  await request("revisions/" + revisionId + "/promote", "POST", { version: 0 });
+  const toggle = { version: 1, enabled: true };
+  const job = "/jobs/script";
+  assert.equal((await call(job, "PATCH", "enable", toggle)).status, 403);
+  assert.equal((await call(job, "PATCH", "disable", toggle)).status, 403);
+  assert.equal((await call(job, "PATCH", "enable-post", toggle, second.token)).status, 403);
+  assert.equal((await call(job, "PATCH", "enable-post", toggle, token, { origin: "https://milk.example" })).status, 403);
+  assert.equal((await call(job, "PATCH", "enable-post", toggle)).status, 200);
+  assert.equal((await call(job + "/run", "POST", "test", { version: 1 })).status, 403);
+  assert.equal((await call(job, "PATCH", "disable", { ...toggle, enabled: false })).status, 200);
+  assert.equal((await call("/jobs/fetch_bills", "PATCH", "enable", toggle)).status, 200);
+  assert.equal(calls, 1);
+});
+
 test("owner can test a real draft request without publishing or writing and still publish after failures", async t => {
   const key = random();
   let calls = 0;

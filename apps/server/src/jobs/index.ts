@@ -38,8 +38,18 @@ export async function listJobs(client: PoolClient, app: Access) {
 
 export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool" | "publicOrigin" | "requireActor">, ctx: ServiceContext) {
   const store = new MetadataStore(deps.pool);
+  // Owner tokens opt in to an exact operation. Browser writes still require
+  // a trusted Origin. Never grant a manual production run through this path.
+  function ownerIntent(c: Context) {
+    if (!c.req.header("Authorization") || c.req.header("Origin") !== undefined ||
+        c.req.header("Cookie") !== undefined) return;
+    return c.req.header("X-Milk-Job-Intent");
+  }
   async function scoped<T>(c: Context, write: boolean, work: (client: PoolClient, app: Access) => Promise<T>) {
-    if (write) requireBrowser(c, deps.publicOrigin);
+    const intent = ownerIntent(c);
+    const cli = c.req.method === "PATCH" ? ["enable", "enable-post", "disable"].includes(intent ?? "") :
+      !!c.req.param("revisionId") && intent === "test";
+    if (write && !cli) requireBrowser(c, deps.publicOrigin);
     const { id } = await deps.requireActor(c);
     const org = organization(c);
     const slug = param(c, "slug");
@@ -52,7 +62,7 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
       const result = await work(client, app);
       if (write) await client.query("insert into milk.audit(app_id,actor_id,action,details) values ($1,$2,$3,$4)",
         [app.id, id, c.req.method === "PATCH" ? "job.toggle" : c.req.param("revisionId") ? "job.test" : "job.run",
-          { job: param(c, "job"), revisionId: c.req.param("revisionId") }]);
+          { job: param(c, "job"), revisionId: c.req.param("revisionId"), ...(cli && { via: "cli", intent }) }]);
       return result;
     });
   }
@@ -73,15 +83,21 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
   });
   app.get(routes.jobTests.path, async c => {
     const revision = param(c, "revisionId");
-    const browser = c.req.header("Authorization") === undefined;
+    const allowTest = c.req.header("Authorization") === undefined || ownerIntent(c) === "test";
     return c.json(await scoped(c, false, async (db, app) =>
-      (await inspectJobs(db, app, revision, !!ctx.simulation, browser)).report));
+      (await inspectJobs(db, app, revision, !!ctx.simulation, allowTest)).report));
   });
   app.post(routes.testJob.path, async c => {
     const input = await body(c, routes.testJob.input);
     const pending = await scoped(c, true, (db, app) =>
       reserveTest(db, app, param(c, "revisionId"), param(c, "job"), input, !!ctx.simulation));
-    return c.json(await finishTest(ctx, pending));
+    const result = await finishTest(ctx, pending);
+    // CLI diagnostics contain no provider values or reusable dispatch state.
+    if (ownerIntent(c)) {
+      const { target, stamp, ...test } = result.test;
+      return c.json({ test, sample: [] });
+    }
+    return c.json(result);
   });
   app.patch(routes.toggleJob.path, async c => {
     const { version, enabled } = await body(c, routes.toggleJob.input);
@@ -92,6 +108,11 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
         fail(403, "LOCAL_ONLY", "Connected reads require a published installation.");
       }
       const request = apiSource(current.definition.action);
+      const intent = ownerIntent(c);
+      if (intent && (enabled === (intent === "disable") ||
+          (enabled && request?.method === "POST" && intent !== "enable-post"))) {
+        fail(403, "JOB_CONFIRM_POST", "Confirm scheduled POST operations explicitly.");
+      }
       if (enabled && request) {
         const { api, method } = request;
         const contract = (await contracts(ctx, client, app.organization_id, app.id, [api], true)).get(api);

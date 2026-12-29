@@ -134,9 +134,9 @@ export async function jobs(value?: string) {
   return { origin, slug, version: app.version, revisionId, draft, jobs, recentRuns: tasks.runs, actions, missing,
     ...(report ? { tests: report.tests } : { unavailable: ["tests"] }), advisory: true,
     studio: studio + "#taches", connections: studio + "#api", secrets: origin + "/variables",
-    next: "Use api_snapshot or script in services.jobs. The owner can test a draft in Studio → Tâches. " +
+    next: "Use api_snapshot or script in services.jobs. The owner can test a draft with --test <name> or in Studio → Tâches. " +
       "Tests are advisory. Review POST effects before sending, never repeat an unknown outcome automatically. " +
-      "Recent runs are live. Publish and enable schedules separately." };
+      "Recent runs are live. Use milk jobs <slug> --enable <names...> after publishing." };
 }
 
 export async function listApps() {
