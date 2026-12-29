@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { expect } from "@playwright/test";
 import { random } from "../tenant-runtime/fixture.js";
@@ -8,7 +9,7 @@ test("from a private dashboard without a database to an hourly sync, with a dry 
   let calls = 0;
   let offline = false;
   const key = random();
-  const { page, modal, shot, button, deploy, mobile, desktop, save, review, post } = await setupStudio(t, {
+  const { page, browser, origin, modal, shot, button, deploy, mobile, desktop, save, review, post } = await setupStudio(t, {
     async externalApi(def, op, credential, input) {
       calls++;
       assert.ok(credential === key);
@@ -77,6 +78,22 @@ test("from a private dashboard without a database to an hourly sync, with a dry 
   assert.ok(!JSON.stringify(draft).includes(key));
   assert.equal(calls, 0);
   await post("revisions/" + id + "/promote", { version: 1 });
+  // Wire the guide's client into the new report, as an author would after
+  // checking out the app. Keep the dashboard open while the owner runs it.
+  const guide = await readFile("docs/dashboard.md", "utf8");
+  const script = /```js\n([\s\S]+?)\n```/.exec(guide)?.[1];
+  assert.ok(script);
+  const html = Buffer.from(`<!doctype html><html lang="fr"><head><script src="/sdk.js"></script></head>
+    <body><p id="releve" aria-live="polite"></p><script>${script}</script></body></html>`).toString("base64");
+  const checked = await page.request.get("/api/apps/" + slug + "/checkout");
+  assert.equal(checked.status(), 200);
+  const { manifest, source, version } = await checked.json();
+  await post("deploy", { manifest, version, mode: "publish", source: { ...source, "web/index.html": html },
+    assets: { "index.html": html } });
+  const viewer = await browser.newPage({ baseURL: origin, storageState: await page.context().storageState() });
+  await viewer.goto("/apps/" + slug);
+  const latest = viewer.frameLocator("iframe").locator("#releve");
+  await expect(latest).toHaveText("En attente du premier relevé");
   await page.goto("/studio/" + slug + "#taches");
   await button("Activer").click();
   await expect(button("Suspendre")).toBeVisible();
@@ -85,6 +102,8 @@ test("from a private dashboard without a database to an hourly sync, with a dry 
   await modal.getByRole("button", { name: "Exécuter maintenant" }).click();
   await expect(page.getByRole("status")).toContainText("1 ligne");
   assert.equal(calls, 1);
+  await expect(latest).toContainText("216 visiteurs · 984 vues");
+  await expect(latest).toContainText("À jour");
   await shot("jobs-history-mobile");
   await page.setViewportSize(desktop);
   await shot("jobs-history");
@@ -92,6 +111,9 @@ test("from a private dashboard without a database to an hourly sync, with a dry 
   await button("Exécuter maintenant").click();
   await modal.getByRole("button", { name: "Exécuter maintenant" }).click();
   await expect(page.getByRole("status")).toContainText("Dernier relevé conservé");
+  await viewer.reload();
+  await expect(latest).toContainText("216 visiteurs · 984 vues");
+  await viewer.close();
   await button("Suspendre").click();
   await expect(button("Activer")).toBeVisible();
   await button("Modifier la tâche").click();
