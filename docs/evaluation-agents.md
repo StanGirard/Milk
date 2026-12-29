@@ -38,7 +38,7 @@ Cette demande fait intervenir une seule application, deux fournisseurs et trois 
 
 Pour essayer directement le cas des experts, choisir **Trésorerie** ou exécuter `milk create tresorerie treso --json`. Le modèle demande une lecture de solde Stripe. Le partage Slack est facultatif. En production, la base reste vide jusqu’au premier relevé. Le brouillon ne déclenche aucun appel financier.
 
-1. Dans Applications, choisir **Décrire mon application**. Sélectionner une action réellement disponible et copier la consigne. Si aucune connexion n’existe, l’administrateur peut en configurer une dans **Connexions**, ou le propriétaire dans **Studio → Variables**.
+1. Dans Applications, choisir **Créer une application** puis **Trésorerie**. Vérifier les actions disponibles avec `milk integrations --json`. L’administrateur peut en configurer une dans **Connexions**, ou le propriétaire dans **Studio → Connexions**.
 2. Préparer un brouillon avec `create_app` ou `milk deploy --draft --json`. Utiliser son identifiant pour `get_app`, `read_files` et `read_data`. Tester une écriture dans la base d’aperçu puis vérifier qu’elle reste isolée.
 3. Vérifier le bilan. Une action Slack attend `text`. Une réponse fictive ne rend pas une entrée invalide acceptable. Si l’accès manque, utiliser le lien d’examen. Vérifier le projet, le canal ou l’opération et les membres concernés avant de cocher la permission.
 4. Revenir au même brouillon. Relire le nombre de personnes concernées, les autres brouillons et les tâches à activer. Publier puis activer l’horaire voulu. Un utilisateur peut effectuer les actions offertes par le projet. Un éditeur peut également récupérer les sources et proposer des versions.

@@ -15,6 +15,7 @@ const Auth = lazy(() => import("./auth.js").then(m => ({ default: m.Auth })));
 const Recovery = lazy(() => import("./recovery.js").then(m => ({ default: m.Recovery })));
 const Shell = lazy(() => import("./shell.js"));
 
+const PublicEntry = lazy(() => import("./panels/Player.js").then(m => ({ default: m.PublicEntry })));
 const Guest = lazy(() => import("./guest.js"));
 const Home = lazy(() => import("./home/index.js"));
 
@@ -31,7 +32,7 @@ function captureInvitation() {
   return invitation;
 }
 
-const pages = ["/", "/login", "/register", "/join", "/reset", "/members", "/tokens", "/connections"];
+const pages = ["/", "/login", "/register", "/join", "/reset", "/members", "/tokens", "/connections", "/variables"];
 const known = (path: string) => pages.includes(path) || appRoute(path) !== undefined;
 
 function Lost() {
@@ -97,6 +98,10 @@ function Portal({ invitation }: { invitation?: string }) {
     );
     if (user) return auth;
     if (!known(entry)) return <Lost />;
+    const route = appRoute(entry);
+    if (!expired && route?.panel === "player" && !route.previewRevisionId) {
+      return <PublicEntry slug={route.slug} fallback={auth} />;
+    }
     return entry === "/" && !expired && !googleFailed ? <Welcome>{auth}</Welcome> : auth;
   }
   if (authPage) return null;
@@ -106,7 +111,7 @@ function Portal({ invitation }: { invitation?: string }) {
 if (authPage || entry === "/join" || entry === "/") void loadOptions();
 // Overlap known page chunks with session and organization resolution.
 if (authPage || entry === "/join") void import("./auth.js").catch(() => {});
-else if (appRoute(entry) || ["/connections", "/members", "/tokens"].includes(entry)) {
+else if (appRoute(entry) || ["/connections", "/variables", "/members", "/tokens"].includes(entry)) {
   void import("./shell.js").catch(() => {});
   void import("./features.js").then(m => m.warm(entry)).catch(() => {});
 }
@@ -118,6 +123,11 @@ function show(page: ReactNode) {
   </Boundary>);
 }
 function renderVisit() {
+  const route = appRoute(entry);
+  if (route?.panel === "player" && !route.previewRevisionId && new URLSearchParams(location.search).has("visiteur")) {
+    show(<PublicEntry slug={route.slug} fallback={<Lost />} />);
+    return;
+  }
   if (guestSlug && guestSlug.length <= 63) {
     const ticket = new URLSearchParams(location.hash.slice(1)).get("ticket") ?? undefined;
     if (location.hash) history.replaceState(null, "", entry);

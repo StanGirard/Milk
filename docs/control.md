@@ -26,7 +26,7 @@ resources on unmount. Workspace administration confers no app permissions.
 
 ## Navigation
 
-Pages under the shared header (`/`, `/tokens`, `/connections`, `/members` and
+Pages under the shared header (`/`, `/tokens`, `/variables`, `/connections`, `/members` and
 `/studio/:slug`) change without reloading the document. `navigation.ts`
 intercepts ordinary clicks on same-origin links, so panels keep using plain
 `<a href>`. Each change moves focus to `#content` and updates the title. Back and
@@ -83,7 +83,7 @@ other clients get the JSON error.
 The Studio lazily loads the [manual editor](editeur.md), [data and task
 editors](edition-donnees.md) and [shared operations](echanges.md). A
 `?revision=` query pins a draft. The section follows the URL fragment
-(`#editeur`, `#donnees`, `#taches`, `#echanges`). The publisher checks the
+(`#editeur`, `#donnees`, `#taches`, `#echanges`, `#variables`, `#api`, `#acces`). The publisher checks the
 app and base revision on every save. The visual canvas uses a sandbox and
 a fixed, script-free document. The actual draft runs in the regular player.
 
@@ -96,10 +96,26 @@ A 403 on a request carrying `X-Milk-Organization` makes the shell read
 to return to the displayed organization or continue in the new one. If only
 the member's rights changed, the navigation adapts.
 
-## Connecting an agent
+## Credentials and access
 
-`/tokens` shows setup for the CLI, Codex, Claude Code and generic MCP clients. The CLI and Codex instructions keep the secret separate. Codex reads `MILK_TOKEN`. Claude Code and the generic configuration substitute a newly created token in the copied text for `VOTRE_JETON`. The token stays masked on screen after the dialog closes. Leaving the page, reloading or revoking it clears component state. The brief builder only uses the selected workflow and the text the user enters. See [mcp.md](mcp.md).
-Never write it to browser storage, `history.state` or a URL.
+The main navigation opens **Variables et secrets** for organization and
+project settings. **Connexions** loads the service directory, then email,
+storage or domains on demand. A saved personal account or a link from an
+app opens **Mes comptes**. Existing integrations can still use the
+[optional MCP interface](mcp.md).
+
+The account menu opens `/tokens` for CLI installation and sign-in. The
+new token can be copied separately until the user leaves this page.
+Leaving, reloading or revoking it clears component state. Never write it
+to browser storage, history.state or a URL.
+
+The owner can open **Accès** to publish a read-only site. Assets bundled
+in a live version become available without sign-in. No database rows are
+exposed until the owner selects specific columns of a team table.
+A public viewer has a `publicFields` map on `await milk.auth.getUser()`.
+Use it to hide editing controls and request only visible columns. Use
+**Voir comme un visiteur** to check the published app without leaving the
+owner session. Reverting to private protects subsequent requests.
 
 ## Shared styles
 

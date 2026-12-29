@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { routes, SlugSchema, type DeployInput, type DeployResult } from "../../core/src/index.js";
+import { routes, SlugSchema, type ActionSignature, type DeployInput, type DeployResult } from "../../core/src/index.js";
 import { appUrl, defaultOrigin, originOf, request } from "./api.js";
 import { blockers } from "../../core/src/analyze.js";
 import { CliError, fail } from "./errors.js";
@@ -95,7 +95,30 @@ export async function exchanges() {
 export async function integrations() {
   const origin = currentOrigin();
   const { actions, providers } = await request(origin, "integrations", {});
-  return { origin, actions, providers, next: "Declare needed actions in services.api and save a draft. An admin approves each action per app in " + origin + "/connections#api." };
+  return { origin, actions, providers, next: "Declare actions in services.api and save a draft. Use milk jobs <slug> --json for hourly refresh. Manage keys in " + origin + "/variables and per-app grants in " + origin + "/connections#api." };
+}
+
+export async function jobs(value?: string) {
+  const target = !value ? project(manifestFrom().app) : SlugSchema.safeParse(value).success ?
+    { origin: currentOrigin(), slug: value } : appUrl(value);
+  const { origin, slug } = target;
+  if (!SlugSchema.safeParse(slug).success || ("previewId" in target && target.previewId)) {
+    fail("INVALID_URL", "Use the live app address or its slug. Review draft jobs with milk status.");
+  }
+  const [tasks, config] = await Promise.all([
+    request(origin, "jobs", {}, slug), request(origin, "appConfig", {}, slug),
+  ]);
+  const studio = origin + "/studio/" + slug;
+  const actions = config.actions.filter(action => action.execution || action.response === "balance")
+    .map(({ name, method, fields, dynamic, execution, response, enabled, authorized }) => ({
+      name, method, fields, dynamic, execution, type: response === "balance" ? "stripe_balance" : "api_snapshot", enabled, authorized,
+    }));
+  const declared = tasks.jobs.map(job => job.definition.action).flatMap(action => "api" in action ? [action.api] : []);
+  const missing = [...new Set(declared.filter(name => !actions.some(action => action.name === name && action.enabled && action.authorized)))];
+  return { origin, slug, jobs: tasks.jobs, recentRuns: tasks.runs, actions, missing,
+    studio: studio + "#taches", connections: studio + "#api", secrets: origin + "/variables",
+    next: "Define services.jobs in milk.yaml. Use api_snapshot and a report table for hourly refresh. " +
+      "Read milk guide for an example. The owner can run or activate each published job in Studio → Tâches." };
 }
 
 export async function listApps() {
@@ -148,6 +171,7 @@ export async function status() {
     slug, origin, published: version > 0, url, studio: origin + "/studio/" + slug, role, version, revisionId,
     checkout: base && { version: base.version, revisionId: base.revisionId, previewId: base.previewId },
     upToDate, revisions, problems, checks, services, config, review, ...(unavailable.length && { unavailable: unavailable.sort() }), jobs: tasks?.jobs, recentRuns: tasks?.runs.slice(0, 10),
+    ...(tasks && { jobsUrl: origin + "/studio/" + slug + "#taches" }),
     next: !base ? "This directory is not a checkout of the published app. " + refresh({ origin, slug })
       : !upToDate ? "The live version changed since this checkout. " + refresh({ origin, slug })
       : role === "viewer" ? "Your account can use this app but not change it."
@@ -254,8 +278,8 @@ function needsAccess(manifest: ReturnType<typeof manifestFrom>) {
 
 // CI and agents can evaluate an entire build locally without linking an app,
 // writing an artifact, opening a browser, or sending credentials.
-export function check(options: { strict?: boolean; source?: string[] }) {
-  const { payload, diagnostics, warnings, skippedBinaryAssets } = snapshot(options.source);
+export function check(options: { strict?: boolean; source?: string[] }, contracts?: readonly ActionSignature[]) {
+  const { payload, diagnostics, warnings, skippedBinaryAssets } = snapshot(options.source, contracts);
   const errors = blockers(diagnostics);
   const strict = !!options.strict;
   const assets = Object.values(payload.assets);

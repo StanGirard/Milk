@@ -14,7 +14,7 @@ import {
 import { cluster } from "../data/cluster.js";
 import { random } from "../tenant-runtime/fixture.js";
 
-export async function setupStudio(t: TestContext) {
+export async function setupStudio(t: TestContext, providers: Parameters<typeof compose>[4] = {}) {
   const { owner: pool, api, databaseUrl } = await cluster(t);
   const server = createServer().listen(0, "127.0.0.1");
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -25,7 +25,7 @@ export async function setupStudio(t: TestContext) {
   const bootstrap = random();
   const config = configuration({ PUBLIC_ORIGIN: origin, MILK_SECRET: random(), MILK_BOOTSTRAP_TOKEN: bootstrap,
     DATABASE_URL: databaseUrl, PORT: String(info.port) });
-  const app = compose(config, pool, api);
+  const app = compose(config, pool, api, undefined, providers);
   server.on("request", getRequestListener(app.fetch));
   const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"] });
   t.after(() => browser.close());
@@ -70,7 +70,8 @@ export async function setupStudio(t: TestContext) {
     assert.equal(response.status(), 200);
     return RevisionReviewSchema.parse(await response.json());
   }
-  await post("join", { token: bootstrap, name: "Camille", email: "camille@example.org", password: random() });
+  const password = random();
+  await post("join", { token: bootstrap, name: "Camille", email: "camille@example.org", password });
   t.after(() => assert.deepEqual(errors, []));
   const encode = (input: unknown) => Buffer.from(JSON.stringify(input)).toString("base64");
   const html = Buffer.from("<!doctype html><html lang='fr'><title>Commandes</title><body>Commandes</body></html>").toString("base64");
@@ -81,5 +82,5 @@ export async function setupStudio(t: TestContext) {
     }, assets: { "index.html": html } });
   }
   const result = modal.getByRole("status", { name: "Résultat de la simulation" });
-  return { page, origin, modal, field, button, shot, save, post, review, deploy, desktop, mobile, requests, result };
+  return { page, browser, password, origin, modal, field, button, shot, save, post, review, deploy, desktop, mobile, requests, result };
 }

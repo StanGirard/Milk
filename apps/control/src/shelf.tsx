@@ -40,12 +40,9 @@ function Guide() {
           />
         </li>
         <li>
-          <h3>Confier la suite à l’agent</h3>
-          <p>Ouvrez votre agent dans ce dossier et adaptez cette consigne à votre idée.</p>
-          <CopyLine
-            label="la consigne pour l’agent"
-            value="Lis DESIGN.md. Crée dans web/ un carnet de notes en français avec des données fictives hors ligne. Ajoute web/milk-cover.png (960 × 600). Vérifie avec milk deploy --dry-run --json sans publier."
-          />
+          <h3>Modifier et vérifier le projet</h3>
+          <p>Modifiez les fichiers dans <code>web/</code> puis vérifiez le projet avant publication.</p>
+          <CopyLine label="la commande de vérification" value="milk deploy --dry-run --json" />
           <details>
             <summary>Tester en local avec Docker Compose (facultatif)</summary>
             <p>
@@ -105,7 +102,7 @@ function Card({ app, toggle }: { app: AppSummary; toggle: () => void }) {
       )}
       <div className="byline">
         <div>
-          {app.ownerName} <span>· {app.version ? "v" + app.version : "Brouillon"}</span>
+          {app.ownerName} <span>· {app.version ? "v" + app.version : "Brouillon"}{app.public && " · Public"}</span>
         </div>
         <button type="button" aria-expanded={showTime} onClick={() => setShowTime(!showTime)}>
           <time dateTime={app.updatedAt} title={exact}>
@@ -203,7 +200,7 @@ export function Shelf() {
         <p className="lead">
           {organization?.isAdmin === false
             ? "Les applications que vos collègues partagent avec vous apparaîtront ici. En attendant, vous pouvez créer la vôtre."
-            : "Choisissez un modèle ou confiez votre idée à un agent. Chaque application démarre en privé avec sa propre base de données."}
+            : "Choisissez un modèle ou ouvrez une page vierge dans le Studio. Chaque application démarre en privé avec la connexion Milk."}
         </p>
         <Starters onBusy={setPublishing}><Guide /></Starters>
       </div>
@@ -231,7 +228,7 @@ export function Shelf() {
         <button className="button primary" onClick={() => setGuide(true)} aria-haspopup="dialog">
           <Plus />
           <span className="publish-label">
-            Publier<span> une application</span>
+            Créer<span> une application</span>
           </span>
         </button>
       </div>
@@ -316,7 +313,7 @@ export function Shelf() {
         </div>
       )}
       {guide && (
-        <Dialog title="Publier une application" busy={publishing} close={() => setGuide(false)}>
+        <Dialog title="Créer une application" busy={publishing} close={() => setGuide(false)}>
           <Starters onBusy={setPublishing}><Guide /></Starters>
         </Dialog>
       )}

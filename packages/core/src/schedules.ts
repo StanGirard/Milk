@@ -39,6 +39,13 @@ export function jobIssue(job: Job, database?: DatabaseSchema) {
     if (!report || columns[action.column] !== "number") return "Choose a numeric column in a report table for the shared metric.";
     return;
   }
+  if (action.type === "api_snapshot") {
+    if (!report) return "Choose a report table for the API snapshot. Reports are read-only for app users.";
+    for (const name of Object.keys(action.fields)) {
+      if (!Object.hasOwn(columns, name)) return "Unknown report column " + name + ".";
+    }
+    return;
+  }
   if (action.type === "stripe_balance") {
     if (!report) return "Select a new table with visibility: report to keep Stripe snapshots read-only and internal.";
     if (columns[action.amountColumn] !== "number" || columns[action.currencyColumn] !== "text") {

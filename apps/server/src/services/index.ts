@@ -24,7 +24,7 @@ import { getSecret, location, namedKey, namedPair, resendTarget } from "../secre
 import { problem, seal, ServiceError, stored, writeConfig, type ServiceContext } from "./common.js";
 import { sendEmail } from "./mail.js";
 import { resend } from "./resend.js";
-import { s3 } from "./s3.js";
+import { createAwsBucket, s3 } from "./s3.js";
 import { linkSender, registerSenders, sendingKey, verifySender } from "./senders.js";
 import { quota, releaseStaleUploads, storage } from "./storage.js";
 
@@ -33,13 +33,13 @@ export const simulatedApis = false;
 type Dependencies = {
   pool: Pool; publicOrigin: string; secret: string;
   requireActor(c: Context): Promise<Actor>;
-} & Partial<Pick<ServiceContext, "resend" | "objects" | "externalApi" | "mcp" | "simulation">>;
+} & Partial<Pick<ServiceContext, "resend" | "objects" | "createBucket" | "externalApi" | "mcp" | "simulation">>;
 export type ServiceRequest = Extract<PortRequest, { op: "services.status" | "env.get" | "api.call" | "apps.call" | "email.send" | `storage.${string}` }>;
 export type ServiceHandler = (scope: Scope, manifest: Manifest, request: ServiceRequest) => Promise<unknown>;
 
 export function serviceContext(deps: Omit<Dependencies, "publicOrigin" | "requireActor">): ServiceContext {
   return { pool: deps.pool, vault: vault(deps.secret), resend: deps.resend ?? resend(), objects: deps.objects ?? s3(),
-    externalApi: deps.externalApi ?? externalApi(), mcp: deps.mcp, simulation: deps.simulation };
+    createBucket: deps.createBucket ?? createAwsBucket(), externalApi: deps.externalApi ?? externalApi(), mcp: deps.mcp, simulation: deps.simulation };
 }
 
 export async function overview(client: PoolClient, app: Access, privateSettings: boolean): Promise<ServiceOverview> {

@@ -295,7 +295,7 @@ function built() {
   }
 }
 
-export function snapshot(allow?: string[]) {
+export function snapshot(allow?: string[], contracts?: readonly ActionSignature[]) {
   const manifest = manifestFrom();
   // Explain the project's own files before asking for a build.
   const schema = database(manifest);
@@ -332,6 +332,6 @@ export function snapshot(allow?: string[]) {
   return {
     payload, skippedBinaryAssets, notIncluded,
     excluded: [...new Set([...hidden, ...excluded])].sort(),
-    diagnostics: analyze(payload, schema), warnings: advise(payload, hidden),
+    diagnostics: analyze(payload, schema, contracts), warnings: advise(payload, hidden),
   };
 }

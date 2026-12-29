@@ -3,7 +3,7 @@ import { DbQuerySchema, type DatabaseSchema, type DbQuery } from "../../../../pa
 import { isPortJson } from "../../../../packages/core/src/records.js";
 import { DataError, invalid, maxRows, tooManyRows, validateValue } from "./validation.js";
 
-type Resolved = { schema: DatabaseSchema; profile: string; role: string; actorId: string };
+type Resolved = { schema: DatabaseSchema; profile: string; role: string; actorId: string; visitor?: boolean };
 const functions = { sum: "sum", avg: "avg", min: "min", max: "max" };
 
 // A bounded alternative to loading rows into the browser. Always execute as
@@ -17,6 +17,7 @@ export async function analytics(client: PoolClient, scope: Resolved, input: DbQu
   const source = ident(scope.profile) + "." + ident(table);
   const fields = scope.schema.tables[table].columns;
   const readable = { id: "text", created_at: "text", user_id: "text", ...fields } as Record<string, "boolean" | "number" | "text" | "json">;
+  if (scope.visitor) delete readable.user_id;
   const params: unknown[] = [];
   function bind(value: unknown) {
     params.push(value);

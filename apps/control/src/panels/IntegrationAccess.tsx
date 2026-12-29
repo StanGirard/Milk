@@ -18,16 +18,21 @@ function destination(def: Integration) {
 }
 function target(action: Integration["actions"][number]) {
   if (action.method === "SLACK") return "Canal " + action.channel;
-  return action.method === "MCP" ? "MCP " + action.tool : action.method + " " + action.path;
+  if (action.method === "MCP") return action.tool;
+  const mode = action.execution === "scheduled" ? "Tâches uniquement" : action.execution ? "App et tâches" : "App uniquement";
+  return action.method + " " + (action.dynamic ? "· Tous les chemins du domaine" : action.path) + " · " + mode;
 }
 
 export function Snippet({ action }: { action: Action }) {
-  const values = Object.fromEntries(action.fields.map(name => [name,
+  const values = action.dynamic ? { path: action.method === "GET" ? "/v1/stats" : "/graphql",
+    ...(action.method === "POST" && { body: { query: "…" } }) } : Object.fromEntries(action.fields.map(name => [name,
     name === "limit" ? 10 : name === "page" ? 1 : name === "deadline_within_days" ? 7 : "exemple"]));
   const args = action.fields.length ? ", " + JSON.stringify(values) : "";
   return <>
     <CopyLine label={"la déclaration de " + action.name} value={"services:\n  api: [" + action.name + "]"} />
-    <CopyLine label={"l’appel à " + action.name} value={'await milk.api.call("' + action.name + '"' + args + ')'} />
+    {action.execution === "scheduled" ?
+      <small>Réservée aux tâches. Dans le Studio, choisissez « Tâches » puis « Synchroniser une API ».</small> :
+      <CopyLine label={"l’appel à " + action.name} value={'await milk.api.call("' + action.name + '"' + args + ')'} />}
     {["POST", "SLACK"].includes(action.method) && <small className="api-warning">Cette action envoie des données. Demandez confirmation avant l’envoi.</small>}
   </>;
 }
@@ -215,8 +220,7 @@ export function IntegrationCard({ service, apps, connectors, slug, saved }: Card
       <small>Modifiée le {date(service.updatedAt)} · 5 000 appels par jour, 30 par minute et par membre.</small>
     </details>
     <div className="api-maintenance">
-      {service.secretId ? <button className="text-link" onClick={() =>
-        document.getElementById(slug ? "app-secrets" : "secrets")?.scrollIntoView({ block: "center" })}><KeyRound /> Secret lié</button> :
+      {service.secretId ? <a className="text-link" href={slug ? "#variables" : "/variables#"+service.secretId}><KeyRound /> Secret lié</a> :
         <button className="text-link" onClick={() => open("rotate")}><KeyRound /> Remplacer la clé</button>}
       <Confirm label={enabled ? "Suspendre" : "Réactiver"} title={enabled ? "Suspendre la connexion ?" : "Réactiver la connexion ?"}
         action={async () => {
@@ -251,6 +255,6 @@ export function Catalog({ actions }: { actions: Action[] }) {
       <small>{action.enabled ? "Ajoutez l’action au brouillon et demandez l’accès à un administrateur." : "Cette action est en pause."}</small>
       <Snippet action={action} />
     </article>)}
-    <small>Pour les agents, utilisez <code>milk integrations --json</code> ou l’outil MCP <code>list_integrations</code>.</small>
+    <small>Retrouvez les actions disponibles avec <code>milk integrations --json</code>.</small>
   </details>;
 }

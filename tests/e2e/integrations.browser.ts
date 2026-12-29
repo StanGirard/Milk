@@ -76,7 +76,8 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   await post("join", { token: bootstrap, name: "Camille", email: "camille@example.org", password: random() });
   async function saveSecret(name: string, value: string, scope: string) {
     await button("Ajouter un secret").click();
-    await expect(modal.getByLabel("Disponible pour")).toHaveValue(scope);
+    if (scope) await expect(modal).toContainText("Application · /" + scope);
+    else await expect(modal.getByLabel("Disponible pour")).toHaveValue("");
     await modal.getByLabel("Nom du secret").fill(name);
     await shot(scope ? "secret-mobile" : "secret-team");
     await modal.getByLabel("Valeur du secret").fill(value);
@@ -88,8 +89,9 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   async function useSecret(name: string) {
     await modal.getByLabel("Utiliser un secret enregistré").selectOption({ label: name });
   }
-  await page.goto("/connections");
+  await page.goto("/variables");
   await saveSecret("STRIPE_KEY", stripe, "");
+  await page.getByRole("link", { name: "Connexions", exact: true }).click();
   await button("Ajouter une connexion").click();
   await expect(modal.getByLabel("Disponible pour")).toHaveValue("");
   await shot("catalog-picker");
@@ -102,14 +104,12 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   await expect(page.getByText(/Connexion ajoutée/)).toBeVisible();
   assert.deepEqual(calls, ["/v1/balance"]);
   await page.goto("/");
-  await button("Décrire mon application").click();
-  await page.getByLabel(/Consulter le solde/).check();
-  await page.getByText("Lire la consigne complète").click();
-  const brief = page.locator(".brief details p");
-  await expect(brief).toContainText("stripe_solde");
-  await expect(brief).toContainText("mode draft");
-  assert.ok(!(await brief.innerText()).includes(stripe));
-  await shot("agent-brief");
+  await expect(button("Décrire mon application")).toHaveCount(0);
+  await page.goto("/connections#api");
+  await page.getByText("Utiliser ces actions dans le SDK", { exact: false }).click();
+  await expect(page.locator(".api-reference")).toContainText("stripe_solde");
+  assert.ok(!(await page.locator(".api-reference").innerText()).includes(stripe));
+  await shot("catalog-actions");
   const manifest = { app: "finance", name: "Trésorerie", frontend: "web", services: { api: ["stripe_solde", "slack_alerte"], database: { schema: "milk/schema.yaml" } } };
   const html = `<!doctype html><meta charset="utf-8"><script src="/sdk.js"></script><h1>Chargement</h1>
     <button disabled>Partager</button><output></output><script type="module">
@@ -148,11 +148,12 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   await expect(notice).toBeVisible();
   // A non-section fragment should leave the selected tab and notice intact.
   await page.goto("/studio/finance#content");
-  await expect(page.getByRole("button", { name: "Variables", pressed: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Variables et secrets", pressed: true })).toBeVisible();
   await expect(notice).toBeVisible();
   await page.goto("/studio/finance#variables");
   await page.setViewportSize({ width: 360, height: 800 });
   await saveSecret("SLACK_BOT", slack, "finance");
+  await page.getByLabel("Section du Studio").selectOption("Connexions");
   await button("Ajouter une connexion").click();
   await expect(modal.getByLabel("Disponible pour")).toHaveValue("finance");
   await shot("catalog-picker-mobile");
@@ -164,8 +165,8 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   await expect(page.getByText(/Clé enregistrée/)).toBeVisible();
   await expect(page.getByText("À publier", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Révision de travail")).toHaveValue(draft.revisionId);
-  assert.ok(await page.locator(".api-project h2").evaluate(el => el.getBoundingClientRect().top + scrollY <= 270));
   await shot("app-variables-mobile");
+  assert.ok(await page.locator(".api-project h2").evaluate(el => el.getBoundingClientRect().top + scrollY <= 270));
   await page.setViewportSize({ width: 1360, height: 900 });
   await shot("app-variables");
   await page.goto(draft.url);
@@ -256,7 +257,7 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
 
   // A new Slack workspace needs explicit confirmation. The retry must send
   // the same replacement token, even when the previous key was a named one.
-  await page.goto("/studio/finance#variables");
+  await page.goto("/studio/finance#api");
   await page.locator(".api-account").filter({ hasText: "Slack" }).getByRole("button", { name: "Modifier" }).click();
   const token = modal.getByLabel("Jeton du bot Slack");
   await token.fill(replacement);

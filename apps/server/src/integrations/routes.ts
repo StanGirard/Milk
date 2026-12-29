@@ -1,9 +1,9 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import {
-  routes, sensitiveVariable, SlugSchema, VariableNameSchema, type Actor,
+  routes, SlugSchema, type Actor,
 } from "../../../../packages/core/src/index.js";
-import { hasArchiveCredential } from "../../../../packages/core/src/credential.js";
+import { resources, setTeamVariable, removeTeamVariable, validateVariable } from "./resources.js";
 import { body, param, requireBrowser } from "../auth/http.js";
 import { MetadataStore } from "../base/index.js";
 import { ConnectionError } from "../connections/errors.js";
@@ -90,10 +90,10 @@ export function registerIntegrations(app: Hono, ctx: ServiceContext, deps: {
   app.get(routes.appConfig.path, c => handle(c, routes.appConfig.input, async s => {
     const app = await access(s.db, s.actor, s.org, param(c, "slug"));
     authorize(app.role, "editor");
-    return appConfig(ctx, s.db, app, s.browser && app.role === "owner");
+    return appConfig(ctx, s.db, app, s.browser && app.role === "owner", c.req.header("X-Milk-Visibility") === "1");
   }));
   app.post(routes.createSecret.path, c => handle(c, routes.createSecret.input, async (s, input) =>
-    createSecret(ctx, s, await scope(s, input.app), input.name, input.value)));
+    createSecret(ctx, s, await scope(s, input.app), input.name, input.value, input.returnRef)));
   app.put(routes.rotateSecret.path, c => {
     const update = rotation(ctx, param(c, "secret"));
     return handle(c, routes.rotateSecret.input,
@@ -145,20 +145,27 @@ export function registerIntegrations(app: Hono, ctx: ServiceContext, deps: {
     return audit(s, app, "api.grant", { id: row.id, allow: input.allow });
   }));
 
+  app.get(routes.resources.path, c => handle(c, routes.resources.input, resources));
+  app.put(routes.setTeamVariable.path, c => handle(c, routes.setTeamVariable.input, async (s, input) => {
+    await scope(s);
+    return setTeamVariable(s, param(c, "name"), input);
+  }));
+  app.delete(routes.removeTeamVariable.path, c => handle(c, routes.removeTeamVariable.input, async (s, { revision }) => {
+    await scope(s);
+    return removeTeamVariable(s, param(c, "name"), revision);
+  }));
+
   async function variable(s: Session, c: Context) {
     const app = await access(s.db, s.actor, s.org, param(c, "slug"), true);
     authorize(app.role, "owner");
     const name = param(c, "name");
-    if (!VariableNameSchema.safeParse(name).success) problem(400, "VARIABLE_NAME");
+    validateVariable(name);
     return { app, name };
   }
   app.put(routes.setVariable.path, c => handle(c, routes.setVariable.input, async (s, input) => {
     const { app, name } = await variable(s, c);
     const { value, previewValue, revision } = input;
-    if (sensitiveVariable.test(name)
-        || [value, previewValue].some(v => v && hasArchiveCredential("env.json", v))) {
-      problem(400, "VARIABLE_SENSITIVE");
-    }
+    validateVariable(name, value, previewValue);
     const result = await (revision ? s.db.query(`
       update milk.variables set value=$3,preview_value=$4,revision=gen_random_uuid()
       where app_id=$1 and name=$2 and revision=$5`, [app.id, name, value, previewValue ?? null, revision])

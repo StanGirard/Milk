@@ -21,6 +21,8 @@
 .top nav a:hover { color: var(--ink); background: var(--soft); }
 .top nav a[aria-current] { color: var(--accent); background: var(--accent-soft); }
 .top nav a[aria-current] svg { stroke-width: 2; }
+.top nav .nav-short { display: none; }
+.top nav a { white-space: nowrap; }
 .top .components { margin-left: auto; }
 .account { gap: 9px; padding: 4px 0; flex: none; }
 .account span:nth-child(2) { max-width: 15ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -36,6 +38,10 @@
 .org-list button:hover, .org-list button[aria-current=true] { background: var(--accent-soft); color: var(--accent); }
 .org-list button[aria-current=true] { opacity: 1; cursor: default; }
 .org-list small { font-weight: 400; }
+@media (max-width: 1250px) {
+  .top nav .nav-wide { display: none; }
+  .top nav .nav-short { display: inline; }
+}
 @media (max-width: 1190px) {
   .account span:nth-child(2) { display: none; }
   .top nav a { padding-inline: 9px; }

@@ -79,7 +79,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await post("join", { token: bootstrap, name: "Camille", email: "camille@example.org", password: random() });
   // An administrator can prepare a root before there is an app to own.
   await page.goto("/connections");
-  await button("Gérer les domaines").click();
+  await page.getByRole("link", { name: "Domaines", exact: true }).click();
   const zone = page.getByLabel("Domaine racine ou zone dédiée");
   await zone.fill("https://outils.example.org/");
   assert.equal(await zone.evaluate(input => (input as HTMLInputElement).checkValidity()), false);
@@ -233,12 +233,14 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await guest.reload();
   await expect(guest.getByRole("button", { name: "Recevoir mon lien" })).toBeVisible();
   assert.equal(deliveries.length, 3);
-  await page.goto("/connections");
+  await page.goto("/connections#resend");
   await button("Ajouter un expéditeur").click();
   await modal.getByLabel("Clé API Resend").fill(key);
   await button("Vérifier la clé").click();
   await modal.getByLabel("Nom affiché").fill("Rapports");
   await expect(modal.getByRole("combobox", { name: "Domaine", exact: true })).toHaveValue("example.org");
+  await expect(modal.getByRole("button", { name: /Tous les projets/ })).toHaveAttribute("aria-pressed", "true");
+  await modal.getByRole("button", { name: /Sur sélection/ }).click();
   await expect(modal.getByText("Aucun projet", { exact: true })).toBeVisible();
   const projectChoice = modal.getByRole("checkbox", { name: /\/studio/ });
   await projectChoice.check();
@@ -255,7 +257,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await button("M’envoyer un test").click();
   await expect(page.getByText(/Resend a accepté/)).toBeVisible();
   assert.equal(deliveries.length, 4);
-  await page.goto("/connections");
+  await page.goto("/connections#resend");
   await expect(page.getByText("1 app · 1 / 500 tentatives sur 24 h")).toBeVisible();
   await shot("senders");
   await page.setViewportSize({ width: 360, height: 800 });
@@ -277,6 +279,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await button("Retirer").click();
   await modal.getByRole("button", { name: "Retirer" }).click();
   await expect(page.getByText("Expéditeur retiré et apps déconnectées.")).toBeVisible();
+  await page.getByRole("link", { name: "Stockage" }).click();
   await button("Ajouter un bucket").click();
   await modal.getByLabel("Point d’accès HTTPS").fill("https://objects.example");
   await modal.getByLabel("Bucket", { exact: true }).fill("photos");

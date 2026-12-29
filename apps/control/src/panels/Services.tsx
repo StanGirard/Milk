@@ -111,7 +111,7 @@ export function Services({ app, drafted, variables }: DraftProps & { variables()
           </details>
         </article>
       </div>
-      <button className="button api-jump" onClick={variables}><KeyRound /> Variables, secrets et API de l’organisation</button>
+      <button className="button api-jump" onClick={variables}><KeyRound /> Variables et secrets</button>
       {setup === "email" && <Email {...common} settings={email.settings} />}
       {setup === "storage" && <Storage {...common} settings={storage.settings} />}
     </div>

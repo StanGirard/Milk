@@ -84,7 +84,7 @@ function checkTarget(value: string) {
 
 const methods = { select: "GET", insert: "POST", delete: "DELETE", update: "PATCH" };
 
-export function requestFor(schema: DatabaseSchema, input: DbQuery) {
+export function requestFor(schema: DatabaseSchema, input: DbQuery, visitor = false) {
   const parsed = DbQuerySchema.safeParse(input);
   if (!parsed.success) invalid();
   const { table, action, columns, values, filters = [], page } = parsed.data;
@@ -92,7 +92,7 @@ export function requestFor(schema: DatabaseSchema, input: DbQuery) {
   if (!Object.hasOwn(schema.tables, table)) invalid();
   const target = schema.tables[table];
   if (target.visibility === "report" && action !== "select") throw new DataError(403, "READ_ONLY_REPORT", "Only a job can append to a report");
-  const readable = { ...generated, ...target.columns };
+  const readable = { ...(visitor ? { id: "text", created_at: "text" } as const : generated), ...target.columns };
   // Never pass a wildcard to the server. A later release may have added fields.
   if (columns) checkTarget(columns);
   const fields = columns === undefined || columns.trim() === "*"

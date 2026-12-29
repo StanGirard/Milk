@@ -2,10 +2,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { Context, Hono } from "hono";
 import type { PoolClient } from "pg";
 import {
-  BucketRefSchema, S3KeysSchema, S3SettingsSchema, routes, type S3Keys, type S3Settings,
+  awsEndpoint, BucketRefSchema, S3KeysSchema, S3SettingsSchema, routes, type S3Keys, type S3Settings,
 } from "../../../../packages/core/src/index.js";
 import { body, param } from "../auth/http.js";
 import { endpoint } from "../connections/network.js";
+import { access, authorize } from "../publisher/catalog.js";
 import { location, namedPair } from "../secrets/values.js";
 import { open, problem, reference, type Binding, type ServiceContext, type Stored } from "./common.js";
 import { listResources, permitted, setAccess } from "./sharing.js";
@@ -95,6 +96,33 @@ export function registerBuckets(app: Hono, ctx: ServiceContext, deps: TeamDepend
       await setAccess(db, "bucket", org, bucketId, allowed, revision);
       return audit(db, actor, org, bucketId, "access");
     });
+  }));
+
+  // External creation is deliberately separate from attachment. Retrying
+  // verification or changing a project's grants must never create a bucket.
+  app.post(routes.provisionBucket.path, c => handle(c, false, async ({ org, actor, run }) => {
+    if (ctx.simulation) problem(403, "LOCAL_ONLY");
+    const input = await body(c, routes.provisionBucket.input);
+    const { bucket, region } = input;
+    const endpoint = awsEndpoint(region);
+    const keys = await run(async (db, admin) => {
+      const project = input.app ? await access(db, actor, org, input.app) : undefined;
+      if (project) {
+        authorize(project.role, "owner");
+        const storage = await db.query("select 1 from milk.files where app_id=$1 and provider='s3' limit 1", [project.id]);
+        if (storage.rowCount) problem(409, "BUCKET_IN_USE");
+      } else {
+        if (!admin) problem(403, "FORBIDDEN");
+        const { rows } = await db.query("select 1 from milk.team_buckets where organization_id=$1 offset 19 limit 1", [org]);
+        if (rows.length) problem(409, "BUCKET_CONFLICT");
+      }
+      const pair = "secret" in input ? await namedPair(ctx, db, location(org, project), input.secret, endpoint)
+        : { accessKeyId: input.accessKeyId, secretAccessKey: input.secretAccessKey };
+      await audit(db, actor, org, bucket, "provision.request");
+      return pair;
+    });
+    await ctx.createBucket({ provider: "s3", bucket, region, endpoint }, keys);
+    return { ok: true };
   }));
 
   app.post(routes.addBucket.path, c => handle(c, true, async ({ org, actor, run }) => {

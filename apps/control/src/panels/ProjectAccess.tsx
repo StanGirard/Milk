@@ -11,16 +11,24 @@ type PickerProps = {
   allowed: Choice;
   change: (allowed: Choice) => void;
   linked?: string[];
+  variable?: boolean;
+  api?: boolean;
 };
 
-export function ProjectPicker({ projects, allowed, change, linked }: PickerProps) {
+export function ProjectPicker({ projects, allowed, change, linked, variable, api }: PickerProps) {
   const [query, search] = useState("");
   const [previous, remember] = useState<Choice>([]);
   const list = projects.filter(p => [p.slug, p.name, p.ownerName].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   const selected = new Set(allowed?.map(p => p.id));
   return <fieldset className="resource-scope">
     <legend>Projets autorisés</legend>
-    <div className="service-choice">
+    {api ? <div className="row flow">
+      <small>{allowed?.length || "Aucun"} projet{(allowed?.length ?? 0) > 1 ? "s" : ""} sur {projects.length}</small>
+      <button type="button" className="text-link" onClick={() => change(allowed?.length === projects.length ? [] :
+        projects.map(({ id, ownerId }) => ({ id, ownerId })))}>
+        {allowed?.length === projects.length ? "Tout désélectionner" : "Sélectionner les projets actuels"}
+      </button>
+    </div> : <div className="service-choice">
       <button type="button" aria-pressed={allowed !== null} onClick={() => change(allowed ?? previous)}>
         <FolderKey /> Sur sélection <small>{allowed?.length || "Aucun"} projet{(allowed?.length ?? 0) > 1 ? "s" : ""}</small>
       </button>
@@ -30,7 +38,7 @@ export function ProjectPicker({ projects, allowed, change, linked }: PickerProps
       }}>
         <Globe2 /> Tous les projets <small>Actuels et futurs</small>
       </button>
-    </div>
+    </div>}
     {allowed !== null && <>
       {projects.length > 6 && <label className="resource-filter"><Search size={16} aria-hidden="true" />
         <input type="search" aria-label="Filtrer les projets" value={query} onChange={e => search(e.target.value)}
@@ -49,6 +57,8 @@ export function ProjectPicker({ projects, allowed, change, linked }: PickerProps
     </>}
     <small>{allowed?.length === 0
       ? "Aucun projet n’aura accès à cette ressource. Vous pourrez en autoriser plus tard."
+      : api ? "Ces projets auront accès aux actions sélectionnées, selon les usages autorisés. Les nouveaux projets demanderont votre accord."
+      : variable ? "La valeur sera lisible dans chaque projet autorisé dès l’enregistrement. Une valeur définie sur le projet reste prioritaire."
       : "Chaque propriétaire autorisé pourra connecter la ressource dans Studio. La clé reste sur le serveur."}</small>
   </fieldset>;
 }

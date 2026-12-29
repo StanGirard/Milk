@@ -1,16 +1,33 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronUp, LogOut, RefreshCw, SlidersHorizontal, PencilRuler } from "lucide-react";
-import { PortRequestSchema, ReadySchema, UnwatchSchema, type PortResponse } from "../../../../packages/core/src/index.js";
+import { PortRequestSchema, ReadySchema, UnwatchSchema, type Output, type PortResponse } from "../../../../packages/core/src/index.js";
 import type { PlayerProps } from "../features.js";
 import { useAction } from "../api.js";
-import { call, FailureResponse, message } from "./api.js";
+import { Loading } from "../ui.js";
+import { call, FailureResponse, message, useLoad } from "./api.js";
 import "./player.css";
 
 function invalidatesPlayer(reason: unknown) {
   return reason instanceof FailureResponse && [401, 403, 404, 409].includes(reason.status);
 }
 
-type PlayerError = { status?: number; text: string };
+type PublicView = Output<"publicApp">;
+
+export function PublicEntry({ slug, fallback }: { slug: string; fallback: React.ReactNode }) {
+  const { data, error, retry } = useLoad(async signal => {
+    try {
+      return await call("publicApp", { slug }, {}, signal);
+    } catch (reason) {
+      if (reason instanceof FailureResponse && (reason.status === 403 || reason.status === 404)) return null;
+      throw reason;
+    }
+  });
+  if (data === null) return fallback;
+  if (!data) return <Loading page error={error} retry={retry} />;
+  return <Player slug={slug} visitor={data} user={{ id: "public", name: "Visiteur", email: "" }} refresh={retry} />;
+}
+
+type PlayerError = { status?: number; text: string; tryPublic?: boolean };
 
 function mount(
   host: HTMLElement,
@@ -21,6 +38,7 @@ function mount(
   status: (text: string) => void,
   fail: (error: PlayerError) => void,
   guest?: PlayerProps["guest"],
+  visitor?: PublicView,
 ) {
   const controller = new AbortController();
   const { signal } = controller;
@@ -37,16 +55,22 @@ function mount(
     port?.close();
     frame.remove();
   }
-  function end(reason: unknown) {
+  function end(reason: unknown, tryPublic = false) {
     if (signal.aborted) return;
     stop();
-    fail({ status: reason instanceof FailureResponse ? reason.status : undefined, text: message(reason) });
+    fail({ tryPublic, status: reason instanceof FailureResponse ? reason.status : undefined, text: message(reason) });
   }
   let checking: Promise<void> | undefined;
   function checkSession() {
     return checking ??= readSession().finally(() => { checking = undefined; });
   }
   async function readSession() {
+    if (visitor) {
+      const current = await call("publicApp", { slug }, {}, signal);
+      if (visitor.shareId !== current.shareId || visitor.revisionId !== current.revisionId ||
+          visitor.version !== current.version) throw new FailureResponse(409);
+      return;
+    }
     const user = guest
       ? (await call("guestSession", { slug }, {}, signal)).session?.user
       : (await call("me", {}, {}, signal)).user;
@@ -60,10 +84,18 @@ function mount(
   }
 
   async function start() {
-    const detail = guest
+    const detail = visitor ? { ...visitor, role: "viewer" as const, revisions: [] } : guest
       ? { ...guest, slug, role: "viewer" as const, revisions: [] }
-      : (await Promise.all([call("detail", { slug }, {}, signal), checkSession()]))[0];
-    if (signal.aborted) return;
+      : (await Promise.all([call("detail", { slug }, {}, signal).catch(reason => {
+        // Only a denied initial live lookup may enter the public route.
+        // Never reopen a closed, disconnected or navigated member frame.
+        if (preview === undefined && reason instanceof FailureResponse && [403, 404].includes(reason.status)) {
+          end(reason, true);
+          return;
+        }
+        throw reason;
+      }), checkSession()]))[0];
+    if (!detail || signal.aborted) return;
     if (!detail.version && preview === undefined) {
       stop();
       location.replace("/apps/" + slug + "/preview/" + encodeURIComponent(detail.revisionId));
@@ -83,7 +115,7 @@ function mount(
       "X-Milk-Version": String(detail.version),
       "X-Milk-Environment": preview === undefined ? "production" : "preview",
     };
-    const { url } = await call("frame", { slug }, { revisionId }, signal, headers);
+    const { url } = visitor ?? await call("frame", { slug }, { revisionId }, signal, headers);
     if (signal.aborted) return;
     const asset = new URL(url);
     if (!asset.pathname.startsWith("/_milk/")) throw new Error();
@@ -122,9 +154,11 @@ function mount(
       if (watch) watches.set(id, watch);
       let response: PortResponse;
       try {
-        await checkSession();
+        if (!visitor) await checkSession();
         if (requestSignal.aborted) return;
-        response = await call("runtime", { slug }, { revisionId, request }, requestSignal, headers);
+        response = visitor
+          ? await call("publicRuntime", { slug }, { revisionId, request, shareId: visitor.shareId, version: visitor.version }, requestSignal)
+          : await call("runtime", { slug }, { revisionId, request }, requestSignal, headers);
         if (response.id !== id) throw new Error();
         if (response.ok && request.op !== "app.report" && request.op !== "db.watch") observe("used");
       } catch (reason) {
@@ -146,7 +180,7 @@ function mount(
       if (!requestSignal.aborted) port?.postMessage(response);
     }
 
-    const label = preview === undefined ? "En ligne · v" + detail.version : "Connexions de test uniquement";
+    const label = visitor ? "Public · Lecture seule" : preview === undefined ? "En ligne · v" + detail.version : "Connexions de test uniquement";
     frame.title = detail.name;
     named(detail.name, detail.role === "viewer" ? undefined : revisionId);
     frame.addEventListener(
@@ -178,7 +212,7 @@ function mount(
         port.onmessageerror = end;
         port.addEventListener("close", end, { signal });
         frame.contentWindow!.postMessage({ type: "milk:connect", v: 1 }, "*", [channel.port2]);
-        status(preview === undefined ? label + " · Connecté" : label);
+        status(preview === undefined && !visitor ? label + " · Connecté" : label);
       },
       { signal },
     );
@@ -196,6 +230,10 @@ function mount(
   }
   window.addEventListener("focus", revalidate, { signal });
   document.addEventListener("visibilitychange", revalidate, { signal });
+  if (visitor) {
+    const timer = window.setInterval(revalidate, 60000);
+    signal.addEventListener("abort", () => window.clearInterval(timer), { once: true });
+  }
   void start().catch(end);
   return stop;
 }
@@ -244,7 +282,9 @@ function Recovery({ error, slug, previewRevisionId, refresh, guest }: RecoveryPr
   );
 }
 
-export function Player({ slug, previewRevisionId, user, refresh, guest }: PlayerProps) {
+type PlayerInput = Pick<PlayerProps, "slug" | "previewRevisionId" | "user" | "refresh" | "guest"> & { visitor?: PublicView };
+
+export function Player({ slug, previewRevisionId, user, refresh, guest, visitor }: PlayerInput) {
   const logout = useAction();
   const host = useRef<HTMLDivElement>(null);
   const [name, setName] = useState(slug);
@@ -260,10 +300,10 @@ export function Player({ slug, previewRevisionId, user, refresh, guest }: Player
     return mount(host.current!, slug, previewRevisionId, user.id, (title, editable) => {
       setName(title);
       setEditor(editable);
-    }, setStatus, setError, guest);
-  }, [slug, previewRevisionId, user.id, attempt, guest]);
+    }, setStatus, setError, guest, visitor);
+  }, [slug, previewRevisionId, user.id, attempt, guest, visitor]);
 
-  return (
+  const content = (
     <main className="milk-player">
       <title>{name + " · Milk"}</title>
       <nav aria-label="Application" className={previewRevisionId !== undefined ? "preview" : undefined}>
@@ -294,7 +334,7 @@ export function Player({ slug, previewRevisionId, user, refresh, guest }: Player
           </a>
         </>}
         {open && (
-          <button title="Recharger" aria-label="Recharger" onClick={() => setAttempt((n) => n + 1)}>
+          <button title="Recharger" aria-label="Recharger" onClick={() => visitor ? refresh() : setAttempt((n) => n + 1)}>
             <RefreshCw />
           </button>
         )}
@@ -313,4 +353,9 @@ export function Player({ slug, previewRevisionId, user, refresh, guest }: Player
       <div ref={host} hidden={!!error} />
     </main>
   );
+  // A signed-in person outside the audience has the same access as any visitor.
+  if (error?.tryPublic) {
+    return <PublicEntry slug={slug} fallback={content} />;
+  }
+  return content;
 }

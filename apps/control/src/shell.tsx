@@ -1,6 +1,6 @@
 import "./shell.css";
 import { Suspense, useState, useEffect, useRef } from "react";
-import { BookOpen, Bot, ChevronDown, KeyRound, LayoutGrid, LogOut, Plug, Ticket, Users } from "lucide-react";
+import { BookOpen, ChevronDown, KeyRound, LayoutGrid, LogOut, Plug, Ticket, Users } from "lucide-react";
 import { OrganizationScope, OrganizationSwitcher, useLoginProvider, useOrganization } from "./organizations.js";
 import { PasswordDialog } from "./account.js";
 import { appRoute } from "./routes.js";
@@ -98,13 +98,14 @@ function Header({ user, isAdmin, path }: { user: Actor; isAdmin: boolean; path: 
             <LayoutGrid />
             Applications
           </a>
+          <a href="/variables" aria-label="Variables et secrets" aria-current={path === "/variables" ? "page" : undefined}>
+            <KeyRound />
+            <span className="nav-wide">Variables et secrets</span>
+            <span className="nav-short">Secrets</span>
+          </a>
           <a href="/connections" aria-current={path === "/connections" ? "page" : undefined}>
             <Plug />
             Connexions
-          </a>
-          <a href="/tokens" aria-current={path === "/tokens" ? "page" : undefined}>
-            <Bot />
-            Agents
           </a>
           {isAdmin && (
             <a href="/members" aria-current={path === "/members" ? "page" : undefined}>
@@ -147,7 +148,7 @@ export default function Shell({ user, isAdmin }: { user: Actor; isAdmin: boolean
 function Workspace({ user, isAdmin: legacyAdmin }: { user: Actor; isAdmin: boolean }) {
   const content = useRef<HTMLElement>(null);
   const path = usePath();
-  const { Player, Studio, Shelf, Tokens, Connections, Members } = routes;
+  const { Player, Studio, Shelf, Tokens, Resources, Connections, Members } = routes;
   const isAdmin = useOrganization()?.isAdmin ?? legacyAdmin;
   useSessionCheck(user);
   const props = { user, isAdmin, navigate, refresh: () => location.reload() };
@@ -162,6 +163,8 @@ function Workspace({ user, isAdmin: legacyAdmin }: { user: Actor; isAdmin: boole
         return ["Mes applications", <Shelf />] as const;
       case "/tokens":
         return ["Jetons CLI", <Tokens />] as const;
+      case "/variables":
+        return ["Variables et secrets", <Resources />] as const;
       case "/connections":
         return ["Connexions", <Connections {...props} />] as const;
       case "/members":

@@ -18,6 +18,7 @@ const localLink = z.url({ protocol: /^https?$/ }).refine((value) => {
   return url?.origin === location.origin && !url.username && !url.password;
 });
 const frame = routes.frame.output.extend({ url: localLink });
+const publicApp = routes.publicApp.output.extend({ url: localLink });
 const activation = routes.promote.output.extend({ url: localLink });
 
 export class FailureResponse extends RequestError {
@@ -44,29 +45,32 @@ export async function call<K extends Operation>(
   });
   const parsed = route.input.safeParse(input);
   if (!parsed.success) throw new FailureResponse(400);
-  const scope = organizationHeaders();
+  const visitor = operation === "publicApp" || operation === "publicRuntime";
+  const scope = visitor ? {} : organizationHeaders();
   const search = operation === "data" || operation === "senders" || operation === "buckets"
     ? new URLSearchParams(Object.entries(parsed.data).map(([k, v]) => [k, String(v)])).toString() : "";
   const response = await fetch(path + (search ? "?" + search : ""), {
     method: route.method,
     signal,
     cache: "no-store",
+    credentials: visitor ? "omit" : "same-origin",
     // See request() in ../api.ts for the origin sent by Firefox and Safari.
     mode: "cors",
     redirect: "error",
     headers: {
       ...scope,
+      ...((operation === "detail" || operation === "appConfig") && { "X-Milk-Visibility": "1" }),
       ...(route.method === "GET" ? {} : { "Content-Type": "application/json", ...headers }),
     },
     body: route.method === "GET" ? undefined : JSON.stringify(parsed.data),
   });
   if (!response.ok) {
-    if (!signal?.aborted) reportStatus(response.status, "X-Milk-Organization" in scope);
+    if (!visitor && !signal?.aborted) reportStatus(response.status, "X-Milk-Organization" in scope);
     const failure = ApiErrorSchema.safeParse(await response.json().catch(() => null));
     throw new FailureResponse(response.status, failure.data?.error);
   }
   const output =
-    operation === "frame"
+    operation === "publicApp" ? publicApp : operation === "frame"
       ? frame
       : operation === "promote" || operation === "rollback" || operation === "starter" || operation === "createDraft" || operation === "editDraft"
         ? activation

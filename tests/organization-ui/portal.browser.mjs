@@ -106,6 +106,9 @@ async function fixture(t, mobile = false) {
           Object.keys(body).join() !== "returnTo") return 400;
         state.returns.push(body.returnTo);
         return { url: state.googleUrl };
+      case "GET /api/apps/signal/public-access":
+        return { version: 1, revisionId: "live", shareId: null, fields: {}, available: {} };
+      case "GET /api/public/signal": return 404;
       case "GET /api/apps/signal":
         return {
           slug: "signal", name: "Signal", role: state.role, ownerName: user.name, updatedAt: now,
@@ -211,8 +214,8 @@ test("pages change in place and Back restores the search, the position and focus
   await expect(page).toHaveTitle("Connexions · Milk");
   await expect(page.locator("#content")).toBeFocused();
   await expect(link("Connexions")).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("heading", { name: "Expéditeurs Resend" })).toBeVisible();
-  await expect.poll(() => state.requests.slice(before).toSorted()).toEqual(["GET /api/buckets", "GET /api/connections", "GET /api/connectors", "GET /api/integrations", "GET /api/senders"]);
+  await expect(page.getByRole("heading", { name: "Services de l’organisation" })).toBeVisible();
+  await expect.poll(() => state.requests.slice(before).toSorted()).toEqual(["GET /api/connections", "GET /api/integrations"]);
   await page.goBack();
   await expect(cards).toHaveCount(34);
   const search = page.getByLabel("Rechercher une application");
@@ -263,18 +266,18 @@ test("a tab left on another organization explains itself before anything changes
 });
 
 for (const mobile of [false, true]) {
-  test(`a new token fills the agent commands without being shown again at ${mobile ? 320 : 1360}px`, async t => {
+  test(`the new CLI token is copyable until leaving, without exposing it in commands or storage at ${mobile ? 320 : 1360}px`, async t => {
     const { page, state, shot, button, click, fill } = await fixture(t, mobile);
     const copied = async name => {
       await click("Copier " + name);
-      await expect(page.getByText("Copié", { exact: true })).toBeVisible();
+      await expect(page.locator(".copy").filter({ has: button("Copier " + name) }).getByRole("status")).toHaveText("Copié");
       return page.evaluate(() => navigator.clipboard.readText());
     };
     await page.goto("/tokens");
     const site = new URL(page.url()).origin;
     await expect(page.getByText(/pas encore de jeton/)).toBeVisible();
-    await click("Claude Code");
-    await expect(page.locator(".connect")).toContainText("Bearer VOTRE_JETON");
+    await expect(page.getByRole("heading", { name: "Installer la CLI" })).toBeVisible();
+    await expect(page.locator("main")).not.toContainText(/MCP|Claude Code|Codex/);
     await click("Nouveau jeton");
     await expect(page.getByLabel("Nom du jeton")).toBeFocused();
     await page.keyboard.type("Portable");
@@ -284,29 +287,16 @@ for (const mobile of [false, true]) {
     const kept = await page.evaluate(() => [document.documentElement.outerHTML, JSON.stringify(history.state),
       ...Object.values(localStorage), ...Object.values(sessionStorage)].join());
     expect(kept.includes(state.token)).toBe(false);
-    expect(await copied("la commande Claude Code") ===
-      `claude mcp add --transport http milk ${site}/mcp --header "Authorization: Bearer ${state.token}"`).toBe(true);
-    await click("Autre client MCP");
-    expect(JSON.stringify(JSON.parse(await copied("la configuration MCP"))) === JSON.stringify({ mcpServers: { milk: {
-      type: "http", url: site + "/mcp", headers: { Authorization: "Bearer " + state.token },
-    } } })).toBe(true);
-    await shot("connect-agent");
-    await click("Codex");
-    expect(await copied("la commande Codex")).toBe("codex mcp add milk --url " + site + "/mcp --bearer-token-env-var MILK_TOKEN");
-    await page.getByLabel("Point de départ").selectOption("Rapports");
-    const prompt = await copied("la consigne complète");
-    expect(prompt).toContain("Resend");
-    expect(prompt).toContain("check_app");
-    expect(prompt).toContain("mode draft");
-    expect(prompt.includes(state.token)).toBe(false);
-    await shot("connect-codex");
-    await click("CLI Milk");
+    expect(await copied("le jeton pour la CLI") === state.token).toBe(true);
+    await shot("connect-cli");
+    expect(await copied("l’installation de la CLI")).toBe("npm install -g " + site + "/downloads/milk-cli.tgz");
+    expect(await copied("l’envoi du brouillon")).toBe("milk deploy --draft --json");
     expect(await copied("la connexion de la CLI")).toBe("milk login " + site);
     await page.getByRole("link", { name: "Applications", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Votre première application" })).toBeVisible();
     await page.goBack();
-    await click("Claude Code");
-    await expect(page.locator(".connect")).toContainText("Bearer VOTRE_JETON");
+    await expect(page.getByRole("heading", { name: "Installer la CLI" })).toBeVisible();
+    await expect(button("Copier le jeton pour la CLI")).toHaveCount(0);
     await click("Révoquer");
     await expect(button("Annuler")).toBeFocused();
     await page.getByRole("dialog").getByRole("button", { name: "Révoquer" }).click();

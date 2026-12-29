@@ -1,5 +1,7 @@
 import { escapeIdentifier as ident, type PoolClient } from "pg";
-import type { DatabaseSchema, Job, Manifest } from "../../../../packages/core/src/index.js";
+import type { ApiCall, DatabaseSchema, Job, Manifest } from "../../../../packages/core/src/index.js";
+import { localDay, snapshotValues } from "../../../../packages/core/src/api-snapshot.js";
+import { problem } from "../services/common.js";
 import { jobIssue } from "../../../../packages/core/src/schedules.js";
 import { jobContract } from "../exchanges/contracts.js";
 import { snapshot } from "../exchanges/runtime.js";
@@ -9,13 +11,11 @@ import { definition, extendsSchema, revisionSchema } from "../data/validation.js
 type Filters = Record<string, string | boolean | number | null>;
 const aggregates = { count: "count", sum: "sum", min: "min", max: "max", avg: "avg" };
 
-function today(date: Date, zone = "UTC") {
-  return new Intl.DateTimeFormat("sv-SE", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
-}
+type Reading = ApiCall["input"][string];
 
 // The only operations are an insert or a filtered update. Names are checked
 // against the active revision, quoted, and never taken from an HTTP route.
-function statement(namespace: string, schema: DatabaseSchema, job: Job, date: Date, reading?: number) {
+function statement(namespace: string, schema: DatabaseSchema, job: Job, date: Date, reading?: Reading) {
   const values: unknown[] = [];
   const path = (table: string) => ident(namespace) + "." + ident(table);
   function bind(table: string, column: string, value: unknown) {
@@ -28,18 +28,30 @@ function statement(namespace: string, schema: DatabaseSchema, job: Job, date: Da
       ident(field) + " is not distinct from " + bind(table, field, value)).join(" and ") : "";
   }
   const source = job.action;
-  if (source.type === "stripe_balance" && !Number.isSafeInteger(reading)) throw new Error("Missing balance");
-  if (source.type === "app_snapshot" && !Number.isFinite(reading)) throw new Error("Missing metric");
+  if (source.type === "api_snapshot") {
+    const { table } = source;
+    const selected = reading === undefined ? undefined : snapshotValues(source.fields, schema.tables[table].columns, reading);
+    if (!selected) problem(502, "JOB_FIELDS");
+    // All values, including objects with "aggregate" or "clock" properties,
+    // are data. Never pass a provider response through the job DSL.
+    const columns = Object.keys(selected);
+    const fields = columns.map(column => bind(table, column, selected[column]));
+    const text = "insert into " + path(table) + " (" + columns.map(ident).join(",") + ") values (" + fields.join(",") + ")";
+    return { text, values };
+  }
+  const amount = typeof reading === "number" ? reading : undefined;
+  if (source.type === "stripe_balance" && !Number.isSafeInteger(amount)) throw new Error("Missing balance");
+  if (source.type === "app_snapshot" && !Number.isFinite(amount)) throw new Error("Missing metric");
   const action: Extract<Job["action"], { type: "insert" | "update" }> = source.type === "stripe_balance"
-    ? { type: "insert", table: source.table, values: { [source.amountColumn]: reading!, [source.currencyColumn]: source.currency } }
+    ? { type: "insert", table: source.table, values: { [source.amountColumn]: amount!, [source.currencyColumn]: source.currency } }
     : source.type === "app_snapshot"
-      ? { type: "insert", table: source.table, values: { [source.column]: reading! } }
+      ? { type: "insert", table: source.table, values: { [source.column]: amount! } }
       : source;
   const { table } = action;
   const columns = Object.keys(action.values).map(ident);
   const fields = Object.entries(action.values).map(([column, input]) => {
     if (input === null || typeof input !== "object") return bind(table, column, input);
-    if ("clock" in input) return bind(table, column, input.clock === "now" ? date.toISOString() : today(date, job.timezone));
+    if ("clock" in input) return bind(table, column, input.clock === "now" ? date.toISOString() : localDay(date, job.timezone));
     const key = input.aggregate === "count" ? "*" : ident(input.column!);
     return "(select coalesce(" + aggregates[input.aggregate] + "(" + key + "),0)::float8 from " +
       path(input.from) + where(input.from, input.where) + ")";
@@ -55,8 +67,8 @@ function statement(namespace: string, schema: DatabaseSchema, job: Job, date: Da
 export async function install(client: PoolClient, appId: string, jobs: NonNullable<Manifest["services"]>["jobs"] = {},
   imports?: NonNullable<Manifest["services"]>["imports"]) {
   const list = Object.entries(jobs);
-  // A GET begun under the old revision can no longer commit. The next
-  // worker can retry the same slot immediately on the new revision.
+  // A request begun under the old revision can no longer commit. A POST
+  // has already advanced its clock, so publication never resends it.
   await client.query("update milk.jobs set claim=null,claim_until=null where app_id=$1 and claim is not null", [appId]);
   await client.query("delete from milk.jobs where app_id=$1 and not (name=any($2::text[]))", [appId, Object.keys(jobs)]);
   for (const [name, job] of list) {
@@ -70,7 +82,7 @@ export async function install(client: PoolClient, appId: string, jobs: NonNullab
   }
 }
 
-export async function execute(client: PoolClient, appId: string, name: string, job: Job, date: Date, balance?: number) {
+export async function execute(client: PoolClient, appId: string, name: string, job: Job, date: Date, external?: Reading) {
   const { rows: [db] } = await client.query(`select e.schema_name,e.role_name,e.definition,
     a.id,a.organization_id,a.version,r.manifest#>'{services,imports}' as imports,
     r.db_schema, case when r.db_schema is null then r.source ->> (r.manifest #>> '{services,database,schema}') end as file
@@ -83,7 +95,7 @@ export async function execute(client: PoolClient, appId: string, name: string, j
   const schema = db.db_schema ? definition(db.db_schema) : revisionSchema(db.file);
   extendsSchema(schema, definition(db.definition));
   if (jobIssue(job, schema)) throw new Error("Invalid job");
-  const reading = job.action.type === "app_snapshot" ? await snapshot(client, db, db.imports, name, job) : balance;
+  const reading = job.action.type === "app_snapshot" ? await snapshot(client, db, db.imports, name, job) : external;
   const command = statement(db.schema_name, schema, job, date, reading);
   await client.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: "job/" + name, milk_job: true })]);
   await client.query("set local role " + ident(db.role_name));

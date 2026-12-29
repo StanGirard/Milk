@@ -1,18 +1,18 @@
 import { z } from "zod";
-import { S3KeysSchema, SecretRefSchema } from "./secrets.js";
+import { S3KeysSchema, SecretRefSchema, ProjectSelection, ProjectTarget } from "./secrets.js";
 import { MAX_FILE_BYTES, SlugSchema } from "./project.js";
 
 const appId = z.string().min(1).max(128);
-const target = z.strictObject({ id: appId, ownerId: appId });
+const target = ProjectTarget;
 export const ResourceProjects = z.array(target.extend({
   slug: SlugSchema, name: z.string(), ownerName: z.string(),
 }));
 export type ResourceProject = z.infer<typeof ResourceProjects>[number];
 export const ResourceQuery = z.strictObject({ app: SlugSchema.optional(), manage: z.literal("1").optional() })
   .refine(value => !(value.app && value.manage));
-const selected = z.array(target).max(1000).refine(rows => new Set(rows.map(r => r.id)).size === rows.length).nullable();
+export const ResourceSelection = ProjectSelection.nullable();
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
-export const GrantResourceSchema = z.strictObject({ revision, allowed: selected });
+export const GrantResourceSchema = z.strictObject({ revision, allowed: ResourceSelection });
 const access = z.strictObject({ revision, allowed: z.array(appId).nullable(), linked: z.array(appId) }).optional();
 export type ResourceAccess = NonNullable<z.infer<typeof access>>;
 
@@ -27,7 +27,7 @@ export const EmailConfigSchema = senderFields.extend({ senderId: z.uuid().option
 export const TeamSenderSchema = senderFields.extend({ access, senderId: z.uuid(), uses: z.int().nonnegative().optional(), attempts: z.int().nonnegative().optional() });
 const reference = z.strictObject({ secret: SecretRefSchema });
 export const SenderKeyInput = z.union([z.strictObject({ key }), reference]);
-const teamSender = senderFields.extend({ allowed: selected.optional() });
+const teamSender = senderFields.extend({ allowed: ResourceSelection.optional() });
 export const AddSenderSchema = z.union([teamSender.extend({ key }), teamSender.extend(reference.shape)]);
 export type EmailConfig = z.infer<typeof EmailConfigSchema>;
 export const ResendKeySchema = z.strictObject({ key: key.optional() });
@@ -61,7 +61,16 @@ const local = z.strictObject({ provider: z.literal("milk") });
 export const BucketRefSchema = z.strictObject({ bucketId: z.uuid() });
 export const TeamBucketSchema = S3SettingsSchema.extend({ access, ...BucketRefSchema.shape, uses: z.int().nonnegative().optional() });
 export const BucketKeyInput = z.union([S3KeysSchema, reference]);
-const teamBucket = S3SettingsSchema.extend({ allowed: selected.optional() });
+// Match only the standard commercial AWS partition. Existing buckets keep
+// accepting an arbitrary S3-compatible HTTPS endpoint.
+export const awsEndpoint = (region: string) => "https://s3." + region + ".amazonaws.com";
+const newBucket = z.strictObject({
+  confirm: z.literal(true), app: SlugSchema.optional(),
+  region: z.string().regex(/^(?:af|ap|ca|eu|il|me|mx|sa|us)-[a-z]{3,10}-[1-9]$/),
+  bucket: z.string().regex(/^milk-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
+});
+export const ProvisionBucketSchema = z.union([newBucket.extend(S3KeysSchema.shape), newBucket.extend(reference.shape)]);
+const teamBucket = S3SettingsSchema.extend({ allowed: ResourceSelection.optional() });
 export const AddBucketSchema = z.union([teamBucket.extend(S3KeysSchema.shape), teamBucket.extend(reference.shape)]);
 const privateBucket = z.union([S3SettingsSchema.extend(S3KeysSchema.shape), S3SettingsSchema.extend(reference.shape)]);
 export const StorageSettingsSchema = z.discriminatedUnion("provider", [

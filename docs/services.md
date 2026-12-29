@@ -18,13 +18,15 @@ Publishing drops test files and leaves production data intact.
 
 ## Public variables, secret values and actions
 
-Choose **Studio → Variables → Ajouter une variable** for a value every
-user of this app may read, such as a site title. Set a separate preview
+Open **Variables et secrets → Ajouter une variable** for a value your app
+users may read, such as a site title. Choose the project or organization.
+An administrator can share a variable with specific projects or all current
+and future projects. A project value wins over an inherited one. Set a separate preview
 value to keep previews independent. `await milk.env.get("SITE_TITLE")`
 returns a string or `null`. Public variables are never a place for API keys.
 
-Choose **Connexions → Ajouter un secret** to save an organization credential
-as an administrator, or **Studio → Variables → Ajouter un secret** for a
+Choose **Variables et secrets → Ajouter un secret** to save an organization credential
+as an administrator, or **Studio → Variables et secrets → Ajouter un secret** for a
 private project key. Check **Disponible pour** before saving. Choose a name
 like `CRM_API_KEY` and enter the key in Milk. S3 uses a pair of keys.
 The name, destination, last update and linked connections remain visible to
@@ -32,13 +34,20 @@ the manager of that scope. Nobody can read the stored value from the UI,
 SDK, agent API, CLI or checkout. Two scopes can have the same name.
 A private credential is removed on ownership transfer.
 
-1. Choose **Ajouter une connexion**, select the same scope, then choose
-   Stripe, Slack, Resend, S3, a custom HTTPS API or an approved MCP server.
+1. Click **Utiliser** beside the saved secret or start from **Connexions →
+   Ajouter une connexion**. Pick a scope and a service. A custom API can
+   also start with **Enregistrer la clé**. Only a name and a value are
+   required. The saved key cannot make calls until configured.
 2. Select the saved credential under **Utiliser un secret enregistré**.
    You can also enter a one-off key instead. Check the destination. The
    first verification reserves a saved credential for this destination.
-3. For a custom API, set an HTTPS origin, auth header and named routes.
-   For example, expose a GET named `commandes` with a `page` field. POST
+3. For a custom API, set an HTTPS origin and auth header. With **Domaine
+   entier**, code selects a path, e.g.
+   `await milk.api.call("metrics", {path: "/v1/stats", query: {page: 1}})`.
+   **Limiter par endpoint** fixes the method, path and allowed fields for
+   each action. For example, expose GET /v1/orders as `commandes` with
+   a `page` field. A GraphQL endpoint can accept many operations. Use a
+   read-only provider token for scheduled reports. POST
    accepts JSON and can change external state. Slack permits plain text
    on a fixed channel. Invite the bot to the channel. The initial check
    verifies bot authentication. Channel permissions are checked on send.
@@ -53,7 +62,7 @@ A private credential is removed on ownership transfer.
    and preview these actions make no external requests. Provide public
    fallback strings in `$env`. No keys belong in the repository or fixtures.
 
-A saved secret is linked by ID. Replace it in **Secrets** once for all linked
+A saved secret is linked by ID. Replace it in **Variables et secrets** once for all linked
 connections. Milk checks known provider operations before saving, including
 the selected Stripe reads, Slack bot identity, Resend domains where available
 and temporary object operations for S3. Custom routes and MCP tools are never
@@ -105,7 +114,7 @@ requests can still complete.
 Declare `email: true` under `services`. Choose an existing team sender or use a
 separate Resend API key in **Studio → Services**.
 
-**Team senders.** In **Connexions → Expéditeurs Resend**, an administrator
+**Team senders.** In **Connexions → E-mails**, an administrator
 can set up to 20 addresses for the organization. Choose a sending domain,
 local part, display name and recipient policy. Owners of authorized
 projects can select the address. They cannot change its identity,
@@ -200,6 +209,18 @@ with a second name argument. Supported MIME types cover JPEG, PNG, GIF, WebP,
 AVIF, PDF, plain text, CSV, JSON and generic binary data. Files must be nonempty
 and at most 5 MiB. Treat all downloaded data as user content.
 
+In **Connexions → Stockage**, **Créer un espace** prepares private Milk
+storage and a draft for one project. The integrated option needs no key.
+**Ajouter un bucket → Créer sur AWS** shows a generated bucket name and
+region and requires explicit confirmation. AWS charges may apply.
+Milk uses the regional AWS endpoint and checks for absence with
+[HeadBucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadBucket.html)
+before [CreateBucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CreateBucket.html).
+The key needs permission to create the bucket. No ACL or public access
+change is requested. If object verification fails, retry the connection
+or reconnect by the generated name. Check AWS before retrying an uncertain
+creation. Removing a connection never deletes an AWS bucket.
+
 Choose integrated storage (64 MiB in PostgreSQL) or a private S3-compatible
 bucket (1 GiB per app). Milk caps the number of files at 5,000 and reserves
 20 MiB across an app's previews. Use a public HTTPS endpoint on port 443
@@ -274,6 +295,16 @@ missed occurrence. Failed actions roll back to a savepoint and advance to the
 next scheduled time. Studio shows the last 40 runs out of 200 retained per app.
 A definition change, removal and later restoration, or ownership transfer
 requires a new opt-in. A frontend-only release preserves the existing clock.
+
+## Hourly API snapshots
+
+[Configure a dashboard](dashboard.md) from **Studio → Tâches → Synchroniser
+une API** or a draft with an `api_snapshot` job. Choose an HTTP action marked
+**Tâches uniquement** or **Application et tâches planifiées**. Scheduled
+tasks run on the server while all browser tabs are closed. A new task
+requires publication and activation. Use `milk jobs <slug> --json` to see
+schedules, recent results and missing access. A POST with an unknown
+outcome should be investigated at the provider before another manual run.
 
 ## Daily Stripe snapshot
 

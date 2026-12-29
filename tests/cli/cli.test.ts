@@ -90,6 +90,19 @@ test("installed milk CLI against the HTTP contract", async t => {
         })),
       });
     }
+    if (req.url === "/api/apps/sample/jobs") {
+      return send({ jobs: [{ name: "sync_stats", enabled: false, nextRun: null, definition: {
+        cron: "0 * * * *", action: { type: "api_snapshot", table: "history", method: "GET",
+          api: "stats", input: { path: "/stats" }, fields: { count: "count" } },
+      } }], runs: [] });
+    }
+    if (req.url === "/api/apps/sample/config") {
+      return send({ variables: [], actions: [{
+        name: "stats", method: "GET", fields: ["path", "query"], dynamic: true, required: ["path"],
+        types: { path: "string", query: "object" }, execution: "scheduled", title: "Stats",
+        provider: "http", label: "Team service", enabled: true, source: "team", authorized: false,
+      }], declared: ["stats"], requested: ["stats"] });
+    }
     if (req.url === "/api/apps/shared-metrics/exchanges") {
       return send({ version: 1, revisionId: "sample", project: {
         id: "target", slug: "shared-metrics", name: "Metrics", ownerId: "a1", ownerName: "Author",
@@ -225,7 +238,7 @@ test("installed milk CLI against the HTTP contract", async t => {
   });
 
   await t.test("named init isolates a new app and configures a public shadcn consumer", async () => {
-    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.5.0");
+    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.6.0");
     const parent = join(root, "parent");
     mkdirSync(parent);
     writeFileSync(join(parent, "milk.yaml"), "unrelated");
@@ -360,6 +373,27 @@ test("installed milk CLI against the HTTP contract", async t => {
     const output = read(join(dir, "milk/client.ts"));
     assert.match(output, /name: "alerter", input: \{ "text": string \}/);
     assert.doesNotMatch(output, /Team channel|Not part of generated/);
+  });
+
+  await t.test("connected checks validate a scheduled API and omit it from the interactive SDK", async () => {
+    const dir = join(root, "typed-schedule");
+    mkdirSync(join(dir, "web"), { recursive: true });
+    const vars = { MILK_ORIGIN: origin };
+    const write = (method: string) => writeFileSync(join(dir, "milk.yaml"), JSON.stringify({
+      app: "sample", frontend: "web", services: { database: { schema: "schema.yaml" }, api: ["stats"],
+        jobs: { hourly: { cron: "0 * * * *", action: { type: "api_snapshot", method, input: { path: "/stats" },
+          api: "stats", table: "history", fields: { count: "count" } } } } },
+    }));
+    writeFileSync(join(dir, "schema.yaml"), "tables:\n  history: {visibility: report, columns: {count: number}}\n");
+    writeFileSync(join(dir, "web/index.html"), "<h1>Dashboard</h1>");
+    write("GET");
+    assert.equal((await run(dir, ["check", "--connected"], { vars })).codeValid, true);
+    await run(dir, ["types", "--connected"], { vars });
+    assert.doesNotMatch(read(join(dir, "milk/client.ts")), /name: "stats"/);
+    write("POST");
+    const result = await run(dir, ["check", "--connected"], { vars, error: "CHECKS_FAILED" });
+    assert.ok(result.diagnostics.some((d: { code: string; message: string }) =>
+      d.code === "INVALID_JOB" && d.message.includes("match GET")));
   });
 
   await t.test("default selection roundtrips every unmodified pilot", async () => {
@@ -731,6 +765,14 @@ test("installed milk CLI against the HTTP contract", async t => {
     const url = origin + "/apps/sample";
     const edit = join(root, "edit");
     await run(root, ["checkout", url, "--into", "edit"]);
+    const tasks = await run(edit, ["jobs"]);
+    assert.equal(tasks.jobs[0].definition.cron, "0 * * * *");
+    assert.equal(tasks.actions[0].execution, "scheduled");
+    assert.equal(tasks.studio, origin + "/studio/sample#taches");
+    assert.deepEqual(tasks.missing, ["stats"]);
+    assert.deepEqual(await run(root, ["jobs", url]), tasks);
+    assert.deepEqual(await run(root, ["jobs", "sample"]), tasks);
+    await run(root, ["jobs", url + "/preview/candidate"], { error: "INVALID_URL" });
     const fresh = await run(edit, ["status"]);
     assert.deepEqual([fresh.published, fresh.role, fresh.version, fresh.upToDate], [true, "owner", 1, true]);
     assert.deepEqual(fresh.revisions.map((revision: { revisionId: string; state: string }) => [revision.revisionId, revision.state]),

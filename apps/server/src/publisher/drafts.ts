@@ -62,7 +62,7 @@ export function prepareDraft(base: Awaited<ReturnType<typeof baseForDraft>>, cha
     // Change only the requested keys and keep the author's comments and layout.
     const doc = parseDocument(Buffer.from(source["milk.yaml"], "base64").toString("utf8"), { logLevel: "error" });
     if (change.email) doc.setIn(["services", "email"], true);
-    if (change.storage) doc.setIn(["services", "storage"], change.storage);
+    if (change.storage) doc.setIn(["services", "storage"], { visibility: change.storage.visibility });
     if (change.api) {
       const current = manifest.services?.api ?? [];
       if (!current.includes(change.api)) doc.setIn(["services", "api"], [...current, change.api]);

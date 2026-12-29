@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import { JobSchema, routes, type JobStatus, type Manifest } from "../../../../packages/core/src/index.js";
 import { schedule } from "../../../../packages/core/src/schedules.js";
 import { body, param, requireBrowser } from "../auth/http.js";
+import { contracts, recorded } from "../integrations/contracts.js";
 import { MetadataStore } from "../base/index.js";
 import { access, activeMembers, authorize, hidden, type Access } from "../publisher/catalog.js";
 import { fail } from "../publisher/errors.js";
@@ -58,8 +59,17 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
     const name = param(c, "job");
     return c.json(await scoped(c, true, async (client, app) => {
       const current = await task(client, app, version, name);
-      if (enabled && ctx.simulation && ["stripe_balance", "app_snapshot"].includes(current.definition.action.type)) {
+      if (enabled && ctx.simulation && ["stripe_balance", "app_snapshot", "api_snapshot"].includes(current.definition.action.type)) {
         fail(403, "LOCAL_ONLY", "Connected reads require a published installation.");
+      }
+      if (enabled && current.definition.action.type === "api_snapshot") {
+        const { api, method } = current.definition.action;
+        const contract = (await contracts(ctx, client, app.organization_id, app.id, [api], true)).get(api);
+        const binding = (await recorded(client, app.id, app.revision_id)).get(api);
+        if (!contract?.enabled || !contract.approved || !contract.signature.execution ||
+            contract.signature.method !== method || binding !== contract.fingerprint) {
+          fail(409, "API_NOT_CONNECTED", "Review scheduled access for " + api + " in /studio/" + app.slug + "#api.");
+        }
       }
       if (enabled && current.definition.action.type === "app_snapshot") {
         const grant = await client.query(`select from milk.jobs j
@@ -81,7 +91,7 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
     const name = param(c, "job");
     const pending = await scoped(c, true, async (client, app) => {
       const current = await task(client, app, version, name);
-      if (ctx.simulation && ["stripe_balance", "app_snapshot"].includes(current.definition.action.type)) {
+      if (ctx.simulation && ["stripe_balance", "app_snapshot", "api_snapshot"].includes(current.definition.action.type)) {
         fail(403, "LOCAL_ONLY", "Connected reads require a published installation.");
       }
       return await begin(client, current, "manual", new Date());

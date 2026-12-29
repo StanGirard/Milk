@@ -4,6 +4,8 @@ import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { organizations } from "../../migrations/002_organizations.js";
 import { lifecycle } from "../../migrations/003_lifecycle.js";
+import { teamVariables } from "../../migrations/022_team_variables.js";
+import { publicApps } from "../../migrations/021_public_apps.js";
 import { appExchanges } from "../../migrations/020_app_exchanges.js";
 import { resourceGrants } from "../../migrations/019_resource_grants.js";
 import { jobClaims } from "../../migrations/018_job_claims.js";
@@ -99,7 +101,7 @@ export async function migrate(pool: Pool): Promise<void> {
   // Add new migrations here. A changed list runs again in full, in this order.
   const migrations = [
     await readFile("apps/server/migrations/001_metadata.sql", "utf8"),
-    organizations, lifecycle, appProblems, drafts, zones, services, jobs, changes, guests, revisionMetadata, teamSenders, integrations, teamStorage, secrets, reviews, diagnostics, jobClaims, resourceGrants, appExchanges,
+    organizations, lifecycle, appProblems, drafts, zones, services, jobs, changes, guests, revisionMetadata, teamSenders, integrations, teamStorage, secrets, reviews, diagnostics, jobClaims, resourceGrants, appExchanges, publicApps, teamVariables,
   ];
   const applied = createHash("sha256").update(migrations.join("\0")).digest("hex");
   await new MetadataStore(pool).transaction(async (client) => {

@@ -12,6 +12,7 @@ import { VariableNameSchema } from "./secrets.js";
 import { importMap } from "./import-map.js";
 import { moduleIndex } from "./modules.js";
 import { appInputIssue, appJobIssue, exportIssue } from "./exchanges.js";
+import { snapshotIssue } from "./api-snapshot.js";
 import { jobIssue } from "./schedules.js";
 import type { DatabaseSchema } from "./project.js";
 
@@ -89,11 +90,16 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
   for (const [name, job] of Object.entries(manifest.services?.jobs ?? {})) {
     let issue = jobIssue(job, schema) ?? appJobIssue(job, manifest.services?.imports);
     const { action } = job;
+    if (!issue && action.type === "api_snapshot") {
+      const known = signatures?.get(action.api) ?? standardAction(action.api);
+      if (!manifest.services?.api?.includes(action.api)) issue = "Declare " + action.api + " in services.api.";
+      else issue = snapshotIssue(action, known);
+    }
     if (!issue && action.type === "stripe_balance") {
       const known = signatures?.get(action.api) ?? standardAction(action.api);
       if (!manifest.services?.api?.includes(action.api)) issue = "Declare " + action.api + " in services.api.";
       else if (known && (known.method !== "GET" || known.response !== "balance")) {
-        issue = "Select a Stripe balance read for " + action.api + ". Other operations cannot run on a schedule.";
+        issue = "Select a Stripe balance read for " + action.api + ". For custom APIs use api_snapshot.";
       }
     }
     if (issue) errors.push({ file: "milk.yaml", line: 1, severity: "error", code: "INVALID_JOB", message: name + " · " + issue });
@@ -279,6 +285,9 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
       }
       if (capability === "api" && method === "call" && key !== undefined && manifest.services?.api?.includes(key)) {
         const action = signatures ? signatures.get(key) : standardAction(key);
+        if (action?.execution === "scheduled") {
+          report(at, "API_SCHEDULED_ONLY", key + " is reserved for scheduled jobs. Read its report table with milk.from instead.", "error");
+        }
         const input = call.arguments[1];
         const options = call.arguments[2];
         if (options?.type === "ObjectExpression") {

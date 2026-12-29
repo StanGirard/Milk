@@ -56,12 +56,12 @@ function registerGallery(app: Hono) {
 function portalPath(path: string) {
   const match = /^\/(?:apps|studio|acces)\/([^/]+)\/?$/.exec(path);
   return match ? SlugSchema.safeParse(match[1]).success :
-    /^\/(?:login|register|members|tokens|connections)\/?$/.test(path) || path === "/";
+    /^\/(?:login|register|members|tokens|connections|variables)\/?$/.test(path) || path === "/";
 }
 
 type PortalData = Pick<DataService, "query" | "ready"> & Partial<DataService>;
 export function compose(config: Config, pool: Pool, data: PortalData, resolver?: DomainResolver,
-  providers: Partial<Pick<ServiceContext, "resend" | "objects" | "externalApi">> = {}) {
+  providers: Partial<Pick<ServiceContext, "resend" | "objects" | "createBucket" | "externalApi">> = {}) {
   const { publicOrigin, secret, bootstrapToken, crispyUrl } = config;
   const host = new URL(publicOrigin).host;
   const { options, previousHost, target, targets, appDomain } = settings(process.env, publicOrigin);

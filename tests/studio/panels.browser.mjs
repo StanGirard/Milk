@@ -167,10 +167,13 @@ test("mobile editor, obsolete preview, admin reader and expired access", async (
   await expect(page.getByRole("heading", { name: "Se connecter" })).toBeVisible();
 });
 
-test("personal connection and guided, selective admin registration", async (t) => {
+test("personal connections remain usable from the app without an import wizard", async (t) => {
   const { page, state, button, shot } = await fixture(t);
-  state.fail["/api/connectors"] = 503;
   await page.goto("/connections");
+  await expect(page.getByText("Services de l’organisation")).toBeVisible();
+  expect(state.requests).not.toContain("/api/connectors");
+  state.fail["/api/connectors"] = 503;
+  await page.goto("/connections?personal=crispy%401#comptes");
   await expect(button("Réessayer")).toBeVisible();
   state.fail = {};
   await button("Réessayer").click();
@@ -185,21 +188,8 @@ test("personal connection and guided, selective admin registration", async (t) =
   await page.getByRole("dialog").getByText("Révoquer", { exact: true }).click();
   await expect(button("Connecter")).toBeVisible();
   expect(state.connections).toEqual([]);
-  await button("Importer un serveur MCP").click();
-  await page.getByLabel("Adresse HTTPS").fill("https://example.org/mcp");
-  await password.fill(state.token);
-  await button("Découvrir les opérations").click();
-  await expect(button("Approuver et enregistrer")).toBeDisabled();
-  await expect(password).toHaveValue("");
-  await page.getByLabel("Nom", { exact: true }).fill("Recherche");
-  await page.getByLabel("Identifiant versionné").fill("search@1");
-  await page.getByLabel("search", { exact: true }).check();
-  expect(state.connectors).toHaveLength(1);
-  await shot("discovery");
-  await password.fill(state.token);
-  await button("Approuver et enregistrer").click();
-  await expect(page.getByText("Recherche")).toBeVisible();
-  expect(state.connectors[1].tools).toEqual(["search"]);
+  await expect(button("Importer un serveur MCP")).toHaveCount(0);
+  expect(state.requests).not.toContain("/api/connectors/discover");
   await shot("connections");
   expect(
     await page.evaluate(
@@ -215,23 +205,22 @@ test("personal connection and guided, selective admin registration", async (t) =
   ).toBe(false);
   state.isAdmin = false;
   await page.reload();
-  await expect(page.getByText("Recherche")).toBeVisible();
+  await expect(button("Connecter")).toBeVisible();
   await expect(button("Importer un serveur MCP")).toHaveCount(0);
 });
 
-test("mobile empty catalog and import", async (t) => {
+test("mobile personal accounts are shown only on request", async (t) => {
   const { page, state, button, shot } = await fixture(t, true);
   const connectors = state.connectors;
   state.connectors = [];
-  await page.goto("/connections");
-  await expect(page.getByText(/Aucun connecteur/)).toBeVisible();
+  await page.goto("/connections?personal=crispy%401#comptes");
+  await expect(page.getByText(/Aucun compte à connecter/)).toBeVisible();
   state.connectors = connectors;
   await button("Actualiser").tap();
   await expect(button("Connecter")).toBeVisible();
   await shot("connections");
-  await button("Importer un serveur MCP").tap();
-  await page.getByLabel("Adresse HTTPS").fill("http://example.org/mcp");
-  await button("Découvrir les opérations").tap();
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(button("Importer un serveur MCP")).toHaveCount(0);
+  await button("Connecter").tap();
+  await expect(page.getByLabel("Jeton personnel")).toBeVisible();
   expect(state.requests).not.toContain("/api/connectors/discover");
 });

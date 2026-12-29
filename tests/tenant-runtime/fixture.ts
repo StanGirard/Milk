@@ -38,7 +38,7 @@ export function project(app: string) {
 export const query = { table: "notes", action: "select" } as const;
 export const lookup = { alias: "directory", tool: "lookup", input: { q: "sample" } };
 
-export async function fixture(t: TestContext, providers: Partial<Pick<ServiceContext, "resend" | "objects" | "externalApi">> = {}) {
+export async function fixture(t: TestContext, providers: Partial<Pick<ServiceContext, "resend" | "objects" | "createBucket" | "externalApi">> = {}) {
   const { owner: pool, api } = await cluster(t);
   const { open, state } = await provider(t);
   const app = new Hono();

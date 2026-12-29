@@ -1,0 +1,40 @@
+.connectors .api-lead .text-link { white-space: nowrap; }
+.connectors .api-lead .text-link svg { vertical-align: middle; }
+.connection-tabs {
+  display: flex; flex-wrap: wrap; gap: 5px; padding: 5px;
+  background: var(--soft); border-radius: 15px; width: fit-content; margin-bottom: 26px;
+}
+.connection-tabs a {
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  font-size: 15px; font-weight: 560; min-height: 41px; padding: 7px 17px;
+  color: var(--muted); border-radius: 11px; text-decoration: none;
+}
+.connection-tabs a:hover { color: var(--ink); }
+.connection-tabs [aria-current] { color: var(--accent); background: var(--surface); box-shadow: var(--shadow); }
+.connectors .api-personal { margin-top: 0; border-top: 0; padding-top: 0; }
+.connectors .connection-project { margin-top: 22px; display: flex; align-items: center; justify-content: space-between; gap: 22px; flex-wrap: wrap; }
+.connectors .connection-project .actions { min-width: 0; justify-content: flex-start; }
+.connectors .connection-project select { width: min(290px, 100%); min-width: 0; min-height: 43px; }
+.connection-project h2 { font-size: 20px; letter-spacing: -.025em; margin: 0 0 6px; }
+.milk-storage .connector-symbol { color: #075d4a; background: #d7f4e9; }
+.storage-created, .milk-storage dialog form { margin-top: 20px; }
+.storage-created svg { vertical-align: middle; }
+.milk-storage dialog select { width: 100%; min-width: 0; }
+@media (max-width: 660px) {
+  .connection-tabs { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .connection-tabs a { padding-inline: 5px; font-size: 14px; justify-content: center; min-height: 44px; }
+  .connectors .connection-project select { width: 100%; max-width: 100%; }
+  .connectors .heading { flex-wrap: wrap; gap: 14px; }
+  .connectors .heading .actions { justify-content: flex-start; }
+  .connectors .connection-project .actions { width: 100%; }
+  .connectors .connection-project a { width: 100%; }
+  .connectors .team-api .api-picks { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 661px) {
+  .connectors .connection-project .actions { display: grid; grid-template-columns: minmax(0, 265px) max-content; }
+  .connectors .connection-project .actions select { width: 100%; }
+}
+@media (max-width: 660px) {
+  .connection-tabs:has(> :last-child:nth-child(3)) { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 2px; }
+  .connection-tabs:has(> :last-child:nth-child(3)) a { flex-direction: column; font-size: 13px; padding: 8px 0; gap: 4px; }
+}

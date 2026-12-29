@@ -7,17 +7,18 @@ import { makeDraft, Source, type DraftProps, workingId } from "./Draft.js";
 import { useMutation } from "./shared.js";
 import { get, JobFormError, jobFromForm, simulateJob } from "./job-draft.js";
 import { JobAction } from "./JobAction.js";
+import { ApiJobFields } from "./ApiJobFields.js";
 import { JobClock } from "./JobClock.js";
 import "./job-editor.css";
 
-type Props = DraftProps & { close(): void; current?: JobStatus };
-type EditorState = Props & { mutation: ReturnType<typeof useMutation>; changed(): void };
+type Props = DraftProps & { close(): void; current?: JobStatus; synchronization?: boolean };
+export type EditorState = Props & { mutation: ReturnType<typeof useMutation>; changed(): void };
 
 type Simulation = ReturnType<typeof simulateJob>;
 
 function Result({ simulation }: { simulation: Simulation }) {
   const { when, timezone, operation, count, table, result } = simulation;
-  const external = operation === "app_snapshot" || operation === "stripe_balance";
+  const external = operation === "api_snapshot" || operation === "app_snapshot" || operation === "stripe_balance";
   return <section className="job-simulation" role="status" aria-label="Résultat de la simulation">
     <strong><FlaskConical />Simulation locale</strong>
     <small>Prochaine échéance théorique · {when} ({timezone})</small>
@@ -134,7 +135,8 @@ function RevisionFields(props: EditorState & { revisionId: string }) {
         (review.state !== "draft" && review.state !== "live")) throw new FailureResponse(409);
     return review;
   });
-  return data ? <Fields {...props} review={data} /> : <Loading error={error} retry={retry} />;
+  if (!data) return <Loading error={error} retry={retry} />;
+  return props.synchronization ? <ApiJobFields {...props} review={data} /> : <Fields {...props} review={data} />;
 }
 
 export function JobEditor(props: Props) {
@@ -151,7 +153,7 @@ export function JobEditor(props: Props) {
     dirty.current = false;
     setRevisionId(event.target.value);
   }
-  return <Dialog title={current ? "Modifier la tâche" : "Nouvelle tâche"} close={close} busy={mutation.busy}>
+  return <Dialog title={current ? "Modifier la tâche" : props.synchronization ? "Synchroniser une API" : "Nouvelle tâche"} close={close} busy={mutation.busy}>
     {current ? <small className="job-origin"><CalendarClock />
       {app.review?.state === "draft" ? "Brouillon · " + revisionId.slice(0, 8) : "Version en ligne · v" + app.version}
     </small> : <div className="job-origin" onChange={choose} inert={mutation.busy}><Source app={app} /></div>}

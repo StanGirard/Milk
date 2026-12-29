@@ -1,3 +1,4 @@
+import { effectiveVariables } from "./resources.js";
 import type { PoolClient } from "pg";
 import { signature } from "../../../../packages/core/src/actions.js";
 import type { ApprovedTool } from "../connections/contracts.js";
@@ -97,7 +98,7 @@ export async function catalog(ctx: ServiceContext, db: PoolClient, org: string, 
     result.projects = projects;
   }
   if (admin) {
-    const { rows: apps } = await db.query(`select a.id,a.slug,a.name,u.name as "ownerName",
+    const { rows: apps } = await db.query(`select a.id,a.slug,a.name,u.name as "ownerName",a.owner_id as "ownerId",
       a.organization_access as organization, ${requested} as requested,
       array(select jsonb_build_object('revisionId', r.id, 'live', r.id is not distinct from a.revision_id,
           'names', r.manifest#>'{services,api}') from milk.revisions r where r.app_id=a.id
@@ -112,16 +113,14 @@ export async function catalog(ctx: ServiceContext, db: PoolClient, org: string, 
   return ApiCatalogSchema.parse(result);
 }
 
-export async function appConfig(ctx: ServiceContext, db: PoolClient, app: Access, owner: boolean) {
+export async function appConfig(ctx: ServiceContext, db: PoolClient, app: Access, owner: boolean, sources = false) {
   const { rows, actions } = await list(ctx, db, app.organization_id, app.id);
   const { rows: [appState] } = await db.query(`select coalesce(r.manifest#>'{services,api}','[]') as declared,
     ${requested} as requested from milk.apps a left join milk.revisions r on r.app_id=a.id and r.id=a.revision_id
     where a.id=$1`, [app.id]);
-  const { rows: variables } = await db.query(`select name, preview_value is not null as preview,
-    case when $2 then jsonb_strip_nulls(jsonb_build_object('value',value,'previewValue',preview_value,'revision',revision))
-      end as details from milk.variables where app_id=$1 order by name`, [app.id, owner]);
+  const variables = await effectiveVariables(db, app.id, owner, sources);
   return AppConfigSchema.parse({
-    ...appState, actions, variables: variables.map(({ name, preview, details }) => ({ name, preview, ...(details && { details }) })),
+    ...appState, actions, variables,
     ...(owner && { secrets: await secretList(db, app.organization_id, app.id), integrations: await management(db, rows.filter(r => r.app_id === app.id)) }),
   });
 }

@@ -8,6 +8,13 @@ A Milk app is a static page published for a team. Milk adds accounts, access rig
 and approved connections. There is no server code to write. \`milk guide\` prints the current
 version of these notes, \`milk <command> --help\` describes a command.
 
+For a dashboard, start with \`milk jobs <slug> --json\` and the Hourly background API refresh
+section below. Use services.jobs and report tables for scheduled data, including while closed.
+Apps require Milk sign-in by default. Only the owner can explicitly enable anonymous access
+in Studio. For visitors, \`(await milk.auth.getUser()).publicFields\` lists the readable team columns.
+Hide write controls, private data and account features in that mode. Never embed confidential
+information in assets or demo content. Sharing a live app makes its frontend readable.
+
 ## Steps
 
 1. Read milk.yaml, DESIGN.md and milk/schema.yaml when they exist.

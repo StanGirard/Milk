@@ -24,6 +24,8 @@ deploy creates a private app. Open the returned `url` as a signed-in member.
 | Try an app locally, without an account | `milk dev` |
 | See operations offered to the current project | `milk exchanges --json` |
 | Generate types for an existing app’s configured actions | `milk types --connected` |
+| Inspect scheduled jobs, granted sources and recent runs | `milk jobs [slug-or-app-url] --json` |
+| Check local API parameters and job contracts against the connected project | `milk check --connected --json` |
 | Check for release blockers offline | `milk check --json` (add `--strict` in CI) |
 | Review the files to publish | `milk deploy --dry-run --json` |
 | See what is live, what is proposed, every revision ID and the errors people met | `milk status --json` |

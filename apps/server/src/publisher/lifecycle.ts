@@ -28,6 +28,11 @@ export async function transfer(client: PoolClient, app: App, actor: string, targ
   // A transfer never lends the previous owner's provider credentials.
   await client.query(`update milk.app_services set enabled=false,ciphertext=null,secret_id=null,updated_at=now()
     where app_id=$1 and ciphertext is not null`, [app.id]);
+  await client.query(`with removed as (
+    delete from milk.variable_grants where app_id=$1 returning organization_id,name
+  ) update milk.team_variables v set revision=gen_random_uuid()
+    from removed g where v.organization_id=g.organization_id and v.name=g.name`, [app.id]);
+  await client.query("delete from milk.public_apps where app_id=$1", [app.id]);
   await client.query("delete from milk.app_guests where app_id=$1", [app.id]);
   await client.query("delete from milk.api_grants where app_id=$1", [app.id]);
   await withdraw(client, app.id, "all");

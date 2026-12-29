@@ -1,10 +1,9 @@
 import type { Pool, PoolClient } from "pg";
 import { JobRunSchema, JobSchema, type Job, type JobRun } from "../../../../packages/core/src/index.js";
-import { schedule } from "../../../../packages/core/src/schedules.js";
 import { MetadataStore } from "../base/index.js";
 import { reapPreviews } from "../data/drop.js";
 import { ServiceError, type ServiceContext } from "../services/common.js";
-import { collect, failure, reserve, type Claim, type Reading } from "./claims.js";
+import { advance, collect, failure, occurrence, reserve, type Claim, type Reading } from "./claims.js";
 import { execute } from "./execute.js";
 
 export type Task = { app_id: string; version: number; name: string; definition: Job; next_run: Date | null };
@@ -22,33 +21,22 @@ export async function history(client: PoolClient, appId: string) {
 }
 
 export function begin(client: PoolClient, task: Task, trigger: JobRun["trigger"], now: Date) {
-  return task.definition.action.type === "stripe_balance" ?
+  return ["stripe_balance", "api_snapshot"].includes(task.definition.action.type) ?
     reserve(client, task, trigger, now) : run(client, task, trigger, now);
 }
 
 export async function finish(ctx: ServiceContext, pending: Claim | JobRun) {
   if (!("token" in pending)) return pending;
   return collect(ctx, pending, (client, reading) =>
-    run(client, pending.task, pending.trigger, pending.now, reading, pending.started));
+    run(client, pending.task, pending.trigger, pending.now, reading, pending.started, pending.receipt));
 }
 
 async function run(client: PoolClient, task: Task, trigger: JobRun["trigger"], now: Date,
-  reading?: Reading, started = performance.now()) {
+  reading?: Reading, started = performance.now(), receipt?: string) {
   const { app_id: appId, version, name } = task;
   const job = JobSchema.parse(task.definition);
-  let date = now;
-  if (trigger === "schedule") {
-    const clock = schedule(job);
-    // After downtime, take one current snapshot instead of writing invented
-    // historical states for each missed tick.
-    date = task.next_run!;
-    if (now.getTime() - date.getTime() >= 60_000) {
-      date = clock.previousRuns(1, new Date(now.getTime() + 1000))[0] ?? date;
-    }
-    const next = clock.nextRun(now);
-    await client.query("update milk.jobs set next_run=$3, enabled=($3::timestamptz is not null) where app_id=$1 and name=$2",
-      [appId, name, next]);
-  }
+  const { date, next } = occurrence(task, trigger, now);
+  if (trigger === "schedule" && !receipt) await advance(client, task, next);
   let affected = 0;
   let error: string | null = reading && "error" in reading ? reading.error : null;
   await client.query("savepoint job_action");
@@ -56,7 +44,7 @@ async function run(client: PoolClient, task: Task, trigger: JobRun["trigger"], n
     await client.query("set local statement_timeout='5s'; set local lock_timeout='1500ms'");
     const sample = reading && "value" in reading ? reading.value : undefined;
     if (sample) await sample.recheck(client);
-    if (!error) affected = await execute(client, appId, name, job, date, sample?.amount);
+    if (!error) affected = await execute(client, appId, name, job, date, sample?.result);
     await client.query("release savepoint job_action");
   } catch (reason) {
     await client.query("rollback to savepoint job_action");
@@ -65,20 +53,22 @@ async function run(client: PoolClient, task: Task, trigger: JobRun["trigger"], n
       : reason instanceof RangeError && reason.message === "TOO_MANY_ROWS" ? "TOO_MANY_ROWS"
       : code === "57014" || code === "55P03" ? "JOB_TIMEOUT" : "JOB_FAILED";
   }
-  if (error === "JOB_ACCESS" && job.action.type === "app_snapshot") {
+  if (error === "JOB_ACCESS" && ["app_snapshot", "api_snapshot"].includes(job.action.type)) {
     await client.query("update milk.jobs set enabled=false,next_run=null where app_id=$1 and name=$2", [appId, name]);
   }
-  const { rows } = await client.query<Row>(`insert into milk.job_runs
+  const duration = Math.round(performance.now() - started);
+  const { rows } = receipt ? await client.query<Row>(`update milk.job_runs set duration_ms=$2,affected=$3,error=$4
+    where id=$1 returning ${fields}`, [receipt, duration, affected, error]) : await client.query<Row>(`insert into milk.job_runs
       (app_id,name,version,trigger,scheduled_at,started_at,duration_ms,affected,error)
       values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning ${fields}`,
-  [appId, name, version, trigger, date, now, Math.round(performance.now() - started), affected, error]);
+  [appId, name, version, trigger, date, now, duration, affected, error]);
   await client.query(`delete from milk.job_runs where id in (select id from milk.job_runs
     where app_id=$1 order by started_at desc,id desc offset 200)`, [appId]);
   return entry(rows[0]);
 }
 
 // Database-only jobs need one transaction. External snapshots reserve the
-// occurrence, release all database locks for the GET, then recheck and commit.
+// occurrence, release all database locks for the request, then recheck and commit.
 // A provider context selects the independent external queue. A slow provider
 // must never delay local updates or the preview reaper.
 export async function runDue(pool: Pool, ctx?: ServiceContext, simulation = false): Promise<JobRun | undefined> {
@@ -90,7 +80,7 @@ export async function runDue(pool: Pool, ctx?: ServiceContext, simulation = fals
       join milk.workspace_members w on w.organization_id=a.organization_id and w.user_id=a.owner_id
       where j.enabled and j.next_run<=now() and not w.disabled and a.version>0
         and (j.claim_until is null or j.claim_until<=now())
-        and (j.definition#>>'{action,type}'='stripe_balance')=$1::boolean
+        and (j.definition#>>'{action,type}' in ('stripe_balance','api_snapshot'))=$1::boolean
         and (not $2::boolean or j.definition#>>'{action,type}'<>'app_snapshot')
       order by j.next_run,j.app_id,j.name limit 1
       for no key update of a skip locked for update of j skip locked for share of w skip locked`, [!!ctx, simulation]);

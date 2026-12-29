@@ -108,8 +108,9 @@ for (const size of ["desktop", "phone"]) {
     await carton.press("Enter");
     await expect.poll(async () => before.equals(await carton.screenshot())).toBe(false);
 
-    await page.getByRole("heading", { name: "La vôtre commence par une phrase." }).scrollIntoViewIfNeeded();
-    await expect(page.getByText("claude mcp add")).toContainText(new URL(page.url()).origin + "/mcp");
+    await page.getByRole("heading", { name: "Votre application en trois étapes." }).scrollIntoViewIfNeeded();
+    await expect(page.getByText("npm install -g")).toContainText(new URL(page.url()).origin + "/downloads/milk-cli.tgz");
+    await expect(page.getByText(/claude mcp add/i)).toHaveCount(0);
     await page.locator("figure img").scrollIntoViewIfNeeded();
     await expect.poll(() => page.locator("figure img").evaluate(image => image.complete && image.naturalWidth)).toBe(1888);
     await shot("begin");

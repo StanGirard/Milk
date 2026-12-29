@@ -105,8 +105,7 @@ Laisse chaque membre associer son propre compte dans **Connexions**. Limite les 
 
 Consulte `milk integrations --json` ou `list_integrations` avant de proposer
 une API. Lis `get_app` pour les actions autorisées du projet. Les secrets
-nommés se gèrent dans **Connexions → Ajouter un secret** ou **Studio →
-Variables**. L’administrateur choisit le service d’équipe et les actions
+nommés se gèrent dans **Variables et secrets** au niveau de l’organisation ou du projet. L’administrateur choisit le service d’équipe et les actions
 accordées au projet. Le propriétaire peut créer une connexion privée.
 Ne demande jamais de clé, même dans une variable publique ou une fixture.
 
@@ -123,6 +122,7 @@ Consulte `milk guide` pour les exemples complets. Déclare dans `milk.yaml` uniq
 - `await milk.services.status()` indique l’environnement, l’audience e-mail et la visibilité des fichiers pour la personne connectée. Gère aussi les erreurs au moment de l’action.
 - `services.email: true` donne accès à `milk.email.send({to, subject, text, idempotencyKey})`. Le propriétaire choisit le domaine et connecte Resend dans **Studio → Services**. Laisse les clés hors des sources et de la conversation. Vérifie `simulated` avant de confirmer l’envoi.
 - `services.storage: { visibility: personal }` réserve les fichiers à leur auteur. Utilise `team` pour un espace partagé. Sauve le résultat `id` de `milk.storage.upload(file)`, puis appelle `milk.storage.image(id)` pour une image ou `download(id)` pour un Blob.
+- Pour un dashboard actualisé même navigateur fermé, lance `milk jobs <app> --json`. Dans `milk.yaml`, déclare l’action HTTP dans `services.api`, puis une tâche `api_snapshot` avec une table `report`. `milk guide` donne un exemple horaire. Vérifie `execution` (scheduled ou both), le droit du projet et `milk check --connected --json`. Le propriétaire peut connecter la source, publier puis activer l’horaire dans **Studio → Tâches**. Confirme `enabled`, `nextRun` et le dernier succès avant d’annoncer un rafraîchissement actif.
 - `services.jobs` programme des écritures sur des tables d’équipe. Vérifie le fuseau, les filtres et les agrégats. Les tâches nouvelles ou modifiées restent en pause jusqu’à leur activation dans **Studio → Tâches**.
 - En aperçu, les messages sont simulés et les fichiers restent isolés. Aucune tâche planifiée ne tourne.
 

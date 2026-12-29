@@ -9,7 +9,8 @@ function argumentsFor(name: string, contracts?: readonly ActionSignature[]) {
   const required = new Set(descriptor.required ?? []);
   const fields = [...new Set([...descriptor.fields, ...required])].map(field => {
     const kind = descriptor.types && Object.hasOwn(descriptor.types, field) ? descriptor.types[field] : undefined;
-    const type = kind === "integer" ? "number" : kind === "object" ? "Record<string, Json>" :
+    const type = descriptor.dynamic && field === "query" ? "Record<string, string | number | boolean>" :
+      kind === "integer" ? "number" : kind === "object" ? "Record<string, Json>" :
       kind === "array" ? "Json[]" : kind && kind !== "json" ? kind :
         descriptor.method === "GET" ? "string | number | boolean" : "Json";
     return JSON.stringify(field) + (required.has(field) ? ": " : "?: ") + type;
@@ -69,6 +70,7 @@ export function generateClient(
     return target + ", input: { " + fields.join("; ") +
       " }, options: { idempotencyKey: string }): Promise<{ id: string; simulated: boolean }>;";
   });
+  const interactive = actions.filter(name => !contracts?.some(item => item.name === name && item.execution === "scheduled"));
   const reports = Object.keys(tables).filter(name => tables[name].visibility === "report");
   const rows = Object.entries(tables).map(([name, table]) => {
     const columns = Object.entries(table.columns).map(
@@ -197,7 +199,7 @@ export interface MilkClient {
   /** Public values for this environment. Undefined settings return null. */
   env: { get(name: string): Promise<string | null> };
   /** Calls only actions declared under services.api. Authentication stays on the server. */
-  api: { call(...args: ${actions.map(name => argumentsFor(name, contracts)).join(" | ") || "[name: never]"}): Promise<Json> };
+  api: { call(...args: ${interactive.map(name => argumentsFor(name, contracts)).join(" | ") || "[name: never]"}): Promise<Json> };
   /** Operations granted by another app and imported for interactive use. */
   apps: {
     ${calls.join("\n    ") || "call(name: never): Promise<never>;"}
@@ -213,7 +215,7 @@ export interface MilkClient {
     image(id: string): Promise<string>;
     remove(id: string): Promise<void>;
   };
-  auth: { getUser(): Promise<{ id: string; name: string; email: string }> };
+  auth: { getUser(): Promise<{ id: string; name: string; email: string; publicFields?: Record<string, string[]> }> };
   from<T extends keyof Fields>(table: T): T extends Report
     ? Pick<Table<Row<T>, Fields[T]>, "select" | "aggregate" | "subscribe">
     : Table<Row<T>, Fields[T]>;

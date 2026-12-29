@@ -12,7 +12,8 @@ const fields = `a.slug, a.name, a.description, a.version, coalesce(a.revision_id
   a.updated_at as "updatedAt", u.name as "ownerName"`;
 const activeOwner = `exists(select from milk.workspace_members m where m.organization_id=a.organization_id
   and m.user_id=a.owner_id and not m.disabled) as "ownerActive"`;
-const summary = (drafts = false) => `select ${fields}, ${legacyCoverFields},
+const summary = (drafts = false, visibility = false) => `select ${fields}, ${legacyCoverFields},
+  ${visibility ? 'exists(select from milk.public_apps where app_id=a.id) as "public",' : ""}
   ${drafts ? `case when a.owner_id=$1 or g.role='editor' then (
     select count(*)::int from milk.open_previews d where d.app_id=a.id
   ) end as "drafts",` : ""}
@@ -36,8 +37,8 @@ function summarize({ png, webp, checked, drafts, ...app }: SummaryRow): AppSumma
   return (checked ?? cover({ png, webp })) ? { ...app, hasCover: true } : app;
 }
 
-export async function catalog(client: PoolClient, actor: string, organizationId: string, drafts = false, legacy = false) {
-  const { rows } = await client.query<SummaryRow>(summary(drafts) + (legacy ? " and a.version>0" : "") +
+export async function catalog(client: PoolClient, actor: string, organizationId: string, drafts = false, legacy = false, visibility = false) {
+  const { rows } = await client.query<SummaryRow>(summary(drafts, visibility) + (legacy ? " and a.version>0" : "") +
     " order by favorite desc, a.slug", [actor, organizationId]);
   return { apps: rows.map(summarize) };
 }
@@ -151,9 +152,9 @@ const storedConnections: ConnectionStatusReader = async (actor, manifest, client
 };
 
 export async function detail(
-  client: PoolClient, app: Access, actor: string, status: ConnectionStatusReader = storedConnections,
+  client: PoolClient, app: Access, actor: string, status: ConnectionStatusReader = storedConnections, visibility = false,
 ): Promise<AppDetail> {
-  const { rows: [info] } = await client.query<SummaryRow>(summary() + " and a.id=$3",
+  const { rows: [info] } = await client.query<SummaryRow>(summary(false, visibility) + " and a.id=$3",
     [actor, app.organization_id, app.id]);
   const { rows: [current] } = await client.query<{ manifest: Manifest; ready: boolean; db_schema: unknown }>(
     `select r.manifest, r.db_schema, exists(select from milk.environments e where e.app_id=r.app_id

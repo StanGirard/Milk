@@ -9,8 +9,8 @@ const frequencies = [
   ["0 9 * * 1", "Le lundi à 9 h"], ["0 0 1 * *", "Le 1er du mois à minuit"],
   ["0 * * * *", "Toutes les heures"], ["*/15 * * * *", "Toutes les 15 minutes"],
 ];
-export function JobClock({ current }: { current?: JobStatus }) {
-  const pattern = current?.definition.cron ?? frequencies[0][0];
+export function JobClock({ current, hourly }: { current?: JobStatus; hourly?: boolean }) {
+  const pattern = current?.definition.cron ?? (hourly ? "0 * * * *" : frequencies[0][0]);
   const clock = dailyTime(pattern);
   const [frequency, setFrequency] = useState(frequencies.some(([key]) => key === pattern) ? pattern : clock ? "daily" : "");
   const [time, setTime] = useState(clock ?? "08:00");

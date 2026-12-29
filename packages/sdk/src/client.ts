@@ -213,7 +213,14 @@ export function createClient(transport: Transport) {
         ) {
           throw invalidResponse();
         }
-        return { id, name, email };
+        if (user.publicFields === undefined) return { id, name, email };
+        const key = /^[a-z][a-z0-9_]{0,62}$/;
+        if (id !== "public" || !isRecord(user.publicFields) ||
+            !Object.entries(user.publicFields).every(([table, fields]) => key.test(table) &&
+              Array.isArray(fields) && fields.every(field => typeof field === "string" && key.test(field)))) {
+          throw invalidResponse();
+        }
+        return { id, name, email, publicFields: user.publicFields as Record<string, string[]> };
       },
     },
     from(table: string) {

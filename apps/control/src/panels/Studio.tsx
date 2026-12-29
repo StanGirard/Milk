@@ -1,6 +1,6 @@
 import "./panels.css";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { ArrowUpRight, Database, Globe, History, ListChecks, CircleCheck, FilePenLine, ShieldAlert, RefreshCw, Clock3, Blocks, Terminal, KeyRound, Users, PencilRuler, ArrowLeftRight } from "lucide-react";
+import { ArrowUpRight, Database, Globe, History, ListChecks, CircleCheck, FilePenLine, ShieldAlert, RefreshCw, Clock3, Blocks, Terminal, KeyRound, LockKeyhole, Users, Plug, PencilRuler, ArrowLeftRight } from "lucide-react";
 import type { AppDetail, Diagnostic, Problem, RevisionSummary } from "../../../../packages/core/src/index.js";
 import type { StudioProps } from "../features.js";
 import { Poster } from "../art.js";
@@ -9,6 +9,7 @@ import { call, useLoad } from "./api.js";
 import { Confirm, date } from "./shared.js";
 import { useOptions, useOrganization } from "../organizations.js";
 import { Guests } from "./Guests.js";
+import { PublicAccess } from "./PublicAccess.js";
 import { Audience } from "./Audience.js";
 import { Lifecycle, Takeover, Unavailable } from "./Lifecycle.js";
 import { DraftButton, workingId, type WorkingApp } from "./Draft.js";
@@ -16,7 +17,8 @@ import { Release, Repair, ReviewSummary } from "./Release.js";
 
 const Domains = lazy(() => import("./Domains.js").then(m => ({ default: m.Domains })));
 const Services = lazy(() => import("./Services.js").then(m => ({ default: m.Services })));
-const Variables = lazy(() => import("./Variables.js").then(m => ({ default: m.Variables })));
+const ProjectResources = lazy(() => import("./Resources.js").then(m => ({ default: m.ProjectResources })));
+const ProjectConnections = lazy(() => import("./ProjectConnections.js").then(m => ({ default: m.ProjectConnections })));
 const Jobs = lazy(() => import("./Jobs.js").then(m => ({ default: m.Jobs })));
 const Data = lazy(() => import("./Data.js").then(m => ({ default: m.Data })));
 const Editor = lazy(() => import("./editor/Editor.js").then(m => ({ default: m.Editor })));
@@ -35,7 +37,8 @@ const pages = [
   ["Données", Database, "donnees"],
   ["Échanges", ArrowLeftRight, "echanges"],
   ["Services", Blocks, "services"],
-  ["Variables", KeyRound, "variables"],
+  ["Variables et secrets", KeyRound, "variables"],
+  ["Connexions", Plug, "api"],
   ["Tâches", Clock3, "taches"],
   ["Code", Terminal, "code"],
   ["Accès", Users, "acces"],
@@ -154,6 +157,9 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
           </div>
         </div>
         <div className="actions">
+          {owner && organization && <button className="button visibility-link" onClick={() => setPage("Accès")}>
+            {app.public ? <><Globe /> Public</> : <><LockKeyhole /> Privé</>}
+          </button>}
           <button className="icon-button" aria-label="Actualiser" onClick={() => refresh("")}>
             <RefreshCw />
           </button>
@@ -199,16 +205,18 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
             {page === "Éditeur" && <Editor app={working} drafted={transferred} close={() => setPage("Versions")} />}
             {page === "Données" && <Data app={working} drafted={continueEditing} />}
             {page === "Échanges" && <Exchanges app={working} drafted={continueEditing} />}
-            {page === "Services" && <Services app={app} drafted={transferred} variables={() => setPage("Variables")} />}
-            {page === "Variables" && <Variables app={app} drafted={transferred} admin={isAdmin} />}
+            {page === "Services" && <Services app={app} drafted={transferred} variables={() => setPage("Variables et secrets")} />}
+            {page === "Variables et secrets" && <ProjectResources slug={slug} owner={owner} />}
+            {page === "Connexions" && <ProjectConnections app={app} drafted={transferred} admin={isAdmin} />}
             {page === "Tâches" && <Jobs app={working} drafted={transferred} />}
             {page === "Code" && <Code app={app} />}
             {owner && page === "Accès" && (
               <>
                 <h2>Accès à l’application</h2>
-                <p>Les membres utilisent leur compte Milk. Une adresse invitée par e-mail ne donne accès qu’à cette application. Le SDK expose l’identité connectée avec <code>await milk.auth.getUser()</code>.</p>
+                {organization && <PublicAccess key={app.revisionId} slug={slug} published={!!app.version} refresh={refresh} />}
                 {app.version > 0 ? organization && <Audience slug={slug} /> : <p>Seuls les éditeurs peuvent vous aider à préparer la première publication. Les utilisateurs pourront ensuite accéder à la version en ligne.</p>}
                 {app.version > 0 && <Guests slug={slug} configure={() => setPage("Services")} />}
+                <p>Retrouvez la personne connectée avec <code>await milk.auth.getUser()</code>. Un visiteur public a l’identifiant <code>public</code>.</p>
                 <Access app={app} refresh={refresh} />
                 <Lifecycle app={app} owner={user.id} transferred={transferred} />
               </>
@@ -494,6 +502,7 @@ const events: Record<string, string> = {
   rollback: "Version restaurée",
   "member.grant": "Accès donné",
   "member.remove": "Accès retiré",
+  "public.update": "Accès public modifié",
   "audience.update": "Accès de l’organisation modifié",
   "email.put": "Expéditeur Resend modifié",
   "email.delete": "Resend déconnecté",
