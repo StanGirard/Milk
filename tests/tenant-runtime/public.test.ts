@@ -2,6 +2,40 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fixture, lookup, project, query } from "./fixture.js";
 
+test("busy public dashboards keep independent watch limits and release capacity on disconnect", async t => {
+  const { app, owner: { request }, pool, api } = await fixture(t);
+  const origin = "https://milk.example";
+  async function share(slug: string) {
+    const { revisionId } = await request("deploy", "POST", project(slug));
+    const { shareId } = await request("apps/" + slug + "/public-access", "PUT",
+      { revisionId, version: 1, shareId: null, fields: { notes: ["body"] } });
+    const { rows: [{ id: appId }] } = await pool.query("select id from milk.apps where slug=$1", [slug]);
+    return { appId, revisionId, publicShare: shareId, actorId: "public", table: "notes", environment: "production" as const };
+  }
+  const first = await share("first");
+  const second = await share("second");
+  const controllers = Array.from({ length: 33 }, () => new AbortController());
+  const waits = controllers.map(({ signal }) => api.watch({ ...first, cursor: "0" }, signal));
+  const initial = new AbortController().signal;
+  try {
+    // The first result is the overflow response. All 32 slots are still occupied.
+    await assert.rejects(Promise.race(waits), { code: "PUBLIC_WATCH_LIMIT" });
+    assert.deepEqual(await api.watch(second, initial), { cursor: "0" });
+    await assert.rejects(api.watch({ ...first, table: "unshared" }, initial), { code: "INVALID_DATA" });
+    const busy = await app.request(origin + "/api/public/first/runtime", {
+      method: "POST", headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ shareId: first.publicShare, revisionId: first.revisionId, version: 1,
+        request: { id: "watch", op: "db.watch", args: { table: "notes" } } }),
+    });
+    assert.equal(busy.status, 200);
+    assert.equal((await busy.json()).error.code, "PUBLIC_WATCH_LIMIT");
+  } finally {
+    for (const controller of controllers) controller.abort();
+    await Promise.allSettled(waits);
+  }
+  assert.deepEqual(await api.watch(first, initial), { cursor: "0" });
+});
+
 test("public apps require owner consent and expose only selected live team fields, even after an upgrade", async t => {
   const { app, owner, invite, pool, api } = await fixture(t);
   const { request: admin } = owner;

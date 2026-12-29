@@ -140,8 +140,9 @@ relancer manuellement.
 
 ## Afficher le dernier relevé
 
-Dans l’app, après le chargement du SDK, lisez la table en triant du plus
-récent au plus ancien. Ici, `sortie` est un élément du DOM.
+Ajoutez `<p id="releve" aria-live="polite"></p>` dans l’app. Après le
+chargement du SDK et de cet élément, abonnez la vue à la table. Le premier
+affichage et chaque nouveau relevé utilisent la ligne la plus récente.
 
 ```js
 async function afficherReleve(sortie) {
@@ -164,7 +165,13 @@ async function afficherReleve(sortie) {
     date.toLocaleString("fr-FR"), ancien ? "À actualiser" : "À jour"
   ].join(" · ");
 }
+
+const sortie = document.getElementById("releve");
+const arreter = milk.from("releves_stats").subscribe(() => afficherReleve(sortie));
 ```
+
+Si l’app change de vue sans recharger la page, appelez `arreter()` quand
+cette vue disparaît. La tâche planifiée continue sur le serveur.
 
 Contrôlez la version dans le dossier du projet puis proposez le brouillon.
 

@@ -210,7 +210,11 @@ No row contents are broadcast. Personal tables
 only signal their own viewer. A subscription pauses in a hidden document
 and coalesces changes while refresh is busy. Treat signals as hints. Keep
 a manual refresh action for reconnects. Limit subscriptions to the active
-view (32 concurrent watches per actor per server).
+view (32 concurrent watches per actor per server). Anonymous visitors share
+a separate limit of 32 active watches per public app on each server. When
+that limit is reached, the SDK still runs the first read and refreshes
+every 15 seconds until it can subscribe again. All reads are checked
+against the current public columns.
 
 Summaries accept up to 16 metric names, 24 equality filters and 1,000 groups.
 Use `count` for row count or choose `sum`, `avg`, `min` or `max` on a numeric

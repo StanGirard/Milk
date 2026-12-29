@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { subscribe } from "../src/subscribe.js";
-import { createPortTransport } from "../src/transport.js";
+import { createPortTransport, MilkError } from "../src/transport.js";
 
 function channel(t: TestContext) {
   const { port1, port2 } = new MessageChannel();
@@ -99,6 +100,44 @@ test("queued calls snapshot nested arguments and reject clone failures before bi
     }),
     { code: "SEND_FAILED" },
   );
+});
+
+test("public overflow still refreshes, backs off and resumes watching without masking other errors", async t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const tick = async (ms: number) => {
+    now += ms;
+    t.mock.timers.tick(ms);
+    await setImmediate();
+  };
+  const reads: number[] = [];
+  const watches: unknown[] = [];
+  const errors: unknown[] = [];
+  const stop = subscribe({
+    async request(op, args) {
+      assert.equal(op, "db.watch");
+      watches.push(args);
+      if (watches.length <= 2) throw new MilkError("PUBLIC_WATCH_LIMIT", "Busy");
+      if (watches.length === 3) return { cursor: "0" };
+      throw new MilkError("FORBIDDEN", "Access revoked");
+    },
+  }, "notes", () => { reads.push(now); }, error => errors.push(error));
+  t.after(stop);
+  await tick(0);
+  assert.deepEqual(reads, [0]);
+  await tick(14999);
+  assert.equal(watches.length, 1);
+  await tick(1);
+  await tick(15000);
+  assert.deepEqual(reads, [0, 15000, 30000]);
+  assert.equal(errors.length, 0);
+  await tick(100);
+  assert.deepEqual(watches[3], { table: "notes", cursor: "0" });
+  assert.equal(errors.length, 1);
+  assert.ok(errors[0] instanceof MilkError && errors[0].code === "FORBIDDEN");
+  await tick(30000);
+  assert.equal(watches.length, 4);
 });
 
 test("switching dashboard views releases queued and active watch requests immediately", async t => {
