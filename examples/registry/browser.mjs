@@ -120,10 +120,10 @@ try {
     await show("agent-chat")
     await fail(true)
     const text = "<img src=x> horaires"
-    await find("textarea").fill(text)
+    await find(".milk-chat textarea").fill(text)
     await find(".milk-chat button").click()
     await wait(".milk-chat [role=status]", "impossible")
-    assert.equal(await find("textarea").inputValue(), text)
+    assert.equal(await find(".milk-chat textarea").inputValue(), text)
     await fail(false)
     await find(".milk-chat button").click()
     await find(".milk-chat button").click()
