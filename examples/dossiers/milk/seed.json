@@ -1,0 +1,46 @@
+{
+  "dossiers": [
+    {
+      "titre": "Atlas du littoral",
+      "client": "Éditions du Sillon",
+      "statut": "En cours",
+      "budget": 3600,
+      "notes": "Préparer la couverture et trois doubles pages."
+    },
+    {
+      "titre": "Identité visuelle",
+      "client": "Maison Orme",
+      "statut": "En revue",
+      "budget": 2400,
+      "notes": "Faire valider les deux nuances d’encre."
+    },
+    {
+      "titre": "Programme de saison",
+      "client": "Les Pléiades",
+      "statut": "À lancer",
+      "budget": 1850,
+      "notes": "Rassembler les visuels de la saison."
+    },
+    {
+      "titre": "Carnets de route",
+      "client": "Studio Argile",
+      "statut": "Livré",
+      "budget": 1270,
+      "notes": "Les fichiers ont été remis à l’imprimeur."
+    },
+    {
+      "titre": "Collection d’été",
+      "client": "Jardin du Nord",
+      "statut": "En cours",
+      "budget": 2150,
+      "notes": "Choisir le papier des étiquettes."
+    },
+    {
+      "titre": "Lettrage de façade",
+      "client": "Café Sarcelle",
+      "statut": "En revue",
+      "budget": 890,
+      "notes": "Faire un essai à taille réelle."
+    }
+  ]
+}

@@ -67,7 +67,10 @@ export async function review(db: PoolClient, app: Access, revisionId: string, de
     const status = deps.simulatedApis ? "simulated" : !entry ? "missing" :
       original.has(name) && original.get(name) !== entry.fingerprint ? "changed" :
       !entry.enabled ? "paused" : !entry.approved ? "denied" : "ready";
-    const contract = entry?.signature ?? standardAction(name);
+    // Keep the revision review readable by older device clients. The
+    // connected analyzer below still checks the exact authorized tool.
+    const contract = entry ? { ...entry.signature } : standardAction(name);
+    if (contract && "mcpTool" in contract) delete contract.mcpTool;
     const output = fixtures && Object.hasOwn(fixtures, name) ? fixtures[name] : undefined;
     const fixture = output === undefined ? "missing" : (contract && !validOutput(contract, output)) ||
       (entry?.tool?.outputSchema && !validator(entry.tool.outputSchema)(output)) ? "invalid" : "ready";

@@ -12,7 +12,7 @@ export default function Configure({ template, name, storage, back, onBusy }: {
   const blank = template === "vierge";
   const [title, setTitle] = useState("");
   const treasury = template === "tresorerie";
-  const [draft, setDraft] = useState(treasury || blank);
+  const [draft, setDraft] = useState(treasury || blank || template === "dossiers");
   const [balanceAction, setBalance] = useState("");
   const [slackAction, setSlack] = useState("");
   const { data: actions, error: serviceError } = useLoad(async signal => treasury ?
@@ -35,7 +35,6 @@ export default function Configure({ template, name, storage, back, onBusy }: {
         ...(treasury && { balanceAction: balance, ...(slackAction && { slackAction }) }),
       });
       if (result.slug !== slug || result.preview !== draft || result.version !== (draft ? 0 : 1)) throw new Error();
-      if (blank) return location.assign("/studio/" + slug + "?revision=" + encodeURIComponent(result.revisionId) + "#editeur");
       location.assign("/apps/" + slug + (draft ? "/preview/" + encodeURIComponent(result.revisionId) : ""));
     } catch (reason) {
       setError(reason instanceof FailureResponse && reason.error?.code === "SLUG_TAKEN"
@@ -86,12 +85,12 @@ export default function Configure({ template, name, storage, back, onBusy }: {
         </button>
       </div>}
       <p className="privacy"><strong><LockKeyhole />Privé · Connexion Milk</strong>Vous seul y aurez accès{org && " dans " + org.name}.
-        {blank ? " Le Studio ouvrira votre premier brouillon." : draft ? " À la publication, la base démarrera vide." : " Réglez ensuite le partage dans Studio."}</p>
+        {blank ? " Vous pourrez copier le contexte pour votre agent." : draft ? " À la publication, la base démarrera vide." : " Réglez ensuite le partage dans Studio."}</p>
       <Failure error={error} />
       <div className="actions">
         <button type="button" className="button" disabled={pending} onClick={back}>Retour</button>
         <button type="submit" className="button primary" disabled={!valid || pending || (blank && !title.trim()) || (treasury && !actions && !serviceError)}>
-          {pending ? "Création…" : blank ? "Créer et modifier" : draft ? "Créer le brouillon" : "Créer et ouvrir"}
+          {pending ? "Création…" : draft ? "Créer le brouillon" : "Créer et ouvrir"}
         </button>
       </div>
     </form>

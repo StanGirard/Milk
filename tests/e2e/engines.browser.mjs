@@ -45,9 +45,25 @@ test("signup, sign-in and writes work in " + engines.join(" and "), async t => {
       await expect(page).toHaveURL(origin + "/apps/" + slug);
       // The frame itself is issued by a POST, then loads through the SDK port.
       await expect(page.frameLocator("iframe").getByRole("heading").first()).toBeVisible();
+      await button("Options Milk").click();
       await expect(page.getByRole("status").filter({ hasText: "Connecté" })).toBeVisible();
 
+      // Firefox drops a CSP path that is too long. The HTML and SDK can still
+      // load while the site's own JS modules are blocked. Check a dynamic value.
+      const linkPassword = random();
+      await page.goto("/studio/" + slug + "#acces");
+      await button("Partager avec un mot de passe").click();
+      await page.getByLabel("Mot de passe du lien").fill(linkPassword);
+      await button("Protéger le lien").click();
+      await expect(button("Protégé")).toBeVisible();
       await page.context().clearCookies();
+      await page.goto("/apps/" + slug);
+      await page.getByLabel("Mot de passe du lien").fill(linkPassword);
+      await button("Ouvrir l’application").click();
+      await expect(page.frameLocator("iframe").locator("#time")).toContainText("UTC");
+      await button("Options Milk").click();
+      await button("Verrouiller le lien").click();
+      await expect(page.getByLabel("Mot de passe du lien")).toBeVisible();
       // The real server applies its content policy to the front page.
       await page.addInitScript(() => addEventListener("securitypolicyviolation", event => { (window.blocked ??= []).push(event.violatedDirective + " " + event.blockedURI); }));
       await page.goto("/");

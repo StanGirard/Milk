@@ -4,7 +4,7 @@ import { isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { z } from "zod";
-import { routes, type Input, type Output, type Files, MAX_DEPLOY_BYTES } from "../../core/src/index.js";
+import { routes, type Input, type Output, type Files, type SchedulePolicy, MAX_DEPLOY_BYTES } from "../../core/src/index.js";
 import { fail, CliError } from "./errors.js";
 import { inspect, jsonFile, localRoot, optional, save } from "./files.js";
 
@@ -63,26 +63,29 @@ function tokenFor(origin: string) {
   return z.strictObject({ origin: z.literal(origin), token: z.string() }).parse(jsonFile(file)).token;
 }
 
-async function readToken(piped: boolean): Promise<string> {
+export async function readCredential(piped: boolean, keyFor?: string): Promise<string> {
   const input = process.stdin;
   if (piped) {
+    if (keyFor && input.isTTY) fail("KEY_REQUIRED", "Pipe a provider key or omit --key-stdin for hidden input.");
     if (input.isTTY) fail("TOKEN_REQUIRED", "Pipe a token or omit --token-stdin for hidden input.");
     let value = "";
     for await (const chunk of input.setEncoding("utf8")) {
       value += chunk;
+      if (keyFor && value.length > 4098) fail("API_KEY", "Provider key exceeds 4096 characters.");
       if (value.length > 8192) fail("INVALID_TOKEN", "Token too long.");
     }
-    return value.trim();
+    return keyFor ? value.replace(/\r?\n$/, "") : value.trim();
   }
+  if (keyFor && !input.isTTY) fail("KEY_REQUIRED", "Use an interactive terminal or pipe a provider key with --key-stdin.");
   if (!input.isTTY) fail("TOKEN_REQUIRED", "The hidden prompt needs an interactive terminal. Ask the person to run this command themselves, or pipe the token with --token-stdin. Never paste it in a conversation.");
   const output = new Writable({ write(_chunk, _encoding, done) { done(); } });
   const rl = createInterface({ input, output, terminal: true, historySize: 0 });
-  process.stderr.write("Milk CLI token (hidden): ");
+  process.stderr.write(keyFor ? "Provider key for " + keyFor + " (hidden): " : "Milk CLI token (hidden): ");
   try {
     return await new Promise<string>((resolve) => {
       rl.once("SIGINT", () => resolve(""));
       rl.once("close", () => resolve(""));
-      rl.question("", (answer) => resolve(answer.trim()));
+      rl.question("", (answer) => resolve(keyFor ? answer : answer.trim()));
     });
   } finally {
     rl.close();
@@ -92,7 +95,7 @@ async function readToken(piped: boolean): Promise<string> {
 
 export async function login(value: string, piped: boolean) {
   const origin = originOf(value);
-  const token = await readToken(piped);
+  const token = await readCredential(piped);
   const { user } = await request(origin, "me", {}, "", token);
   if (!user) fail("UNAUTHORIZED", "The token was not accepted. " + signIn(origin));
   save(credentials(origin), JSON.stringify({ origin, token }), true);
@@ -124,6 +127,15 @@ function reason(error: unknown) {
 }
 
 function advice(origin: string, operation: Endpoint, status: number, code: unknown) {
+  if (operation === "newIntegration" || operation === "connectionTarget") {
+    if (code === "API_NAME_TAKEN") return "Choose an unused action name. Check milk integrations --json and the app's Connections tab.";
+    if (code === "API_LIMIT") return "This scope already has 24 connections.";
+    if (code === "CONFIG_CHANGED") return "The selected apps or their owners changed. Check the selection before retrying.";
+    if (code === "API_ACCESS") return "The provider refused this key. Check its permissions and authentication scheme.";
+    if (code === "API_SENSITIVE_SETTING") return "Keep credentials out of the label, endpoint and definition. Supply the provider key separately.";
+    if (status === 403) return "Use an app owner token for --app or an organization admin token for --org on a server supporting CLI creation.";
+    if (status === 400) return "Check the connection definition, target and key format. Run milk connections create --help.";
+  }
   switch (code) {
     case "APP_NOT_CONNECTED":
     case "APP_CONTRACT_CHANGED": return "Run milk exchanges --json in this project. Ask the source owner for access in Studio → Échanges, then update services.imports with the approved definition and publish a new draft.";
@@ -153,11 +165,14 @@ function advice(origin: string, operation: Endpoint, status: number, code: unkno
   return "Check project files and request parameters.";
 }
 
-type Endpoint = "detail" | "me" | "deploy" | "checkout" | "checkoutDraft" | "promote" | "rollback" |
+type Endpoint = "runtime" | "newIntegration" | "connectionTarget" |
+  "detail" | "me" | "deploy" | "checkout" | "checkoutDraft" | "promote" | "rollback" | "schema" | "schemaPlan" |
   "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp" | "problems" | "checks" | "review" | "services" | "jobs" | "jobTests" | "toggleJob" | "testJob" | "integrations" | "appConfig" | "exchanges";
 export async function request<K extends Endpoint>(
   origin: string, operation: K, input: Input<K>, id: string | { slug: string; revisionId: string; job?: string } = "", token = tokenFor(origin),
-  intent?: "test" | "enable" | "enable-post" | "disable",
+  { intent, liveVersion, schedules }: {
+    intent?: "test" | "enable" | "enable-post" | "disable"; liveVersion?: number; schedules?: SchedulePolicy;
+  } = {},
 ): Promise<Output<K>> {
   if (!/^[!-~]{1,8192}$/.test(token)) fail("INVALID_TOKEN", "Expected one token without spaces or line breaks. " + signIn(origin));
   if ("source" in input) {
@@ -171,12 +186,21 @@ export async function request<K extends Endpoint>(
     return encodeURIComponent(value);
   });
   const body = route.method === "GET" ? undefined : JSON.stringify(route.input.parse(input));
+  if (operation === "newIntegration" && body?.includes(token)) {
+    fail("API_SENSITIVE_SETTING", "Keep the Milk device token separate from the provider key.");
+  }
   if (body && Buffer.byteLength(body) > MAX_DEPLOY_BYTES) fail("LIMIT", "Request exceeds 44 MiB.");
   try {
     const response = await fetch(origin + path, {
       method: route.method, body, redirect: "error", signal: AbortSignal.timeout(60000),
-      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "X-Milk-Drafts": "1", "X-Milk-Visibility": "1",
-        ...(intent && { "X-Milk-Job-Intent": intent }) },
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "X-Milk-Drafts": "1", "X-Milk-Visibility": "2",
+        ...(intent && { "X-Milk-Job-Intent": intent }),
+        ...(schedules && { "X-Milk-Schedules": schedules }),
+        ...(operation === "runtime" && liveVersion !== undefined && {
+          "X-Milk-Version": String(liveVersion), "X-Milk-Environment": "production",
+        }),
+        ...(["integrations", "appConfig"].includes(operation) && { "X-Milk-Mcp-Tools": "1" }),
+        ...(["jobs", "jobTests", "testJob"].includes(operation) && { "X-Milk-Job-Diagnostics": "1" }) },
     });
     let size = 0;
     const chunks: Uint8Array[] = [];
@@ -198,7 +222,8 @@ export async function request<K extends Endpoint>(
     }
     if (!response.ok) {
       const code = data?.error?.code;
-      const safe = typeof code === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(code) && !code.includes(token);
+      const safe = typeof code === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(code) && !code.includes(token)
+        && !("key" in input && typeof input.key === "string" && code.toLowerCase().includes(input.key.toLowerCase()));
       fail(safe ? code.toUpperCase() : "HTTP_ERROR", "HTTP " + response.status + ". " + advice(origin, operation, response.status, code));
     }
     // z.httpUrl excludes loopback. For deployment results record() also

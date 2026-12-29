@@ -4,6 +4,8 @@ Un navigateur suffit pour rejoindre une équipe et utiliser ses applications. Su
 
 Depuis **Mes applications**, choisissez un modèle et une adresse libre. **Version privée → Créer et ouvrir** vous donne une application qui conserve déjà vos données. **Brouillon → Créer le brouillon** réserve l’adresse et ouvre une base de test. Retrouvez les sources dans **Studio → Code**.
 
+Pour travailler avec un agent, ouvrez **Dossiers**, créez un brouillon puis choisissez **Copier pour mon agent**. Ajoutez votre demande dans l’outil connecté. Le [parcours Dossiers](front.md) relie une liste, des fiches dynamiques et des documents personnels. Les [guides MCP](mcp.md) accompagnent chaque étape.
+
 Pour installer votre propre serveur, commencez par [Héberger Milk](#héberger-milk).
 
 ## Rejoindre l’équipe

@@ -1,10 +1,10 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import "./services.css";
 import { CalendarClock, CircleCheck, CircleX, CodeXml, Pause, Play, Plus, RefreshCw, Timer } from "lucide-react";
 import { apiSource } from "../../../../packages/core/src/api-snapshot.js";
 import type { JobRun, JobStatus, TestedJob } from "../../../../packages/core/src/index.js";
-import { TestBar, TestDialog, TestLine, useJobTests, type Choice } from "./JobTests.js";
-import { jobMessage } from "./job-results.js";
+import { JobExcerpt, TestBar, TestDialog, TestLine, useJobTests, type Choice } from "./JobTests.js";
+import { describeFailure } from "./job-results.js";
 import { CopyLine, Failure, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
 import { type DraftProps, workingId } from "./Draft.js";
@@ -13,7 +13,8 @@ import { Confirm, date, useMutation } from "./shared.js";
 const JobEditor = lazy(() => import("./JobEditor.js").then(m => ({ default: m.JobEditor })));
 
 function result(run: JobRun) {
-  if (run.error) return jobMessage(run.error);
+  if (run.running) return "Exécution en cours…";
+  if (run.error) return describeFailure(run.error, run);
   return run.rows + (run.rows === 1 ? " ligne" : " lignes");
 }
 
@@ -27,12 +28,25 @@ export function Jobs(props: DraftProps) {
   const { app } = props;
   const { slug, version } = app;
   const { data, error, retry } = useLoad(signal => call("jobs", { slug }, {}, signal), { keep: true });
+  useEffect(() => {
+    if (!data) return;
+    const pending = data.runs.some(run => run.running);
+    const next = Math.min(...data.jobs.flatMap(job => job.enabled && job.nextRun ? [Date.parse(job.nextRun)] : []));
+    if (!pending && !Number.isFinite(next)) return;
+    // Wake once near the next slot. Poll only while a worker may be collecting a report.
+    const ms = pending ? 2400 : next + 4000 - Date.now();
+    const timer = window.setTimeout(() => { if (!document.hidden) retry(); },
+      ms < -60000 ? 60000 : Math.min(Math.max(3000, ms), 2147483647));
+    const resume = () => { if (!document.hidden && (pending || next <= Date.now())) retry(); };
+    document.addEventListener("visibilitychange", resume);
+    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", resume); };
+  }, [data]);
   const revisionId = workingId(app);
   const tests = useJobTests(slug, revisionId, version);
   const [choices, openTests] = useState<Choice[]>();
   const [latest, setLatest] = useState<Record<string, TestedJob>>({});
   const [edit, setEdit] = useState<JobStatus | { convert: JobStatus } | "create" | "api" | "script">();
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ message: string; failed?: boolean }>();
   const change = useMutation();
   const converting = typeof edit === "object" && "convert" in edit;
   const current = typeof edit === "object" ? ("convert" in edit ? edit.convert : edit) : undefined;
@@ -53,7 +67,7 @@ export function Jobs(props: DraftProps) {
       <p>{preview ? "Testez ce brouillon avant publication. Les tâches automatiques restent désactivées dans l’aperçu." :
         "Les tâches s’exécutent sur le serveur, même quand l’app est fermée."}
         {app.role !== "owner" && " Seul le propriétaire peut les activer ou les exécuter."}</p>
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role="status" data-failed={notice.failed}>{notice.message}</p>}
       <Failure error={change.error} />
       {jobs.length > 0 && (tests.data
         ? <TestBar data={tests.data} jobs={jobs} open={openTests} refresh={tests.retry} />
@@ -111,12 +125,12 @@ export function Jobs(props: DraftProps) {
                 {app.role === "owner" && version > 0 && !preview && <>
                   <button className="button primary" disabled={change.busy} onClick={() => change.run(async () => {
                     await call("toggleJob", params, { version, enabled: !enabled });
-                    setNotice(name + (enabled ? " est en pause." : " est active."));
+                    setNotice({ message: name + (enabled ? " est en pause." : " est active.") });
                     retry();
                   })}>{enabled ? <><Pause /> Suspendre</> : <><Play /> Activer</>}</button>
                   <Confirm label="Exécuter maintenant" title="Exécuter cette tâche ?" action={async () => {
                     const run = await call("runJob", params, { version });
-                    setNotice(name + " · " + result(run));
+                    setNotice({ failed: !!run.error, message: (run.error ? "Échec de " : "") + name + " · " + result(run) });
                     retry();
                   }}>
                     {request && <p>Milk va envoyer une requête {request.method} via <code>{request.api}</code>.
@@ -140,11 +154,12 @@ export function Jobs(props: DraftProps) {
           <div className="row flow"><strong>Dernières exécutions{preview && " en ligne"}</strong><button className="text-link" onClick={retry}>Rafraîchir</button></div>
           {!data.runs.length && <p>Aucune exécution pour le moment.</p>}
           <ol>{data.runs.map(run => <li key={run.id}>
-            {run.error ? <CircleX className="danger" /> : <CircleCheck />}
+            {run.running ? <Timer /> : run.error ? <CircleX className="danger" /> : <CircleCheck />}
             <div>
               <strong>{run.name}</strong> · {result(run)}
+              <JobExcerpt excerpt={run.excerpt} />
               <small>{date(run.startedAt)}</small>
-              <small>{run.trigger === "manual" ? "Manuelle" : "Planifiée"} · v{run.version} · {run.durationMs} ms</small>
+              <small>{run.trigger === "manual" ? "Manuelle" : "Planifiée"} · v{run.version}{!run.running && " · " + run.durationMs + " ms"}</small>
             </div>
           </li>)}</ol>
         </aside>

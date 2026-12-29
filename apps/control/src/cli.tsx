@@ -28,6 +28,29 @@ export function CliSetup({ fresh, create }: { fresh?: FreshToken; create: () => 
         <CopyLine label="la vérification du projet" value={"cd mon-app\nmilk deploy --dry-run --json"} />
         <CopyLine label="l’envoi du brouillon" value="milk deploy --draft --json" />
       </section>
+      <section className="agent-setup" aria-labelledby="agent-setup">
+        <h2 id="agent-setup">Développer avec un agent</h2>
+        <p>Reliez votre agent au serveur MCP de Milk avec un jeton de cette organisation.
+          Il peut lire les guides de création, de design, de données, de services et de vérification,
+          puis proposer un brouillon à tester.</p>
+        <CopyLine label="l’adresse MCP de Milk" value={location.origin + "/mcp"} />
+        <details>
+          <summary>Installer le plugin privé pour Codex</summary>
+          <p>La CLI prépare le serveur et les cinq guides ensemble. Fournissez <code>MILK_TOKEN</code> à Codex
+            via votre gestionnaire de secrets. Le plugin conserve uniquement le nom de la variable.</p>
+          <CopyLine label="le plugin Milk pour Codex" value={`milk skills --codex .milk/codex --origin ${location.origin}
+codex plugin marketplace add .milk/codex
+codex plugin add milk@milk-local`} />
+          <p>Si le serveur est déjà connecté, ajoutez uniquement les guides dans le projet.</p>
+          <CopyLine label="les guides du projet" value="milk skills --project codex" />
+        </details>
+        <details>
+          <summary>Utiliser les guides avec un autre client</summary>
+          <p>Les clients compatibles découvrent les guides depuis le serveur. Sinon, demandez à l’agent
+            d’appeler <code>read_guide</code> avec le paramètre <code>skill</code>, par exemple <code>milk-design</code>.</p>
+          <CopyLine label="le catalogue de composants" value="milk blocks --json" />
+        </details>
+      </section>
     </div>
   );
 }

@@ -44,6 +44,26 @@ function Treasury() {
   );
 }
 
+function Folders() {
+  return (
+    <>
+      <rect width="480" height="300" fill="#efe9d9" />
+      {["#374f52", "#efb653", "#e64f27"].map((fill, i) => (
+        <g key={fill} transform={`translate(${72 + 47 * i} ${46 + 18 * i}) rotate(${-14 + 10 * i} 117 85)`}>
+          <path fill="#342719" opacity=".14" d="M5 38h232v137H5Z"/>
+          <path fill={fill} d="M0 10Q0 0 10 0H82L106 24H222Q232 24 232 34V164H0Z" />
+          <path fill="#fffdf5" d="M10 30h212v110H10z"/>
+          <path fill={fill} d="M-5 56Q-6 44 6 44H228Q240 44 238 56L232 164H0Z"/>
+          <rect x="14" y="62" width="97" height="40" fill="#fffae9" rx="3" />
+          <path d="M24 75H96M24 88H72" stroke="#483e31" strokeWidth="4" />
+          <circle cx="188" cy="121" r="20" fill="#ffefc9" />
+          <path d="M188 108v26m-13-13h26m-22-9 18 18m0-18-18 18" stroke={fill} strokeWidth="4" />
+        </g>
+      ))}
+    </>
+  );
+}
+
 function Shop() {
   return (
     <>
@@ -292,6 +312,8 @@ export function Cover({ slug: address }: { slug: string }) {
     <svg className="cover" aria-hidden="true" viewBox="0 0 480 300">
       {slug === "comptoir" ? (
         <Shop />
+      ) : slug === "dossiers" ? (
+        <Folders />
       ) : slug === "tresorerie" ? (
         <Treasury />
       ) : slug === "conges" ? (

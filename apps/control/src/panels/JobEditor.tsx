@@ -116,7 +116,7 @@ function Fields({ app, drafted, current, close, review, mutation, changed }: Edi
       {table && <JobAction key={table} table={table} tables={tables} slug={app.slug} exchanges={review.exchanges ?? []} changed={invalidate}
         current={current?.definition.action.table === table ? current.definition.action : undefined} />}
     </>}
-    <small>Le nouveau brouillon repart des exemples du projet. Toute tâche nouvelle ou modifiée devra être activée après publication.</small>
+    <small>Le nouveau brouillon repart des exemples du projet. Le propriétaire pourra choisir les tâches à planifier au moment de publier.</small>
     {simulation && <Result simulation={simulation} />}
     <Failure error={hint || error} />
     <div className="job-controls">

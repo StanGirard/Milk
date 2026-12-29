@@ -34,7 +34,13 @@ export function Parameters({ source, current }: { source: Operation; current?: R
   const values = current?.input;
   return <>
     {!source.authorized && <small className="api-warning">Vous pourrez enregistrer un brouillon. Un administrateur devra autoriser cette action avant la publication.</small>}
-    {source.dynamic ? <>
+    {source.mcpTool ? <label>Appel MCP (JSON)
+      <textarea required name="input" {...input} rows={8} defaultValue={asJson(values ?? {
+        jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: source.mcpTool, arguments: {} },
+      })} />
+      <small>Complétez <code>params.arguments</code> pour l’outil <code>{source.mcpTool}</code>.
+        Le résultat est accessible dans <code>result.structuredContent</code> ou <code>result.content</code>.</small>
+    </label> : source.dynamic ? <>
       <label>Chemin de l’API
         <input required name="path" {...input} placeholder={source.method === "GET" ? "/v1/stats" : "/graphql"}
           maxLength={512} defaultValue={String(values?.path ?? "")} />
@@ -220,7 +226,7 @@ export function ApiJobFields({ app, review, current, close, mutation, drafted, c
         {when && <p role="status">Prochaine échéance théorique · {when}</p>}
         <button className="text-link" name="simulate"><CalendarClock size={16} /> Vérifier l’horaire</button>
       </div>
-      <small>La synchronisation démarrera après la publication et l’activation par le propriétaire.</small>
+      <small>À la publication, vérifiez l’activation et le prochain passage. Un POST demande votre confirmation.</small>
       {step === 2 && errorLine}
       <div className="job-controls">{back}
         <button className="button primary" disabled={busy}>{busy ? "Création…" : "Créer le brouillon"}</button>

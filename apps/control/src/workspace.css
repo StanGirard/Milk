@@ -28,6 +28,10 @@
 .cli-layout p { font-size: 15px; margin-block: 16px; }
 .cli-layout .copy { margin-top: 8px; font-size: 15px; }
 .cli-layout .hint { margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; }
+.cli-layout .agent-setup { grid-column: 1 / -1; min-width: 0; }
+.agent-setup p { max-width: 78ch; }
+.agent-setup details { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
+.agent-setup summary { padding: 6px 0; cursor: pointer; font-weight: 600; }
 @media (max-width: 1040px) {
   .cli-layout { grid-template-columns: minmax(0,1fr); }
 }

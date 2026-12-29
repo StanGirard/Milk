@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { brotliCompressSync } from "node:zlib";
 import { build } from "esbuild";
 import { esbuildNotices, notices, portalNotices } from "./notices.mjs";
+import { kitDefine } from "./kit.mjs";
 import { buildStarters } from "./starters.mjs";
 
 if (existsSync("examples/pistes/milk.yaml")) {
@@ -19,6 +20,7 @@ for (const [entry, name] of [
   if (!existsSync(entry)) continue;
   await build({
     entryPoints: [entry],
+    define: name === "script-worker" ? {} : kitDefine(),
     outfile: `dist/${name}.mjs`,
     bundle: true,
     packages: "external",
@@ -85,6 +87,6 @@ if (existsSync("apps/control/index.html")) {
   });
 }
 
-for (const script of ["packages/cli/build.mjs", "examples/registry/build.mjs"]) {
+for (const script of ["packages/vite/build.mjs", "packages/cli/build.mjs", "examples/registry/build.mjs"]) {
   if (existsSync(script)) execFileSync(process.execPath, [script], { stdio: "inherit" });
 }

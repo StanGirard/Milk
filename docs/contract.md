@@ -77,11 +77,13 @@ Never return stored token hashes or encrypted credentials.
 |revokeToken|DELETE /tokens/:tokenId|{}|Ok|
 |apps|GET /apps|{}|{apps:AppSummary[]}|
 |publicAccess|GET /apps/:slug/public-access|{}|PublicSettings|
-|setPublicAccess|PUT /apps/:slug/public-access|{version,revisionId,shareId,fields}|PublicSettings|
-|publicApp|GET /public/:slug|{}|{slug,name,revisionId,version,shareId,url}|
+|setPublicAccess|PUT /apps/:slug/public-access|{version,revisionId,shareId,fields,password?}|PublicSettings|
+|publicApp|GET /public/:slug|{}|{slug,name,revisionId,version,shareId,url,passwordProtected?:true}|
+|unlockPublic|POST /public/:slug/unlock|{password}|Ok|
+|lockPublic|POST /public/:slug/lock|{}|Ok|
 |publicRuntime|POST /public/:slug/runtime|{version,revisionId,shareId,request}|PortResponse|
-|audience|GET /apps/:slug/audience|{}|{organization:boolean,public?:boolean}|
-|setAudience|PUT /apps/:slug/audience|{organization:boolean}|{organization:boolean,public?:boolean}|
+|audience|GET /apps/:slug/audience|{}|{organization:boolean,public?:boolean,passwordProtected?:boolean}|
+|setAudience|PUT /apps/:slug/audience|{organization:boolean}|{organization:boolean,public?:boolean,passwordProtected?:boolean}|
 |domains|GET /apps/:slug/domains|{}|{domains:Domain[],managed?:string,allowCustom?:false,inactive?:string[]}|
 |zones|GET /domain-zones|{}|{zones:Zone[],admin:boolean}|
 |addZone|POST /domain-zones|{host}|Zone {host,verified,target,challenge?,assigned}|
@@ -102,6 +104,7 @@ Never return stored token hashes or encrypted credentials.
 |deploy|POST /deploy|DeployInput|DeployResult|
 |starter|POST /starters|{template,slug,mode?,balanceAction?,slackAction?}|DeployResult|
 |schema|GET /apps/:slug/schema|{}|{revisionId,version,schema:DatabaseSchema or null}|
+|schemaPlan|POST /apps/:slug/schema/plan|{schema:DatabaseSchema or null}|{version,status,create,add,restore?,conflicts}|
 |editor|GET /apps/:slug/editor/:revisionId|{}|Checkout plus {direct,editable}|
 |editDraft|POST /apps/:slug/edits|{revisionId,version,files}|DeployResult|
 |exchanges|GET /apps/:slug/exchanges|{}|AppExchangeCatalog|
@@ -119,10 +122,11 @@ Never return stored token hashes or encrypted credentials.
 |setTeamVariable|PUT /variables/:name|{value,previewValue?,revision?,allowed}|Ok|
 |removeTeamVariable|DELETE /variables/:name|{revision}|Ok|
 |integrations|GET /integrations|{}|ApiCatalog|
+|connectionTarget|GET /integrations/targets/:slug|{}|{id,ownerId}|
 |createSecret|POST /secrets|{app?,name,value,returnRef?}|Ok with optional secret reference|
 |rotateSecret|PUT /secrets/:secret|{app?,revision,value,confirmAccountChange?}|Ok|
 |removeSecret|DELETE /secrets/:secret|{app?,revision}|Ok|
-|newIntegration|POST /integrations|{app?,label,key? or secret?,definition}|Ok|
+|newIntegration|POST /integrations|{app?,label,key? or secret?,definition,projects?}|Ok|
 |changeIntegration|PUT /integrations/:integration|{app?,revision,key? or secret?,definition?,enabled?,confirmAccountChange?}|Ok|
 |removeIntegration|DELETE /integrations/:integration|{app?,revision}|Ok|
 |grantApi|PUT /integrations/:integration/apps/:slug|{revision,appId,allow:string[],request?:{revisionId,name}}|Ok|
@@ -201,7 +205,13 @@ the link for both password and Google enrollment.
 AppSummary {slug,name,description,role,revisionId,version,updatedAt,ownerName,
 favorite:boolean,hasCover?:true,draftCount?:number}. With X-Milk-Drafts: 1
 the list includes a positive current-base draftCount for owners and editors
-when there are drafts. For compatibility, bearer clients without this header
+when there are drafts. For the library, adding X-Milk-Previews: 1 also
+returns ownRelease and the latest accessible latestDraft (revisionId, createdAt
+and own). Viewers receive no draft metadata. This response has a private ETag.
+If-None-Match is evaluated after access checks. The shelf can render one recent
+author-owned release, or an explicitly selected version. Its sandbox only
+forwards bounded reads, never writes, telemetry, secrets, or outbound actions.
+A local db.watch reply with snapshot:true requests a single refresh. For compatibility, bearer clients without this header
 only see published apps in the list. Only app members can fetch cover bytes
 for the current live revisionId. Missing covers and other revisions return
 404. The server sets hasCover only for an eligible live image and sends
@@ -307,6 +317,23 @@ PostgreSQL also enforces this policy. No runtime role can update or delete
 report rows. Report fixtures are for isolated previews. Visibility is
 immutable, including across rollback.
 
+A database schema file may use YAML, JSON or a JS/TS module with exactly
+one default export of a literal object. TS accepts a trailing `as const`.
+The module must be outside the served tree. The publisher does not import it.
+It rejects duplicate properties, computed keys, expressions and calls.
+The CLI and MCP recognize `milk/schema.{js,ts,yaml,yml,json}` when creating
+a manifest. Multiple candidates require an explicit choice.
+
+`schemaPlan` is read-only and requires editor access. It accepts a proposed
+model or null (no service). It checks the current release and the physical
+types retained after earlier activations, without returning unrelated
+hidden names. `version` is the base version. `status` is `unchanged`,
+`additive`, `disable` or `incompatible`. `create` lists new tables, `add` lists
+`table.field type`, and optional `restore` lists previously installed names
+that would become visible again. `conflicts` lists incompatible changes.
+No app, draft, table or data is written. Draft and activation transactions
+repeat compatibility checks against the actual installed database.
+
 The schema endpoint returns only the active database definition to editors.
 For the data inspector, use limit (1–500) with optional offset, sort and
 direction (asc or desc) as query parameters for ordered rows and a visible
@@ -325,8 +352,9 @@ declaration. Storage credentials never enter a revision.
 
 ## Public access
 
-An installation starts with no rows in milk.public_apps. The owner's browser
-reads PublicSettings {version,revisionId,shareId,fields,available} and must
+An installation starts with no rows in milk.public_apps or milk.protected_apps.
+The owner's browser reads PublicSettings
+{version,revisionId,shareId,fields,available,passwordProtected?} and must
 return the same version, live revision and previous share ID to change it.
 A null shareId means private. A null fields input revokes the grant. An empty
 object allows only the live site and its bundled assets. A nonempty map selects
@@ -335,13 +363,32 @@ id and created_at. No personal data, report tables or user_id are eligible.
 A selection continues across releases for matching columns. New columns
 require a new selection. Transfer or owner deactivation revokes access.
 
+On a shared site a password of 8 to 128 characters protects the link.
+Omit it to preserve the current setting. Send an explicit null password
+to remove the protection or null fields alone to make the app private.
+Only the verifier is stored. The response and audit log never include
+the password or its verifier. X-Milk-Visibility: 1 opts into the public
+boolean on AppSummary, AppDetail and audience. Both kinds of link are
+public in that sense. Version 2 additionally returns passwordProtected
+on those responses and on PublicSettings. It also indicates an unlocked
+protected link with passwordProtected:true on publicApp.
+
+Without a valid visitor session, protected sites return 401 on publicApp
+and publicRuntime. The browser sends the password in a same-origin JSON
+POST to unlockPublic. Ten failed attempts per minute per grant exhaust the
+shared allowance. Success issues a separate HttpOnly cookie for this app,
+valid for 12 hours. The frame grant is bound to the same visitor session.
+lockPublic clears this cookie and revokes that session immediately.
+Changing sharing settings invalidates all existing visitor sessions and
+frames. A new live release retains protection and requires a fresh frame.
+
 The public entry at /apps/:slug uses publicApp and publicRuntime with no
 workspace identity. Members can use ?visiteur to check this path. Every
 visitor grant change rotates shareId. Assets and database requests check
 the current live revision, version and grant. Previews never enter this path.
 The visitor sees auth.user {id:"public",name:"Visiteur",email:"",publicFields},
 null env values and disabled services. Data operations allow only select,
-aggregate and watch against the approved fields. Filters, grouping and
+aggregate, browse, describe, series and watch against the approved fields. Filters, grouping and
 ordering use the same permission check. Other calls return FORBIDDEN.
 A browser that has already displayed content may retain its local copy.
 
@@ -472,7 +519,15 @@ requested names. Only the owner's browser receives variable values, editing
 revisions and private connection settings. API keys are write-only. A missing
 app slug on a connection mutation selects the organization and requires an
 administrator. A slug selects one application and requires its owner.
-All writes require a browser session and a same-origin request.
+For creation only, a CLI bearer token with the same role may supply a fresh
+`key` using `newIntegration`. It must omit Origin, cookies and `secret`.
+The token's organization is authoritative. A CLI administrator can resolve
+a selected slug to an opaque {id,ownerId} using `connectionTarget`. An
+explicit `projects` list grants a new organization connection's actions
+only to the listed apps. Creation rechecks every owner and project ID under
+lock. Omitting `projects` grants no team access. Existing connections,
+their grants, stored secrets and variables require a same-origin browser
+session for changes.
 
 The browser-only resources operation lists managed scope metadata. It
 includes the administrator's organization resources, the caller's own
@@ -525,9 +580,33 @@ its paths. The transport consumes one JSON response or a complete JSON
 event, capped at 1 MiB and nine seconds. For a JSON-RPC 2.0 request with a
 string or numeric id the response id must match. Notifications are skipped.
 A JSON-RPC error or a tool result with isError=true fails the observation.
-The HTTP transport does not initialize MCP sessions or stream to a browser.
+Neither JSON nor JSON+SSE initializes a session. No stream reaches a browser.
 HTTP 400, 404, 405, 406, 415 and 422 refusals identify the status without
 disclosing a response body. An uncertain POST is never retried automatically.
+
+For a provider requiring [MCP Streamable HTTP initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle),
+choose `kind: "http"` and `accept: "mcp"` explicitly. Each of the 1–8
+actions requires a fixed path, `method: "POST"`, `execution: "scheduled"`,
+`mcpTool` (the provider's exact tool name) and the four fields `jsonrpc`,
+`id`, `method`, `params`. A job sends a JSON-RPC 2.0 `tools/call` with
+a safe integer or string id (up to 256 characters), the approved name
+in `params.name` and an optional object in `params.arguments`. Milk checks
+this at publication and dispatch. Changing the tool or transport changes
+the release fingerprint and invalidates affected shared grants. Device
+clients opt into `mcpTool` on action descriptors in `integrations` and
+`appConfig` with `X-Milk-Mcp-Tools: 1`.
+
+Milk makes three POSTs to the same approved HTTPS endpoint. It sends
+`initialize`, accepts the tools capability and a session-compatible version
+(2025-11-25, 2025-06-18 or 2025-03-26), then sends `notifications/initialized`.
+It rechecks project access, the credential, release and job lease immediately
+before the single `tools/call`. Only Milk supplies the [protocol version and optional session ID](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports).
+The requests share one nine-second deadline. Each JSON or SSE response is
+limited to 1 MiB. Only the matching tool response envelope reaches the job.
+At completion Milk destroys the HTTP client and discards the session ID.
+No DELETE is authorized on a POST-only route. The provider expires its own
+session. A session expiry or disconnect ends the run without replay.
+The next independent run initializes a fresh session.
 
 A key with no actions is inert. A Slack bot permits plain messages to fixed
 channels. An MCP service account uses a registered version and approved tools.
@@ -561,8 +640,24 @@ report. Only report targets can aggregate another report. Values may also be {cl
 {aggregate: count|sum|min|max|avg,from,column?,where?}. Only count omits
 column. JobStatus includes name, definition, enabled and nextRun (UTC or null).
 JobRun records the version, name, trigger, timestamps, duration, affected row
-count and public error code. The owner activates jobs on the current live
-version. Changed definitions and transfers pause them.
+count and public error code. With job diagnostics enabled a POST has
+running:true while the matching worker holds a live claim on its receipt.
+After a lost reply only JOB_OUTCOME_UNKNOWN remains.
+
+For deploy, starter and promote, X-Milk-Schedules selects the owner’s policy
+for new and modified jobs. The CLI, Studio and MCP use auto by default.
+Auto starts append jobs, including authorized GETs and local scripts.
+The confirm-post policy additionally approves scheduled provider POSTs
+for this release. The paused policy leaves new or changed jobs disabled.
+Local updates need explicit activation. An unchanged job keeps its next
+slot. Existing pauses are preserved even when the definition changes.
+Transfers pause jobs. A rollback defers new or changed jobs. Schedule changes,
+version activation and schema provisioning commit as one transaction.
+Drafts never dispatch providers or alter schedules. Only a client sending the
+header receives schedules in a live release response. Each item reports
+name, enabled, nextRun and reason. A repeated promotion returns current
+states without changing them. Without a header changed or new jobs stay
+paused for compatibility.
 
 A shared metric may be sampled with {type:"app_snapshot",app,table,column}.
 Use a services.imports alias with scheduled access. Each success appends one
@@ -639,6 +734,18 @@ line number and a fixed error category. The message and stack stay in the
 worker. A change of owner, version,
 grant, credential or selected integration invalidates old results.
 
+Clients can opt into `X-Milk-Job-Diagnostics: 1` on jobs, runJob, jobTests,
+testJob and scriptExample. Failed runs then include the same optional
+`detail` and `fault` as checks. For `JOB_SIZE`, `size` gives the projected
+row's compact UTF-8 JSON byte count (`bytes`) and `limit` (65,536). This
+limit is separate from the provider response and script input limits.
+On a snapshot projection failure, `excerpt` contains up to six entries
+with a declared path or prefix, kind, and optional array length or object
+field count. It contains no response values or unselected field names.
+Checks only expose the extra metadata for the matching test attempt.
+Clients without the header keep the original response shape. A missing
+field in the diagnostics of an older run means the detail was not recorded.
+
 Editors and ordinary CLI reads get metadata only. An owner browser or an
 owner token with X-Milk-Job-Intent set to test can obtain a destination
 and one-use stamp for a real test. CLI writes require a bearer token without
@@ -670,6 +777,21 @@ to 12 MiB. Editors can also read the source of previews based on the live
 version, and the owner that of any revision. A failed operation returns a tool result with `isError` and text
 starting with the ApiError code. See [MCP](mcp.md) for the tools.
 
+The server advertises `io.modelcontextprotocol/skills` and resources.
+`skills/list` and `skills/get` return metadata for five fixed Markdown
+resources with byte sizes and SHA-256 digests. `resources/read` accepts only
+those exact URIs. The same content is available through `read_guide({skill})`.
+`list_blocks` supplies the registry revision, dependency graph, examples
+and imports. `check_app`, `create_app` and `update_app` accept `blocks` and
+`registryRevision` for direct source projects. A stale registry pin fails.
+`check_app` supports a complete project or the exact `basedOn` revision
+with partial edits. Its migration result uses `schemaPlan` for existing apps.
+
+The public downloads `/downloads/milk-cli.tgz` and `/downloads/milk-vite.tgz`
+are self-contained Milk distributions with package metadata and notices.
+The Vite plugin uses the host project's installed Vite and TypeScript.
+`@milk/vite/react` is a separate entry that uses the project's React 19.
+
 ## Organizations and portal services
 
 Organization is `{id,name,isAdmin}`. Memberships is
@@ -684,7 +806,7 @@ control of a suffix once. App owners assign individual labels within that organi
 to the canonical player, which checks access. Owner-managed organization
 access grants the viewer role. A viewer can use in-app actions, including
 authorized writes. An app starts private, including when created from a
-bundled starter (`comptoir`, `conges`, `dejeuner`, `stock`, `pistes`, `signal` or
+bundled starter (`dossiers`, `comptoir`, `conges`, `dejeuner`, `stock`, `pistes`, `signal` or
 `point-du-matin`, plus `tresorerie` for a draft). The treasury starter only
 accepts draft mode and defaults to it. Its optional balanceAction replaces
 `stripe_solde`. An explicit slackAction adds a reviewed manual send to that
@@ -729,7 +851,12 @@ or milk. Use separate unprivileged data roles, never the metadata owner.
   Revisions, activations, connectors and audit are append-only. Deleting an
   app removes its own revisions and activations.
 - variables(app_id,name,value,preview_value,revision) PK (app_id,name).
-- public_apps(app_id,share_id,fields,updated_at) uses a single live grant per app.
+- public_apps(app_id,share_id,fields,updated_at) stores open links.
+- protected_apps(app_id,share_id,fields,password_hash,attempts,reset_at,updated_at)
+  stores password-protected links separately so earlier releases fail closed.
+  The visitor_grants view exposes a single live grant per app without credentials.
+- visitor_sessions(id,share_id,token_hash,expires_at) references protected_apps
+  with cascading deletion when sharing or the password changes.
 - team_variables(organization_id,name,value,preview_value,revision,all_apps).
 - variable_grants(organization_id,name,app_id) binds a variable to a project.
 - integrations(id,organization_id,app_id,label,definition,ciphertext,enabled,revision,updated_at).
@@ -774,6 +901,24 @@ PortRequest {id:string,op,args} is discriminated by op.
   lower and exclusive upper bound. Increment takes increment {id,column,by,
   min?,max?} and optionally columns. A bound that would be crossed leaves
   the row unchanged. All actions return arrays of rows.
+- `db.query` with `action:"describe"` takes only the table and returns one
+  row with the current visibility and allowed model columns, without
+  generated fields or row values. The SDK unwraps this with `describe()`.
+- `action:"browse"` takes `browse:{columns,offset,limit,sort?,descending?,search?,filter?,includeId?}`.
+  It reads 1–12 distinct non-JSON columns other than `user_id`, applies
+  a literal case-insensitive substring search (up to 128 characters),
+  and returns at most limit + 1 rows. Sort and filter must be projected
+  columns. Limit is 1–50, offset 0–10,000,000. The extra row indicates
+  another page. Sorting uses an ID tie-breaker.
+- `action:"series"` takes `series:{mode,operation,column?,days?,compare?}`.
+  Metric mode can count rows or take the latest, sum, avg, min or max of
+  a numeric column. A comparison uses the preceding 7, 30 or 90 UTC days
+  or the preceding observation for unbounded latest. Daily mode requires
+  a period and omits comparison. Results carry bucket, created_at and value.
+  Bucket 0 is the current period or today. Missing days have no row.
+  Both reads run under the same tenant role and row policies as selects.
+  Public requests are restricted to the shared projection.
+
 - db.watch takes {table,cursor?} and returns {cursor}. The first request
   establishes a baseline. Each later request waits at most 18 seconds
   for a different cursor. Only invalidation signals cross this port. The

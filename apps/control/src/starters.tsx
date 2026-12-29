@@ -10,6 +10,10 @@ const Configure = lazy(() => import("./starter-config.js"));
 
 type Template = Input<"starter">["template"];
 const templates: Record<Exclude<Template, "vierge">, { name: string; description: string; storage: string }> = {
+  dossiers: {
+    name: "Dossiers", description: "Fiches clients, budgets et pièces jointes privées.",
+    storage: "Les fiches et les fichiers sont personnels. Essayez le brouillon avec des exemples fictifs. Pour les pièces jointes en production, activez le stockage Milk ou S3 dans les services de l’app.",
+  },
   comptoir: {
     name: "Comptoir", description: "Ventes en direct, graphiques et bilans quotidiens.",
     storage: "Les ventes sont partagées. Les exemples disparaissent dès la première saisie. Activez le relevé quotidien dans Studio pour conserver les cumuls.",
@@ -56,7 +60,7 @@ export function Starters({ onBusy, children }: {
   if (template) return (
     <Suspense fallback={<p role="status">Ouverture du modèle…</p>}>
       <Configure template={template} {...(template === "vierge" ? {
-        name: "Application vierge", storage: "Commencez par une page simple. Modifiez le texte, les couleurs et les fichiers dans le Studio.",
+        name: "Application vierge", storage: "Créez un premier brouillon privé. Donnez son lien à votre agent pour construire l’application avec Milk.",
       } : templates[template])} back={() => setTemplate(undefined)} onBusy={onBusy} />
     </Suspense>
   );

@@ -19,7 +19,10 @@ and remount the current view. The actor has the same shape as in the HTTP contra
 | Player | `/apps/:slug` or `/apps/:slug/preview/:revisionId` | `slug: string`, `previewRevisionId?: string` |
 
 Studio and Connections sit in the shared main region below the header.
-Player owns the entire viewport, including navigation back to `/`.
+Player owns the entire viewport. Only a draft has a preview bar. On live
+sites a corner badge leads to `/`. Signed-in users can move the badge,
+reload the site and, with edit rights, open **Réglages de l’application**
+or copy context for their agent. Anonymous visitors see **Built with Milk**.
 Parameters arrive decoded. Encode each segment when building a URL.
 The panels fetch their own detail, handle request errors and dispose of
 resources on unmount. Workspace administration confers no app permissions.
@@ -80,6 +83,17 @@ other clients get the JSON error.
 
 ## Editing and sharing
 
+The library checks for a new deployment every 5.5 seconds while visible.
+Unchanged catalogs return 304 after rechecking permissions. The most recent
+eligible release or draft authored by the signed-in person gets one read-only
+frame. A custom cover takes over after the first 15 minutes. Other cards keep
+their posters until the person chooses the eye button. The larger preview
+follows the newest draft or release and supports phone and desktop viewports.
+No schedule, write, external request or preview observation is triggered by
+the preview bridge. The card opens the app as usual. The gear opens settings.
+
+The player and the Studio Versions panel let owners and editors copy a brief for their existing agent. It contains the canonical app or preview URL, the selected revision, the base version and instructions to prepare a draft. It omits free text, credentials and row data. A blocked clipboard falls back to selectable text. A blank project opens its private preview.
+
 The Studio lazily loads the [manual editor](editeur.md), [data and task
 editors](edition-donnees.md) and [shared operations](echanges.md). A
 `?revision=` query pins a draft. The section follows the URL fragment
@@ -109,9 +123,13 @@ new token can be copied separately until the user leaves this page.
 Leaving, reloading or revoking it clears component state. Never write it
 to browser storage, history.state or a URL.
 
-The owner can open **Accès** to publish a read-only site. Assets bundled
-in a live version become available without sign-in. No database rows are
-exposed until the owner selects specific columns of a team table.
+The owner can open **Accès** and select **Rendre publique** or **Partager
+avec un mot de passe** to share a read-only site outside Milk. Only the
+current live assets and explicitly selected team columns are available.
+Visitors to a protected site must enter the password. Use **Gérer le lien**
+to change it, remove it or edit visible columns. Saving invalidates visitor
+sessions. On a shared computer, use **Options Milk → Verrouiller le lien**
+to end this site's 12-hour visit without signing out of a workspace.
 A public viewer has a `publicFields` map on `await milk.auth.getUser()`.
 Use it to hide editing controls and request only visible columns. Use
 **Voir comme un visiteur** to check the published app without leaving the

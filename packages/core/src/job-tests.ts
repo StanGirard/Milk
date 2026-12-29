@@ -7,6 +7,10 @@ export const ScriptFaultSchema = z.strictObject({
   line: z.int().min(1).max(16384), type: z.enum(["TypeError", "ReferenceError", "RangeError", "Error"]),
 });
 export type ScriptFault = z.infer<typeof ScriptFaultSchema>;
+export const reportByteLimit = 65536;
+export const JobSizeSchema = z.strictObject({
+  bytes: z.int().gt(reportByteLimit), limit: z.literal(reportByteLimit),
+});
 
 export const ScriptExampleSchema = z.strictObject({
   code: ScriptActionSchema.shape.code, timezone: z.string().min(1).max(100),
@@ -16,7 +20,7 @@ export const ScriptExampleSchema = z.strictObject({
 export const ScriptExampleOutput = z.discriminatedUnion("ok", [
   z.strictObject({ ok: z.literal(true), values: jsonObject }),
   z.strictObject({ ok: z.literal(false), error: z.enum(["JOB_RETURN", "JOB_BUSY", "JOB_SCRIPT", "JOB_SIZE", "JOB_TIMEOUT", "JOB_INPUT"]),
-    fault: ScriptFaultSchema.optional() }),
+    fault: ScriptFaultSchema.optional(), size: JobSizeSchema.optional() }),
 ]);
 
 export const JobProblemSchema = z.enum([
@@ -29,13 +33,24 @@ export type JobProblem = z.infer<typeof JobProblemSchema>;
 
 // Only metadata may be persisted or read by a CLI. The owner who starts
 // a test may additionally see numeric and boolean outputs in the response.
+const kind = z.enum(["number", "text", "boolean", "object", "array", "missing", "null"]);
 const detail = z.strictObject({
   column: identifier, path: SnapshotPathSchema.optional(),
   expected: z.enum(["number", "text", "boolean", "json"]),
-  actual: z.enum(["number", "text", "boolean", "object", "array", "missing", "null"]),
+  actual: kind,
 });
+// Only paths from the saved mapping and structural information. No provider
+// keys or arbitrary values, even in a size error on an entire response.
+export const JobDiagnosticSchema = z.strictObject({
+  detail: detail.optional(), fault: ScriptFaultSchema.optional(), size: JobSizeSchema.optional(),
+  excerpt: z.array(z.strictObject({ path: SnapshotPathSchema, kind, count: z.int().nonnegative().optional() }))
+    .min(1).max(6).optional(),
+});
+export type JobDiagnostic = z.infer<typeof JobDiagnosticSchema>;
+export const JobFailureSchema = JobDiagnosticSchema.extend({ ok: z.literal(false), error: JobProblemSchema });
+export type JobFailure = z.infer<typeof JobFailureSchema>;
 export const JobResultSchema = z.discriminatedUnion("ok", [
-  z.strictObject({ ok: z.literal(false), error: JobProblemSchema, detail: detail.optional(), fault: ScriptFaultSchema.optional() }),
+  JobFailureSchema,
   z.strictObject({ ok: z.literal(true), rows: z.int().nonnegative(), columns: z.array(identifier).max(24) }),
 ]);
 export type JobResult = z.infer<typeof JobResultSchema>;

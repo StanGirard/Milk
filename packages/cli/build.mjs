@@ -5,6 +5,7 @@ import { appendFile, chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "esbuild";
+import { kitDefine } from "../../scripts/kit.mjs";
 import { create } from "tar";
 import { esbuildNotices, notices } from "../../scripts/notices.mjs";
 
@@ -16,6 +17,7 @@ try {
   await mkdir(dir);
   const { metafile } = await build({
     metafile: true,
+    define: kitDefine(),
     entryPoints: ["dist/cli.mjs"],
     outfile: join(dir, "cli.mjs"),
     bundle: true,

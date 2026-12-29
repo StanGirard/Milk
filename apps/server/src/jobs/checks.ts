@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import {
-  ApiPathSchema, IntegrationSchema, isStripePreset, JobResultSchema, JobTestsSchema, ManifestSchema,
+  ApiPathSchema, IntegrationSchema, isStripePreset, JobDiagnosticSchema, JobResultSchema, JobTestsSchema, ManifestSchema,
   type Job, type JobTest, type Manifest,
 } from "../../../../packages/core/src/index.js";
 import { apiSource, snapshotInput } from "../../../../packages/core/src/api-snapshot.js";
@@ -11,7 +11,7 @@ import { hidden, type Access } from "../publisher/catalog.js";
 
 type Receipt = {
   name: string; token: string; binding: string; started_at: Date; running: boolean;
-  duration_ms: number | null; result: unknown;
+  duration_ms: number | null; result: unknown; diagnostic: unknown;
 };
 type Connection = {
   name: string; definition: unknown; id: string; revision: string; enabled: boolean;
@@ -44,13 +44,15 @@ function status(record: Receipt | undefined, binding: string): Omit<JobTest, "na
   if (record.binding !== binding) return { status: "stale", at };
   if (!record.result) return { status: record.running ? "running" : "unknown", at };
   const result = JobResultSchema.parse(record.result);
+  if (!result.ok && record.diagnostic) Object.assign(result, JobDiagnosticSchema.parse(record.diagnostic));
   return { status: result.ok ? "passed" : result.error === "JOB_OUTCOME_UNKNOWN" ? "unknown" : "failed",
     at, durationMs: record.duration_ms ?? 0, result };
 }
 
 // Inspecting a revision must be cheap and free of any external request.
-// A CLI/editor sees diagnostics, never the destination or a dispatch stamp.
-export async function inspectJobs(db: PoolClient, app: Access, revision: string, simulation: boolean, browser: boolean) {
+// Only an owner browser or an explicitly requested owner CLI test needs
+// the destination and a dispatch stamp.
+export async function inspectJobs(db: PoolClient, app: Access, revision: string, simulation: boolean, allowTest: boolean, diagnostics = false) {
   const { rows: [row] } = await db.query<{ manifest: Manifest; live: boolean }>(`
     select r.manifest,coalesce(r.id=a.revision_id,false) as live
       from milk.apps a join milk.revisions r on r.app_id=a.id
@@ -60,8 +62,9 @@ export async function inspectJobs(db: PoolClient, app: Access, revision: string,
   const manifest = ManifestSchema.parse(row.manifest);
   const jobs = Object.entries(manifest.services?.jobs ?? {});
   const { rows: receipts } = await db.query<Receipt>(`select name, token, binding, started_at, duration_ms, result,
+    case when $3::boolean and diagnostic->>'token'=token::text then diagnostic->'data' end as diagnostic,
     result is null and started_at>clock_timestamp()-interval '60 seconds' as running
-    from milk.job_tests where app_id=$1 and revision_id=$2`, [app.id, revision]);
+    from milk.job_tests where app_id=$1 and revision_id=$2`, [app.id, revision, diagnostics]);
   const { rows: busy } = await db.query<{ name: string }>(`
     select name from milk.jobs where app_id=$1 and claim_until>clock_timestamp()
     union select name from milk.job_tests where app_id=$1 and result is null
@@ -92,7 +95,7 @@ export async function inspectJobs(db: PoolClient, app: Access, revision: string,
     const unavailable = simulation && (api || contract) ? "local" :
       (api && !destination) || (action.type === "app_snapshot" && !exchange) ? "access" :
       busy.some(row => row.name === name) ? "busy" : undefined;
-    const owner = browser && app.role === "owner";
+    const owner = allowTest && app.role === "owner";
     const test: JobTest = { name, ...status(record, binding), ...(unavailable && { unavailable }),
       ...(owner && destination && { target: destination }),
       ...(owner && !unavailable && { stamp: digest(binding, record?.token) }) };

@@ -9,12 +9,17 @@ import { selectPublic, type PublicScope } from "./public.js";
 import { representations, respond, variant } from "./representations.js";
 import { mime, opaqueResource } from "./static.js";
 
-const claims = z.object({
-  organizationId: z.string().default("default"), guestSession: z.uuid().optional(), publicShare: z.uuid().optional(),
-  slug: SlugSchema, appId: z.string(), actorId: z.string(), revisionId: z.string(),
-  version: z.int().nonnegative(), environment: z.enum(["preview", "production"]),
-  exp: z.int(),
+const revision = z.object({
+  appId: z.string(), revisionId: z.string(), version: z.int().nonnegative(), exp: z.int(),
 });
+const claims = z.union([
+  revision.extend({ publicShare: z.uuid(), publicSession: z.uuid().optional() }),
+  revision.extend({
+    organizationId: z.string().default("default"), guestSession: z.uuid().optional(),
+    slug: SlugSchema, actorId: z.string(), environment: z.enum(["preview", "production"]),
+    publicShare: z.never().optional(), publicSession: z.never().optional(),
+  }),
+]);
 
 export function policy(origin: string, root: string) {
   return [
@@ -58,17 +63,19 @@ export function registerAssets(app: Hono, pool: Pool, origin: string, secret: st
     if (/[\\:\x00-\x1f]/.test(path) || path.split("/").some(part => !part || part.startsWith("."))) fail(404);
     const type = mime(path);
     if (!type) fail(404);
-    const { slug, actorId, revisionId } = grant;
+    const { revisionId } = grant;
     // Even on a hit, re-check current membership, guest revocation, app,
     // revision and version in PostgreSQL. Skip only the large JSONB lookup.
     const format = variant(c, type);
     const fileKey = JSON.stringify([grant.appId, revisionId, path, format]);
     const cached = files.get(fileKey);
-    const { scope, version, asset } = grant.publicShare
-      ? await selectPublic(pool, slug, { shareId: grant.publicShare, version: grant.version, revisionId }, cached ? null : path)
-      : await selectRevision(pool, slug, actorId, grant.organizationId, revisionId, cached ? null : path, grant.guestSession);
+    const { scope, version, asset } = grant.publicShare !== undefined
+      ? await selectPublic(pool, { appId: grant.appId }, { shareId: grant.publicShare, version: grant.version, revisionId },
+        cached ? null : path, false, { sessionId: grant.publicSession })
+      : await selectRevision(pool, grant.slug, grant.actorId, grant.organizationId, revisionId, cached ? null : path, grant.guestSession);
     if (version !== grant.version || scope.appId !== grant.appId ||
-        scope.environment !== grant.environment || (!cached && asset === null)) fail(404);
+        scope.environment !== (grant.publicShare !== undefined ? "production" : grant.environment) ||
+        (!cached && asset === null)) fail(404);
 
     opaqueResource(c);
     c.header("Content-Security-Policy", policy(origin, origin + prefix));
@@ -77,7 +84,13 @@ export function registerAssets(app: Hono, pool: Pool, origin: string, secret: st
   });
 
   return async (slug: string, scope: Scope | PublicScope, version: number) => {
-    const token = await new EncryptJWT({ ...scope, slug, version })
+    // Firefox drops overlong source paths from CSP. A public asset only
+    // needs the stable app and revision IDs, its share and (if locked) visit.
+    const payload = "publicShare" in scope ? {
+      appId: scope.appId, revisionId: scope.revisionId, publicShare: scope.publicShare,
+      publicSession: scope.publicSession, version,
+    } : { ...scope, slug, version };
+    const token = await new EncryptJWT(payload)
       .setProtectedHeader(header).setAudience(origin).setExpirationTime("5m").encrypt(key);
     return origin + "/_milk/" + token + "/index.html";
   };

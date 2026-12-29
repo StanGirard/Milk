@@ -4,7 +4,7 @@ import { posix } from "node:path";
 import { parse, type AnyNode, type CallExpression, type Node } from "acorn";
 import { ancestor } from "acorn-walk";
 import { Parser } from "htmlparser2";
-import { parseTrend } from "./trends.js";
+import { parseDocuments, parseGrid, parseMetric, parseTrend } from "./trends.js";
 import type { DeployInput, Diagnostic } from "./api.js";
 import { dynamic, inputIssue, standardAction } from "./actions.js";
 import { sensitiveVariable, type ActionSignature } from "./integrations.js";
@@ -42,7 +42,7 @@ function fields(node?: AnyNode): [string, AnyNode][] {
   });
 }
 
-const tableMethods = ["select", "insert", "update", "delete", "aggregate", "increment", "subscribe"];
+const tableMethods = ["select", "insert", "update", "delete", "aggregate", "increment", "subscribe", "describe"];
 const queryMethods = ["select", "order", "eq", "range", "limit", "single", "maybeSingle", "then"];
 function query(node: AnyNode) {
   const calls = [];
@@ -64,8 +64,8 @@ export function blockers(findings: Diagnostic[]) {
 }
 
 export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "manifest">, schema?: DatabaseSchema,
-  contracts?: readonly ActionSignature[]) {
-  const frontend = manifest.frontend.replace(/\/$/, "") + "/";
+  contracts?: readonly ActionSignature[], sourceModule?: { file: string; code: string }) {
+  const frontend = sourceModule ? "" : manifest.frontend.replace(/\/$/, "") + "/";
   const signatures = contracts && new Map(contracts.map(contract => [contract.name, contract]));
   const errors: Diagnostic[] = [];
   const warnings: Diagnostic[] = [];
@@ -160,7 +160,7 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
   function blockedNavigation(at: Location) {
     report(at, "BLOCKED_NAVIGATION", "Navigating away closes the player. Keep views on one page and use fragment links.");
   }
-  const page = text(assets["index.html"]);
+  const page = sourceModule ? "" : text(assets["index.html"]);
   let cursor = 0, line = 1, ignored = 0;
   let inline: { type: Script["type"] | "map"; offset: number; line: number; execution: Execution } | undefined;
   // Offsets always advance. A long document with many tags takes one pass.
@@ -177,9 +177,35 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
         usesSdk ??= at;
         const spec = parseTrend(attrs);
         if (!spec) {
-          report(at, "INVALID_TREND", "Set table and column on <milk-trend>. Use 2–90 points and a supported format and tone.", "error");
+          report(at, "INVALID_TREND", "Set table and numeric column on <milk-trend>. Choose 2–90 points or a daily period (7d, 30d, 90d) with latest, sum, avg, min or max.", "error");
         } else if (!schema || !Object.hasOwn(schema.tables, spec.table) || schema.tables[spec.table].columns[spec.column] !== "number") {
           report(at, "INVALID_TREND", "Choose a declared numeric column for <milk-trend>. Check " + spec.table + "." + spec.column + ".", "error");
+        }
+      } else if (name === "milk-metric") {
+        usesSdk ??= at;
+        const spec = parseMetric(attrs);
+        if (!spec) {
+          report(at, "INVALID_METRIC", "Choose operation latest, sum, avg, min, max or count (no column). For compare use latest or a 7d, 30d or 90d period.", "error");
+        } else if (!schema || !Object.hasOwn(schema.tables, spec.table) ||
+            (spec.column && schema.tables[spec.table].columns[spec.column] !== "number")) {
+          report(at, "INVALID_METRIC", "Check the declared table and numeric column for " + spec.table + (spec.column ? "." + spec.column : "") + ".", "error");
+        }
+      } else if (name === "milk-documents") {
+        usesSdk ??= at;
+        const spec = parseDocuments(attrs);
+        if (!spec || spec.visibility !== manifest.services?.storage?.visibility) {
+          report(at, "INVALID_DOCUMENTS", "Declare services.storage.visibility as personal or team and match <milk-documents visibility> to it. Default is personal.", "error");
+        }
+      } else if (name === "milk-table") {
+        usesSdk ??= at;
+        const spec = parseGrid(attrs);
+        if (!spec || !schema || !Object.hasOwn(schema.tables, spec.table)) {
+          report(at, "INVALID_TABLE", "Use a declared table, a comma-separated list of 1–12 unique columns, optional labels separated by | and page-size 1–50.", "error");
+        } else {
+          const fields = schema.tables[spec.table].columns;
+          const bad = [...spec.columns, ...spec.detail ?? []].find(k => !["id", "created_at"].includes(k) &&
+            (!Object.hasOwn(fields, k) || fields[k] === "json"));
+          if (bad) report(at, "INVALID_TABLE", "Choose a declared scalar column. Check " + spec.table + "." + bad + ".", "error");
         }
       }
       if (name === "form" && ("onsubmit" in attrs || attrs.action)) blockedForm(at);
@@ -219,7 +245,12 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
       inline = undefined;
     },
   });
-  html.end(page);
+  if (sourceModule) {
+    // Vite supplies resolved, transpiled modules before names are minified.
+    // Resolve imports and verify SDK loading only on the finished asset tree.
+    sdk = true;
+    queue.push({ file: sourceModule.file, type: "module", line: 1, inline: sourceModule.code });
+  } else html.end(page);
 
   function inspectCall(call: CallExpression, at: Location) {
     const target = call.callee;
@@ -401,7 +432,7 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     const where = (node: Node) => ({ file: script.file, line: script.line - 1 + (node.loc?.start.line ?? 1) });
     try {
       const tree = parse(source, { ecmaVersion: "latest", sourceType: script.type, locations: true });
-      if (script.type === "module") {
+      if (!sourceModule && script.type === "module") {
         modules.record(tree, script.inline === undefined ? script.file : undefined, where,
           (node, path) => asset(where(node), path, "module", true));
       }
@@ -471,5 +502,5 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
   if (!sdk && (usesSdk || manifest.services?.database || manifest.services?.email || manifest.services?.api?.length || manifest.services?.storage || manifest.connections)) {
     report(usesSdk ?? entry, "MISSING_SDK", 'Load <script src="/sdk.js"></script> first in <head>.');
   }
-  return [...errors, ...warnings].slice(0, 32);
+  return [...errors, ...warnings].filter(item => !sourceModule || item.file === sourceModule.file).slice(0, 32);
 }

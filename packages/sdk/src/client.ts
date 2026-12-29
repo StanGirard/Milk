@@ -225,6 +225,15 @@ export function createClient(transport: Transport) {
     },
     from(table: string) {
       return {
+        async describe() {
+          const result = await transport.request("db.query", { table, action: "describe" });
+          if (!Array.isArray(result) || result.length !== 1 || !isRecord(result[0])) throw invalidResponse();
+          const { columns, visibility } = result[0];
+          if ((visibility !== "personal" && visibility !== "team" && visibility !== "report") || !isRecord(columns) ||
+              !Object.entries(columns).every(([key, kind]) => /^[a-z][a-z0-9_]{0,62}$/.test(key) &&
+                typeof kind === "string" && ["number", "text", "boolean", "json"].includes(kind))) throw invalidResponse();
+          return { visibility, columns: columns as Record<string, "number" | "text" | "boolean" | "json"> };
+        },
         subscribe: (refresh: () => void | Promise<void>, onError?: (error: unknown) => void) =>
           subscribe(transport, table, refresh, onError),
         aggregate: (metrics: Record<string, Metric>, options: ScopeOptions = {}) => query(transport, {

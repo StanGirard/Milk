@@ -1,8 +1,9 @@
 import { inputIssue } from "./actions.js";
 import { hasArchiveCredential } from "./credential.js";
 import { ApiCallSchema, type ActionSignature, type ApiCall } from "./integrations.js";
+import { reportByteLimit, type JobDiagnostic } from "./job-tests.js";
 import type { ApiSnapshot, DatabaseSchema, Job } from "./project.js";
-import { isJson } from "./records.js";
+import { jsonByteLength } from "./records.js";
 
 type Json = ApiCall["input"][string];
 type Columns = DatabaseSchema["tables"][string]["columns"];
@@ -11,27 +12,45 @@ export function apiSource(action: Job["action"]) {
   if (action.type === "api_snapshot") return action;
   if (action.type === "script" && action.source?.type === "api") return action.source;
 }
-export const timeNames = ["now", "hour_ago", "today", "yesterday", "week_ago", "month_start"] as const;
+export const timeNames = ["now", "hour_ago", "today", "yesterday", "week_ago", "month_start", "week_start", "week_end"] as const;
+type TimeName = typeof timeNames[number];
+const maxOffset: Record<TimeName, number> = {
+  now: 0, hour_ago: 0, yesterday: 0, week_ago: 0, today: 366, month_start: 24, week_start: 53, week_end: 53,
+};
 
 export function localDay(date: Date, zone = "UTC") {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 }
 
-// Substitute string values only, never property names, headers or URLs.
-// Calendar offsets use local dates even across daylight-saving changes.
+// The job's local day is a calendar date, not the instant the job ran.
+// Use UTC calendar arithmetic on that day so DST never moves the boundary.
 export function snapshotInput(action: Request, date: Date, zone?: string): ApiCall {
-  const today = localDay(date, zone);
-  const daysBefore = (days: number) => new Date(Date.parse(today) - days * 86_400_000).toISOString().slice(0, 10);
-  const values: Record<typeof timeNames[number], string> = {
-    now: date.toISOString(), hour_ago: new Date(date.getTime() - 3_600_000).toISOString(),
-    today, yesterday: daysBefore(1), week_ago: daysBefore(7), month_start: today.slice(0, 8) + "01",
-  };
+  const midnight = Date.parse(localDay(date, zone));
+  function resolve(_: string, name?: TimeName, offset?: string, asId?: string) {
+    const n = Number(offset ?? 0);
+    if (!name || !Object.hasOwn(maxOffset, name) || Math.abs(n) > maxOffset[name]) throw new Error("JOB_INPUT");
+    if (name === "now" || name === "hour_ago") {
+      if (asId) throw new Error("JOB_INPUT");
+      return name === "now" ? date.toISOString() : new Date(date.getTime() - 3_600_000).toISOString();
+    }
+    const day = new Date(midnight);
+    if (name === "month_start") {
+      day.setUTCMonth(day.getUTCMonth() + n, 1);
+    } else if (name === "week_start" || name === "week_end") {
+      const sinceMonday = (day.getUTCDay() + 6) % 7;
+      day.setUTCDate(day.getUTCDate() - sinceMonday + n * 7 + (name === "week_end" ? 6 : 0));
+    } else {
+      day.setUTCDate(day.getUTCDate() + (name === "yesterday" ? -1 : name === "week_ago" ? -7 : n));
+    }
+    const label = day.toISOString().slice(0, 10);
+    return asId ? label.replaceAll("-", "_") : label;
+  }
+  // Only string values in the authorized input can change. Reject every
+  // unmatched opening delimiter. Adjacent closing braces are valid GraphQL.
+  const placeholder = /\{\{([a-z_]+)([+-][1-9]\d{0,2})?(\|id)?\}\}|\{\{/g;
   function expand(value: Json, depth: number): Json {
     if (depth > 32) throw new Error("JOB_INPUT");
-    if (typeof value === "string") return value.replace(/\{\{([a-zA-Z0-9_]+)\}\}/g, (_, name: string) => {
-      if (!Object.hasOwn(values, name)) throw new Error("JOB_INPUT");
-      return values[name as keyof typeof values];
-    });
+    if (typeof value === "string") return value.replace(placeholder, resolve);
     if (!value || typeof value !== "object") return value;
     if (Array.isArray(value)) return value.map(child => expand(child, depth + 1));
     return Object.fromEntries(Object.entries(value).map(([k, child]) => [k, expand(child, depth + 1)]));
@@ -47,7 +66,8 @@ export function snapshotIssue(action: Request, known?: ActionSignature) {
     if (hasArchiveCredential("input.json", JSON.stringify(input))) return "Keep credentials in Milk secrets, never in the request.";
     if (known) return inputIssue(known, input);
   } catch {
-    return "Check the job input, 32 KiB maximum. Date variables: " + timeNames.join(", ") + ".";
+    return "Check the job input, 32 KiB maximum. Date variables: " + timeNames.join(", ") +
+      ". Examples: {{today-6}}, {{week_start-1|id}}, {{month_start+1}}.";
   }
 }
 
@@ -74,9 +94,41 @@ export function responseIssue(response: Json) {
       (result && typeof result === "object" && !Array.isArray(result) && result.isError === true))) return "JOB_RPC";
 }
 
-type Detail = { column: string; path?: string; expected: string; actual: string };
+type Shape = NonNullable<JobDiagnostic["excerpt"]>[number];
+
+function kind(value: Json | undefined): Shape["kind"] {
+  if (value === undefined) return "missing";
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (typeof value === "number") return "number";
+  if (typeof value === "boolean") return "boolean";
+  return typeof value === "string" ? "text" : "object";
+}
+
+function shape(path: string, value: Json | undefined): Shape {
+  const count = Array.isArray(value) ? value.length :
+    value && typeof value === "object" ? Object.keys(value).length : undefined;
+  return { path, kind: kind(value), ...(count !== undefined && { count }) };
+}
+
+// Follow only the declared path. The first missing segment distinguishes an
+// empty list from a field missing on an otherwise valid object.
+function trace(value: Json, path: string) {
+  const result = [shape("$", value)];
+  if (path === "$") return result;
+  let prefix = "";
+  for (const part of path.split(".")) {
+    prefix = prefix ? prefix + "." + part : part;
+    const child = atPath(value, part);
+    result.push(shape(prefix, child));
+    if (child === undefined) break;
+    value = child;
+  }
+  return result.slice(-6);
+}
+
 export type Projection = { values: Record<string, Json> } |
-  { error: "JOB_SIZE" | "JOB_FIELDS" | "JOB_GRAPHQL" | "JOB_RPC" | "JOB_RETURN"; detail?: Detail };
+  (JobDiagnostic & { error: "JOB_SIZE" | "JOB_FIELDS" | "JOB_GRAPHQL" | "JOB_RPC" | "JOB_RETURN" });
 
 function project(fields: [string, Json | undefined, string?][], columns: Columns): Projection {
   if (!fields.length || fields.length > 24) return { error: "JOB_RETURN" };
@@ -86,22 +138,29 @@ function project(fields: [string, Json | undefined, string?][], columns: Columns
     // names already present in the declared schema in diagnostics.
     if (!Object.hasOwn(columns, name)) return { error: "JOB_RETURN" };
     const expected = columns[name];
-    const actual = value === undefined ? "missing" : value === null ? "null" :
-      Array.isArray(value) ? "array" : typeof value === "string" ? "text" : typeof value;
+    const actual = kind(value);
     if (value == null || (expected !== "json" && actual !== expected)) {
       return { error: "JOB_FIELDS", detail: { column: name, ...(path && { path }), expected, actual } };
     }
     values[name] = value;
   }
   // Also bounds repeated selections of the same (potentially large) subtree.
-  if (!isJson(values, 64 * 1024)) return { error: "JOB_SIZE" };
+  const bytes = jsonByteLength(values);
+  if (bytes === undefined) return { error: "JOB_RETURN" };
+  if (bytes > reportByteLimit) return { error: "JOB_SIZE", size: { bytes, limit: reportByteLimit } };
   return { values };
 }
 
 export function inspectSnapshot(fields: ApiSnapshot["fields"], columns: Columns, response: Json): Projection {
   const error = responseIssue(response);
   if (error) return { error };
-  return project(Object.entries(fields).map(([name, path]) => [name, atPath(response, path), path]), columns);
+  const result = project(Object.entries(fields).map(([name, path]) => [name, atPath(response, path), path]), columns);
+  if ("error" in result) {
+    if (result.detail?.path) result.excerpt = trace(response, result.detail.path);
+    if (result.size) result.excerpt = [...new Set(Object.values(fields))].slice(0, 6)
+      .map(path => shape(path, atPath(response, path)));
+  }
+  return result;
 }
 
 export function inspectScript(columns: Columns, response: Json): Projection {

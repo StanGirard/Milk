@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { CircleCheck, CircleDashed, CircleX, Clock3, FlaskConical, RefreshCw, TriangleAlert } from "lucide-react";
-import type { JobStatus, JobTest, JobTests, TestedJob } from "../../../../packages/core/src/index.js";
+import type { JobDiagnostic, JobStatus, JobTest, JobTests, TestedJob } from "../../../../packages/core/src/index.js";
 import { apiSource } from "../../../../packages/core/src/api-snapshot.js";
 import { Dialog, Failure } from "../ui.js";
 import { call, FailureResponse, useLoad } from "./api.js";
-import { describeResult } from "./job-results.js";
+import { describeResult, describeShape } from "./job-results.js";
 import { date, useMutation } from "./shared.js";
 import "./job-tests.css";
 
@@ -27,10 +27,24 @@ function State({ test }: { test: JobTest }) {
   return <span className="job-state" data-status={test.status}><Icon aria-hidden="true" />{label}</span>;
 }
 
+export function JobExcerpt({ excerpt }: JobDiagnostic) {
+  if (!excerpt?.length) return null;
+  return <details className="job-excerpt">
+    <summary>Structure reçue</summary>
+    <dl>{excerpt.map(item => <div key={item.path}>
+      <dt><code>{item.path}</code></dt><dd>{describeShape(item)}</dd>
+    </div>)}</dl>
+    <small>Extrait limité aux chemins déclarés. Les valeurs sont masquées.</small>
+  </details>;
+}
+
 function Detail({ test }: { test: JobTest }) {
   if (test.status === "stale") return <small>La version ou les accès ont changé depuis le dernier test.</small>;
   if (test.status === "unknown") return <small>Vérifiez le service avant tout nouvel envoi.</small>;
-  if (test.result) return <small>{describeResult(test.result)}</small>;
+  if (test.result) return <>
+    <small>{describeResult(test.result)}</small>
+    {!test.result.ok && <JobExcerpt excerpt={test.result.excerpt} />}
+  </>;
   return null;
 }
 

@@ -56,7 +56,7 @@ locales. Sans modification, la version reste la même.
 Pour un projet existant, indiquez dans `frontend` le dossier qui contient
 `index.html`. Si ce dossier doit être compilé, lancez `milk types` puis votre
 commande de compilation habituelle avant `milk dev`. Avec Vite, utilisez
-`base: "./"` et `frontend: dist`. La CLI n’installe aucune dépendance de
+`base: "./"` et `frontend: dist`. Le [plugin facultatif](cli.md#vite-and-react) s’occupe des chemins, du SDK, de la génération du client et du contrôle des types. Pour partir de zéro, lancez `milk init mon-app --vite`, `cd mon-app`, `npm install` puis `npm run dev`. La CLI n’installe aucune dépendance de
 l’application et n’exécute aucun de ses scripts. Consultez les
 [règles de collecte](cli.md) pour les fichiers binaires.
 

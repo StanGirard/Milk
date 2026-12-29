@@ -128,6 +128,7 @@ test("isolated Milk installation from bootstrap through rollback and restart", a
   for (const [path, file] of [
     ["/registry/", "web/registry/index.html"], ["/r/registry.json", "registry/registry.json"],
     ["/sdk.js", "sdk.js"], ["/downloads/milk-cli.tgz", "milk-cli.tgz"],
+    ["/downloads/milk-vite.tgz", "milk-vite.tgz"],
   ]) {
     const response = await request(path);
     assert.equal(response.status, 200);

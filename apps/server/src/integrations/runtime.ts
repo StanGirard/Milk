@@ -194,13 +194,20 @@ async function connected(ctx: ServiceContext, scope: Scope, call: ApiCall, mode:
     await recheck();
     await beforeSend?.();
     let response: unknown;
-    if (send) outcome = "unknown";
+    const session = definition.kind === "http" && definition.accept === "mcp";
+    if (send && !session) outcome = "unknown";
     if (action.method === "SLACK") {
       response = await notifySlack(ctx, key, action.channel, message(call.input));
     } else if (action.method === "MCP" && target.mcp) {
       response = await target.mcp.run({ alias: call.name, tool: action.tool, input: call.input }, key, recheck);
     } else if (definition.kind === "http" && action.method !== "MCP") {
-      response = await ctx.externalApi(definition, action, key, call.input);
+      response = await ctx.externalApi(definition, action, key, call.input, session ? async () => {
+        // Initialization can outlive a permission, release or job lease.
+        // Only a dispatched tools/call can leave its result uncertain.
+        await recheck();
+        await beforeSend?.();
+        outcome = "unknown";
+      } : undefined);
     } else problem(403, "API_NOT_CONNECTED");
     // A Slack response has already been reduced to a receipt. A change to
     // access while sending cannot undo it. Never encourage a duplicate send.

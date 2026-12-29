@@ -65,9 +65,8 @@ export function readMapping(form: FormData, request: Request, tables: Tables) {
   let example;
   if (get(form, "example").trim()) {
     const result = inspectSnapshot(fields, target.columns, json(form, "example"));
-    if ("error" in result) throw new JobFormError("Cet exemple ne correspond pas à toutes les colonnes. " +
-      (result.detail ? "Vérifiez chaque chemin et son type, en particulier " + result.detail.path + " → " + result.detail.column + "." :
-        describeResult({ ok: false, error: result.error })));
+    if ("error" in result) throw new JobFormError((result.detail ? "Vérifiez chaque chemin et son type. " : "") +
+      describeResult({ ok: false, ...result }));
     example = result.values;
   }
   return { action: parsed.data, schemaChange, tables: { ...tables, [table]: target }, example };

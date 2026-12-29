@@ -1,9 +1,10 @@
 import "./shelf.css";
 import "./guide.css";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Command, FilePenLine, LayoutGrid, List, Pin, Plus, Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowUpRight, Command, Eye, FilePenLine, LayoutGrid, List, LockKeyhole, Pin, Plus, Search, Settings, X } from "lucide-react";
 import { request, useAction, useResource } from "./api.js";
 import { warm } from "./features.js";
+import { Canvas, ReleasePreview } from "./live-preview.js";
 import { Poster } from "./art.js";
 import { navigate, useScrollRestoration } from "./navigation.js";
 import { useOrganization } from "./organizations.js";
@@ -76,7 +77,9 @@ function openPath(app: AppSummary) {
   return "/apps/" + app.slug + (app.version ? "" : "/preview/" + encodeURIComponent(app.revisionId));
 }
 
-function Card({ app, toggle }: { app: AppSummary; toggle: () => void }) {
+function Card({ app, toggle, preview, live, userId }: {
+  app: AppSummary; toggle(): void; preview(): void; live?: "live" | "draft"; userId: string;
+}) {
   const { pending, error, run } = useAction();
   const [showTime, setShowTime] = useState(false);
   const published = new Date(app.updatedAt);
@@ -95,14 +98,16 @@ function Card({ app, toggle }: { app: AppSummary; toggle: () => void }) {
         </span>
         <h2>{app.name} <ArrowUpRight aria-hidden="true" /></h2>
       </a>
+      {live && <Canvas app={app} userId={userId} draft={live === "draft"} thumbnail />}
       {app.version > 0 && app.draftCount && (
-        <a className="draft-badge" href={"/studio/" + app.slug} title="Voir les brouillons dans Studio">
+        <a className="draft-badge" href={"/studio/" + app.slug} title="Voir les brouillons">
           <FilePenLine />{app.draftCount} brouillon{app.draftCount > 1 ? "s" : ""}
         </a>
       )}
       <div className="byline">
         <div>
-          {app.ownerName} <span>· {app.version ? "v" + app.version : "Brouillon"}{app.public && " · Public"}</span>
+          {app.ownerName} <span>· {app.version ? "v" + app.version : "Brouillon"}{app.passwordProtected
+            ? <> · <LockKeyhole aria-hidden="true" /> Protégé</> : app.public && " · Public"}</span>
         </div>
         <button type="button" aria-expanded={showTime} onClick={() => setShowTime(!showTime)}>
           <time dateTime={app.updatedAt} title={exact}>
@@ -111,12 +116,13 @@ function Card({ app, toggle }: { app: AppSummary; toggle: () => void }) {
         </button>
       </div>
       <div className="tools">
+        <button type="button" className="icon-button peek" aria-haspopup="dialog" aria-label={`Aperçu de ${app.name}`}
+          title="Aperçu en direct" onClick={preview}><Eye /></button>
         {app.role !== "viewer" && (
-          <a className="studio" href={`/studio/${app.slug}`} aria-label={`Studio de ${app.name}`}
+          <a className="icon-button" href={`/studio/${app.slug}`} aria-label={`Réglages de ${app.name}`} title="Réglages"
             onPointerEnter={() => void warm("/studio/" + app.slug).catch(() => {})}
             onFocus={() => void warm("/studio/" + app.slug).catch(() => {})}>
-            <SlidersHorizontal />
-            Studio
+            <Settings />
           </a>
         )}
         <button
@@ -162,8 +168,9 @@ function Placeholder() {
 
 const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-export function Shelf() {
-  const { data, setData, error, retry } = useResource<{ apps: AppSummary[] }>("/apps", { keep: true });
+export function Shelf({ userId }: { userId: string }) {
+  const { data, setData, error, retry } = useResource<{ apps: AppSummary[] }>("/apps", { keep: true, refreshMs: 5500 });
+  const [peek, setPeek] = useState<string>();
   const organization = useOrganization();
   const [{ query, group, list }, setFilters] = useState(savedFilters);
   const setQuery = (query: string) => setFilters((filters) => ({ ...filters, query }));
@@ -213,6 +220,16 @@ export function Shelf() {
     const text = normalize([app.name, app.slug, app.description, app.ownerName].join(" "));
     return words.every((word) => text.includes(word));
   });
+  const focused = apps.find(app => app.slug === peek);
+  // Start at most one recently deployed frame, and only for its own author.
+  // Shared apps and older releases stay static until the user asks for an aperçu.
+  const recent = !list && !guide && !focused ? results.flatMap(app => {
+    const draft = app.latestDraft;
+    if (app.role === "viewer" || (draft ? !draft.own : !app.ownRelease)) return [];
+    const at = Date.parse(draft?.createdAt ?? app.updatedAt);
+    return Date.now() - at <= 15 * 60_000
+      ? [{ slug: app.slug, mode: draft ? "draft" as const : "live" as const, at }] : [];
+  }).sort((a, b) => b.at - a.at)[0] : undefined;
   function updateFavorite(slug: string, favorite: boolean) {
     setData(
       (previous) =>
@@ -289,9 +306,11 @@ export function Shelf() {
       </div>
       <div className={list ? "shelf list" : "shelf"}>
         {results.map((app) => (
-          <Card key={app.slug} app={app} toggle={() => updateFavorite(app.slug, !app.favorite)} />
+          <Card key={app.slug} app={app} userId={userId} toggle={() => updateFavorite(app.slug, !app.favorite)}
+            live={recent?.slug === app.slug ? recent.mode : undefined} preview={() => setPeek(app.slug)} />
         ))}
       </div>
+      {focused && <ReleasePreview app={focused} userId={userId} close={() => setPeek(undefined)} />}
       {!results.length && (
         <div className="notice">
           <h2>{query ? "Aucun résultat" : group === "drafts" ? "Aucun brouillon en cours" : "Aucune application épinglée"}</h2>

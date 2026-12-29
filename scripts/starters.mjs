@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 // Keep the source list explicit. No local settings, browser artifacts or
 // credentials from a developer's example directory can join the distribution.
 const files = {
+  dossiers: ["style.css", "milk-ui/record-form.js", "milk-ui/record-form.css", "milk-ui/LICENSE.txt"],
   tresorerie: ["balance.js", "chart.js", "delivery.js", "style.css"],
   comptoir: ["comparison.js", "comparison.css", "ledger.js", "format.js", "report.js", "style.css"],
   conges: ["holidays.js", "style.css"],
@@ -21,7 +22,8 @@ export async function buildStarters() {
   for (const [slug, assets] of Object.entries(files)) {
     const source = {};
     for (const file of [
-      "milk.yaml", "milk/schema.yaml", "DESIGN.md", "browser.spec.mjs",
+      "milk.yaml", "DESIGN.md", "browser.spec.mjs",
+      ...(slug === "dossiers" ? ["milk/schema.ts", "milk/seed.json"] : ["milk/schema.yaml"]),
       ...(slug === "tresorerie" ? ["milk/fixtures.json", "balance.test.mjs"] : []),
       ...(slug === "point-du-matin" ? ["deadlines.test.mjs"] : []),
       ...["index.html", "app.js", ...assets].map(name => "web/" + name),

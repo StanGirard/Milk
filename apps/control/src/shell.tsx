@@ -160,7 +160,7 @@ function Workspace({ user, isAdmin: legacyAdmin }: { user: Actor; isAdmin: boole
     if (route?.panel === "studio") return ["Studio", <Studio key={route.slug} {...props} slug={route.slug} />] as const;
     switch (path) {
       case "/":
-        return ["Mes applications", <Shelf />] as const;
+        return ["Mes applications", <Shelf userId={user.id} />] as const;
       case "/tokens":
         return ["Jetons CLI", <Tokens />] as const;
       case "/variables":

@@ -39,7 +39,8 @@ test("report all pinned packages and actual bundle contributions as JSON", () =>
   for (const name of ["scheduler", "three", "@fontsource-variable/bricolage-grotesque", "@fontsource-variable/dm-sans"]) {
     assert.deepEqual(entry(name).bundledIn, ["portal"], name);
   }
-  assert.deepEqual(entry("zod").bundledIn, ["cli", "portal"]);
+  assert.deepEqual(entry("zod").bundledIn, ["cli", "portal", "vite"]);
+  assert.deepEqual(entry("typescript").bundledIn, []);
   assert.deepEqual(entry("pg").bundledIn, []);
   assert.equal(entry("pg").devOnly, false);
   assert.equal(entry("typescript").devOnly, true);

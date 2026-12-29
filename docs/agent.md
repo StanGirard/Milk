@@ -30,16 +30,8 @@ L’agent travaille sur les fichiers locaux. Milk conserve les sources sélectio
 
 Le lecteur Milk bloque la soumission avant `onSubmit`. Utilisez des champs étiquetés et un bouton `type="button"` avec `onClick={save}` en React ou `button.addEventListener("click", save)` en JavaScript. Dans `save`, vérifiez `form.reportValidity()` avant d’enregistrer. Gérez les raccourcis dans l’application et testez le bouton avec Tab puis Entrée ou Espace.
 
-## Option pour les agents compatibles
+## Charger les guides dans le projet
 
-Le [guide portable milk](../skills/milk/SKILL.md) tient dans un fichier. Si votre agent lit `.agents/skills/` dans le projet, vous pouvez le copier depuis la racine du dépôt Milk. Remplacez le chemin par celui d’un projet existant. La copie s’arrête si le dossier `milk` existe déjà.
+Utilisez `milk skills --project codex` ou `milk skills --project claude` depuis le projet. Les cinq guides couvrent la création, le design, les données, les services et les vérifications. Consultez-les avec `milk skills` puis, par exemple, `milk skills milk-design`. Pour installer le serveur et les guides ensemble, consultez le [plugin Codex](mcp.md). Le [guide unique](../skills/milk/SKILL.md) reste disponible.
 
-```sh
-projet=/chemin/vers/le-projet
-test -d "$projet" &&
-  mkdir -p "$projet/.agents/skills" &&
-  mkdir "$projet/.agents/skills/milk" &&
-  cp skills/milk/SKILL.md "$projet/.agents/skills/milk/"
-```
-
-> $milk Ajoute une vue compacte à ce journal. Teste-la sur téléphone et prépare la liste des fichiers à publier sans rien envoyer.
+Avec `milk blocks --json`, repérez le composant adapté et ses dépendances. Essayez `milk add record-form table --dry-run` puis demandez à l’agent de lier le formulaire à une table du projet. Voir les [fiches dynamiques et les exemples Vite](front.md).

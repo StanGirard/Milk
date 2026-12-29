@@ -19,13 +19,14 @@ export async function bundles() {
     if (!paths.has(path)) paths.set(path, new Set());
     paths.get(path).add(target);
   }
-  for (const target of ["cli", "sdk"]) {
-    const cli = target === "cli";
+  for (const target of ["cli", "sdk", "vite"]) {
+    const node = target !== "sdk";
     const result = await build({
       absWorkingDir: root, entryPoints: [`packages/${target}/src/index.ts`],
       bundle: true, write: false, metafile: true,
-      platform: cli ? "node" : "browser", format: cli ? "esm" : "iife",
-      target: cli ? "node22" : "esnext",
+      platform: node ? "node" : "browser", format: node ? "esm" : "iife",
+      external: target === "vite" ? ["typescript", "vite"] : [],
+      target: node ? "node22" : "esnext",
     });
     for (const output of Object.values(result.metafile.outputs)) {
       for (const [id, input] of Object.entries(output.inputs)) {

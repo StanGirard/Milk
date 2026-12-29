@@ -50,6 +50,13 @@ test("period chart scales and sources match the packaged starter", async () => {
   }
 })
 
+test("the editable dynamic form matches the starter", async () => {
+  for (const suffix of ["js", "css"]) {
+    assert.equal(await readFile(new URL("src/record-form." + suffix, import.meta.url), "utf8"),
+      await readFile(new URL("../dossiers/web/milk-ui/record-form." + suffix, import.meta.url), "utf8"))
+  }
+})
+
 test("each catalog entry ships editable sources at matching relative targets", async t => {
   const output = await mkdtemp(join(tmpdir(), "milk-registry-"))
   t.after(() => rm(output, { recursive: true, force: true }))
@@ -59,7 +66,7 @@ test("each catalog entry ships editable sources at matching relative targets", a
   assert.equal(catalog.name, "milk")
   assert.deepEqual(catalog.items.map(item => item.name).sort(), [
     "agent-chat", "brief", "comparison", "connection-state", "dashboard", "data-table",
-    "deadlines", "file-explorer", "kanban", "media-library", "pivot", "triage"
+    "deadlines", "file-explorer", "kanban", "media-library", "pivot", "record-form", "triage"
   ])
   for (const entry of catalog.items) {
     const item = await read(entry.name)

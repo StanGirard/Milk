@@ -1,7 +1,7 @@
 import { Component, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Check, Copy, Eye, EyeOff, X } from "lucide-react";
 
-function Drop() {
+export function Drop() {
   return (
     <svg aria-hidden="true" viewBox="0 0 32 38" width="30" height="36" fill="currentColor">
       <path

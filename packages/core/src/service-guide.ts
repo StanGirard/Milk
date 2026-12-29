@@ -71,7 +71,7 @@ Never guess contract IDs. The target owner reviews and publishes the consuming r
 
 Milk runs cron jobs even while the app is closed. List sources, grants, schedules, the
 last 40 runs and the owner's Studio links with \`milk jobs <slug> --json\`. A CLI token may
-prepare a draft without a key. The owner authorizes, publishes and enables it in Studio.
+prepare a draft without a key. Owners can test real providers with \`milk jobs <preview-url> --test <name> --json\`.
 Do not claim a refresh is active until the published job has enabled: true and a nextRun.
 Use one job per source. Never load a provider from a browser timer.
 
@@ -112,15 +112,29 @@ For a fixed action pass only its allowed fields in input. For a flexible read-on
 query, select a POST action explicitly approved for tasks and supply e.g.
 \`input: {path: /graphql, body: {query: "query { issues { nodes { id } } }"}}\`
 and \`fields: {tickets: data.issues.nodes.length}\`. Restrict keys to read access.
-Use {{now}} or {{hour_ago}} for UTC timestamps and {{today}}, {{yesterday}},
-{{week_ago}} or {{month_start}} for local calendar dates. Supply only non-secret parameters.
+Use {{now}} or {{hour_ago}} for UTC timestamps. Milk expands local calendar dates in
+scheduled input string values, including script API sources, in the job timezone (UTC by default).
+{{yesterday}} and {{week_ago}} equal {{today-1}} and {{today-7}}. Use {{today-6}} through
+{{today}} and {{today-13}} through {{today-7}} for consecutive inclusive seven-day windows.
+{{week_start-1}} and {{week_end-1}} are the Monday and Sunday of the previous calendar week.
+Six rolling months including the current one span {{month_start-5}} to {{month_start+1}}
+(exclusive). For monthly requests move both bounds by one month, ending with {{month_start}}
+to {{month_start+1}}. Omit a zero offset. Use signed integers without spaces or leading zeros,
+up to ±366 days (today), ±53 weeks (week_start or week_end) or ±24 months (month_start).
+Dates use YYYY-MM-DD. For GraphQL aliases use w_{{week_start-1|id}} for w_YYYY_MM_DD.
+Keep aliases stable for fixed response paths or read changing aliases with a script.
+Property names, provider origin and permissions stay fixed. Supply only non-secret parameters.
 Use \`milk check --connected --json\` in a checkout to validate the configured API contract.
 Saving or opening a draft never dispatches a job. Share jobsUrl with the owner. In Studio →
 Tâches, Tester la tâche checks the actual input and report without writing app rows or
 moving a schedule. API requests are real and each POST needs explicit confirmation.
 Use \`milk jobs <preview-url> --json\` or get_app with the exact revisionId to read advisory
 results. Distinguish tests from live recentRuns and simulated fixtures. Never automatically
-retry an unknown POST. Exécuter maintenant writes a live row. Changed jobs need reactivation.
+retry an unknown POST. Exécuter maintenant writes a live row. An owner release starts new
+or changed append jobs by default, keeping existing pauses. Use \`--jobs paused\` to defer.
+Provider POSTs require \`--confirm-post\` for new or changed jobs. Local updates need manual
+activation. Always review schedules in the response. After the first slot, run
+\`milk jobs <slug> --verify --if-version <version> --json\` to check scheduled rows.
 
 ## JavaScript jobs
 
@@ -183,8 +197,8 @@ services:
 Use up to twelve named jobs with five numeric cron fields, an IANA zone (default UTC)
 and team tables. Declare metrics.day as text and total and orders as number in the example.
 Use insert, or update with a required where map of equality filters. Values support scalars,
-a clock (now for ISO UTC, today for the local day), count, sum, min, max or avg. The owner
-activates new or changed jobs in Studio → Tâches. Avoid personal rows and secrets in jobs.
+a clock (now for ISO UTC, today for the local day), count, sum, min, max or avg. Owners
+manage schedules in Studio → Tâches or with \`milk jobs <slug> --enable <name>\`. Keep secrets out of jobs.
 
 For internal snapshots use a new table with visibility: report. Only jobs can append.
 Members select, aggregate and subscribe. Guests cannot read reports.

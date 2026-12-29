@@ -78,18 +78,26 @@ for (const mobile of [false, true]) {
       }
       await expect(page.getByRole("banner")).toHaveCount(0);
       await shot("player");
-      await button("Réduire").click();
-      if (mobile) await expect(page.getByText("Aperçu · Connexions de test")).toBeVisible();
-      expect(
-        await frame.evaluate((element) => {
+      if (mobile) {
+        await button("Réduire").click();
+        await expect(page.getByText("Aperçu · Connexions de test")).toBeVisible();
+        expect(await frame.evaluate(element => {
           const rect = element.getBoundingClientRect();
-          return (
-            rect.bottom === innerHeight &&
-            rect.top >= document.querySelector("nav").getBoundingClientRect().bottom
-          );
-        }),
-      ).toBe(true);
-      await button("Développer").click();
+          return rect.bottom === innerHeight && rect.top >= document.querySelector("nav").getBoundingClientRect().bottom;
+        })).toBe(true);
+        await button("Développer").click();
+      } else {
+        await expect(page.locator("nav")).toHaveCount(0);
+        expect(await frame.evaluate(element => {
+          const rect = element.getBoundingClientRect();
+          return rect.bottom === innerHeight && rect.top === 0;
+        })).toBe(true);
+        await button("Options Milk").click();
+        await expect(page.getByRole("link", { name: "Réglages de l’application" })).toHaveCount(0);
+        await button("Déplacer à gauche").click();
+        expect((await button("Options Milk").boundingBox()).x).toBeLessThan(140);
+        await button("Options Milk").click();
+      }
       await button("Recharger").click();
       await expect.poll(() => state.runtime.length).toBe(2);
       expect(await page.evaluate(() => window.shutdowns)).toEqual([{ type: "milk:disconnect", v: 1 }]);
@@ -119,6 +127,7 @@ for (const mobile of [false, true]) {
       state.app.version++;
       state.app.revisionId = "next";
       await live.click();
+      await button("Options Milk").click();
       await expect(page.getByRole("status")).toContainText("En ligne · v3");
       await expect(page.frameLocator("iframe").locator("output")).toHaveText("Bonjour Lou Bernard");
       expect(new URL(page.url()).pathname).toBe("/apps/signal");
@@ -184,6 +193,7 @@ test("reject unrelated, non-opaque and invalid ready events, never rebind a navi
     }),
   );
   await page.goto("/apps/signal");
+  await page.getByRole("button", { name: "Options Milk" }).click();
   await expect(page.getByText("En ligne · v2")).toBeVisible();
   await page.evaluate(() => {
     const data = { type: "milk:ready", v: 1 };
@@ -225,6 +235,7 @@ test("reject external frame URL and prevent preview fallback or stale session re
   await expect(page.getByRole("alert")).toContainText(/Session expirée/);
   expect(state.runtime).toHaveLength(1);
   state.user = { id: "b", name: "Camille", email: "camille@example.test" };
+  await page.getByRole("button", { name: "Options Milk" }).click();
   await page.getByRole("button", { name: "Recharger", exact: true }).click();
   await expect(page.frameLocator("iframe").locator("output")).toHaveText("Bonjour Camille");
   expect(state.frames).toHaveLength(3); // Rejected URL, first account, second account.
@@ -258,6 +269,7 @@ test("reload cancels a pending frame and mismatched replies never reach the SDK 
   );
   await page.goto("/apps/signal");
   await pending.promise;
+  await button("Options Milk").click();
   await button("Recharger").click();
   await expect(page.frameLocator("iframe").locator("output")).toHaveText("UNAVAILABLE");
   release.resolve();

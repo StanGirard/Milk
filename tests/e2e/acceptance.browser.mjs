@@ -88,7 +88,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       await expect(reader.getByRole("navigation", { name: "Studio" })).toHaveCount(0);
       await reader.goto("/");
       await expect(reader.getByRole("article")).toHaveCount(3);
-      await expect(link(reader, "Studio de Pistes")).toHaveCount(0);
+      await expect(link(reader, "Réglages de Pistes")).toHaveCount(0);
       await capture(reader, "shelf");
 
       step("Read and save a private note with Crispy disconnected");
@@ -256,7 +256,9 @@ async function denied(page) {
 
 async function liveVote(page, title, version) {
   const app = page.frameLocator("iframe");
+  await page.getByRole("button", { name: "Options Milk" }).click();
   await expect(page.getByRole("status")).toContainText("En ligne · v" + version);
+  await page.keyboard.press("Escape");
   await expect(app.getByRole("heading", { level: 1 })).toHaveText(title);
   await expect(app.getByRole("status")).toHaveText("1 vote");
   await expect(app.locator("tbody")).toContainText("Claire");

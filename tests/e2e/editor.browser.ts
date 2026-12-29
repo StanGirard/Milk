@@ -9,7 +9,9 @@ test("manual Studio editing follows the selected revision, isolates the canvas a
   const second = await post("apps/boutique/drafts", { revisionId: first.revisionId, version: 0, storage: { visibility: "team" } });
   assert.notEqual(first.revisionId, second.revisionId);
   await page.goto("/apps/boutique/preview/" + first.revisionId);
-  await page.getByRole("link", { name: "Modifier l’application" }).click();
+  await page.getByRole("link", { name: /^Réglages de/ }).click();
+  await expect(page.getByLabel("Révision de travail")).toHaveValue(first.revisionId);
+  await page.getByRole("button", { name: "Éditeur", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Modifier l’application" });
   const button = (name: string) => sheet.getByRole("button", { name, exact: true });
   const field = (name: string) => sheet.getByLabel(name, { exact: true });
@@ -103,7 +105,7 @@ test("manual Studio editing follows the selected revision, isolates the canvas a
   await expect(sheet).toHaveCount(0);
   await expect(page.getByLabel("Révision de travail")).toHaveValue(saved.revisionId);
   await page.setViewportSize({ width: 1360, height: 900 });
-  await page.getByRole("button", { name: "Modifier l’application" }).click();
+  await page.getByRole("button", { name: "Éditeur", exact: true }).click();
   await expect(title).toHaveText(heading);
   await expect(button("Enregistrer un brouillon")).toBeDisabled();
   await button("Fermer l’éditeur").click();
@@ -136,7 +138,7 @@ test("manual Studio editing follows the selected revision, isolates the canvas a
   await quit.getByRole("button", { name: "Quitter sans enregistrer" }).click();
   await expect(sheet).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Modifier l’application" }).click();
+  await page.getByRole("button", { name: "Éditeur", exact: true }).click();
   await expect(title).toHaveText("Maquette");
   await button("Fichiers").click();
   await html.fill("<h1>Revue du matin</h1><script>const titre = ;</script>");
@@ -181,7 +183,7 @@ test("draw a curve without code, edit and undo it, then read the selected draft'
     type: "createTable", table: "bilans", visibility: "team", columns: { total: "number", note: "text" }, examples: true,
   } });
   await page.goto("/studio/courbes?revision=" + next.revisionId + "#versions");
-  await page.getByRole("button", { name: "Modifier l’application" }).click();
+  await page.getByRole("button", { name: "Éditeur", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Modifier l’application" });
   const button = (name: string) => sheet.getByRole("button", { name, exact: true });
   const mock = page.frameLocator('iframe[title="Maquette de l’application"]');

@@ -5,6 +5,7 @@ import { VariableNameSchema } from "./secrets.js";
 import { record, isPortJson, portData, portInput, portJsonError, portValues } from "./records.js";
 import { FileIdSchema, ListFilesSchema, SendEmailSchema, UploadSchema } from "./services.js";
 import { connectionAlias, identifier, toolName } from "./project.js";
+import { operations } from "./trends.js";
 
 export const ReadySchema = z.strictObject({ type: z.literal("milk:ready"), v: z.literal(1) });
 export type Ready = z.infer<typeof ReadySchema>;
@@ -13,7 +14,19 @@ export type Connect = z.infer<typeof ConnectSchema>;
 
 export const DbQuerySchema = z.strictObject({
   table: identifier,
-  action: z.enum(["select", "insert", "update", "delete", "aggregate", "increment"]),
+  action: z.enum(["select", "insert", "update", "delete", "aggregate", "increment", "series", "browse", "describe"]),
+  series: z.strictObject({
+    operation: z.enum(operations), column: identifier.optional(),
+    mode: z.enum(["metric", "daily"]), days: z.literal([7, 30, 90]).optional(), compare: z.boolean().optional(),
+  }).refine(s => (s.operation === "count" ? !s.column : !!s.column) &&
+    (s.mode === "daily" ? !!s.days && !s.compare : !s.compare || !!s.days || s.operation === "latest")).optional(),
+  browse: z.strictObject({
+    columns: z.array(identifier).min(1).max(12), includeId: z.boolean().optional(),
+    offset: z.int().min(0).max(10_000_000), limit: z.int().min(1).max(50),
+    sort: identifier.optional(), descending: z.boolean().optional(),
+    search: z.string().max(128).refine(s => !s.includes("\0")).optional(), filter: identifier.optional(),
+  }).refine(b => new Set(b.columns).size === b.columns.length &&
+    (!b.sort || b.columns.includes(b.sort)) && (!b.filter || b.columns.includes(b.filter))).optional(),
   page: z.strictObject({
     offset: z.int().min(0).max(10_000_000), limit: z.int().min(1).max(1000),
     order: z.array(z.strictObject({ column: identifier, ascending: z.boolean() })).max(8).optional(),
@@ -33,6 +46,9 @@ export const DbQuerySchema = z.strictObject({
     column: identifier, value: z.unknown(),
   })).refine(isPortJson, portJsonError).optional(),
 }).refine(q => (q.page === undefined || q.action === "select") &&
+  (q.action !== "describe" || Object.keys(q).length === 2) &&
+  (q.action === "series" ? !!q.series && !q.filters && !q.values && !q.columns : !q.series) &&
+  (q.action === "browse" ? !!q.browse && !q.filters && !q.values && !q.columns : !q.browse) &&
   (q.action === "increment" ? !!q.increment && !q.filters && !q.values : !q.increment) &&
   (q.action === "aggregate" ? !!q.metrics && !q.values && !q.columns : !q.metrics && !q.groupBy && !q.window));
 export type DbQuery = z.infer<typeof DbQuerySchema>;

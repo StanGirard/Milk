@@ -1,5 +1,10 @@
 # Verify a Milk workspace in Chromium
 
+The built suite exercises a clean Vite starter from both release tarballs,
+a React 19 page, failed builds and stale output, an agent handoff, scoped
+document uploads and a Dossiers upgrade from a TypeScript model. For a
+focused run after building, use `node --import tsx --test tests/distribution/vite.browser.ts tests/e2e/blocks.browser.ts tests/e2e/dossiers.browser.ts tests/e2e/visibility.browser.ts`.
+
 Run from the repository root as an unprivileged user in an isolated development
 environment. Use Node 22.22+ on 22.x or Node 24, PostgreSQL 18 server and client
 tools, PostgREST v18 on PATH and the Chromium version for the locked Playwright

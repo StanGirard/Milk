@@ -1,11 +1,13 @@
-import { ApiPathSchema, ApiQuerySchema, type ApiCall, type HttpIntegration } from "../../../../packages/core/src/index.js";
+import { ApiPathSchema, ApiQuerySchema, McpJobCallSchema, type ApiCall, type HttpIntegration } from "../../../../packages/core/src/index.js";
 import { readResponse } from "./response.js";
 import { endpoint, openClient } from "../connections/network.js";
 import { problem, ServiceError } from "../services/common.js";
+import { mcpJob } from "./mcp-job.js";
 
 type Operation = HttpIntegration["actions"][number];
 export type ExternalApi = (
   definition: HttpIntegration, action: Operation, key: string, input: ApiCall["input"],
+  beforeTool?: () => Promise<void>,
 ) => Promise<unknown>;
 
 export function validateInput(action: Operation, input: ApiCall["input"]) {
@@ -29,7 +31,7 @@ export function validateInput(action: Operation, input: ApiCall["input"]) {
 // A fixed HTTPS origin and credential header come only from the saved
 // connection. No URL, headers, cookies or redirects are taken from the app.
 export function externalApi(connect = openClient): ExternalApi {
-  return async (definition, action, key, input) => {
+  return async (definition, action, key, input, beforeTool) => {
     validateInput(action, input);
     const target = endpoint(definition.origin);
     const { auth } = definition;
@@ -38,10 +40,16 @@ export function externalApi(connect = openClient): ExternalApi {
     // Existing HTTP actions pointing at a Streamable HTTP MCP endpoint
     // must negotiate both response types on the first attempt. Never replay
     // a POST on failure or change the request body/credential binding.
-    const mcp = action.method === "POST" && /\/mcp\/?$/.test(route) &&
+    const autoStream = action.method === "POST" && /\/mcp\/?$/.test(route) &&
       payload.jsonrpc === "2.0" && payload.method === "tools/call" &&
       (typeof payload.id === "string" || typeof payload.id === "number");
-    const stream = definition.accept === "json-sse" || mcp;
+    const session = definition.accept === "mcp";
+    if (session) {
+      const request = McpJobCallSchema.safeParse(payload);
+      if (action.method !== "POST" || action.dynamic || action.execution !== "scheduled" ||
+          !request.success || request.data.params.name !== action.mcpTool) problem(400, "API_INPUT");
+    }
+    const stream = definition.accept === "json-sse" || session || autoStream;
     const headers: Record<string, string> = { accept: stream ? "application/json, text/event-stream" : "application/json",
       "user-agent": "Milk/1.0" };
     if (auth === "bearer" || auth === "token") headers.authorization = (auth === "bearer" ? "Bearer " : "Token ") + key;
@@ -53,10 +61,13 @@ export function externalApi(connect = openClient): ExternalApi {
     const path = route + (query.size ? "?" + query : "");
     if (path.length > 4096) problem(400, "API_INPUT");
     const client = connect(target);
-    try {
+    const signal = AbortSignal.timeout(9000);
+    // All phases share one deadline, origin, fixed URL and authentication
+    // strategy. Client.request does not follow redirects or replay a POST.
+    async function send(request: ApiCall["input"], phase?: "initialize" | "ready" | "tool") {
       const result = await client.request({
-        path, method: action.method, headers, signal: AbortSignal.timeout(9000),
-        ...(action.method === "POST" && { body: JSON.stringify(payload) }),
+        path, method: action.method, headers: { ...headers }, signal,
+        ...(action.method === "POST" && { body: JSON.stringify(request) }),
       });
       const { statusCode, body } = result;
       try {
@@ -64,13 +75,26 @@ export function externalApi(connect = openClient): ExternalApi {
         if (statusCode === 429) problem(429, "API_RATE_LIMIT");
         if ([400, 404, 405, 406, 415, 422].includes(statusCode)) problem(400, "API_HTTP_" + statusCode);
         if (statusCode < 200 || statusCode >= 300) problem(502, "API_UPSTREAM");
-        if (statusCode === 204) return null;
+        const id = result.headers["mcp-session-id"];
+        if (phase && phase !== "initialize" && id !== undefined && id !== headers["mcp-session-id"]) problem(502, "API_FORMAT");
+        if (phase === "ready") {
+          if (statusCode !== 202 && statusCode !== 204) problem(502, "API_FORMAT");
+          return { value: null };
+        }
+        if (phase && statusCode !== 200) problem(502, "API_FORMAT");
+        if (statusCode === 204) return { value: null };
         const mime = result.headers["content-type"];
         if (typeof mime !== "string") problem(502, "API_FORMAT");
-        return await readResponse(body, mime.split(";", 1)[0].trim().toLowerCase(), stream, payload);
+        const type = mime.split(";", 1)[0].trim().toLowerCase();
+        if (phase && type !== "application/json" && type !== "text/event-stream") problem(502, "API_FORMAT");
+        return { value: await readResponse(body, type, stream, request), id };
       } finally {
         if (!body.readableEnded) body.on("error", () => {}).destroy();
       }
+    }
+    try {
+      if (session) return await mcpJob(send, headers, payload, key, beforeTool);
+      return (await send(payload)).value;
     } catch (error) {
       if (error instanceof ServiceError) throw error;
       problem(502, "API_UPSTREAM");

@@ -1,3 +1,5 @@
+import type { DbQuery } from "../../core/src/port.js";
+
 // Structural equivalents of core's JSON request fields keep this entry standalone.
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type JsonObject = Record<string, Json>;
@@ -18,7 +20,8 @@ export type QueryArgs = ScopeOptions & {
 
 type Operations = {
   "auth.user": Record<string, never>;
-  "db.query": QueryArgs;
+  "db.query": QueryArgs | { table: string; action: "describe" } | { table: string; action: "series"; series: NonNullable<DbQuery["series"]> }
+    | { table: string; action: "browse"; browse: NonNullable<DbQuery["browse"]> };
   "db.watch": { table: string; cursor?: string };
   "connections.call": { alias: string; tool: string; input: JsonObject };
   "env.get": { name: string };

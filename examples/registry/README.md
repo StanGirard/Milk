@@ -1,6 +1,6 @@
 # Catalogue Milk
 
-[La galerie](./index.html) présente onze blocs en JavaScript et CSS, avec des données fictives. Les réponses du guide et les délais sont simulés dans [gallery.js](./gallery.js). Les modifications restent en mémoire jusqu’au rechargement. Chaque bloc peut être repris et adapté sous [licence MIT](./LICENSE).
+[La galerie](./index.html) présente douze blocs en JavaScript et CSS, avec des données fictives. Les réponses du guide et les délais sont simulés dans [gallery.js](./gallery.js). Les modifications restent en mémoire jusqu’au rechargement. Chaque bloc peut être repris et adapté sous [licence MIT](./LICENSE).
 
 ## Essayer la galerie
 

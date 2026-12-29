@@ -88,7 +88,7 @@ export function requestFor(schema: DatabaseSchema, input: DbQuery, visitor = fal
   const parsed = DbQuerySchema.safeParse(input);
   if (!parsed.success) invalid();
   const { table, action, columns, values, filters = [], page } = parsed.data;
-  if (action === "aggregate" || action === "increment") invalid();
+  if (action === "aggregate" || action === "increment" || action === "series" || action === "browse" || action === "describe") invalid();
   if (!Object.hasOwn(schema.tables, table)) invalid();
   const target = schema.tables[table];
   if (target.visibility === "report" && action !== "select") throw new DataError(403, "READ_ONLY_REPORT", "Only a job can append to a report");

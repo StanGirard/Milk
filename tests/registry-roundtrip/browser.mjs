@@ -34,7 +34,9 @@ export async function verifyBrowser(origin, url, credentials, shots) {
       await page.goto(url);
       const nav = page.getByRole("navigation", { name: "Application" });
       await nav.getByRole("link", { name: "Milk" }).waitFor();
+      await nav.getByRole("button", { name: "Options Milk" }).click();
       await nav.getByText("En ligne · v2", { exact: true }).waitFor();
+      await page.keyboard.press("Escape");
       assert.equal(await page.locator("iframe").getAttribute("sandbox"), "allow-scripts");
       const frame = page.frameLocator("iframe");
       await frame.getByRole("heading", { name: "Veille des marchés" }).waitFor();

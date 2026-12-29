@@ -50,9 +50,16 @@ test("a cold sign-in and library only load their own scripts and reuse immutable
   await api("join", { token: bootstrap, name: "Camille Petit", email: "camille@example.org", password: random() });
   await api("organizations/default", { name: "Les Alpages" }, "PATCH");
   for (const template of ["conges", "dejeuner", "stock"]) await api("starters", { template, slug: template });
+  // Measure a returning owner outside the 15-minute release preview window.
+  // release-preview.browser.ts covers the just-deployed, single-frame path.
+  await page.addInitScript(() => {
+    const now = Date.now;
+    Date.now = () => now() + 60 * 60_000;
+  });
   await page.goto("/");
   const cards = page.locator("article.card");
   await expect(cards).toHaveCount(3);
+  await expect(page.locator(".card iframe")).toHaveCount(0);
   const library = await resources(page);
   assert.ok(library.some(r => r.name === "shelf"));
   assert.ok(!library.some(r => ["scene", "home", "Studio", "Data", "Services", "Jobs", "Player", "workspace", "starter"].includes(r.name)));

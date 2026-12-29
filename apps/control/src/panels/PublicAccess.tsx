@@ -1,19 +1,24 @@
 import { useState } from "react";
-import { ArrowUpRight, Globe, LockKeyhole } from "lucide-react";
+import { ArrowUpRight, Globe, KeyRound, LockKeyhole } from "lucide-react";
 import type { Output } from "../../../../packages/core/src/index.js";
-import { CopyLine, Dialog, Failure, Loading } from "../ui.js";
+import { CopyLine, Dialog, Failure, Loading, PasswordInput } from "../ui.js";
 import { call, useLoad } from "./api.js";
 import { Confirm, useMutation } from "./shared.js";
 
+type Share = "open" | "protected";
 type Visibility = Output<"publicAccess">;
 type Props = { slug: string; refresh(message: string): void };
 
-async function update(slug: string, current: Visibility, fields: Visibility["fields"] | null) {
+async function update(slug: string, current: Visibility, fields: Visibility["fields"] | null, password?: string | null) {
   const { shareId, version, revisionId } = current;
-  return call("setPublicAccess", { slug }, { shareId, version, revisionId, fields });
+  return call("setPublicAccess", { slug }, { shareId, version, revisionId, fields, password });
 }
 
-function Publication({ slug, current, refresh, close }: Props & { current: Visibility; close(): void }) {
+function Publication({ slug, current, refresh, close, mode }: Props & { current: Visibility; close(): void; mode: Share }) {
+  const [protectedLink, protect] = useState(mode === "protected");
+  const [replace, changePassword] = useState(false);
+  const needPassword = protectedLink && (!current.passwordProtected || replace);
+  const removePassword = !protectedLink && current.passwordProtected;
   const [fields, select] = useState(current.fields);
   const save = useMutation();
   const count = Object.values(fields).flat().length;
@@ -25,17 +30,38 @@ function Publication({ slug, current, refresh, close }: Props & { current: Visib
     else delete next[table];
     select(next);
   }
-  return <Dialog title={current.shareId ? "Données publiques" : "Rendre l’application publique ?"} close={close} busy={save.busy}>
-    <form className="public-editor" onSubmit={event => {
+  return <Dialog title="Partager l’application" close={close} busy={save.busy} stage={needPassword}>
+    <form className="public-editor" method="post" onSubmit={event => {
       event.preventDefault();
+      const password = needPassword ? String(new FormData(event.currentTarget).get("access")) :
+        removePassword ? null : undefined;
       void save.run(async () => {
-        await update(slug, current, fields);
+        await update(slug, current, fields, password);
         close();
-        refresh(current.shareId ? "Accès public mis à jour." : "Application publique. Le lien fonctionne sans compte Milk.");
+        refresh(protectedLink ? "Lien protégé. Transmettez le mot de passe séparément." :
+          "Application publique. Le lien fonctionne sans compte Milk.");
       });
     }}>
-      <p>Toute personne pourra ouvrir la version en ligne (v{current.version}) et les suivantes sans connexion.
-        Vérifiez les textes, images et fichiers inclus dans le site. Les brouillons restent privés.</p>
+      <p>Les visiteurs verront la version en ligne (v{current.version}) et les suivantes sans compte Milk.
+        Vérifiez les fichiers inclus dans le site. Les brouillons restent privés.</p>
+      <fieldset className="share-mode" disabled={save.busy}>
+        <legend>Accès par lien</legend>
+        <label><input type="radio" name="mode" checked={!protectedLink} onChange={() => protect(false)} />
+          <Globe /> Sans mot de passe</label>
+        <label><input type="radio" name="mode" checked={protectedLink} onChange={() => protect(true)} />
+          <KeyRound /> Avec mot de passe</label>
+      </fieldset>
+      {needPassword ? <div className="share-secret">
+        <label htmlFor="access">{current.passwordProtected ? "Nouveau mot de passe" : "Mot de passe du lien"}</label>
+        <PasswordInput id="access" name="access" required minLength={8} maxLength={128}
+          autoComplete="new-password" pattern={".*\\S.*"} title="Saisissez autre chose que des espaces"
+          data-autofocus aria-describedby="share-help" disabled={save.busy} />
+        <small id="share-help">De 8 à 128 caractères. Envoyez-le séparément aux visiteurs. Milk ne pourra pas vous le réafficher.</small>
+      </div> : protectedLink && <button className="text-link" type="button" disabled={save.busy}
+        onClick={() => changePassword(true)}>Changer le mot de passe</button>}
+      {protectedLink && current.passwordProtected &&
+        <small>Enregistrer ferme toutes les sessions des visiteurs. Ils devront saisir le mot de passe à nouveau.</small>}
+      {removePassword && <p className="callout">Toute personne disposant du lien pourra ouvrir le site et consulter les données sélectionnées.</p>}
       {!!Object.keys(current.available).length && <>
         <strong>Données visibles en lecture seule</strong>
         <small>Cochez uniquement les colonnes à publier. Chaque sélection inclut toutes les lignes actuelles et futures,
@@ -53,14 +79,18 @@ function Publication({ slug, current, refresh, close }: Props & { current: Visib
         </div>
       </>}
       <div className="public-recap">
-        <strong>{count === 0 ? "Site seul · Aucune donnée de la base" : count === 1 ? "1 colonne publique" : count + " colonnes publiques"}</strong>
+        <strong>{count === 0 ? "Site seul · Aucune donnée de la base" :
+          protectedLink ? (count === 1 ? "1 colonne partagée" : count + " colonnes partagées") :
+            count === 1 ? "1 colonne publique" : count + " colonnes publiques"}</strong>
         <small>Les visiteurs ne pourront ni modifier la base, ni lire les fichiers du stockage, ni utiliser vos variables, connexions ou e-mails.</small>
       </div>
       <Failure error={save.error} />
       <div className="actions">
         <button className="button" type="button" onClick={close} disabled={save.busy}>Annuler</button>
-        <button className="button primary" disabled={save.busy}><Globe />
-          {save.busy ? "Enregistrement…" : current.shareId ? "Enregistrer" : "Confirmer l’accès public"}
+        <button className="button primary" disabled={save.busy}>{protectedLink ? <KeyRound /> : <Globe />}
+          {save.busy ? "Enregistrement…" : removePassword ? "Retirer le mot de passe" :
+            needPassword ? (current.passwordProtected ? "Changer le mot de passe" : "Protéger le lien") :
+              current.shareId ? "Enregistrer" : "Confirmer l’accès public"}
         </button>
       </div>
     </form>
@@ -68,23 +98,26 @@ function Publication({ slug, current, refresh, close }: Props & { current: Visib
 }
 
 export function PublicAccess({ slug, published, refresh }: Props & { published: boolean }) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<Share>();
   const { data, error, retry } = useLoad(async signal => published ? call("publicAccess", { slug }, {}, signal) : null);
   const url = location.origin + "/apps/" + slug;
   if (data === undefined) return <Loading error={error} retry={retry} />;
   return <section className="sheet milk-auth" aria-label="Visibilité de l’application">
     {data?.shareId ? <>
       <div className="row flow">
-        <strong><Globe /> Public · Sans connexion</strong>
+        <strong>{data.passwordProtected ? <><KeyRound /> Lien protégé · Mot de passe</> :
+          <><Globe /> Public · Sans connexion</>}</strong>
         <a className="text-link" href={url + "?visiteur"} target="_blank" rel="noreferrer">Voir comme un visiteur <ArrowUpRight /></a>
       </div>
-      <p>Les visiteurs accèdent à la version en ligne en lecture seule. Les membres autorisés conservent leurs droits une fois connectés à Milk.</p>
+      <p>{data.passwordProtected ? "Le mot de passe ouvre un accès en lecture seule pendant 12 heures." :
+        "Les visiteurs accèdent à la version en ligne en lecture seule."} Les membres autorisés conservent leurs droits une fois connectés à Milk.</p>
       {Object.keys(data.fields).length ? <ul className="public-fields">
         {Object.entries(data.fields).map(([name, cols]) => <li key={name}><code>{name}</code> · {cols.join(", ")}</li>)}
       </ul> : <small>Aucune donnée de la base n’est publique.</small>}
-      <CopyLine value={url} label="le lien public" />
+      <CopyLine value={url} label={data.passwordProtected ? "le lien protégé" : "le lien public"} />
       <div className="actions">
-        <button className="button" onClick={() => setEditing(true)}>Données publiques</button>
+        <button className="button" onClick={() => setEditing(data.passwordProtected ? "protected" : "open")}>Gérer le lien</button>
+        {!data.passwordProtected && <button className="button" onClick={() => setEditing("protected")}><KeyRound /> Ajouter un mot de passe</button>}
         <Confirm title="Rétablir la connexion Milk ?" label="Rendre privée" action={async () => {
           await update(slug, data, null);
           refresh("Application privée. Les visiteurs n’ont plus accès au site ni aux données.");
@@ -96,14 +129,17 @@ export function PublicAccess({ slug, published, refresh }: Props & { published: 
     </> : <>
       <div className="row flow">
         <strong><LockKeyhole /> Privé · Connexion Milk</strong>
-        {published && <button className="button" onClick={() => setEditing(true)}><Globe /> Rendre publique</button>}
       </div>
       <p>Un lien seul ne donne aucun accès. Milk vérifie le compte et les droits des membres, même sur un domaine personnalisé.</p>
       {published ? <>
         <small>Les invités par e-mail utilisent un lien de connexion séparé.</small>
         <CopyLine value={url} label="le lien privé" />
+        <div className="actions">
+          <button className="button" onClick={() => setEditing("protected")}><KeyRound /> Partager avec un mot de passe</button>
+          <button className="button" onClick={() => setEditing("open")}><Globe /> Rendre publique</button>
+        </div>
       </> : <small>La publication d’une première version permet d’activer l’accès public.</small>}
     </>}
-    {editing && data && <Publication slug={slug} current={data} refresh={refresh} close={() => setEditing(false)} />}
+    {editing && data && <Publication slug={slug} current={data} refresh={refresh} mode={editing} close={() => setEditing(undefined)} />}
   </section>;
 }

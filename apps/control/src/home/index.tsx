@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, ArrowUpRight, ArrowDown, ArrowLeftRight, Bike, CalendarDays, ChefHat, Menu, Play, PencilRuler, FileCode2, Check, Copy, X, Clock, Database, Globe, Mail, Images, KeyRound, FileCheck2, GitBranch, Plug } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ArrowDown, ArrowLeftRight, Bike, CalendarDays, ChefHat, Menu, Play, PanelsTopLeft, FileCode2, Check, Copy, X, Clock, Database, Globe, Mail, Images, KeyRound, FileCheck2, GitBranch, Plug } from "lucide-react";
 import { Brand } from "../ui.js";
 import { serve } from "./demos.js";
 import { Stage, useStudio } from "./stages.js";
@@ -44,7 +44,7 @@ function Command({ children }: { children: string }) {
 }
 
 const included = [
-  [PencilRuler, "Éditeur visuel", "Modifiez un titre ou une couleur à la main. Le Studio permet aussi d’éditer les fichiers des modèles Milk."],
+  [PanelsTopLeft, "Composants connectés", "Votre agent relie tableaux, graphiques et fiches à vos données. Choisissez les couleurs, la typographie et la mise en page de chaque app."],
   [KeyRound, "Comptes et accès", "Un compte Milk pour l’équipe. Les invités reçoivent un lien qui ouvre uniquement l’application choisie."],
   [Database, "Données", "Chaque app a son espace PostgreSQL. Affichez les résultats en direct, par personne ou pour toute l’équipe."],
   [ArrowLeftRight, "Entre applications", "Un tableau de bord peut recevoir le total des ventes d’une autre app, sans avoir accès au détail des commandes."],
@@ -120,7 +120,7 @@ function Hero() {
       </picture>
       <div className="intro">
         <h1 id="headline" tabIndex={-1}>Une brique.<br />Mille outils<span>.</span></h1>
-        <p>Créez vos applications internes avec un agent IA ou adaptez un modèle à la main. Milk les relie et les partage avec votre équipe.</p>
+        <p>Créez vos applications internes avec votre agent IA. Milk les relie à vos données et vous permet de les partager avec votre équipe.</p>
         <div className="choices"><Start /><TryDashboard /></div>
       </div>
       <a className="down" href="#exemples" aria-label="Découvrir les exemples"><ArrowDown /></a>
@@ -208,7 +208,7 @@ export default function Home() {
               </li>
               <li>
                 <h3>Essayez un brouillon</h3>
-                <p>Demandez un suivi des ventes à votre agent ou modifiez le modèle dans le Studio. Vos essais utilisent des données à part.</p>
+                <p>Demandez à votre agent d’adapter ce tableau à votre activité. Testez ses changements dans un brouillon avec des données à part.</p>
               </li>
               <li>
                 <h3>Ouvrez l’app à votre équipe</h3>

@@ -99,7 +99,7 @@ test("live posters, publication guide and Studio on the signed-in shelf", async 
     await expect(card.locator("time")).toHaveText(
       "Publiée le " + new Date(published).toLocaleDateString("fr-FR", { dateStyle: "medium" }),
     );
-    const studio = card.getByRole("link", { name: "Studio de Atelier" });
+    const studio = card.getByRole("link", { name: "Réglages de Atelier" });
     await expect(studio).toBeVisible();
     for (const colorScheme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme });

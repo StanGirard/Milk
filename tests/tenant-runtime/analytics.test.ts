@@ -27,6 +27,7 @@ test("SDK pages, grouped summaries and simultaneous adjustments respect scope, l
   const milk = client(owner);
   const second = client(peer);
   const stock = milk.from("stock");
+  assert.deepEqual(await stock.describe(), { visibility: "team", columns });
   const { rows: [app] } = await pool.query("select id from milk.apps where slug='charts'");
   const base = { appId: app.id, revisionId, environment: "production" as const, actorId: peer.id };
   const cancel = new AbortController();
@@ -39,6 +40,21 @@ test("SDK pages, grouped summaries and simultaneous adjustments respect scope, l
   assert.notEqual((await waiting).cursor, "0");
   const extra = (await stock.insert({ quantity: 1000, label: "B", visible: false, day: "2026-02-02" }).single()).data!;
   assert.equal((await stock.select()).error?.code, "TOO_MANY_ROWS");
+  const metric = { mode: "metric", operation: "sum", column: "quantity" } as const;
+  const series = { action: "series", table: "stock", series: metric } as const;
+  assert.equal((await api.query({ ...base, query: series }))[0].value, 500500);
+  const browse = { action: "browse", table: "stock", browse: {
+    columns: ["quantity", "label"], limit: 1, offset: 0, sort: "quantity", descending: true,
+    search: "b", filter: "label",
+  } } as const;
+  const grid = { ...browse, browse: { ...browse.browse, columns: [...browse.browse.columns] } };
+  assert.deepEqual(await api.query({ ...base, query: grid }), [{ quantity: 1000, label: "B" }, { quantity: 999, label: "B" }]);
+  assert.deepEqual(await api.query({ ...base, query: { ...grid, browse: { ...grid.browse, search: "%" } } }), []);
+  for (const bad of [{ columns: ["user_id"] }, { sort: "day" }, { filter: "day" }, { columns: ["label", "label"] }]) {
+    await assert.rejects(api.query({ ...base, query: { ...grid, browse: { ...grid.browse, ...bad } } }), { code: "INVALID_DATA" });
+  }
+  await assert.rejects(api.query({ ...base, query: { ...series, series: { ...metric, column: "label" } } }), { code: "INVALID_DATA" });
+  await assert.rejects(api.query({ ...base, query: { ...series, values: { label: "A" } } }), { code: "INVALID_DATA" });
   const byQty = stock.select("quantity").order("quantity", { ascending: false });
   assert.deepEqual((await byQty.range(0, 1)).data, [{ quantity: 1000 }, { quantity: 999 }]);
   assert.deepEqual((await byQty.range(999, 1000)).data, [{ quantity: 1 }, { quantity: 0 }]);
@@ -66,6 +82,10 @@ test("SDK pages, grouped summaries and simultaneous adjustments respect scope, l
 
   const own = milk.from("private_stock");
   const privateItem = (await own.insert({ quantity: 2 }).single()).data!;
+  assert.deepEqual(await api.query({ ...base, query: { ...series, table: "private_stock" } }), []);
+  assert.deepEqual(await api.query({ ...base, query: { ...grid, table: "private_stock", browse: {
+    columns: ["quantity"], limit: 10, offset: 0,
+  } } }), []);
   assert.deepEqual((await second.from("private_stock").aggregate(metrics).single()).data, { count: 0, total: 0 });
   assert.deepEqual((await second.from("private_stock").increment("quantity", 1, { id: String(privateItem.id) })).data, []);
   const updated = (await own.increment("quantity", 1, { id: String(privateItem.id) }).single()).data;
@@ -92,4 +112,16 @@ test("SDK pages, grouped summaries and simultaneous adjustments respect scope, l
   await next;
   await stock.increment("quantity", -1, { id });
   assert.equal(calls, 2);
+  const { rows: [db] } = await pool.query("select schema_name from milk.environments where environment='production'");
+  await pool.query("update " + db.schema_name + ".stock set created_at = " +
+    "(((now() at time zone 'UTC')::date - (case when quantity=1010 then 1 when quantity>997 then 3 else 7 end))::timestamp at time zone 'UTC')");
+  const weekly = { ...metric, days: 7, compare: true } as const;
+  const compare = await api.query({ ...base, query: { ...series, series: weekly } });
+  assert.deepEqual(compare.map(({ bucket, value }) => [bucket, value]), [[1, 497503], [0, 3007]]);
+  const daily = await api.query({ ...base, query: { ...series, series: { ...metric, mode: "daily", days: 7 } } });
+  assert.deepEqual(daily.map(({ bucket, value }) => [bucket, value]), [[3, 1997], [1, 1010]]);
+  const latest = await api.query({ ...base, query: { ...series, series: { ...metric, operation: "latest", compare: true } } });
+  assert.equal(latest[0].value, 1010);
+  assert.equal(latest.length, 2);
+  assert.equal((await api.query({ ...base, query: { ...series, series: { operation: "count", mode: "metric" } } }))[0].value, 1001);
 });

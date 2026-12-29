@@ -21,8 +21,12 @@ deploy creates a private app. Open the returned `url` as a signed-in member.
 | Need | Command |
 | --- | --- |
 | Rules for building an app, for you or your agent | `milk guide` |
+| Discover local skills or copy them into the current project | `milk skills`, `milk skills --project codex` or `milk skills --project claude` |
+| Browse the bundled registry and inspect a change | `milk blocks --json`, `milk add record-form table --dry-run` |
+| Create a private case tracker with synthetic personal data | `milk create dossiers mon-atelier --draft --json` |
 | Try an app locally, without an account | `milk dev` |
 | See operations offered to the current project | `milk exchanges --json` |
+| Create a provider connection for one app or selected projects | `milk connections create --help` |
 | Generate types for an existing app’s configured actions | `milk types --connected` |
 | Inspect scheduled jobs, granted sources, advisory tests and live runs | `milk jobs [slug-or-app-or-preview-url] --json` |
 | Check local API parameters and job contracts against the connected project | `milk check --connected --json` |
@@ -42,6 +46,23 @@ Check `revisionId`, `draft`, `tests` and `missing`. A stale, missing or unavaila
 result is not evidence of success. `recentRuns` always shows live execution history.
 `milk status --json` also returns `jobTests` for the working revision. Test outcomes
 are advisory. Only publish a draft when the owner requested publication.
+
+### Schedule jobs at publication
+
+`milk deploy`, `milk deploy --publish` and `milk promote <revisionId>` use
+`--jobs auto`. After the owner publishes, new or modified append jobs start
+at the next scheduled time. Milk keeps existing pauses and leaves unchanged
+clocks alone. Use `--jobs paused` to defer new and changed schedules.
+
+Review provider writes before using `--confirm-post`. This authorizes **all**
+new and changed scheduled POSTs in that release. To approve only some of
+them, omit it and use `milk jobs sales --enable <names...> --confirm-post`
+after publishing. Jobs updating existing rows always require individual
+activation. Rollbacks leave changed jobs paused.
+
+Read `schedules` in the release response. Each job has a name, its actual
+state, the next slot and a reason. Publication never dispatches a job.
+A draft cannot enable a schedule.
 
 ### Test and manage schedules as the app owner
 
@@ -65,6 +86,20 @@ then prints the verified status and next execution of each job. If it stops
 partway, review the names already applied and run `milk jobs sales --json`.
 A draft URL can only be used for inspection and testing.
 
+After publication an owner or editor can run `milk jobs sales --verify --if-version 4 --json`.
+Omit `--if-version` to check the current release. This reads scheduled runs for
+that version and requests one aggregate count per target table. It sends no
+provider requests, runs no jobs and prints no row values. `lastScheduled.rows`
+counts rows affected by that run. `tableRows` counts all visible rows in the
+table and stays null if access is denied or the count is unknown. A manual run
+cannot validate a schedule. `pending` means the first run is still awaited or
+the current slot is less than a minute overdue. `stale` signals a missed slot.
+If the latest 40 runs across the app do not cover a job, its status may be
+`unknown`. Exit 0 requires at least one active schedule and all active checks
+passing. Paused and unscheduled jobs are reported separately. Exit 1 includes
+the summary for `JOBS_UNVERIFIED` or `NO_ACTIVE_JOBS`. A version or role change
+discards the report. Check `milk jobs sales --json` before verifying again.
+
 ## Choose an organization and start from a template
 
 Since version 1.1, the CLI uses the organization selected when a CLI token was created.
@@ -82,7 +117,7 @@ milk access --json
 
 Replace the origin and use an available slug. By default, `milk create` immediately
 publishes a private first version from `conges`, `dejeuner`, `stock`, `pistes`,
-`signal`, `comptoir` or `point-du-matin`.
+`signal`, `dossiers`, `comptoir` or `point-du-matin`.
 It returns the live URL and a checkout command. With CLI 1.3, use
 `milk create comptoir ventes --draft --json` for a first private preview.
 The returned `checkout` command pins that draft even if another editor
@@ -96,7 +131,7 @@ Check `milk integrations --json` for the public action names. Run
 `milk create tresorerie treso --json` to request `stripe_solde` with manual
 copy. For custom names or a Slack delivery option, use
 `milk create tresorerie treso --balance-action solde_eur --slack-action bilan --json`.
-Review each grant, publish, and enable the schedule in Studio. No scheduled
+Review each grant, publish, and check the returned schedule. No scheduled
 task sends messages.
 Use `milk init` for a local project without publishing.
 
@@ -105,10 +140,84 @@ to let every active member use that app. Members can submit data and use
 the tools declared in its manifest. `milk access private --json` removes
 this organization-wide permission. Both commands keep individual grants.
 The `public` flag in `milk access`, `milk apps` and `milk status` reports
-anonymous read access on compatible servers. The organization switch keeps
+read access outside Milk on compatible servers. When `passwordProtected` is
+true the link also requires a site password. The organization switch keeps
 that flag unchanged. A public app includes a warning and link in the
 `milk access` result. Use **Studio → Accès → Rendre privée** to disable
 the public site, and review or revoke individual access there.
+
+## Connect a provider from a terminal
+
+The app owner can create an API connection for one existing project, including
+a draft. Use an organization administrator's device token for a shared
+connection. Check `milk whoami --json` outside a checkout first. For provider
+credentials, this command always uses the device login or the explicit
+`MILK_ORIGIN` and `MILK_TOKEN` pair. A project link cannot change the server
+that receives the key.
+
+```sh
+milk connections create invoices --app dashboard \
+  --url https://billing.example.org/v2/invoices --fields page,limit \
+  --execution scheduled --json
+```
+
+Paste a new provider key at the hidden prompt. Automation can pipe one
+line from a secret manager to `--key-stdin`. Keep keys out of arguments,
+command history, definition files and application code. A successful response
+includes the scopes and action names. Declare the names under `services.api`
+in `milk.yaml` and run `milk check --connected --json`. A fixed URL accepts
+only the selected path and named fields. Defaults are GET, bearer authentication,
+JSON and interactive use. For POST, fields are JSON body keys. Choose
+`--execution scheduled` for jobs or `--execution both` for jobs and interactive calls.
+
+```sh
+milk connections create search_metrics --org --grant dashboard weekly-report \
+  --url https://metrics.example.org/mcp --method POST --auth x-api-key \
+  --fields jsonrpc,id,method,params --accept json-sse --execution scheduled --json
+```
+
+The administrator grants all actions on this new connection only to the
+named projects. An omitted `--grant` creates an unassigned team connection.
+If the app needs arbitrary paths, use an HTTPS origin with `--dynamic` and
+omit `--fields`. Its call supplies `path`, optional scalar `query` values
+and optionally a `body` for POST. A fixed endpoint is easier to review.
+
+For a server requiring an MCP session, choose the exact tool the job can call.
+Use a key scoped to read-only access. The following names are examples.
+
+```sh
+milk connections create site_metrics --app dashboard \
+  --url https://metrics.example.org/mcp --auth x-api-key \
+  --accept mcp --tool read_metrics
+```
+
+This sets a fixed POST path, the four JSON-RPC fields and scheduled access.
+Use `method: POST` on the job's `api_snapshot` or script source. An example
+input is `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_metrics","arguments":{"from":"{{yesterday}}"}}}`.
+Read a field such as `result.structuredContent.total` or access
+`data.result` in a script. Milk initializes a separate session per run.
+It never retries a tool call on disconnect or session expiry. Existing
+JSON and JSON+SSE actions keep their single-request behavior.
+
+For several actions use `milk connections create --app dashboard --definition routes.json`.
+The strict [integration definition](contract.md#variables-and-integrations)
+can describe HTTP routes, Slack actions or tools on an approved MCP connector.
+Here is an HTTP definition.
+
+```json
+{
+  "kind": "http",
+  "origin": "https://billing.example.org",
+  "auth": "bearer",
+  "actions": [
+    { "name": "accounts", "title": "Accounts", "method": "GET", "path": "/v2/accounts", "fields": [] },
+    { "name": "totals", "title": "Monthly totals", "method": "GET", "path": "/v2/totals", "fields": ["month"], "execution": "scheduled" }
+  ]
+}
+```
+
+The key stays encrypted in Milk. Use the portal to link existing vault
+secrets, rotate keys or change an existing connection or its grants.
 
 ## Author locally
 
@@ -156,7 +265,7 @@ never served.
 
 If a manifest already exists, edit `frontend` there. Run your own reviewed
 build locally. Keep asset references relative apart from Milk's `/sdk.js`.
-With Vite, load it first in the `<head>` of `index.html` with `<script src="/sdk.js"></script>`.
+With Vite and no Milk plugin, load it first in the `<head>` of `index.html` with `<script src="/sdk.js"></script>`.
 Its build prints that this script "can't be bundled", which is expected. Remove
 the demo styles of the Vite template, which center the page in a narrow column.
 The CLI never installs your app's dependencies, runs its build or executes
@@ -171,6 +280,67 @@ Slack and Stripe action names. Run `milk types` after editing the schema or
 connections and before building. It writes the typed module
 `milk/client.ts` and refuses to replace a custom module. Load `/sdk.js`
 before importing the generated module.
+
+### Models and checks
+
+Use a single `services.database.schema` path. To define the data model in code, place
+a default export of a literal object in `milk/schema.js` or `milk/schema.ts`. Keep
+that file outside the served tree. See the [Dossiers example](front.md). With
+no manifest, `milk init` recognizes the module or the existing YAML/YML/JSON
+schema, plus optional `milk/seed.json`. Multiple model files require a choice.
+
+`milk check --connected --json` sends the proposed structural definition to the
+app's schema plan endpoint. The plan excludes files, seeds and live rows.
+Review `migration.create`, `add`, possible `restore` and `conflicts`. A type
+or visibility change, or removal of a published field, fails the check.
+A removed database service reports `disable`. Offline, the migration
+status is `unchecked`. Applying a change happens when the owner publishes.
+Use `milk status --json` to find `storageSetup` for a disabled storage service.
+
+### Vite and React
+
+For a standalone TypeScript starter, use a trusted origin.
+
+```sh
+milk init carnet --vite --registry --origin https://milk.example.org
+cd carnet
+npm install
+npm run build
+milk check --strict --json
+npm run dev
+```
+
+For an existing Vite root, run `milk init --frontend dist` if needed. Install
+`https://milk.example.org/downloads/milk-vite.tgz` as a development dependency.
+Use Vite 7.3+ on 7.x or Vite 8 and TypeScript 5.9, 6 or 7. Add `milk()` to the
+existing plugins, keeping the project's JSX integration for React.
+
+```ts
+import { defineConfig } from "vite"
+import milk from "@milk/vite"
+
+export default defineConfig({ plugins: [milk({ blocks: ["brief"] })] })
+```
+
+The optional `blocks` list copies editable modules into `src/milk-ui/` before
+compilation. Import the JS and CSS in your entry. `milk add brief --compiled`
+prints the import paths. Use `registryRevision` for an exact catalog version.
+React 19 projects can also import the typed `MilkMetric`, `MilkTrend`, `MilkTable`
+and `MilkDocuments` components from `@milk/vite/react`. See the [JSX example](front.md).
+
+Run the build from the Milk project root. The plugin supports static client
+output with a matching `frontend` directory. It sets relative paths, injects
+the SDK, refreshes the typed client and runs the project's TypeScript compiler
+before minification. It inspects application modules and validates the finished
+snapshot. Pass `strict: true` to promote warnings to errors. If connected
+types are stale, refresh them with `milk types --connected`. A local
+`.milk/vite-build.json` receipt catches failed builds, changes to standard
+source inputs and modified output on check, deploy and local sync. Rebuild
+after changing inputs outside the standard project tree as well.
+
+Use `milk dev` or a hosted draft to test the actual player. The Vite development
+server alone has no Milk identity or database. The starter's `npm run dev` runs
+a build and starts the Milk local environment.
 
 ### Copy public shadcn blocks
 

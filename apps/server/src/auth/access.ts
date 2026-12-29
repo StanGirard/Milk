@@ -76,6 +76,8 @@ export async function setMember(pool: Pool, organization: string, admin: string,
       // any public page can be re-opened, even after reactivation.
       await client.query(`delete from milk.public_apps p using milk.apps a
         where a.id=p.app_id and a.owner_id=$1 and a.organization_id=$2`, [target, organization]);
+      await client.query(`delete from milk.protected_apps p using milk.apps a
+        where a.id=p.app_id and a.owner_id=$1 and a.organization_id=$2`, [target, organization]);
       // Resolve null sessions while the target membership is still active.
       await client.query(`DELETE FROM public."session" s WHERE s."userId" = $1 AND ${selectedOrganization} = $2`,
         [target, organization]);

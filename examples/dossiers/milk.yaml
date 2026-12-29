@@ -1,0 +1,11 @@
+app: dossiers
+name: Folio · Mes dossiers
+description: Fiches clients, budgets et pièces jointes dans un espace personnel.
+frontend: web
+design: DESIGN.md
+services:
+  database:
+    schema: milk/schema.ts
+    seed: milk/seed.json
+  storage:
+    visibility: personal

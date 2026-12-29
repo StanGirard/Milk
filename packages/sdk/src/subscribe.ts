@@ -42,6 +42,12 @@ export function subscribe(transport: Transport, table: string, refresh: () => vo
       try {
         const reading = await transport.request("db.watch", { table, cursor }, controller.signal);
         if (!isRecord(reading) || typeof reading.cursor !== "string" || !reading.cursor) throw invalidResponse();
+        if (reading.snapshot === true) {
+          // A read-only catalog frame displays one state, with no pending watch.
+          if (!stopped && !controller.signal.aborted) await refresh();
+          stop();
+          return;
+        }
         next = reading.cursor;
       } catch (reason) {
         // A busy public site can still serve scoped reads. Keep the last

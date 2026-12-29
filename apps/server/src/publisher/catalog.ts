@@ -12,9 +12,10 @@ const fields = `a.slug, a.name, a.description, a.version, coalesce(a.revision_id
   a.updated_at as "updatedAt", u.name as "ownerName"`;
 const activeOwner = `exists(select from milk.workspace_members m where m.organization_id=a.organization_id
   and m.user_id=a.owner_id and not m.disabled) as "ownerActive"`;
-const summary = (drafts = false, visibility = false) => `select ${fields}, ${legacyCoverFields},
-  ${visibility ? 'exists(select from milk.public_apps where app_id=a.id) as "public",' : ""}
-  ${drafts ? `case when a.owner_id=$1 or g.role='editor' then (
+const summary = (drafts = false, visibility = 0, previews = false) => `select ${fields}, ${legacyCoverFields},
+  ${visibility ? 'exists(select from milk.visitor_grants where app_id=a.id) as "public",' : ""}
+  ${visibility === 2 ? 'exists(select from milk.protected_apps where app_id=a.id) as "passwordProtected",' : ""}
+  ${previews ? `recent.drafts, recent.latest, r.author_id=$1 as "ownRelease",` : drafts ? `case when a.owner_id=$1 or g.role='editor' then (
     select count(*)::int from milk.open_previews d where d.app_id=a.id
   ) end as "drafts",` : ""}
   case when a.owner_id=$1 then 'owner' else coalesce(g.role, 'viewer') end as role,
@@ -22,6 +23,12 @@ const summary = (drafts = false, visibility = false) => `select ${fields}, ${leg
   from milk.apps a join public."user" u on u.id=a.owner_id
   join milk.revisions r on r.app_id=a.id and r.id=coalesce(a.revision_id,a.draft_id)
   left join milk.app_members g on g.app_id=a.id and g.user_id=$1
+  ${previews ? `left join lateral (
+    select count(*) over()::int as drafts, json_build_object('revisionId',d.id,'createdAt',v.created_at,'own',v.author_id=$1) as latest
+    from milk.open_previews d join milk.revisions v on v.app_id=d.app_id and v.id=d.id
+    where d.app_id=a.id and (a.owner_id=$1 or g.role='editor')
+    order by v.created_at desc, d.id limit 1
+  ) recent on true` : ""}
   where a.organization_id=$2 and (a.owner_id=$1 or g.role is not null or a.organization_access)`;
 
 export async function inventory(client: PoolClient, organizationId: string) {
@@ -30,15 +37,16 @@ export async function inventory(client: PoolClient, organizationId: string) {
   return { apps: rows.map(({ ownerActive, ...app }): InventoryItem => ownerActive ? app : { ...app, ownerDisabled: true }) };
 }
 
-type SummaryRow = AppSummary & CoverFields & { checked: boolean | null; drafts?: number | null };
+type SummaryRow = AppSummary & CoverFields & { checked: boolean | null; drafts?: number | null; latest?: AppSummary["latestDraft"] | null };
 
-function summarize({ png, webp, checked, drafts, ...app }: SummaryRow): AppSummary {
+function summarize({ png, webp, checked, drafts, latest, ...app }: SummaryRow): AppSummary {
   if (drafts) app.draftCount = drafts;
+  if (latest) app.latestDraft = { ...latest, createdAt: new Date(latest.createdAt).toISOString() };
   return (checked ?? cover({ png, webp })) ? { ...app, hasCover: true } : app;
 }
 
-export async function catalog(client: PoolClient, actor: string, organizationId: string, drafts = false, legacy = false, visibility = false) {
-  const { rows } = await client.query<SummaryRow>(summary(drafts, visibility) + (legacy ? " and a.version>0" : "") +
+export async function catalog(client: PoolClient, actor: string, organizationId: string, drafts = false, legacy = false, visibility = 0, previews = false) {
+  const { rows } = await client.query<SummaryRow>(summary(drafts, visibility, previews) + (legacy ? " and a.version>0" : "") +
     " order by favorite desc, a.slug", [actor, organizationId]);
   return { apps: rows.map(summarize) };
 }
@@ -152,7 +160,7 @@ const storedConnections: ConnectionStatusReader = async (actor, manifest, client
 };
 
 export async function detail(
-  client: PoolClient, app: Access, actor: string, status: ConnectionStatusReader = storedConnections, visibility = false,
+  client: PoolClient, app: Access, actor: string, status: ConnectionStatusReader = storedConnections, visibility = 0,
 ): Promise<AppDetail> {
   const { rows: [info] } = await client.query<SummaryRow>(summary(false, visibility) + " and a.id=$3",
     [actor, app.organization_id, app.id]);

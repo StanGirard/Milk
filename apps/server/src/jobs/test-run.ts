@@ -8,13 +8,12 @@ import { MetadataStore } from "../base/index.js";
 import { access, activeMembers, hidden, type Access } from "../publisher/catalog.js";
 import { fail } from "../publisher/errors.js";
 import type { Scope } from "../runtime/access.js";
-import { ServiceError, type ServiceContext } from "../services/common.js";
+import type { ServiceContext } from "../services/common.js";
 import { inspectJobs } from "./checks.js";
-import { failure } from "./claims.js";
+import { diagnostic } from "./diagnostic.js";
 import { jobDatabase } from "./database.js";
-import { execute, ProjectionError } from "./execute.js";
+import { execute } from "./execute.js";
 import { readJob } from "./read.js";
-import { ScriptError } from "./script.js";
 
 function changed(): never {
   fail(409, "JOB_TEST_CHANGED", "Refresh and review the current revision, access and latest test before trying again.");
@@ -42,7 +41,7 @@ export async function reserveTest(client: PoolClient, app: Access, revisionId: s
   const { rows: [entry] } = await client.query<{ token: string; date: Date }>(`
     insert into milk.job_tests(app_id,revision_id,name,actor_id,binding) values($1,$2,$3,$4,$5)
     on conflict(app_id,revision_id,name) do update set actor_id=excluded.actor_id, binding=excluded.binding,
-      token=excluded.token, started_at=excluded.started_at, result=null,duration_ms=null
+      token=excluded.token, started_at=excluded.started_at, result=null,duration_ms=null,diagnostic=null
     returning token,started_at as date`, [app.id, revisionId, name, app.owner_id, binding]);
   return { scope, slug: app.slug, manifest, job, binding, date: entry.date,
     lease: { name, token: entry.token, version: app.version } };
@@ -61,17 +60,7 @@ async function current(client: PoolClient, pending: Pending, ctx: ServiceContext
   return { app, valid: item.binding === binding };
 }
 
-function diagnostic(reason: unknown): JobResult {
-  if (reason instanceof ScriptError) return { ok: false, error: "JOB_SCRIPT", fault: reason.fault };
-  if (reason instanceof ProjectionError) return JobResultSchema.parse({ ok: false, ...reason.issue });
-  const sql = reason instanceof Error && "code" in reason ? reason.code : undefined;
-  const error = reason instanceof ServiceError ? failure(reason)
-    : reason instanceof RangeError && reason.message === "TOO_MANY_ROWS" ? "TOO_MANY_ROWS"
-    : sql === "57014" || sql === "55P03" ? "JOB_TIMEOUT" : "JOB_FAILED";
-  return { ok: false, error };
-}
-
-export async function finishTest(ctx: ServiceContext, pending: Pending) {
+export async function finishTest(ctx: ServiceContext, pending: Pending, diagnostics = false) {
   const start = performance.now();
   const { scope, manifest, job, lease, date } = pending;
   const { name, token } = lease;
@@ -101,12 +90,20 @@ export async function finishTest(ctx: ServiceContext, pending: Pending) {
         result = diagnostic(reason);
       }
     }
-    const saved = await client.query(`update milk.job_tests set result=$5,duration_ms=$6
+    // Keep result readable to older servers. Tie extra metadata to this
+    // exact receipt even when another version of the server runs a new test.
+    let extra;
+    if (!result.ok) {
+      const { excerpt, size, ...legacy } = result;
+      if (excerpt || size) extra = { token, data: { excerpt, size } };
+      result = legacy;
+    }
+    const saved = await client.query(`update milk.job_tests set result=$5,duration_ms=$6,diagnostic=$7
       where app_id=$1 and revision_id=$2 and name=$3 and token=$4 and result is null
         and started_at>clock_timestamp()-interval '60 seconds'`,
-    [scope.appId, scope.revisionId, name, token, JobResultSchema.parse(result), Math.round(performance.now() - start)]);
+    [scope.appId, scope.revisionId, name, token, JobResultSchema.parse(result), Math.round(performance.now() - start), extra]);
     if (!saved.rowCount) changed();
-    const { report } = await inspectJobs(client, app, scope.revisionId, !!ctx.simulation, true);
+    const { report } = await inspectJobs(client, app, scope.revisionId, !!ctx.simulation, true, diagnostics);
     const test = report.tests.find(row => row.name === name)!;
     return TestedJobSchema.parse({ test, sample: test.status === "passed" ? sample : [] });
   });

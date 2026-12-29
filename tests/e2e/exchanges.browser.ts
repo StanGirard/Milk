@@ -158,7 +158,7 @@ test("share two operations, try them on a private draft, publish the cards and r
   await shot("exchange-cards-mobile");
   await page.setViewportSize(desktop);
   await page.goto("/studio/equipe#taches");
-  await expect(button("Activer")).toBeVisible();
+  await expect(button("Suspendre")).toBeVisible();
   await button("Modifier la tâche").click();
   await expect(modal.getByLabel("Fréquence")).toHaveValue("daily");
   await expect(modal.getByLabel("Heure d’exécution")).toHaveValue("07:35");
@@ -170,7 +170,6 @@ test("share two operations, try them on a private draft, publish the cards and r
   const snapshots = await (await page.request.get("/api/apps/equipe/data/historique_ventes")).json();
   assert.equal(snapshots.rows.length, 1);
   assert.equal(snapshots.rows[0].valeur, 720);
-  await button("Activer").click();
   await expect(page.getByText(/Prochaine exécution/)).toBeVisible();
   await shot("exchange-scheduled");
   await page.goto("/studio/caisse#echanges");

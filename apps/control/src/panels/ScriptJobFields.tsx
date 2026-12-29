@@ -191,7 +191,7 @@ export function ScriptJobFields({ app, drafted, current, review, close, mutation
         {operation && <Parameters key={operation.name} source={operation} current={operation.name === previousApi?.api ? previousApi : undefined} />}
       </> : <small>Activez l’usage « Tâches » pour une API dans les <a className="text-link" href="#api" onClick={close}>connexions de l’app</a>.</small>)}
       <JobClock current={current} />
-      <small>La planification démarre après publication et activation. Vous pouvez aussi lancer le script manuellement.</small>
+      <small>Les tâches actives démarrent à la prochaine échéance après publication. Vous pouvez aussi lancer le script manuellement.</small>
       {step === 0 && errors}
       {(kind !== "api" || operation) && next}
     </form>

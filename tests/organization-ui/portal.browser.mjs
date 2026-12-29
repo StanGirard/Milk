@@ -221,17 +221,17 @@ test("pages change in place and Back restores the search, the position and focus
   const search = page.getByLabel("Rechercher une application");
   await search.fill("signal zone");
   await expect(cards).toHaveCount(1);
-  await link("Studio de Zone Signal").click();
+  await link("Réglages de Zone Signal").click();
   await expect(button("Versions")).toBeVisible();
   await page.goBack();
   await expect(search).toHaveValue("signal zone");
   await expect(cards).toHaveCount(1);
   await search.fill("");
   await expect(cards).toHaveCount(34);
-  await link("Studio de Zone Signal").scrollIntoViewIfNeeded();
+  await link("Réglages de Zone Signal").scrollIntoViewIfNeeded();
   const position = await page.evaluate(() => scrollY);
   expect(position).toBeGreaterThan(1000);
-  await link("Studio de Zone Signal").click();
+  await link("Réglages de Zone Signal").click();
   await expect(button("Versions")).toBeInViewport();
   await page.goBack();
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(position);
@@ -277,7 +277,7 @@ for (const mobile of [false, true]) {
     const site = new URL(page.url()).origin;
     await expect(page.getByText(/pas encore de jeton/)).toBeVisible();
     await expect(page.getByRole("heading", { name: "Installer la CLI" })).toBeVisible();
-    await expect(page.locator("main")).not.toContainText(/MCP|Claude Code|Codex/);
+    await expect(page.getByRole("heading", { name: "Développer avec un agent" })).toBeVisible();
     await click("Nouveau jeton");
     await expect(page.getByLabel("Nom du jeton")).toBeFocused();
     await page.keyboard.type("Portable");
@@ -292,6 +292,13 @@ for (const mobile of [false, true]) {
     expect(await copied("l’installation de la CLI")).toBe("npm install -g " + site + "/downloads/milk-cli.tgz");
     expect(await copied("l’envoi du brouillon")).toBe("milk deploy --draft --json");
     expect(await copied("la connexion de la CLI")).toBe("milk login " + site);
+    expect(await copied("l’adresse MCP de Milk")).toBe(site + "/mcp");
+    await page.getByText("Installer le plugin privé pour Codex").click();
+    expect(await copied("le plugin Milk pour Codex")).toBe(
+      "milk skills --codex .milk/codex --origin " + site + "\ncodex plugin marketplace add .milk/codex\ncodex plugin add milk@milk-local");
+    expect(await copied("les guides du projet")).toBe("milk skills --project codex");
+    await page.getByText("Utiliser les guides avec un autre client").click();
+    expect(await copied("le catalogue de composants")).toBe("milk blocks --json");
     await page.getByRole("link", { name: "Applications", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Votre première application" })).toBeVisible();
     await page.goBack();

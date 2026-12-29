@@ -100,7 +100,7 @@ function Portal({ invitation }: { invitation?: string }) {
     if (!known(entry)) return <Lost />;
     const route = appRoute(entry);
     if (route?.panel === "player" && !route.previewRevisionId) {
-      return <PublicEntry slug={route.slug} fallback={auth} />;
+      return <PublicEntry slug={route.slug} fallback={auth} allowLogin />;
     }
     return entry === "/" && !expired && !googleFailed ? <Welcome>{auth}</Welcome> : auth;
   }

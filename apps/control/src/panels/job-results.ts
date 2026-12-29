@@ -1,4 +1,4 @@
-import type { JobProblem, JobResult } from "../../../../packages/core/src/index.js";
+import type { JobDiagnostic, JobProblem, JobResult } from "../../../../packages/core/src/index.js";
 
 const messages: Record<JobProblem, string> = {
   TOO_MANY_ROWS: "Plus de 1 000 lignes ciblées. Affinez le filtre.",
@@ -40,6 +40,21 @@ const kinds: Record<string, string> = {
 };
 export function describeResult(result: JobResult) {
   if (result.ok) return result.rows + (result.rows === 1 ? " ligne prévue" : " lignes prévues") + " · " + result.columns.join(", ");
+  return describeFailure(result.error, result);
+}
+
+export function describeShape({ kind, count }: NonNullable<JobDiagnostic["excerpt"]>[number]) {
+  if (count === undefined) return kinds[kind];
+  const unit = kind === "array" ? "élément" : "champ";
+  return kinds[kind] + " · " + count.toLocaleString("fr-FR") + " " + unit + (count > 1 ? "s" : "");
+}
+
+export function describeFailure(code: string, result: JobDiagnostic) {
+  if (result.size) {
+    const { bytes, limit } = result.size;
+    return "JOB_SIZE · Relevé de " + bytes.toLocaleString("fr-FR") + " octets pour une limite de " +
+      limit.toLocaleString("fr-FR") + " octets (64 Kio). Sélectionnez moins de champs ou résumez la réponse avec JavaScript.";
+  }
   if (result.fault) {
     const hint = {
       TypeError: "Vérifiez le type des valeurs et les champs absents.",
@@ -49,8 +64,8 @@ export function describeResult(result: JobResult) {
     };
     return "JavaScript · ligne " + result.fault.line + " · " + hint[result.fault.type];
   }
-  if (!result.detail) return jobMessage(result.error);
+  if (!result.detail) return jobMessage(code);
   const { column, path, expected, actual } = result.detail;
   const target = path && path !== column ? path + " → " + column : column;
-  return target + " · " + kinds[actual] + " au lieu du type attendu (" + kinds[expected] + ").";
+  return "JOB_FIELDS · " + target + " · Type attendu « " + kinds[expected] + " » · Reçu « " + kinds[actual] + " »";
 }

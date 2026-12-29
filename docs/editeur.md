@@ -4,7 +4,7 @@ Les éditeurs et le propriétaire peuvent modifier une application depuis leur n
 
 ## Changer un titre et une couleur
 
-1. Dans **Comptoir**, choisissez **Modifier** dans la barre du lecteur. Depuis **Studio → Versions**, choisissez la révision de travail puis **Modifier l’application**. Le bandeau rappelle la version en ligne ou les huit premiers caractères du brouillon choisi.
+1. Dans **Comptoir**, ouvrez le **Studio**, choisissez la révision de travail puis **Éditeur**. Le bandeau rappelle la version en ligne ou les huit premiers caractères du brouillon choisi.
 2. Dans **Visuel**, touchez « Activité des ventes » dans la maquette ou choisissez le titre dans la liste **Élément de la maquette**. Saisissez « Ventes de la semaine » dans **Texte**.
 3. Ajustez la couleur, le gras, l’alignement, la taille et l’espace après le titre. La mise en forme porte sur sa balise. Une icône ou un mot en italique imbriqué conserve son propre balisage.
 4. Dans **Palette**, changez **Accent**. Les déclarations CSS qui partagent cette couleur évoluent ensemble. Les codes hexadécimaux unis de trois ou six chiffres sont reconnus dans les feuilles de style locales et les blocs `<style>`. Les images et les dégradés gardent leurs propres couleurs.
@@ -17,7 +17,7 @@ La maquette affiche le HTML statique avec les styles et images locales pris en c
 ## Ajouter une courbe à un tableau de bord
 
 1. Dans **Studio → Données**, préparez une table avec une colonne numérique. Pour suivre un chiffre provenant d’une autre application, utilisez plutôt **Échanges → Planifier un relevé**. Conservez ce dernier brouillon comme révision de travail.
-2. Ouvrez **Modifier l’application → Visuel → Courbes**. Sélectionnez la table et la colonne. Pour un relevé créé par Échanges, choisissez `valeur`.
+2. Ouvrez **Éditeur → Visuel → Courbes**. Sélectionnez la table et la colonne. Pour un relevé créé par Échanges, choisissez `valeur`.
 3. Choisissez un titre, un format, le nombre de lignes récentes à lire, l’emplacement et la couleur. **Centimes en euros** affiche 7,20 € pour une valeur de 720. La valeur stockée ne change pas.
 4. Cliquez sur **Ajouter la courbe**. La maquette utilise des exemples fictifs. Touchez la courbe dans la maquette ou sélectionnez-la dans la liste pour **Appliquer les réglages** ou **Retirer la courbe**. Enlever une courbe laisse les données et sa tâche intactes.
 5. Enregistrez puis essayez le brouillon. Une première ligne donne une valeur datée. La courbe apparaît après deux valeurs numériques. Dépliez **Voir les mesures** pour lire le détail. Les relevés réels commenceront après publication et exécution de la tâche.

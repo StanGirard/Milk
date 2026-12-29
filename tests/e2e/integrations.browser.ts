@@ -241,6 +241,7 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   await page.setViewportSize({ width: 1360, height: 900 });
   await expect(page.getByText(/Solde Stripe · EUR via stripe_solde/).first()).toBeVisible();
   await button("Publier").click();
+  await modal.getByLabel("Activer les nouvelles tâches", { exact: false }).uncheck();
   await modal.getByRole("button", { name: "Publier", exact: true }).click();
   await expect(page.getByText("Version 2 en ligne.")).toBeVisible();
   await button("Tâches").click();

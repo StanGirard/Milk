@@ -37,6 +37,18 @@
 .job-check[data-status="passed"] { background: color-mix(in srgb, var(--success-soft) 64%, var(--surface)); }
 .job-check:is([data-status="stale"], [data-status="unknown"]) { background: var(--warning-soft); }
 .job-check .button { font-size: 14px; min-height: 38px; padding: 7px 12px; }
+.job-history li > div, .job-excerpt { min-width: 0; overflow-wrap: anywhere; }
+.section-body .jobs > [role=status][data-failed=true] {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 7%, var(--surface));
+  overflow-wrap: anywhere;
+}
+.job-excerpt { font-size: 14px; margin-block: 8px; }
+.job-excerpt summary { cursor: pointer; color: var(--accent); font-weight: 580; }
+.job-excerpt dl { margin: 8px 0; padding: 5px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.job-excerpt dl > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; justify-content: space-between; padding-block: 5px; }
+.job-excerpt dl > div + div { border-top: 1px solid var(--line); }
+.job-excerpt dd { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 .job-sample { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
 .job-sample div { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; background: var(--surface); padding: 4px 9px; border-radius: 8px; }
 .job-sample dt { font-size: 13px; color: var(--muted); }

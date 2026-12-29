@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ProjectSelection, SecretInfoSchema, SecretRefSchema, VariableNameSchema } from "./secrets.js";
-import { isJson, portInput, record } from "./records.js";
+import { isJson, jsonObject, portInput, record } from "./records.js";
 
 // The server owns the origin and the authorization header. A flexible
 // operation lets code select a relative path on that one origin.
@@ -25,10 +25,18 @@ export const ApiQuerySchema = record(z.string().regex(/^[a-zA-Z0-9_$][a-zA-Z0-9_
   z.union([z.number(), z.string().max(4096), z.boolean()]))
   .refine(query => Object.keys(query).length <= 64 && !["constructor", "prototype"].some(key => Object.hasOwn(query, key)));
 const execution = z.enum(["scheduled", "both"]);
+const tool = z.string().max(128).regex(/^[a-zA-Z0-9_.-]+$/);
+export const mcpFields = ["jsonrpc", "id", "method", "params"] as const;
+// This opt-in HTTP mode is scoped to one tool and one fixed endpoint.
+// The transport owns the handshake, all headers and the session lifetime.
+export const McpJobCallSchema = z.strictObject({
+  jsonrpc: z.literal("2.0"), id: z.union([z.int(), z.string().max(256)]), method: z.literal("tools/call"),
+  params: z.strictObject({ name: tool, arguments: jsonObject.optional() }),
+});
 const http = z.strictObject({
   ...action, method: z.enum(["GET", "POST"]), path: ApiPathSchema,
   fields: z.array(validField).max(24).refine(distinct),
-  dynamic: z.literal(true).optional(), execution: execution.optional(),
+  dynamic: z.literal(true).optional(), execution: execution.optional(), mcpTool: tool.optional(),
 }).refine(a => !a.dynamic || (a.path === "/" && !a.fields.length));
 const slack = z.strictObject({
   ...action, method: z.literal("SLACK"), channel: z.string().regex(/^[CG][A-Z0-9]{7,31}$/),
@@ -37,7 +45,7 @@ export const SlackMessageSchema = z.strictObject({
   text: z.string().trim().min(1).max(4000).regex(/^[^\0]+$/),
 });
 const mcp = z.strictObject({
-  ...action, method: z.literal("MCP"), tool: z.string().max(128).regex(/^[a-zA-Z0-9_.-]+$/),
+  ...action, method: z.literal("MCP"), tool,
 });
 export const ApiAuthSchema = z.enum(["bearer", "x-api-key", "api-key", "apikey", "x-goog-api-key", "x-auth-token", "token", "authorization"]);
 export const IntegrationSchema = z.discriminatedUnion("kind", [
@@ -48,8 +56,11 @@ export const IntegrationSchema = z.discriminatedUnion("kind", [
       const url = URL.parse(value);
       return !!url && url.origin === value && !url.port;
     }),
-    auth: ApiAuthSchema, accept: z.literal("json-sse").optional(), actions: z.array(http).max(8),
-  }),
+    auth: ApiAuthSchema, accept: z.enum(["json-sse", "mcp"]).optional(), actions: z.array(http).max(8),
+  }).refine(d => d.accept === "mcp"
+    ? d.actions.length > 0 && d.actions.every(a => !!a.mcpTool && !a.dynamic && a.method === "POST" &&
+        a.execution === "scheduled" && a.fields.length === mcpFields.length && mcpFields.every(name => a.fields.includes(name)))
+    : d.actions.every(a => !a.mcpTool)),
   z.strictObject({
     kind: z.literal("mcp"), connector: z.string().max(128).regex(/^[a-z][a-z0-9_-]*@[1-9]\d*$/),
     actions: z.array(mcp).min(1).max(8),
@@ -103,7 +114,7 @@ const parameter = z.enum(["string", "boolean", "number", "integer", "array", "ob
 export const ActionSignatureSchema = z.strictObject({
   name: ApiNameSchema, method, fields: z.array(z.string()),
   required: z.array(z.string()).optional(), types: z.record(z.string(), parameter).optional(),
-  dynamic: z.literal(true).optional(), execution: execution.optional(),
+  dynamic: z.literal(true).optional(), execution: execution.optional(), mcpTool: tool.optional(),
   additional: z.boolean().optional(), response: z.enum(["balance", "payouts", "receipt"]).optional(),
 });
 export type ActionSignature = z.infer<typeof ActionSignatureSchema>;

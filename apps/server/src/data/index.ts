@@ -4,9 +4,9 @@ import { changed, changeFeed } from "./changes.js";
 import { analytics } from "./analytics.js";
 import type { Pool, PoolClient } from "pg";
 import { sharedColumns } from "./visibility.js";
-import type { DbQuery } from "../../../../packages/core/src/index.js";
+import { DbQuerySchema, type DbQuery } from "../../../../packages/core/src/index.js";
 import { launch, safe } from "./postgrest.js";
-import { DataError, definition, extendsSchema, requestFor, revisionSchema } from "./validation.js";
+import { DataError, definition, extendsSchema, invalid, requestFor, revisionSchema } from "./validation.js";
 
 export { provisionDatabase } from "./provision.js";
 export { DataError } from "./validation.js";
@@ -15,6 +15,7 @@ export interface DataRequest {
   organizationId?: string;
   guestSession?: string;
   publicShare?: string;
+  publicSession?: string;
   appId: string;
   environment: "production" | "preview";
   revisionId: string;
@@ -38,7 +39,9 @@ async function resolveScope(pool: Pool | PoolClient, request: Omit<DataRequest, 
   }
   if (guestSession && environment !== "production") throw new DataError(403, "FORBIDDEN", "Published apps only");
   const principal = visitor ? `
-    JOIN milk.public_apps p ON p.app_id=a.id AND p.share_id=$6
+    JOIN milk.visitor_grants p ON p.app_id=a.id AND p.share_id=$6
+      AND (NOT p.protected OR EXISTS(SELECT FROM milk.visitor_sessions s
+        WHERE s.share_id=p.share_id AND s.id=$7::uuid AND s.expires_at>now()))
     JOIN milk.workspace_members w ON w.organization_id=a.organization_id AND w.user_id=a.owner_id
       AND NOT w.disabled AND $4::text='public'` : guestSession ? guestJoin("$4") :
     "JOIN milk.workspace_members w ON w.organization_id = a.organization_id AND w.user_id = $4 AND NOT w.disabled";
@@ -60,7 +63,7 @@ async function resolveScope(pool: Pool | PoolClient, request: Omit<DataRequest, 
       OR ($2 = 'preview' AND r.base_version = a.version AND r.id IS DISTINCT FROM a.revision_id
         AND exists(select from milk.open_previews p where p.id=r.id)
         AND (a.owner_id = w.user_id OR m.role = 'editor'))
-    ) ${lock ? "for share of a,e,w" : ""}`, [appId, environment, revisionId, actorId, request.organizationId ?? "default", ...(visitor ? [publicShare] : guestSession ? [guestSession] : [])]);
+    ) ${lock ? "for share of a,e,w" : ""}`, [appId, environment, revisionId, actorId, request.organizationId ?? "default", ...(visitor ? [publicShare, request.publicSession ?? null] : guestSession ? [guestSession] : [])]);
   const scope = rows[0];
   if (!scope?.file && !scope?.db_schema) throw new DataError(404, "NO_DATABASE", "Database not available");
   const schema = scope.db_schema ? definition(scope.db_schema) : revisionSchema(scope.file);
@@ -104,10 +107,19 @@ export async function startData(options: {
     watch: (request, signal) => safe(async () =>
       feed.watch(await resolveScope(pool, request), request.table, request.cursor, signal)),
     query: request => safe(async () => {
-      if (request.publicShare !== undefined && request.query.action !== "select" && request.query.action !== "aggregate") {
+      if (request.query.action === "describe") {
+        const parsed = DbQuerySchema.safeParse(request.query);
+        if (!parsed.success) invalid();
+        const { table } = parsed.data;
+        const { schema } = await resolveScope(pool, request);
+        if (!Object.hasOwn(schema.tables, table)) invalid();
+        return [schema.tables[table]];
+      }
+      const readSummary = ["aggregate", "series", "browse"].includes(request.query.action);
+      if (request.publicShare !== undefined && request.query.action !== "select" && !readSummary) {
         throw new DataError(403, "FORBIDDEN", "Public access is read-only");
       }
-      if (request.query.action === "increment" || request.query.action === "aggregate") {
+      if (request.query.action === "increment" || readSummary) {
         const { rows, event } = await new MetadataStore(pool).transaction(async client => {
           const scope = await resolveScope(client, request, true);
           const rows = await analytics(client, scope, request.query);
