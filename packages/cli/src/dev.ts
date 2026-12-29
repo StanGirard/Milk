@@ -189,7 +189,7 @@ type DevOptions = { contracts?: ActionSignature[]; port?: number; reset?: boolea
 export async function dev({ port: requested, reset, notify, contracts }: DevOptions) {
   const manifest = manifestFrom();
   const typed = manifest.services || manifest.connections || optional("milk/client.ts");
-  if (typed) types(contracts);
+  if (typed) types(contracts, true);
   const { payload, skippedBinaryAssets, excluded, warnings, diagnostics } = snapshot();
   const errors = blockers(diagnostics);
   if (errors) fail("CHECKS_FAILED", errors + "\nRun milk check --json to see every finding.");

@@ -1,9 +1,8 @@
 import { escapeIdentifier as ident, type PoolClient } from "pg";
-import type { ApiCall, DatabaseSchema, Job, Manifest } from "../../../../packages/core/src/index.js";
+import type { ApiCall, DatabaseSchema, Job } from "../../../../packages/core/src/index.js";
 import { inspectScript, inspectSnapshot, localDay, type Projection } from "../../../../packages/core/src/api-snapshot.js";
 import { problem, ServiceError } from "../services/common.js";
 import type { Scope } from "../runtime/access.js";
-import { jobContract } from "../exchanges/contracts.js";
 import { snapshot } from "../exchanges/runtime.js";
 import { changed } from "../data/changes.js";
 import { jobDatabase, jobRole } from "./database.js";
@@ -75,26 +74,6 @@ function statement(namespace: string, schema: DatabaseSchema, job: Job, date: Da
     ? "select " + fields.join(",") + " from " + path(table) + where(table, action.where) + " limit 1001"
     : "update " + path(table) + " set " + names.map((col, i) => ident(col) + "=" + fields[i]).join(",") + where(table, action.where);
   return { text: sql, values, names };
-}
-
-// Called with the app locked by publication. Narrow the metadata owner's
-// privileges to the app role for each write, including column grants and RLS.
-export async function install(client: PoolClient, appId: string, jobs: NonNullable<Manifest["services"]>["jobs"] = {},
-  imports?: NonNullable<Manifest["services"]>["imports"]) {
-  const list = Object.entries(jobs);
-  // A request begun under the old revision can no longer commit. A POST
-  // has already advanced its clock, so publication never resends it.
-  await client.query("update milk.jobs set claim=null,claim_until=null where app_id=$1 and claim is not null", [appId]);
-  await client.query("delete from milk.jobs where app_id=$1 and not (name=any($2::text[]))", [appId, Object.keys(jobs)]);
-  for (const [name, job] of list) {
-    // Preserve the clock across frontend-only releases. Changing even a filter
-    // needs a new opt-in. Deleted and later restored jobs start paused as well.
-    await client.query(`insert into milk.jobs(app_id,name,definition,exchange_id) values($1,$2,$3,$4)
-      on conflict (app_id,name) do update set definition=excluded.definition,exchange_id=excluded.exchange_id,
-        enabled=false,next_run=null
-      where milk.jobs.definition is distinct from excluded.definition
-        or milk.jobs.exchange_id is distinct from excluded.exchange_id`, [appId, name, job, jobContract(job, imports)]);
-  }
 }
 
 // Tests evaluate the same values, casts, RLS and filters as real jobs using

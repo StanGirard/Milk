@@ -11,6 +11,7 @@ import { serve } from "@hono/node-server";
 import { createAuth } from "../../apps/server/src/auth/index.js";
 import { migrate } from "../../apps/server/src/base/index.js";
 import { validateArchive } from "../../apps/server/src/publisher/archive.js";
+import { migrationPlan } from "../../packages/core/src/migration.js";
 import { cluster } from "../auth/cluster.js";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -78,6 +79,17 @@ test("installed milk CLI against the HTTP contract", async t => {
     await auth.requireActor(c);
     const send = (data: unknown, status = 200) => Response.json(data, { status });
     const req = { url: c.req.path, method: c.req.method };
+    if (req.url === "/api/apps/sample/schema/plan" && req.method === "POST") {
+      const body = routes.schemaPlan.input.parse(await c.req.json());
+      return send(migrationPlan({ version: 1, schema: { tables: { history: {
+        visibility: "report", columns: { count: "number" },
+      } } } }, body.schema ?? undefined));
+    }
+    if (req.url === "/api/apps/sample/schema") {
+      return send({ version: 1, revisionId: "original", schema: { tables: { history: {
+        visibility: "report", columns: { count: "number" },
+      } } } });
+    }
     if (req.url === "/api/apps/sample" && req.method === "GET") {
       const { revisionId, version } = apps.get("sample")!;
       const now = new Date().toISOString();
@@ -219,6 +231,38 @@ test("installed milk CLI against the HTTP contract", async t => {
     return output;
   }
 
+  await t.test("offline block copies are self-contained, pinned and never overwrite custom files or cross links", async () => {
+    const dir = join(root, "blocs");
+    await run(root, ["init", "blocs"]);
+    const list = await run(dir, ["blocks", "brief", "@milk/triage", "metric"]);
+    assert.deepEqual(list.blocks.map((b: {name: string}) => b.name), ["deadlines", "brief", "triage"]);
+    assert.equal(list.connected[0].name, "metric");
+    const add = ["add", "brief", "triage", "brief", "--revision", list.registryRevision];
+    await run(dir, ["add", "../other"], { error: "UNKNOWN_BLOCK" });
+    await run(dir, ["add", "brief", "--revision", "old"], { error: "REGISTRY_CHANGED" });
+    const planned = await run(dir, [...add, "--dry-run"]);
+    const folder = join(dir, "web/milk-ui");
+    assert.ok(!existsSync(folder));
+    assert.deepEqual((await run(dir, add)).added, planned.added);
+    assert.deepEqual(readdirSync(folder).sort(), ["LICENSE.txt", "brief.css", "brief.js", "deadlines.js", "triage.css", "triage.js"]);
+    const page = join(dir, "web/index.html");
+    writeFileSync(page, read(page) + '\n<script type="module">import { brief } from "./milk-ui/brief.js"; document.body.append(brief([]))</script>');
+    const before = read(page);
+    const custom = join(folder, "brief.js");
+    writeFileSync(custom, read(custom) + "\n// My version");
+    const again = await run(dir, add);
+    assert.deepEqual(again.preserved, ["web/milk-ui/brief.js"]);
+    assert.deepEqual(again.added, []);
+    assert.ok(read(custom).endsWith("// My version"));
+    assert.equal(read(page), before);
+    assert.equal(before.match(/brief\.css/g)?.length, 1);
+    assert.equal((await run(dir, ["check", "--strict"])).codeValid, true);
+    symlinkSync(page, join(folder, "kanban.css"));
+    await run(dir, ["add", "kanban"], { error: "UNSAFE_PATH" });
+    assert.ok(!existsSync(join(folder, "kanban.js")));
+    assert.equal(read(page), before);
+  });
+
   await t.test("login rejects invalid tokens, stores private config and checks origin binding", async () => {
     const login = ["login", origin, "--token-stdin"];
     await run(root, login, { input: "wrong", error: "UNAUTHORIZED" });
@@ -266,7 +310,7 @@ test("installed milk CLI against the HTTP contract", async t => {
   });
 
   await t.test("named init isolates a new app and configures a public shadcn consumer", async () => {
-    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.7.1");
+    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.8.0");
     const parent = join(root, "parent");
     mkdirSync(parent);
     writeFileSync(join(parent, "milk.yaml"), "unrelated");
@@ -391,6 +435,53 @@ test("installed milk CLI against the HTTP contract", async t => {
     writeFileSync(join(dir, "web/index.html"), html.replace("sales", "unshared"));
     const invalid = await run(dir, ["check"], { vars, error: "CHECKS_FAILED" });
     assert.equal(invalid.diagnostics[0].code, "UNDECLARED_APP");
+  });
+
+  await t.test("ships five offline skills and a token-free private Codex marketplace without overwriting local work", async () => {
+    const dir = join(root, "agent-guides");
+    mkdirSync(dir);
+    const catalog = await run(dir, ["skills"]);
+    assert.equal(catalog.skills.length, 5);
+    const design = await run(dir, ["skills", "milk-design"]);
+    assert.match(design.content, /shadcn/);
+    assert.equal((await run(dir, ["skills", "--project", "codex"])).added.length, 5);
+    assert.deepEqual((await run(dir, ["skills", "--project", "codex"])).added, []);
+    const local = join(dir, ".agents/skills/milk-design/SKILL.md");
+    assert.equal(read(local), design.content);
+    writeFileSync(local, "ma direction artistique");
+    await run(dir, ["skills", "--project", "codex"], { error: "EXISTS" });
+    assert.equal(read(local), "ma direction artistique");
+    const plugin = ["skills", "--codex", ".milk/codex", "--origin", origin];
+    assert.equal((await run(dir, plugin)).added.length, 8);
+    const base = join(dir, ".milk/codex/plugins/milk");
+    assert.equal(read(join(base, "skills/milk-design/SKILL.md")), design.content);
+    assert.deepEqual(JSON.parse(read(join(base, ".mcp.json"))).mcpServers.milk, {
+      type: "http", url: origin + "/mcp", bearer_token_env_var: "MILK_TOKEN",
+    });
+    await run(dir, [...plugin.slice(0, -1), "https://user@example.com"], { error: "INVALID_ORIGIN" });
+  });
+
+  await t.test("init discovers a model and connected checks preview additive migrations and reject incompatible ones", async () => {
+    const dir = join(root, "typed-model");
+    const vars = { MILK_ORIGIN: origin };
+    mkdirSync(join(dir, "milk"), { recursive: true });
+    const model = join(dir, "milk/schema.ts");
+    const write = (type: string) => writeFileSync(model, 'export default { tables: { history: { visibility:"report", columns:{ count:"' +
+      type + '", title:"text" } } } } as const;');
+    write("number");
+    await run(dir, ["init", "sample", "--here"]);
+    assert.match(read(join(dir, "milk.yaml")), /milk\/schema\.ts/);
+    assert.equal((await run(dir, ["check"])).migration.status, "unchecked");
+    assert.deepEqual((await run(dir, ["check", "--connected"], { vars })).migration.add, ["history.title text"]);
+    await run(dir, ["types"]);
+    assert.match(read(join(dir, "milk/client.ts")), /describe\(\)/);
+    write("text");
+    const refused = await run(dir, ["check", "--connected"], { vars, error: "CHECKS_FAILED" });
+    assert.equal(refused.canPublish, false);
+    assert.equal(refused.migration.status, "incompatible");
+    assert.equal(refused.diagnostics.at(-1).code, "INCOMPATIBLE_SCHEMA");
+    writeFileSync(model, 'export default { tables: doSomething() };');
+    assert.match((await run(dir, ["check"], { error: "INVALID_SCHEMA" })).error.message, /milk\/schema.ts:1/);
   });
 
   await t.test("connected types use the declared action inputs without connection settings", async () => {

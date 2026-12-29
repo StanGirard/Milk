@@ -54,9 +54,9 @@ export async function fixture(t: TestContext, providers: Partial<Pick<ServiceCon
   registerRuntime(app, { ...deps, connections, services, watch: api.watch, query: api.query });
 
   function session(cookie: string) {
-    return async (path: string, method = "GET", body?: object, expected = 200) => {
+    return async (path: string, method = "GET", body?: object, expected = 200, headers?: Record<string, string>) => {
       const response = await app.request(publicOrigin + "/api/" + path, {
-        method, headers: { cookie, origin: publicOrigin, "content-type": "application/json" },
+        method, headers: { ...headers, cookie, origin: publicOrigin, "content-type": "application/json" },
         body: JSON.stringify(body),
       });
       assert.equal(response.status, expected, method + " " + path);

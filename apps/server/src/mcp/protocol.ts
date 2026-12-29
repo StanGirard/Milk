@@ -1,11 +1,23 @@
 import { z } from "zod";
+import { createHash } from "node:crypto";
+import { kit } from "../../../../packages/kit/src/catalog.js";
 
 // Revision 2026-07-28 carries its version on every request. Earlier clients
 // open with initialize. Milk keeps no session in either case.
 const modern = "2026-07-28";
 const legacy = ["2025-11-25", "2025-06-18"];
 const prefix = "io.modelcontextprotocol/";
-const serverInfo = { name: "milk", title: "Milk", version: "1.0.0" };
+const serverInfo = { name: "milk", title: "Milk", version: "1.8.0" };
+
+// Immutable files from this release only. URI lookup never touches the host filesystem.
+const files = kit.skills.map(({ frontmatter, text }) => {
+  const uri = "skill://milk/" + frontmatter.name + "/SKILL.md";
+  const size = Buffer.byteLength(text);
+  const digest = "sha256:" + createHash("sha256").update(text).digest("hex");
+  const mimeType = "text/markdown";
+  return { entry: { uri, frontmatter, resources: [{ uri, digest, size }] },
+    resource: { uri, mimeType, size, ...frontmatter }, content: { uri, mimeType, text } };
+});
 
 const id = z.union([z.string(), z.number()]);
 const message = z.looseObject({
@@ -56,7 +68,9 @@ export async function respond(value: unknown, header: (name: string) => string |
     if (!z.looseObject({}).safeParse(meta?.[prefix + "clientCapabilities"]).success) {
       return failure(400, request, -32602, "Missing client capabilities in _meta");
     }
-    if (header("Mcp-Method") !== method || (method === "tools/call" && headerText(header("Mcp-Name")) !== params.name)) {
+    const name = headerText(header("Mcp-Name"));
+    if (header("Mcp-Method") !== method || (method === "tools/call" && name !== params.name) ||
+        (method === "resources/read" && name !== params.uri)) {
       return failure(400, request, -32020, "Mcp-Method or Mcp-Name header does not match the request");
     }
   }
@@ -68,7 +82,18 @@ export async function respond(value: unknown, header: (name: string) => string |
     } : value } };
   }
 
-  const capabilities = { tools: {} };
+  const capabilities = { tools: {}, resources: {}, extensions: { [prefix + "skills"]: {} } };
+  if (method === "resources/list" || method === "skills/list" || method === "resources/templates/list") {
+    if (params.cursor !== undefined) return failure(200, request, -32602, "Unknown cursor");
+    if (method === "resources/list") return result({ resources: files.map(f => f.resource) }, true);
+    if (method === "skills/list") return result({ skills: files.map(f => f.entry) }, true);
+    return result({ resourceTemplates: [] }, true);
+  }
+  if (method === "resources/read" || method === "skills/get") {
+    const file = files.find(item => item.entry.uri === params.uri);
+    if (!file) return failure(200, request, -32602, "Unknown resource URI");
+    return result(method === "skills/get" ? { skill: file.entry } : { contents: [file.content] }, true);
+  }
   if (method === "tools/list") return result({ tools: server.tools }, true);
   if (method === "tools/call") {
     const call = invocation.safeParse(params);

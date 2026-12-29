@@ -170,6 +170,7 @@ interface Summary<R, S> extends Returned<S> {
   eq<K extends keyof R>(column: K, value: R[K]): Summary<R, S>;
 }
 type Table<R, F> = {
+  describe(): Promise<{ visibility: "personal" | "team" | "report"; columns: Partial<Record<keyof F, "text" | "number" | "boolean" | "json">> }>;
   /** Refresh immediately and when visible rows change. Returns unsubscribe. */
   subscribe(refresh: () => void | Promise<void>, onError?: (error: unknown) => void): () => void;
   aggregate<const Metrics extends Record<string, Metric<F>>, Group extends GroupColumn<R> | undefined = undefined>(
@@ -217,7 +218,7 @@ export interface MilkClient {
   };
   auth: { getUser(): Promise<{ id: string; name: string; email: string; publicFields?: Record<string, string[]> }> };
   from<T extends keyof Fields>(table: T): T extends Report
-    ? Pick<Table<Row<T>, Fields[T]>, "select" | "aggregate" | "subscribe">
+    ? Pick<Table<Row<T>, Fields[T]>, "select" | "aggregate" | "subscribe" | "describe">
     : Table<Row<T>, Fields[T]>;
   connections: Connections;
 }

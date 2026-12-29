@@ -1,4 +1,7 @@
 import { parse } from "yaml";
+import { schemaModule } from "../../core/src/schema-module.js";
+import { schemaChanges } from "../../core/src/migration.js";
+export { schemaChanges } from "../../core/src/migration.js";
 import type { ZodError } from "zod";
 import { identifier } from "../../core/src/project.js";
 import { DatabaseSchemaSchema, type DatabaseSchema, type Files, type Manifest, type Seed } from "../../core/src/index.js";
@@ -162,34 +165,13 @@ export function explainSeed(error: ZodError | undefined, file: string) {
   return file + " must map each table to a list of rows. Example: { \"notes\": [{ \"texte\": \"Exemple\" }] }";
 }
 
-// Compare the way the data service does. Published fields can only grow.
-export function schemaChanges(previous: DatabaseSchema, next: DatabaseSchema) {
-  const problems: string[] = [];
-  for (const [name, table] of Object.entries(previous.tables)) {
-    if (!Object.hasOwn(next.tables, name)) {
-      problems.push("table " + name + " was removed");
-      continue;
-    }
-    const target = next.tables[name];
-    if (target.visibility !== table.visibility) {
-      problems.push("table " + name + " changed from " + table.visibility + " to " + target.visibility);
-    }
-    for (const [key, type] of Object.entries(table.columns)) {
-      if (!Object.hasOwn(target.columns, key)) problems.push("column " + name + "." + key + " was removed");
-      else if (target.columns[key] !== type) {
-        problems.push("column " + name + "." + key + " changed from " + type + " to " + target.columns[key]);
-      }
-    }
-  }
-  return problems;
-}
-
 type Stored = { manifest: Manifest; source: Files };
 function storedSchema({ manifest, source }: Stored) {
   const file = manifest.services?.database?.schema;
   if (!file || !Object.hasOwn(source, file)) return;
   try {
-    return DatabaseSchemaSchema.parse(parse(Buffer.from(source[file], "base64").toString(), { maxAliasCount: 0, logLevel: "silent" }));
+    const text = Buffer.from(source[file], "base64").toString();
+    return DatabaseSchemaSchema.parse(schemaModule(file, text)?.value ?? parse(text, { maxAliasCount: 0, logLevel: "silent" }));
   } catch { /* Explain without details. */ }
 }
 

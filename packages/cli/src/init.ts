@@ -3,11 +3,13 @@ import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import { stringify } from "yaml";
 import { SlugSchema } from "../../core/src/index.js";
+import { modelPaths } from "../../core/src/schema-module.js";
 import { defaultOrigin, originOf } from "./api.js";
 import { fail } from "./errors.js";
 import { jsonFile, optional, save, protectState } from "./files.js";
 import { design as designNotes, guide, starter } from "./guide.js";
-import { manifestFrom } from "./project.js";
+import { manifestFrom, types } from "./project.js";
+import { viteStarter } from "./vite.js";
 
 const read = (file: string) => optional(file) ? readFileSync(file, "utf8") : "";
 
@@ -64,7 +66,7 @@ function registry(value: string | true, slug: string) {
   save(file, JSON.stringify(config, null, 2) + "\n", true);
 }
 
-type InitOptions = { here?: boolean; frontend?: string; design?: boolean; registry?: string | true };
+type InitOptions = { here?: boolean; frontend?: string; design?: boolean; registry?: string | true; vite?: boolean; origin?: string };
 
 export function init(name?: string, options: InitOptions = {}) {
   if (!name || options.here) return { ...initialize(name, options), directory: "." };
@@ -108,10 +110,22 @@ function initialize(name: string | undefined, options: InitOptions) {
   const slug = SlugSchema.safeParse(name ?? existing?.app ?? fallback);
   if (!slug.success) fail("INVALID_SLUG", slugHelp(name ?? basename(process.cwd())));
   if (existing && existing.app !== slug.data) fail("EXISTS", "milk.yaml already defines the app " + existing.app + ". Edit app there, or run milk init " + slug.data + " in another directory.");
+  if (options.origin && !options.vite) fail("USAGE", "--origin is for the --vite package download.");
+  if (options.vite) {
+    if (options.frontend && options.frontend !== "dist") fail("USAGE", "The Vite starter builds into dist.");
+    const url = options.origin ?? (typeof options.registry === "string" ? options.registry : undefined);
+    const origin = url ? originOf(url) : defaultOrigin();
+    if (options.registry === true) options.registry = origin;
+    viteStarter(slug.data, origin);
+  }
   const frontend = options.frontend ?? existing?.frontend ?? publishedDirectory();
   if (existing && existing.frontend !== frontend) fail("EXISTS", "milk.yaml already publishes " + existing.frontend + ". Edit frontend there.");
   const notes: string[] = [];
-  const manifest = { app: slug.data, frontend };
+  const found = existing ? [] : modelPaths.filter(path => optional(path));
+  if (found.length > 1) fail("AMBIGUOUS_SCHEMA", "Choose one model in milk.yaml under services.database.schema.");
+  const manifest = { app: slug.data, frontend,
+    ...(found.length && { services: { database: { schema: found[0], ...(optional("milk/seed.json") && { seed: "milk/seed.json" }) } } }),
+  };
   manifestFrom(Buffer.from(stringify(manifest)));
   if (options.registry) registry(options.registry, slug.data);
   const design = options.design || optional("DESIGN.md") ? "DESIGN.md" : undefined;
@@ -125,7 +139,8 @@ function initialize(name: string | undefined, options: InitOptions) {
   if (!optional("AGENTS.md")) save("AGENTS.md", guide);
   else if (!read("AGENTS.md").includes("milk")) notes.push("AGENTS.md was kept. Run milk guide to read Milk's own notes, and mention that command in the file.");
   const vite = readdirSync(".").find(file => /^vite\.config\.[cm]?[jt]s$/.test(file));
-  if (vite && !/\bbase\s*:/.test(read(vite))) notes.push("Add base: \"./\" to " + vite + ". Without it the published page stays blank.");
+  if (vite && !/\bbase\s*:|@milk\/vite/.test(read(vite))) notes.push("Add base: \"./\" to " + vite + ". Without it the published page stays blank.");
+  if (options.vite) types();
   const typed = readdirSync(".").filter(file => /^tsconfig(?:\.[\w-]+)?\.json$/.test(file));
   if (options.registry && typed.length && !typed.some(file => /"allowJs"\s*:\s*true/.test(read(file)))) {
     notes.push("The @milk blocks are typed JavaScript. Set \"allowJs\": true in the compilerOptions of " +
@@ -135,6 +150,6 @@ function initialize(name: string | undefined, options: InitOptions) {
   const isBuilt = frontend.replace(/\/$/, "") !== "web";
   return {
     slug: slug.data, frontend, ...(notes.length && { notes }),
-    next: [...(isBuilt ? ["build the app into " + frontend] : []), "milk dev"],
+    next: options.vite ? ["npm install", "npm run dev"] : [...(isBuilt ? ["build the app into " + frontend] : []), "milk dev"],
   };
 }

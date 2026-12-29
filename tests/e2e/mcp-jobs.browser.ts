@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { expect } from "@playwright/test";
+import { random } from "../tenant-runtime/fixture.js";
+import { setupStudio } from "./studio-fixture.js";
+
+test("Studio pins an HTTP MCP tool and prepares its JSON-RPC job without a provider call", async t => {
+  let calls = 0;
+  const { page, modal, shot, button, deploy, save, review, mobile } = await setupStudio(t, {
+    async externalApi() { calls++; return {}; },
+  });
+  await deploy("atelier");
+  await page.goto("/studio/atelier#taches");
+  await button("Synchroniser une API").click();
+  await button("Connecter une API").click();
+  const api = page.getByRole("dialog", { name: "API sur mesure" });
+  await api.getByLabel("Nom de la connexion").fill("Stats");
+  await api.getByLabel("Adresse de l’API").fill("https://metrics.example");
+  await api.getByLabel("Format de réponse").selectOption("mcp");
+  await expect(api.getByLabel("Méthodes autorisées")).toHaveCount(0);
+  await expect(api.getByLabel("Chemin du serveur")).toHaveValue("/mcp");
+  await api.getByLabel("Nom de l’outil").fill("read_metrics");
+  await api.getByLabel("Chemin du serveur").fill("/tools/rpc");
+  await expect(api.getByLabel("Identifiant de l’action dans Milk")).toHaveValue("stats");
+  await shot("mcp-connection");
+  await page.setViewportSize(mobile);
+  await shot("mcp-connection-mobile");
+  await api.locator('input[type="password"]').fill(random());
+  await api.getByRole("button", { name: "Enregistrer la connexion" }).click();
+  await expect(api).not.toBeVisible();
+  const rpc = modal.getByLabel("Appel MCP (JSON)");
+  await expect(rpc).toBeVisible();
+  const message = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read_metrics", arguments: {} } };
+  assert.deepEqual(JSON.parse(await rpc.inputValue()), message);
+  await shot("mcp-parameters-mobile");
+  await rpc.fill(JSON.stringify({ ...message, method: "tools/list" }));
+  await button("Continuer").click();
+  await expect(modal).toContainText("Vérifiez les paramètres de l’action");
+  await rpc.fill(JSON.stringify(message));
+  await button("Continuer").click();
+  await modal.getByLabel("Chemin JSON").fill("result.structuredContent.count");
+  await modal.getByLabel("Colonne").fill("total");
+  await button("Continuer").click();
+  const id = await save();
+  const { jobs } = await review(id);
+  const action = jobs[0].after?.action;
+  assert.equal(action?.type, "api_snapshot");
+  assert.equal(action.method, "POST");
+  assert.deepEqual(action.input, message);
+  assert.equal(calls, 0);
+});

@@ -63,7 +63,7 @@ export function Schedule({ alias, ...props }: Props & { alias: string }) {
           <input name="table" required defaultValue={table} maxLength={63} pattern="[a-z][a-z0-9_]{0,62}" spellCheck={false} />
           <small>Pour écrire dans une table existante, passez par Tâches.</small>
         </label>
-        <p>Après publication, le propriétaire pourra essayer puis activer <code>{name}</code> dans Tâches.</p>
+        <p>Le propriétaire peut tester <code>{name}</code> dans Tâches puis choisir son activation à la publication.</p>
         <DraftNote review={review} />
         <Failure error={hint || error} />
         <button className="button primary" disabled={busy}>{busy ? "Création…" : "Créer le brouillon"}</button>

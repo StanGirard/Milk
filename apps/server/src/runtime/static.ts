@@ -59,10 +59,12 @@ export function registerStatic(app: Hono, origin?: string) {
     opaqueResource(c);
     return sendFile(c, "dist/sdk.js");
   });
-  app.get("/downloads/milk-cli.tgz", c => {
-    c.header("Content-Disposition", 'attachment; filename="milk-cli.tgz"');
-    return sendFile(c, "dist/milk-cli.tgz", "application/gzip");
-  });
+  for (const file of ["milk-cli.tgz", "milk-vite.tgz"]) {
+    app.get("/downloads/" + file, c => {
+      c.header("Content-Disposition", 'attachment; filename="' + file + '"');
+      return sendFile(c, "dist/" + file, "application/gzip");
+    });
+  }
   app.get("/r/:item", c => {
     const name = c.req.param("item");
     if (!/^[a-z0-9-]+\.json$/.test(name)) return c.notFound();

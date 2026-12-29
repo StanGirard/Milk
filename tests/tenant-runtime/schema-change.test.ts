@@ -4,6 +4,8 @@ import { parse } from "yaml";
 import { applySchemaChange } from "../../apps/server/src/publisher/schema-change.js";
 import { type Files, type Manifest } from "../../packages/core/src/index.js";
 import { SchemaChangeSchema } from "../../packages/core/src/schema-change.js";
+import { schemaModule } from "../../packages/core/src/schema-module.js";
+import { database } from "../../apps/server/src/publisher/archive.js";
 import { fixture } from "./fixture.js";
 
 const encode = (text: string) => Buffer.from(text).toString("base64");
@@ -13,6 +15,27 @@ const orders = {
   columns: { libelle: "text", ttc: "number", payee: "boolean", produit: "json" },
 } as const;
 const city = { type: "addColumns", table: "commandes", columns: { ville: "text" } } as const;
+
+test("literal model modules preserve comments through additions and cannot execute code", () => {
+  for (const ext of ["js", "ts"]) {
+    const schema = "milk/schema." + ext;
+    const manifest = { app: "atelier", frontend: "web", services: { database: { schema } } };
+    const original = "// Modèle de l’atelier\nexport default { tables: { /* notes */ } }" + (ext === "ts" ? " as const" : "") + ";";
+    const source = { "milk.yaml": encode(JSON.stringify(manifest)), [schema]: encode(original) };
+    applySchemaChange({ ...orders, examples: false }, source, manifest);
+    applySchemaChange(city, source, manifest);
+    const actual = database(manifest, source);
+    assert.deepEqual(actual?.schema.tables.commandes.columns, { ...orders.columns, ville: "text" });
+    assert.match(decode(source[schema]), /\/\* notes \*\//);
+    assert.match(decode(source[schema]), /^\/\/ Modèle/);
+    assert.throws(() => schemaModule("web/schema." + ext, original, "web"), /outside/);
+    for (const invalid of ["{ tables: read() }", "{ get tables() { throw 1 } }", "{ tables: {}, tables: {} }",
+      "{ ...tables }", "{ [key]: {} }", "{ tables: {} }; throw 1", "{ tables: {} }; import 'module'"]) {
+      assert.throws(() => schemaModule(schema, "\nexport default " + invalid), /:2/);
+    }
+    assert.equal(schemaModule(schema, "tables: {}"), undefined);
+  }
+});
 
 test("the schema editor rejects destructive updates, ambiguous names and custom seed payloads", () => {
   for (const change of [

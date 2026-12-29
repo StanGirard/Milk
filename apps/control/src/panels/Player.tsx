@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronUp, LogOut, RefreshCw, SlidersHorizontal, PencilRuler } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, RefreshCw, Settings } from "lucide-react";
+import { AgentCopy } from "./AgentCopy.js";
 import { PortRequestSchema, ReadySchema, UnwatchSchema, type Output, type PortResponse } from "../../../../packages/core/src/index.js";
 import type { PlayerProps } from "../features.js";
-import { useAction } from "../api.js";
+import { PlayerDock } from "./PlayerDock.js";
+import { VisitorGate } from "./VisitorGate.js";
 import { Loading } from "../ui.js";
 import { call, FailureResponse, message, useLoad } from "./api.js";
 import "./player.css";
@@ -13,38 +15,49 @@ function invalidatesPlayer(reason: unknown) {
 
 type PublicView = Output<"publicApp">;
 
-export function PublicEntry({ slug, fallback }: { slug: string; fallback: React.ReactNode }) {
+export function PublicEntry({ slug, fallback, member = false, allowLogin = false }: {
+  slug: string; fallback: React.ReactNode; member?: boolean; allowLogin?: boolean;
+}) {
+  const [login, setLogin] = useState(false);
   const { data, error, retry } = useLoad(async signal => {
     try {
       return await call("publicApp", { slug }, {}, signal);
     } catch (reason) {
+      if (reason instanceof FailureResponse && reason.status === 401) return "locked" as const;
       if (reason instanceof FailureResponse && (reason.status === 403 || reason.status === 404)) return null;
       throw reason;
     }
   });
-  if (data === null) return fallback;
+  if (data === null || login) return fallback;
+  if (data === "locked") return <VisitorGate slug={slug} unlock={retry} login={allowLogin ? () => setLogin(true) : undefined} />;
   if (!data) return <Loading page error={error} retry={retry} />;
-  return <Player slug={slug} visitor={data} user={{ id: "public", name: "Visiteur", email: "" }} refresh={retry} />;
+  return <Player slug={slug} visitor={data} member={member} user={{ id: "public", name: "Visiteur", email: "" }} refresh={retry} />;
 }
 
 type PlayerError = { status?: number; text: string; tryPublic?: boolean };
 
-function mount(
+export function mount(
   host: HTMLElement,
   slug: string,
   preview: string | undefined,
   userId: string,
-  named: (name: string, editableRevision: string | undefined) => void,
+  named: (name: string, editableRevision: { revision: string; version: number } | undefined) => void,
   status: (text: string) => void,
   fail: (error: PlayerError) => void,
   guest?: PlayerProps["guest"],
   visitor?: PublicView,
+  snapshot?: { version: number; revisionId: string; loaded: () => void },
 ) {
   const controller = new AbortController();
   const { signal } = controller;
   const frame = document.createElement("iframe");
   frame.sandbox.add("allow-scripts");
   frame.referrerPolicy = "no-referrer";
+  if (snapshot) {
+    frame.tabIndex = -1;
+    frame.inert = true;
+    frame.setAttribute("aria-hidden", "true");
+  }
   let port: MessagePort | undefined;
   let loaded = false;
 
@@ -100,6 +113,9 @@ function mount(
         throw reason;
       }), checkSession()]))[0];
     if (!detail || signal.aborted) return;
+    if (snapshot && (snapshot.version !== detail.version || snapshot.revisionId !== (preview ?? detail.revisionId))) {
+      throw new FailureResponse(409);
+    }
     if (!detail.version && preview === undefined) {
       stop();
       location.replace("/apps/" + slug + "/preview/" + encodeURIComponent(detail.revisionId));
@@ -128,11 +144,12 @@ function mount(
     // These are hints for the reviewer, not a substitute for testing the app.
     const reported = new Set<string>();
     function observe(event: "opened" | "ready" | "used") {
-      if (!preview || reported.has(event) || signal.aborted) return;
+      if (snapshot || !preview || reported.has(event) || signal.aborted) return;
       reported.add(event);
       void call("observation", { slug, revisionId }, { event }, signal).catch(() => {});
     }
 
+    let reads = 0;
     const watches = new Map<string, AbortController>();
     async function forward(event: MessageEvent<unknown>) {
       if (signal.aborted) return;
@@ -153,6 +170,20 @@ function mount(
       const request = result.data;
       const { id } = request;
       if (watches.has(id)) return;
+      if (snapshot) {
+        // A shelf preview must never trigger writes, outbound calls, observations or
+        // live subscriptions. Ask the SDK to render the first state only.
+        if (request.op === "db.watch") {
+          port?.postMessage({ id, ok: true, data: { cursor: "0", snapshot: true } });
+          return;
+        }
+        const read = request.op === "auth.user" || request.op === "services.status" ||
+          request.op === "db.query" && ["describe", "select", "aggregate", "series", "browse"].includes(request.args.action);
+        if (!read || ++reads > 48) {
+          port?.postMessage({ id, ok: false, error: { code: "FORBIDDEN", message: "Ouvrez l’application pour cette action." } });
+          return;
+        }
+      }
       const watch = request.op === "db.watch" ? new AbortController() : undefined;
       const requestSignal = watch ? AbortSignal.any([signal, watch.signal]) : signal;
       if (watch) watches.set(id, watch);
@@ -184,14 +215,16 @@ function mount(
       if (!requestSignal.aborted) port?.postMessage(response);
     }
 
-    const label = visitor ? "Public · Lecture seule" : preview === undefined ? "En ligne · v" + detail.version : "Connexions de test uniquement";
+    const label = visitor ? (visitor.passwordProtected ? "Lien protégé" : "Public") + " · Lecture seule" :
+      preview === undefined ? "En ligne · v" + detail.version : "Connexions de test uniquement";
     frame.title = detail.name;
-    named(detail.name, detail.role === "viewer" ? undefined : revisionId);
+    named(detail.name, detail.role === "viewer" ? undefined : { revision: revisionId, version: detail.version });
     frame.addEventListener(
       "load",
       () => {
         if (loaded) return end(new FailureResponse(403));
         loaded = true;
+        snapshot?.loaded();
         observe("opened");
         if (!port) status(label);
       },
@@ -286,13 +319,12 @@ function Recovery({ error, slug, previewRevisionId, refresh, guest }: RecoveryPr
   );
 }
 
-type PlayerInput = Pick<PlayerProps, "slug" | "previewRevisionId" | "user" | "refresh" | "guest"> & { visitor?: PublicView };
+type PlayerInput = Pick<PlayerProps, "slug" | "previewRevisionId" | "user" | "refresh" | "guest"> & { visitor?: PublicView; member?: boolean };
 
-export function Player({ slug, previewRevisionId, user, refresh, guest, visitor }: PlayerInput) {
-  const logout = useAction();
+export function Player({ slug, previewRevisionId, user, refresh, guest, visitor, member = !visitor && !guest }: PlayerInput) {
   const host = useRef<HTMLDivElement>(null);
   const [name, setName] = useState(slug);
-  const [editor, setEditor] = useState<string>();
+  const [editor, setEditor] = useState<{ revision: string; version: number }>();
   const [status, setStatus] = useState("");
   const [error, setError] = useState<PlayerError>();
   const [open, setOpen] = useState(true);
@@ -307,59 +339,50 @@ export function Player({ slug, previewRevisionId, user, refresh, guest, visitor 
     }, setStatus, setError, guest, visitor);
   }, [slug, previewRevisionId, user.id, attempt, guest, visitor]);
 
+  const reload = () => visitor ? refresh() : setAttempt(n => n + 1);
+  const preview = previewRevisionId !== undefined;
+  const settings = editor && !error && <>
+    <a className="edit" href={"/studio/" + slug + (preview ? "?revision=" + encodeURIComponent(editor.revision) : "")}
+      aria-label="Réglages de l’application" title="Réglages de l’application">
+      <Settings /><span>{preview ? "Réglages" : "Réglages de l’application"}</span>
+    </a>
+    <AgentCopy slug={slug} {...editor} draft={preview} compact />
+  </>;
   const content = (
     <main className="milk-player">
       <title>{name + " · Milk"}</title>
-      <nav aria-label="Application" className={previewRevisionId !== undefined ? "preview" : undefined}>
-        {guest ? <button className="guest-leave" disabled={logout.pending} onClick={() => logout.run(async () => {
-          await call("guestLeave", { slug }, {});
-          refresh();
-        }, "La déconnexion a échoué.")}><LogOut /> Se déconnecter</button> : (
-          <a className="back" href="/"><ArrowLeft /> Milk</a>
-        )}
+      {preview && <nav aria-label="Application" className="preview">
+        <a className="back" href="/"><ArrowLeft /> Milk</a>
         {open && !error && <strong className="player-title">{name}</strong>}
-        {previewRevisionId !== undefined && (
-          <strong className="preview-label">Aperçu{!open && " · Connexions de test"}</strong>
-        )}
-        {(open || previewRevisionId !== undefined) && (
-          <span className="player-info">
-            {previewRevisionId !== undefined && <span>Données fictives</span>}
-            {open && <span role="status">{error ? "Hors ligne" : status}</span>}
-          </span>
-        )}
-        {editor && open && !error && <>
-          <a className="edit edit-app" href={"/studio/" + slug + "?revision=" + encodeURIComponent(editor) + "#editeur"}
-            aria-label="Modifier l’application" title="Modifier l’application">
-            <PencilRuler /><span>Modifier</span>
-          </a>
-          <a className="edit" href={"/studio/" + slug + (previewRevisionId ? "?revision=" + encodeURIComponent(editor) : "")}
-            aria-label={"Studio de " + name} title="Ouvrir Studio">
-            <SlidersHorizontal /><span>Studio</span>
-          </a>
-        </>}
+        <strong className="preview-label">Aperçu{!open && " · Connexions de test"}</strong>
+        <span className="player-info">
+          <span>Données fictives</span>
+          {open && <span role="status">{error ? "Hors ligne" : status}</span>}
+        </span>
+        {open && settings}
         {open && (
-          <button title="Recharger" aria-label="Recharger" onClick={() => visitor ? refresh() : setAttempt((n) => n + 1)}>
+          <button title="Recharger" aria-label="Recharger" onClick={reload}>
             <RefreshCw />
           </button>
         )}
-        <button
-          aria-expanded={open}
-          aria-label={open ? "Réduire" : "Développer"}
-          onClick={() => setOpen(!open)}
-        >
+        <button aria-expanded={open} aria-label={open ? "Réduire" : "Développer"} onClick={() => setOpen(!open)}>
           {open ? <ChevronUp /> : <ChevronDown />}
         </button>
-      </nav>
-      {logout.error && <p role="alert">{logout.error}</p>}
+      </nav>}
       {error && (
         <Recovery guest={guest} error={error} slug={slug} previewRevisionId={previewRevisionId} refresh={refresh} />
       )}
-      <div ref={host} hidden={!!error} />
+      <div className="player-canvas" ref={host} hidden={!!error} />
+      {!preview && <PlayerDock slug={slug} name={name} status={error ? "Hors ligne" : status} member={member}
+        refresh={refresh} reload={reload} exit={guest ? "guestLeave" : visitor?.passwordProtected ? "lockPublic" : undefined}>
+        {settings}
+      </PlayerDock>}
     </main>
   );
   // A signed-in person outside the audience has the same access as any visitor.
   if (error?.tryPublic) {
-    return <PublicEntry slug={slug} fallback={content} />;
+    return <PublicEntry slug={slug} fallback={content} member={error.status !== 401} />;
   }
+  if (visitor && error?.status === 401) return <VisitorGate slug={slug} unlock={refresh} />;
   return content;
 }

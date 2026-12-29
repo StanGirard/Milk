@@ -279,6 +279,29 @@
         "access": [],
         "input": "{ label: string, storage: typeof milk.storage, allowDelete?: boolean, onSelect?: (file: StoredFile) => void | Promise<void> }"
       }
+    },
+    {
+      "name": "record-form",
+      "type": "registry:block",
+      "title": "Fiche dynamique",
+      "description": "Construit les champs à partir des colonnes de la table. Renvoie uniquement les modifications validées, sans écriture implicite.",
+      "files": [
+        {
+          "type": "registry:file",
+          "path": "src/record-form.js",
+          "target": "src/milk-ui/record-form.js"
+        },
+        {
+          "type": "registry:file",
+          "path": "src/record-form.css",
+          "target": "src/milk-ui/record-form.css"
+        }
+      ],
+      "meta": {
+        "framework": "vanilla",
+        "access": [],
+        "input": "{ columns: Record<string,string>, row?: object, labels?: object, required?: string[], multiline?: string[], omit?: string[], choices?: object }. Call .changes() for a patch or null on invalid input."
+      }
     }
   ]
 }

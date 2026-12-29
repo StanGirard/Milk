@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
 import type { PoolClient } from "pg";
-import { JobSchema, routes, type JobStatus, type Manifest } from "../../../../packages/core/src/index.js";
+import { JobSchema, routes, type JobRun, type JobStatus, type Manifest } from "../../../../packages/core/src/index.js";
 import { apiSource } from "../../../../packages/core/src/api-snapshot.js";
 import { schedule } from "../../../../packages/core/src/schedules.js";
 import { attemptLimit, body, param, requireBrowser } from "../auth/http.js";
@@ -19,6 +19,15 @@ import { begin, finish, history, type Task } from "./runner.js";
 function connectedJob(task: Task) {
   const { action } = task.definition;
   return !!apiSource(action) || action.type === "stripe_balance" || action.type === "app_snapshot";
+}
+
+// Released clients validate response objects strictly. Opt into the additional
+// metadata explicitly, including on the immediate manual execution receipt.
+const diagnostics = (c: Context) => c.req.header("X-Milk-Job-Diagnostics") === "1";
+function runFor(c: Context, run: JobRun) {
+  if (diagnostics(c)) return run;
+  const { detail, fault, excerpt, size, running, ...legacy } = run;
+  return legacy;
 }
 
 export async function listJobs(client: PoolClient, app: Access) {
@@ -73,25 +82,28 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
     if (!job) hidden();
     return { ...job, version };
   }
-  app.get(routes.jobs.path, async c => c.json(await scoped(c, false, listJobs)));
+  app.get(routes.jobs.path, async c => {
+    const { jobs, runs } = await scoped(c, false, listJobs);
+    return c.json({ jobs, runs: runs.map(run => runFor(c, run)) });
+  });
   const limitExamples = attemptLimit();
   app.post(routes.scriptExample.path, async c => {
     requireBrowser(c, deps.publicOrigin);
     const input = await body(c, routes.scriptExample.input);
     await scoped(c, false, async (_db, app) => limitExamples(app.id));
-    return c.json(await scriptExample(input));
+    return c.json(await scriptExample(input, diagnostics(c)));
   });
   app.get(routes.jobTests.path, async c => {
     const revision = param(c, "revisionId");
     const allowTest = c.req.header("Authorization") === undefined || ownerIntent(c) === "test";
     return c.json(await scoped(c, false, async (db, app) =>
-      (await inspectJobs(db, app, revision, !!ctx.simulation, allowTest)).report));
+      (await inspectJobs(db, app, revision, !!ctx.simulation, allowTest, diagnostics(c))).report));
   });
   app.post(routes.testJob.path, async c => {
     const input = await body(c, routes.testJob.input);
     const pending = await scoped(c, true, (db, app) =>
       reserveTest(db, app, param(c, "revisionId"), param(c, "job"), input, !!ctx.simulation));
-    const result = await finishTest(ctx, pending);
+    const result = await finishTest(ctx, pending, diagnostics(c));
     // CLI diagnostics contain no provider values or reusable dispatch state.
     if (ownerIntent(c)) {
       const { target, stamp, ...test } = result.test;
@@ -149,6 +161,6 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
     });
     const result = await finish(ctx, pending);
     if (!result) fail(409, "CONFIG_CHANGED", "Job changed while running. Review the current version.");
-    return c.json(result);
+    return c.json(runFor(c, result));
   });
 }

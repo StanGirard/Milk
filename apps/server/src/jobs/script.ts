@@ -1,5 +1,5 @@
 import { Worker } from "node:worker_threads";
-import { ScriptFaultSchema, type ApiCall, type ScriptFault } from "../../../../packages/core/src/index.js";
+import { JobSizeSchema, reportByteLimit, ScriptFaultSchema, type ApiCall, type ScriptFault } from "../../../../packages/core/src/index.js";
 import { localDay } from "../../../../packages/core/src/api-snapshot.js";
 import { hasArchiveCredential } from "../../../../packages/core/src/credential.js";
 import { isJson, jsonObject } from "../../../../packages/core/src/records.js";
@@ -8,7 +8,14 @@ import { checkPayload } from "../connections/contracts.js";
 import { problem, ServiceError } from "../services/common.js";
 
 type Json = ApiCall["input"][string];
-type Response = { json: string } | { error: "JOB_SIZE" | "JOB_SCRIPT" | "JOB_TIMEOUT"; fault?: unknown };
+type Response = { json: string } | { error: "JOB_SIZE" | "JOB_SCRIPT" | "JOB_TIMEOUT"; fault?: unknown; bytes?: number };
+export class ReportSizeError extends ServiceError {
+  readonly size;
+  constructor(bytes: number) {
+    super(502, "JOB_SIZE");
+    this.size = JobSizeSchema.parse({ bytes, limit: reportByteLimit });
+  }
+}
 export class ScriptError extends ServiceError {
   constructor(readonly fault: ScriptFault) { super(502, "JOB_SCRIPT"); }
 }
@@ -44,6 +51,7 @@ export async function runScript(code: string, date: Date, timezone = "UTC", data
   if (!isJson(input, 1024 * 1024)) problem(413, "JOB_SOURCE_SIZE");
   const result = await isolated(code, JSON.stringify(input));
   if ("error" in result) {
+    if (result.error === "JOB_SIZE" && result.bytes !== undefined) throw new ReportSizeError(result.bytes);
     const fault = ScriptFaultSchema.safeParse(result.fault);
     if (result.error === "JOB_SCRIPT" && fault.success) throw new ScriptError(fault.data);
     problem(502, result.error);

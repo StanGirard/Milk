@@ -14,6 +14,7 @@ import { Audience } from "./Audience.js";
 import { Lifecycle, Takeover, Unavailable } from "./Lifecycle.js";
 import { DraftButton, workingId, type WorkingApp } from "./Draft.js";
 import { Release, Repair, ReviewSummary } from "./Release.js";
+import { AgentCopy } from "./AgentCopy.js";
 
 const Domains = lazy(() => import("./Domains.js").then(m => ({ default: m.Domains })));
 const Services = lazy(() => import("./Services.js").then(m => ({ default: m.Services })));
@@ -33,7 +34,6 @@ const services = {
 };
 const pages = [
   ["Versions", History, "versions"],
-  ["Éditeur", PencilRuler, "editeur"],
   ["Données", Database, "donnees"],
   ["Échanges", ArrowLeftRight, "echanges"],
   ["Services", Blocks, "services"],
@@ -41,6 +41,7 @@ const pages = [
   ["Connexions", Plug, "api"],
   ["Tâches", Clock3, "taches"],
   ["Code", Terminal, "code"],
+  ["Éditeur", PencilRuler, "editeur"],
   ["Accès", Users, "acces"],
   ["Domaines", Globe, "domaines"],
   ["Journal", ListChecks, "journal"],
@@ -158,7 +159,7 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
         </div>
         <div className="actions">
           {owner && organization && <button className="button visibility-link" onClick={() => setPage("Accès")}>
-            {app.public ? <><Globe /> Public</> : <><LockKeyhole /> Privé</>}
+            {app.passwordProtected ? <><KeyRound /> Protégé</> : app.public ? <><Globe /> Public</> : <><LockKeyhole /> Privé</>}
           </button>}
           <button className="icon-button" aria-label="Actualiser" onClick={() => refresh("")}>
             <RefreshCw />
@@ -200,8 +201,7 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
           {notice && <p role="status"><CircleCheck />{notice}</p>}
           <Suspense fallback={<div className="loading" role="status">Chargement…</div>}>
             {app.ownerDisabled && <Lifecycle app={app} transferred={transferred} />}
-            {page === "Versions" && <Versions app={app} refresh={transferred} choose={choose} admin={isAdmin}
-              edit={() => setPage("Éditeur")} />}
+            {page === "Versions" && <Versions app={app} refresh={transferred} choose={choose} admin={isAdmin} />}
             {page === "Éditeur" && <Editor app={working} drafted={transferred} close={() => setPage("Versions")} />}
             {page === "Données" && <Data app={working} drafted={continueEditing} />}
             {page === "Échanges" && <Exchanges app={working} drafted={continueEditing} />}
@@ -273,7 +273,7 @@ function Checks({ items }: { items?: Diagnostic[] }) {
   );
 }
 
-function Versions({ app, refresh, choose, edit, admin }: ChangesProps & { choose(id: string): void; edit(): void; admin: boolean }) {
+function Versions({ app, refresh, choose, admin }: ChangesProps & { choose(id: string): void; admin: boolean }) {
   const report = useLoad((signal) => call("checks", { slug: app.slug }, {}, signal));
   const diagnostics = (id: string) => app.review?.revisionId === id ? app.review.diagnostics : report.data?.checks.find(c => c.revisionId === id)?.diagnostics;
   // Optional: the page stays complete if this list cannot load.
@@ -295,7 +295,8 @@ function Versions({ app, refresh, choose, edit, admin }: ChangesProps & { choose
       <div>
         <div className="row flow">
           <h2>Brouillons <span className="count">{pending.length}</span></h2>
-          <button type="button" className="button" onClick={edit}><PencilRuler /> Modifier l’application</button>
+          <AgentCopy slug={app.slug} revision={workingId(app)} version={app.version}
+            draft={!app.version || app.review?.state === "draft"} />
         </div>
         <p>Chaque aperçu a sa propre base de test. L’envoi d’e-mails est simulé.{" "}
           {app.role === "editor" && "Seul le propriétaire peut publier ou restaurer une version."}
@@ -304,7 +305,7 @@ function Versions({ app, refresh, choose, edit, admin }: ChangesProps & { choose
           <div className="sheet no-preview">
             <FilePenLine />
             <strong>Aucun aperçu en attente</strong>
-            <p>Créez un brouillon ici ou utilisez <code>milk deploy --draft</code> dans votre projet.</p>
+            <p>Copiez le contexte pour votre agent et décrivez-lui les changements souhaités. Il pourra préparer un brouillon.</p>
           </div>
         )}
         {[...pending].sort((a, b) => Number(b.id === workingId(app)) - Number(a.id === workingId(app))).map(r => {

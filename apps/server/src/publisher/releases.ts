@@ -7,10 +7,10 @@ import type { ServiceContext } from "../services/common.js";
 import type { PoolClient } from "pg";
 import { analyze, blockers } from "../../../../packages/core/src/analyze.js";
 import type {
-  DatabaseSchema, DeployResult, Diagnostic, Manifest,
+  DatabaseSchema, DeployResult, Diagnostic, Manifest, SchedulePolicy,
 } from "../../../../packages/core/src/index.js";
 import type { ProvisionDatabase, StoredRevision } from "../base/index.js";
-import { install } from "../jobs/execute.js";
+import { install, publishedSchedules } from "../jobs/install.js";
 import { archiveHash, database, validateArchive } from "./archive.js";
 import { fail } from "./errors.js";
 import { access, authorize, hidden, live, type Access } from "./catalog.js";
@@ -24,6 +24,7 @@ type Context = {
   publicOrigin: string;
   provisionDatabase: ProvisionDatabase;
   simulatedApis?: boolean;
+  schedules?: SchedulePolicy;
   mcp?: ServiceContext["mcp"];
 };
 type Action = "deploy" | "preview" | "promote" | "rollback";
@@ -76,7 +77,7 @@ export function changes(previous: Project | undefined, manifest: Manifest, db?: 
     const old = previous?.manifest.services?.jobs?.[name];
     const binding = jobContract(job, manifest.services?.imports);
     return old && (!isDeepStrictEqual(old, job) || jobContract(old, previous?.manifest.services?.imports) !== binding)
-      ? ["~ job " + name + " reactivation required"] : [];
+      ? ["~ job " + name + " schedule or action changed"] : [];
   });
   for (const [name, operation] of Object.entries(manifest.services?.exports ?? {})) {
     const old = previous?.manifest.services?.exports?.[name];
@@ -152,7 +153,10 @@ async function publish(ctx: Context, action: Action, appId: string, release: Dep
     }
   }
   if (!preview) {
-    await install(client, appId, manifest.services?.jobs, manifest.services?.imports);
+    const schedules = await install(client, appId, manifest.services, {
+      policy: action === "rollback" ? "paused" : ctx.schedules, contracts: known, simulation: ctx.simulatedApis,
+    });
+    if (ctx.schedules) release.schedules = schedules;
     // Every open draft becomes stale on activation. Its simulated files have
     // no production counterpart, including on the very first promotion.
     await client.query(`update milk.environments e set retired_at=now() from milk.revisions r
@@ -163,7 +167,9 @@ async function publish(ctx: Context, action: Action, appId: string, release: Dep
       values ($1,$2,$3,$4)`, [appId, version, revisionId, actor]);
   }
   await client.query(`insert into milk.audit(app_id,actor_id,action,details) values ($1,$2,$3,$4)`,
-    [appId, actor, action, { revisionId, version, sha256: digest, via: ctx.via }]);
+    [appId, actor, action, { revisionId, version, sha256: digest, via: ctx.via,
+      ...(release.schedules?.length && { schedules: release.schedules.map(({ name, reason }) => ({ name, reason })) }),
+    }]);
   return release;
 }
 
@@ -257,7 +263,9 @@ export async function activate(ctx: Context, action: "promote" | "rollback", id:
     if (revision.baseVersion !== version) conflict();
     // Only replay the immediate approval of this exact proposal.
     if (app.revision_id === id && app.version === version + 1) {
-      return result(publicOrigin, app.slug, id, app.version, false, revision.changes);
+      const published = result(publicOrigin, app.slug, id, app.version, false, revision.changes);
+      if (ctx.schedules) published.schedules = await publishedSchedules(client, app.id);
+      return published;
     }
     if (revision.activated) conflict();
   } else if (!revision.activated || app.revision_id === id) conflict();

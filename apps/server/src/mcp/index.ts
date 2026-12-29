@@ -2,7 +2,8 @@ import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type { Pool } from "pg";
-import { ApiErrorSchema, routes, type Actor, type Operation, type Output } from "../../../../packages/core/src/index.js";
+import { ApiErrorSchema, routes, type Actor, type Operation, type Output, type SchedulePolicy } from "../../../../packages/core/src/index.js";
+import { BlockError } from "../../../../packages/kit/src/catalog.js";
 import { MetadataStore } from "../base/index.js";
 import { instructions } from "./guide.js";
 import { ToolError } from "./project.js";
@@ -33,14 +34,17 @@ export function registerMcp(app: Hono, { pool, publicOrigin, requireActor }: Mcp
   const store = new MetadataStore(pool);
 
   function client(authorization: string): Api {
-    return async <K extends Operation>(operation: K, input: object, params: Record<string, string> = {}) => {
+    return async <K extends Operation>(operation: K, input: object, params: Record<string, string> = {}, policy?: SchedulePolicy) => {
       const { method, path } = routes[operation];
       const target = path.replace(/:(\w+)/g, (_, key: string) => encodeURIComponent(params[key]));
       const search = operation === "data"
         ? new URLSearchParams(Object.entries(input).map(([k, v]) => [k, String(v)])).toString() : "";
       const response = await app.request(publicOrigin + target + (search ? "?" + search : ""), {
         method,
-        headers: { Host: new URL(publicOrigin).host, Authorization: authorization, "Content-Type": "application/json", "X-Milk-Drafts": "1" },
+        headers: { Host: new URL(publicOrigin).host, Authorization: authorization, "Content-Type": "application/json", "X-Milk-Drafts": "1",
+          "X-Milk-Visibility": "2", ...(policy && { "X-Milk-Schedules": policy }),
+          ...((operation === "integrations" || operation === "appConfig") && { "X-Milk-Mcp-Tools": "1" }),
+          ...((operation === "jobs" || operation === "jobTests") && { "X-Milk-Job-Diagnostics": "1" }) },
         ...(method !== "GET" && { body: JSON.stringify(input) }),
       });
       const value: unknown = await response.json();
@@ -59,7 +63,7 @@ export function registerMcp(app: Hono, { pool, publicOrigin, requireActor }: Mcp
       return { content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }] };
     } catch (error) {
       // Unexpected failures keep their details on the server.
-      const text = error instanceof ToolError ? error.code + ": " + error.message
+      const text = error instanceof ToolError || error instanceof BlockError ? error.code + ": " + error.message
         : "UNAVAILABLE: Milk could not complete this. Check the current state with get_app before retrying.";
       return { content: [{ type: "text", text }], isError: true };
     }

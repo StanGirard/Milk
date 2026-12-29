@@ -45,7 +45,7 @@ test("hosted JS, offline CLI install and nested dev assets carry the locked lice
   const options = { cwd: root, env: { PATH: process.env.PATH, HOME: root }, encoding: "utf8" };
   execFileSync("npm", ["install", "--offline", "-g", "--prefix", root, archive], options);
   const milkBin = join(root, "bin/milk");
-  assert.equal(execFileSync(milkBin, ["--version"], options).trim(), "1.7.1");
+  assert.equal(execFileSync(milkBin, ["--version"], options).trim(), "1.8.0");
   const pkg = join(root, "lib/node_modules/milk-cli");
   const cli = read(join(pkg, "cli.mjs"));
   assert.ok(cli.startsWith("#!/usr/bin/env node\n"));
@@ -70,7 +70,14 @@ test("hosted JS, offline CLI install and nested dev assets carry the locked lice
 
   const sdk = await get("/sdk.js");
   assert.deepEqual(sdk, readFileSync(join(pkg, "sdk.js")));
-  const expected = new Map([["dist/sdk.js", sdk]]);
+  const plugin = await get("/downloads/milk-vite.tgz");
+  const expected = new Map([["dist/sdk.js", sdk], ["dist/milk-vite.tgz", plugin]]);
+  const pluginDir = join(root, "vite");
+  mkdirSync(pluginDir);
+  const pluginPath = join(pluginDir, "milk-vite.tgz");
+  writeFileSync(pluginPath, plugin);
+  await extract({ file: pluginPath, cwd: pluginDir, strict: true });
+  const vite = read(join(pluginDir, "package/index.mjs"));
   const portal = [];
   for (const file of readdirSync("dist/web/assets").filter(name => name.endsWith(".js"))) {
     const bytes = await get("/assets/" + file);
@@ -82,7 +89,7 @@ test("hosted JS, offline CLI install and nested dev assets carry the locked lice
   for (const [path, bytes] of expected) assert.deepEqual(readFileSync(join(root, path)), bytes);
 
   const rows = inventory(JSON.parse(read("package-lock.json")), await bundles());
-  for (const [target, scripts] of Object.entries({ cli: [cli], sdk: [sdk.toString()], portal })) {
+  for (const [target, scripts] of Object.entries({ cli: [cli], sdk: [sdk.toString()], vite: [vite], portal })) {
     for (const script of scripts) {
       assert.equal(script.split(milk).length, 2, target);
       assert.ok(!script.includes(process.cwd()) && !script.includes(root));

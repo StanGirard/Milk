@@ -101,6 +101,54 @@ test("jobs stay paused until approved, snapshot an active schema once and preser
   assert.equal((await pool.query("select from milk.job_runs")).rowCount, 0);
 });
 
+test("publication starts append jobs atomically, respects a pause, keeps unchanged slots and never repeats approval", async t => {
+  const { owner: { request }, pool, invite } = await fixture(t);
+  const headers = { "X-Milk-Schedules": "auto" };
+  const path = "apps/sales/jobs";
+  const set = (enabled: boolean, version: number) => request(path + "/totals", "PATCH", { enabled, version });
+  await request("deploy", "POST", bundle(), 400, { "X-Milk-Schedules": "unknown" });
+  const queued = await request("deploy", "POST", { ...bundle(), mode: "draft" }, 200, headers);
+  assert.equal(queued.schedules, undefined);
+  assert.equal((await pool.query("select from milk.jobs")).rowCount, 0);
+  const approve = "revisions/" + queued.revisionId + "/promote";
+  const first = await request(approve, "POST", { version: 0 }, 200, headers);
+  const clock = first.schedules.find((job: { name: string }) => job.name === "totals");
+  assert.equal(clock.reason, "started");
+  assert.ok(clock.enabled && Date.parse(clock.nextRun) > Date.now() - 1000);
+  assert.deepEqual(first.schedules.find((job: { name: string }) => job.name === "update"), {
+    name: "update", enabled: false, reason: "manual_update", nextRun: null,
+  });
+  assert.equal((await request(path)).runs.length, 0);
+  await set(false, 1);
+  const replay = await request(approve, "POST", { version: 0 }, 200, headers);
+  assert.equal(replay.schedules[0].reason, "already_published");
+  assert.equal(replay.schedules[0].enabled, false);
+  const changed = async (version: number, cron: string, policy = "auto") => {
+    const published = await request("deploy", "POST", { ...bundle(cron), version, mode: "publish" },
+      200, { "X-Milk-Schedules": policy });
+    return published.schedules.find((job: { name: string }) => job.name === "totals");
+  };
+  assert.equal((await changed(1, "15 9 * * *", "confirm-post")).reason, "paused");
+  await set(true, 2);
+  const restarted = await changed(2, "30 9 * * *");
+  assert.equal(restarted.reason, "restarted");
+  assert.ok(restarted.enabled);
+  const same = await changed(3, "30 9 * * *", "paused");
+  assert.equal(same.reason, "unchanged");
+  assert.equal(same.nextRun, restarted.nextRun);
+  const editor = await invite("read-only-editor");
+  await request("apps/sales/members/" + editor.id, "PUT", { role: "editor" });
+  await editor.request("deploy", "POST", { ...bundle(), version: 4, mode: "publish" }, 403, headers);
+  const manual = await changed(4, "0 9 * * *", "paused");
+  assert.equal(manual.reason, "requested_pause");
+  assert.equal(manual.enabled, false);
+  await set(true, 5);
+  const rollback = await request("revisions/" + first.revisionId + "/rollback", "POST", { version: 5 }, 200, headers);
+  assert.equal(rollback.schedules[0].enabled, false);
+  assert.equal((await request(path)).jobs[0].nextRun, null);
+  assert.equal((await request(path)).runs.length, 0);
+});
+
 test("an over-large scheduled update rolls back and records a bounded failure", async t => {
   const { owner, pool } = await fixture(t);
   const admin = owner.request;

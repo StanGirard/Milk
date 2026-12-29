@@ -57,17 +57,27 @@ le même objet dans **Paramètres d’URL (JSON)**.
    Les contrôles du code et les autorisations restent obligatoires.
 6. Sur la version en ligne, **Exécuter maintenant** ajoute le premier
    relevé. Vérifiez le nombre de lignes et la date dans l’historique.
-   Cliquez sur **Activer** pour les passages suivants. La prochaine exécution
-   doit apparaître. **Suspendre** arrête le calendrier.
+   Vérifiez la prochaine exécution. Milk planifie les nouveaux relevés et
+   les relevés modifiés à la publication. Un POST nécessite une confirmation
+   supplémentaire. Une tâche déjà suspendue le reste. Pour reprendre une
+   tâche, cliquez sur **Activer**. **Suspendre** arrête le calendrier.
+7. Après l’échéance, lancez `milk jobs ventes --verify --json` en remplaçant
+   `ventes` par l’identifiant de l’application. Le bilan distingue les
+   lignes écrites par la dernière exécution et le total visible en base.
 
 ### Comprendre un échec
 
-- **Champ absent ou type inattendu**. Vérifiez le chemin indiqué. Une
-  chaîne comme `"42"` demande une conversion pour une colonne numérique.
-  Un script peut la faire avant d’écrire le relevé.
-- **Relevé trop volumineux**. Le chemin `$` sélectionne toute la réponse.
-  La ligne complète est limitée à 64 Kio. Sélectionnez seulement les
-  champs utiles ou calculez le total dans un script.
+- **`JOB_FIELDS`** indique la colonne, le chemin JSON s’il existe, le type
+  attendu et le type reçu. Ouvrez **Structure reçue** pour repérer une liste
+  vide ou un champ absent. Les valeurs sont masquées. Un script peut convertir
+  un texte comme `"42"` pour une colonne numérique.
+- **`JOB_SIZE`** indique la taille du relevé en octets, après sélection des
+  champs ou calcul du script. La limite est de 65 536 octets (64 Kio) en
+  JSON UTF-8. Le chemin `$` sélectionne toute la réponse. Préférez quelques
+  champs ou un calcul de totaux.
+- **`JOB_TOO_LARGE`** sur un GET ou **`JOB_SOURCE_SIZE`** pour un script
+  demande de limiter les données à la source. Le calcul ne peut pas réduire
+  une entrée déjà refusée. Filtrez les dates ou les champs côté fournisseur.
 - **Résultat inconnu**. Un POST a pu atteindre le fournisseur. Vérifiez
   son journal avant de renvoyer quoi que ce soit. Un test ne peut pas
   annuler un effet externe. Utilisez une clé en lecture seule.
@@ -78,10 +88,25 @@ le même objet dans **Paramètres d’URL (JSON)**.
 
 Pour une requête JSON-RPC, Milk conserve l’enveloppe et attend l’identifiant
 demandé. Un résultat peut par exemple se lire via `result.structuredContent.total`.
-Le [transport HTTP de MCP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports)
-prévoit ces deux formats. Ce réglage HTTP lit une réponse et ne négocie
-pas de session MCP. Vérifiez les exigences propres à votre service, comme
-celles d’[OpenSEO](https://www.openseo.so/docs/mcp).
+Les appels `tools/call` vers un chemin finissant par `/mcp` négocient déjà
+les deux formats automatiquement. Les modes JSON et JSON avec SSE font un
+seul appel. Vérifiez les exigences du fournisseur, par exemple celles
+d’[OpenSEO](https://www.openseo.so/docs/mcp).
+
+### Connecter un serveur qui demande une session MCP
+
+Dans **API sur mesure → Format de réponse**, choisissez **MCP avec
+initialisation de session**. Indiquez le chemin du serveur, le nom exact
+de l’outil et l’identifiant de l’action Milk. Chaque action autorise un
+outil pour les tâches uniquement. Choisissez une clé en lecture seule.
+Utilisez un nouveau brouillon si vous changez le format d’une action existante.
+
+Dans **Tâches → Synchroniser une API**, sélectionnez cette action et
+complétez `params.arguments` dans le JSON proposé. Milk gère la
+[session MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+sur le serveur. Après l’appel, Milk ferme son client et oublie l’identifiant.
+En cas d’expiration ou de coupure, la tâche s’arrête sans renvoyer l’appel.
+La prochaine exécution ouvrira sa propre session.
 
 L’application doit lire la nouvelle table pour afficher ces chiffres.
 Évitez de remplacer les données réelles par des chiffres d’exemple quand
@@ -168,6 +193,53 @@ type incorrect empêche l’ajout de la ligne entière. Si le résultat d’un
 POST est incertain, vérifiez l’historique chez le fournisseur avant de
 relancer manuellement.
 
+### Faire glisser les périodes sans redéployer
+
+Milk recalcule les dates dans les valeurs de `input` à chaque exécution,
+y compris pour la source API d’un script. Les dates suivent le fuseau de la
+tâche (UTC par défaut). `{{now}}` et `{{hour_ago}}` restent des instants UTC.
+
+| Période | Début | Fin |
+| --- | --- | --- |
+| Sept jours, aujourd’hui inclus | `{{today-6}}` | `{{today}}` incluse |
+| Les sept jours précédents | `{{today-13}}` | `{{today-7}}` incluse |
+| Semaine précédente, du lundi au dimanche | `{{week_start-1}}` | `{{week_end-1}}` incluse |
+| Six mois, mois en cours compris | `{{month_start-5}}` | `{{month_start+1}}` exclue |
+
+Pour lire une période par mois, utilisez six tâches aux noms stables.
+Dans cet exemple fictif, le fournisseur accepte une date de début incluse
+et une date de fin exclue. La tâche du mois le plus ancien utilise
+`query: {from: "{{month_start-5}}", until: "{{month_start-4}}"}`. Décalez les
+deux bornes d’un mois pour chaque tâche suivante. Celle du mois courant
+utilise `{{month_start}}` et `{{month_start+1}}`. Le 29 décembre, les six
+lectures couvrent juillet à décembre. Le 1er janvier, elles couvrent août
+à janvier. Enregistrez aussi la période dans chaque relevé pour la retrouver.
+
+`{{week_start}}` désigne le lundi de la semaine en cours, `{{week_end}}` son
+dimanche. Utilisez un décalage signé, sans espace ni zéro initial, de
+1 à 366 jours pour `today`, de 1 à 53 semaines pour `week_start` ou `week_end`,
+de 1 à 24 mois pour `month_start`. Pour la période en cours, omettez le
+décalage. `{{yesterday}}` et `{{week_ago}}` équivalent à `{{today-1}}` et `{{today-7}}`.
+
+Les dates sortent au format `YYYY-MM-DD`. Pour un alias GraphQL, ajoutez
+`|id` et préfixez le résultat par une lettre. Exemple fictif pour un
+paramètre `body.query` dans le YAML de la tâche.
+
+```yaml
+query: |
+  query {
+    w_{{week_start-1|id}}: tickets(from: "{{week_start-1}}", to: "{{week_end-1}}") {
+      totalCount
+    }
+  }
+```
+
+Le 29 décembre 2026, l’alias devient `w_2026_12_21` et la période va du
+21 au 27 décembre. Utilisez un script pour lire une clé qui change chaque
+semaine. Pour un chemin `fields` fixe, donnez à l’alias un nom constant
+comme `semaine_precedente`. Milk laisse les noms de propriétés JSON,
+l’adresse de la connexion et les autorisations inchangés.
+
 ## Calculer un relevé avec JavaScript
 
 Dans **Tâches → Script JavaScript**, choisissez une source, un nom et un
@@ -180,8 +252,8 @@ Pour adapter une synchronisation existante, choisissez **Transformer avec
 JavaScript** sur sa carte. Milk reprend la requête, la destination et
 l’horaire. Il traduit les chemins JSON en code modifiable et propose un
 exemple fictif. Ajustez cet exemple aux types réels du fournisseur avant
-de tester le calcul. Une fois la nouvelle version publiée, réactivez la
-tâche si vous souhaitez conserver les passages automatiques.
+de tester le calcul. À la publication, vérifiez les horaires et les
+permissions. Une tâche volontairement suspendue reste en pause.
 
 Par exemple, pour additionner les montants réglés d’une réponse JSON fictive
 `{"items":[{"amount":"25.50","paid":true},{"amount":"5.00","paid":false}]}`,
@@ -221,6 +293,55 @@ brouillon lit sa base d’aperçu. Vérifiez les cas où elle est vide.
 Milk fournit les dates et les données, puis écrit le résultat d’une
 exécution réelle. Le JavaScript synchrone ne reçoit ni les clés ni un
 accès réseau. Le calcul dispose de 300 ms et de 16 Mio de mémoire.
+
+### Réduire une réponse avant de l’enregistrer
+
+Voici deux exemples de calcul à coller dans **Code JavaScript**. Les formats
+d’entrée sont fictifs. Adaptez les chemins et les contrôles de pagination
+à l’action autorisée. Un calcul reçoit une seule réponse. Si elle est
+incomplète, faites échouer le calcul pour conserver le dernier relevé fiable.
+
+Pour un rapport Search Console via OpenSEO, vérifiez d’abord que la requête
+MCP aboutit. Le script s’exécute après la réponse et ne peut pas corriger
+un HTTP 406. Essayez le calcul avec
+`{"result":{"structuredContent":{"complete":true,"rows":[{"clicks":2,"impressions":25}]}}}`.
+Les colonnes `clics` et `impressions` sont de type `number`.
+
+```javascript
+// OpenSEO
+const rapport = data.result.structuredContent
+if (rapport.complete !== true || !Array.isArray(rapport.rows)) throw Error()
+let clics = 0, impressions = 0
+for (const ligne of rapport.rows) {
+  for (const n of [ligne.clicks, ligne.impressions]) {
+    if (!Number.isSafeInteger(n) || n < 0) throw Error()
+  }
+  clics += ligne.clicks
+  impressions += ligne.impressions
+}
+if (!Number.isSafeInteger(clics) || !Number.isSafeInteger(impressions)) throw Error()
+return { clics, impressions }
+```
+
+Pour un rapport Pennylane, limitez la requête à la période souhaitée.
+Essayez `{"items":[{"amount_before_tax":"125.40","currency":"EUR"}],"has_more":false}`.
+Ce calcul additionne des montants en euros à deux décimales, avoirs compris.
+Il écrit deux colonnes `number` et conserve les montants en centimes.
+
+```javascript
+// Pennylane
+if (data.has_more !== false || !Array.isArray(data.items)) throw Error()
+let total_ht_centimes = 0
+for (const facture of data.items) {
+  const montant = facture.amount_before_tax
+  if (facture.currency !== "EUR" || typeof montant !== "string" ||
+      !/^-?\d+\.\d{2}$/.test(montant)) throw Error()
+  const centimes = Number(montant.replace(".", ""))
+  total_ht_centimes += centimes
+  if (!Number.isSafeInteger(centimes) || !Number.isSafeInteger(total_ht_centimes)) throw Error()
+}
+return { total_ht_centimes, factures: data.items.length }
+```
 
 ## Afficher le dernier relevé
 
@@ -279,3 +400,11 @@ Les tables `report` restent internes. Si vous rendez le site public depuis
 **Studio → Accès**, seuls le site livré et les colonnes d’équipe explicitement
 sélectionnées sont visibles sans compte. Vérifiez aussi le contenu des fichiers
 embarqués. Utilisez **Voir comme un visiteur** pour contrôler ce parcours.
+
+Pour partager le site sans compte Milk, ouvrez **Accès → Partager avec un
+mot de passe**. Choisissez les colonnes d’équipe visibles et envoyez le mot
+de passe séparément. Chaque visite dure 12 heures au maximum. Vous pouvez
+couper les accès en changeant le mot de passe dans **Gérer le lien** ou en
+choisissant **Rendre privée**. Les données déjà consultées restent connues
+des visiteurs. Les tables `report` restent réservées aux membres autorisés
+même avec ce mode de partage.

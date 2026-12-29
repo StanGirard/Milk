@@ -1,24 +1,30 @@
 import type { Pool, PoolClient } from "pg";
-import { JobRunSchema, JobSchema, type Job, type JobRun } from "../../../../packages/core/src/index.js";
+import { JobDiagnosticSchema, JobRunSchema, JobSchema, type Job, type JobRun } from "../../../../packages/core/src/index.js";
 import { MetadataStore } from "../base/index.js";
 import { reapPreviews } from "../data/drop.js";
-import { ServiceError, type ServiceContext } from "../services/common.js";
-import { advance, collect, failure, occurrence, reserve, type Claim } from "./claims.js";
+import type { ServiceContext } from "../services/common.js";
+import { advance, collect, occurrence, reserve, type Claim } from "./claims.js";
+import { diagnostic } from "./diagnostic.js";
 import type { Reading } from "./read.js";
 import { execute } from "./execute.js";
 
 export type Task = { app_id: string; version: number; name: string; definition: Job; next_run: Date | null };
 const iso = (value: Date) => value.toISOString();
 const fields = `id, name, version, trigger, scheduled_at as "scheduledAt", started_at as "startedAt",
-  duration_ms as "durationMs", affected as rows, error`;
-type Row = Omit<JobRun, "scheduledAt" | "startedAt"> & { scheduledAt: Date; startedAt: Date };
-function entry(row: Row) {
-  return JobRunSchema.parse({ ...row, scheduledAt: iso(row.scheduledAt), startedAt: iso(row.startedAt) });
+  duration_ms as "durationMs", affected as rows, error, diagnostic`;
+type Row = Omit<JobRun, "scheduledAt" | "startedAt"> & { scheduledAt: Date; startedAt: Date; diagnostic: unknown };
+function entry({ diagnostic, ...row }: Row) {
+  const detail = diagnostic ? JobDiagnosticSchema.parse(diagnostic) : undefined;
+  return JobRunSchema.parse({ ...row, ...detail, scheduledAt: iso(row.scheduledAt), startedAt: iso(row.startedAt) });
 }
 export async function history(client: PoolClient, appId: string) {
-  const { rows } = await client.query<Row>("select " + fields +
-    " from milk.job_runs where app_id=$1 order by started_at desc, id desc limit 40", [appId]);
-  return rows.map(entry);
+  // A reserved POST has a durable unknown-outcome receipt until the provider
+  // answers. Only its own live claim distinguishes that state from a lost reply.
+  const { rows } = await client.query<Row & { pending: boolean }>(`select ${fields},
+    exists(select from milk.jobs j where j.app_id=r.app_id and j.name=r.name
+      and j.claim=r.id and j.claim_until>clock_timestamp()) as pending
+    from milk.job_runs r where app_id=$1 order by started_at desc, id desc limit 40`, [appId]);
+  return rows.map(({ pending, ...row }) => entry(pending ? { ...row, running: true } : row));
 }
 
 export function begin(client: PoolClient, task: Task, trigger: JobRun["trigger"], now: Date) {
@@ -39,30 +45,29 @@ async function run(client: PoolClient, task: Task, trigger: JobRun["trigger"], n
   const { date, next } = occurrence(task, trigger, now);
   if (trigger === "schedule" && !receipt) await advance(client, task, next);
   let affected = 0;
-  let error: string | null = reading && "error" in reading ? reading.error : null;
+  let issue = reading && "error" in reading ? reading : undefined;
   await client.query("savepoint job_action");
   try {
     await client.query("set local statement_timeout='5s'; set local lock_timeout='1500ms'");
     const sample = reading && "value" in reading ? reading.value : undefined;
     if (sample) await sample.recheck(client);
-    if (!error) affected = (await execute(client, appId, name, job, date, sample?.result)).rows;
+    if (!issue) affected = (await execute(client, appId, name, job, date, sample?.result)).rows;
     await client.query("release savepoint job_action");
   } catch (reason) {
     await client.query("rollback to savepoint job_action");
-    const code = reason instanceof Error && "code" in reason ? reason.code : undefined;
-    error = reason instanceof ServiceError ? failure(reason)
-      : reason instanceof RangeError && reason.message === "TOO_MANY_ROWS" ? "TOO_MANY_ROWS"
-      : code === "57014" || code === "55P03" ? "JOB_TIMEOUT" : "JOB_FAILED";
+    issue = diagnostic(reason);
   }
+  const { ok: _ok, error, ...detail } = issue ?? { ok: true, error: null };
+  const metadata = Object.keys(detail).length ? JobDiagnosticSchema.parse(detail) : null;
   if ((error === "JOB_ACCESS" || error === "JOB_AUTH") && ["app_snapshot", "api_snapshot", "script"].includes(job.action.type)) {
     await client.query("update milk.jobs set enabled=false,next_run=null where app_id=$1 and name=$2", [appId, name]);
   }
   const duration = Math.round(performance.now() - started);
-  const { rows } = receipt ? await client.query<Row>(`update milk.job_runs set duration_ms=$2,affected=$3,error=$4
-    where id=$1 returning ${fields}`, [receipt, duration, affected, error]) : await client.query<Row>(`insert into milk.job_runs
-      (app_id,name,version,trigger,scheduled_at,started_at,duration_ms,affected,error)
-      values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning ${fields}`,
-  [appId, name, version, trigger, date, now, duration, affected, error]);
+  const { rows } = receipt ? await client.query<Row>(`update milk.job_runs set duration_ms=$2,affected=$3,error=$4,diagnostic=$5
+    where id=$1 returning ${fields}`, [receipt, duration, affected, error, metadata]) : await client.query<Row>(`insert into milk.job_runs
+      (app_id,name,version,trigger,scheduled_at,started_at,duration_ms,affected,error,diagnostic)
+      values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning ${fields}`,
+  [appId, name, version, trigger, date, now, duration, affected, error, metadata]);
   await client.query(`delete from milk.job_runs where id in (select id from milk.job_runs
     where app_id=$1 order by started_at desc,id desc offset 200)`, [appId]);
   return entry(rows[0]);

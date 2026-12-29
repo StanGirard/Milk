@@ -13,7 +13,8 @@ COPY scripts ./scripts
 COPY apps ./apps
 COPY packages ./packages
 COPY examples ./examples
-RUN npm run build && chmod -R a+rX LICENSE dist apps/server/migrations examples/registry
+COPY skills ./skills
+RUN npm run build && test -s dist/milk-vite.tgz && chmod -R a+rX LICENSE dist apps/server/migrations examples/registry
 
 # npm keeps React as an optional peer of Better Auth. The server never loads it.
 FROM base AS dependencies
@@ -32,6 +33,7 @@ USER 1000:1000
 RUN postgrest --version && test -r package.json && test -r dist/server.mjs && test -r dist/cli.mjs \
     && test -s dist/script-worker.mjs && test -s dist/web/index.html && test -s dist/sdk.js && test -s dist/milk-cli.tgz \
     && test -s dist/starters/conges.json && test -s dist/starters/dejeuner.json && test -s dist/starters/stock.json \
+    && test -s dist/starters/dossiers.json && test -s dist/milk-vite.tgz \
     && test -s dist/starters/comptoir.json && test -s dist/starters/tresorerie.json \
     && test -s dist/starters/pistes.json && test -s dist/starters/signal.json && test -s dist/starters/point-du-matin.json \
     && test -r apps/server/migrations/001_metadata.sql && test -r examples/registry/registry.json

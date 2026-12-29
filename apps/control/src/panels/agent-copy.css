@@ -1,0 +1,8 @@
+.agent-feedback {
+  position:fixed; bottom:max(20px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; gap:10px; padding:13px 17px; width:max-content; max-width:calc(100vw - 28px);
+  background:var(--ink,#172545); color:var(--surface,white); border-radius:12px; box-shadow:0 6px 26px #15274324;
+  z-index:20; pointer-events:none; font-size:14px; font-weight:550;
+}
+.agent-feedback svg { width:20px; flex:none }
+.agent-brief { width:100%; min-height:180px; font-size:15px; resize:vertical }

@@ -19,6 +19,7 @@ function destination(def: Integration) {
 function target(action: Integration["actions"][number]) {
   if (action.method === "SLACK") return "Canal " + action.channel;
   if (action.method === "MCP") return action.tool;
+  if (action.mcpTool) return "MCP · " + action.mcpTool + " · POST " + action.path + " · Tâches uniquement";
   const mode = action.execution === "scheduled" ? "Tâches uniquement" : action.execution ? "App et tâches" : "App uniquement";
   return action.method + " " + (action.dynamic ? "· Tous les chemins du domaine" : action.path) + " · " + mode;
 }

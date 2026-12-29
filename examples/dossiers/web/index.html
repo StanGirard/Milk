@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Folio · Mes dossiers</title>
+  <link rel="stylesheet" href="./milk-ui/record-form.css">
+  <link rel="stylesheet" href="./style.css">
+  <script src="/sdk.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="mast">
+    <strong class="logo"><svg width="35" height="32" viewBox="0 0 35 32" aria-hidden="true">
+      <path d="M1 1h32L26 9H1zM1 12h26l-7 8H1zM1 23h18l-7 8H1z" fill="currentColor"/>
+    </svg>Folio</strong>
+    <span class="private"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="9" rx="2"/><path d="M6 9V6a4 4 0 0 1 8 0v3M10 13v1"/></svg>Espace privé</span>
+    <button id="theme" type="button" aria-label="Thème sombre" aria-pressed="false">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M17.5 12A8 8 0 0 1 8 2.5a8 8 0 1 0 9.5 9.5Z"/></svg>
+    </button>
+  </header>
+  <main>
+    <div id="home">
+      <div class="intro">
+        <div>
+          <h1 tabindex="-1">Mes <em>dossiers</em><span>.</span></h1>
+          <div class="totals">
+            <milk-metric table="dossiers" label="Dossiers" operation="count" live></milk-metric>
+            <milk-metric table="dossiers" column="budget" label="Budget total" operation="sum" format="eur" live></milk-metric>
+          </div>
+        </div>
+        <svg class="folders" viewBox="0 0 380 246" fill="none" aria-hidden="true">
+          <defs>
+            <pattern id="lines" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 0v4" stroke="#26211d" stroke-opacity=".14" stroke-width="2"/></pattern>
+            <path id="folder" d="M0 10Q0 0 10 0H66Q73 0 77 5L92 20H188Q198 20 198 30V135Q198 144 190 144H9Q0 144 0 135Z"/>
+            <linearGradient id="orange" x1="0" x2="0.8" y1="0" y2="1"><stop stop-color="#ff8546"/><stop offset=".65" stop-color="#ff6031"/><stop offset="1" stop-color="#f2471a"/></linearGradient>
+          </defs>
+          <g transform="translate(9 90) rotate(-23)">
+            <use href="#folder" fill="#174c47"/><path d="M8 32H190V132H8Z" fill="#fffae9"/>
+            <path d="M0 46H198V135Q198 144 188 144H10Q0 144 0 134Z" fill="#438374"/>
+            <use href="#folder" fill="url(#lines)"/>
+          </g>
+          <g transform="translate(79 49) rotate(-6)">
+            <use href="#folder" fill="#d98725"/><path d="M10 28H188V113H10Z" fill="#fffae9"/>
+            <path d="M0 36H198V135Q198 144 188 144H10Q0 144 0 134Z" fill="#ffc562"/>
+            <path d="M11 12H56" stroke="#fff3ca" stroke-width="3"/>
+          </g>
+          <g transform="translate(147 50) rotate(12)">
+            <use href="#folder" y="7" fill="#44270d" opacity=".13"/>
+            <use href="#folder" fill="#d74313"/>
+            <path d="M9 29H187V130H9Z" fill="#ffd7ae"/>
+            <g transform="rotate(-5 108 35)">
+              <path d="M21 7H171L187 23V114H21Z" fill="#fffcf5"/>
+              <path d="M171 7V23H187" fill="#eadfc5"/>
+              <path d="M36 21H78M36 31H94" stroke="#cabda8" stroke-width="3"/>
+              <circle cx="148" cy="27" r="13" stroke="#fa7544" stroke-width="2"/>
+            </g>
+            <path d="M-5 51Q-6 42 4 42H193Q205 42 203 53L198 137Q197 145 188 145H10Q1 145 0 136Z" fill="url(#orange)"/>
+            <path d="M17 59H99V97H17Z" fill="#fff3d4"/>
+            <path d="M25 69H71M25 77H90M25 85H76" stroke="#3b3631" stroke-width="2.2"/>
+            <path d="M159 86v40M139 106H179M145 92l28 28M145 120l28-28" stroke="#fff1d2" stroke-width="5"/>
+          </g>
+        </svg>
+      </div>
+      <milk-table table="dossiers" label="Répertoire" columns="titre,client,statut" labels="Dossier|Client|Statut" row-action="Ouvrir" page-size="8" live>
+        <div class="actions" slot="actions">
+          <button type="button" class="primary" id="new"><span aria-hidden="true">＋</span>Nouveau dossier</button>
+          <output id="saved" role="status"></output>
+        </div>
+      </milk-table>
+    </div>
+    <div id="editor" hidden>
+      <button type="button" class="back" id="back">← Tous les dossiers</button>
+      <h1 id="heading" tabindex="-1">Nouveau dossier</h1>
+      <output id="notice" role="status"></output>
+      <div class="sheet" hidden>
+        <div class="paper">
+          <div id="fields"></div>
+          <p class="hint">* Champ obligatoire</p>
+          <div class="commit">
+            <button type="button" id="save" class="primary">Enregistrer</button>
+            <output id="result" role="status"></output>
+          </div>
+        </div>
+        <aside>
+          <h2>Pièce jointe</h2>
+          <div id="attachment"></div>
+          <p class="hint">Choisissez une pièce ou importez-la, puis enregistrez le dossier. Les fichiers restent dans votre espace personnel.</p>
+          <div id="library"></div>
+        </aside>
+      </div>
+      <div id="discard" hidden>
+        <strong>Quitter sans enregistrer les modifications ?</strong>
+        <button type="button" id="stay">Continuer la saisie</button>
+        <button type="button" id="leave">Quitter sans enregistrer</button>
+      </div>
+    </div>
+  </main>
+  <template id="files"><milk-documents label="Mes fichiers" visibility="personal" selectable upload></milk-documents></template>
+</body>
+</html>

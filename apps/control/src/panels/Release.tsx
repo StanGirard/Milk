@@ -18,7 +18,7 @@ const imported = {
   missing: "Accès à demander à l’application source", changed: "Autorisation à revoir dans Échanges",
 };
 const jobs = {
-  start: "À activer après publication", restart: "À réactiver après publication",
+  start: "Nouvelle tâche", restart: "Définition modifiée",
   remove: "Sera retirée", active: "Active", paused: "En pause",
 };
 const service = { ready: "Actif", disabled: "À activer dans Services", off: "" };
@@ -136,20 +136,43 @@ export function Release(props: ReleaseProps) {
 
 function Confirmation({ app, revision, admin, done, close, label }: ReleaseProps & { close(): void; label: string }) {
   const { busy, run, error } = useMutation();
+  const [auto, setAuto] = useState(true);
+  const [confirmPost, setConfirmPost] = useState(false);
   const report = useLoad(signal => call("review", { slug: app.slug, revisionId: revision.id }, {}, signal));
   const result = report.data;
   const matches = result && result.revisionId === revision.id && result.version === app.version &&
     result.state === (revision.preview ? "draft" : "history");
   const ready = matches && result.canPublish && result.canApprove;
+  const changed = result?.jobs.filter(job => job.after && (job.status === "start" || job.status === "restart")) ?? [];
+  const posts = changed.filter(job => apiSource(job.after!.action)?.method === "POST");
+  const updates = changed.filter(job => job.after?.action.type === "update");
   return <Dialog title={label + " cette révision ?"} close={close} busy={busy}>
     <p>Révision <code>{revision.id}</code>{app.version
       ? " · remplace la v" + app.version + " et conserve les données en ligne."
       : " · première publication. Les données de test resteront séparées."}</p>
-    {app.public && <p className="callout">Cette application est publique. Le contenu de cette version sera visible sans compte Milk.</p>}
+    {app.public && <p className="callout">{app.passwordProtected
+      ? "Cette version restera accessible aux visiteurs avec le même mot de passe."
+      : "Cette application est publique. Le contenu de cette version sera visible sans compte Milk."}</p>}
     {!result ? <Loading error={report.error} retry={report.retry} /> : !matches
       ? <p role="alert">La version a changé. Fermez cette fenêtre et actualisez le Studio.</p>
       : <>
         <ReviewSummary report={result} admin={admin} slug={app.slug} close={close} />
+        {changed.length > 0 && (revision.preview ? <fieldset className="release-schedules" disabled={busy}>
+          <legend>Après publication</legend>
+          {updates.length < changed.length && <>
+            <label><input type="checkbox" checked={auto} onChange={event => {
+              setAuto(event.currentTarget.checked);
+              setConfirmPost(false);
+            }} />Activer les nouvelles tâches et reprendre les tâches modifiées</label>
+            <small>Premier lancement à la prochaine échéance. Les pauses existantes sont conservées.</small>
+          </>}
+          {posts.length > 0 && auto && <>
+            <label><input type="checkbox" checked={confirmPost} onChange={event => setConfirmPost(event.currentTarget.checked)} />
+              Autoriser aussi les requêtes POST de {posts.map(job => job.name).join(", ")}</label>
+            <small>Ces appels peuvent modifier des données chez le fournisseur. Sans confirmation, ils resteront en pause.</small>
+          </>}
+          {updates.length > 0 && <small>Les mises à jour de lignes existantes sont à activer dans Tâches après vérification.</small>}
+        </fieldset> : <p className="callout">Les tâches nouvelles ou modifiées seront en pause après restauration.</p>)}
         <p className="review-audience"><Users /> {result.audience} membre{result.audience !== 1 ? "s" : ""} de l’équipe
           {result.organization ? " · toute l’organisation, y compris les futurs membres" : " · accès individuel"}</p>
         {!!result.otherDrafts && <p>{result.otherDrafts === 1 ? "Un autre brouillon deviendra obsolète." :
@@ -163,8 +186,16 @@ function Confirmation({ app, revision, admin, done, close, label }: ReleaseProps
       <button className="button" data-autofocus disabled={busy} onClick={close}>Annuler</button>
       {result && !ready && matches && <button className="button" onClick={report.retry}>Revérifier</button>}
       <button className="button primary" disabled={!ready || busy} onClick={() => run(async () => {
-        const active = await call(revision.preview ? "promote" : "rollback", { revisionId: revision.id }, { version: app.version });
-        done("Version " + active.version + " en ligne.");
+        const policy = !revision.preview || !auto ? "paused" : confirmPost ? "confirm-post" : "auto";
+        const active = await call(revision.preview ? "promote" : "rollback", { revisionId: revision.id },
+          { version: app.version }, undefined, { "X-Milk-Schedules": policy });
+        const paused = active.schedules?.filter(job => !job.enabled && job.reason !== "removed").map(job => job.name);
+        const running = active.schedules?.filter(job => job.enabled).length;
+        const summary = active.schedules?.length
+          ? (running ? " " + running + (running === 1 ? " tâche active." : " tâches actives.") : "") +
+            (paused?.length ? " En pause · " + paused.join(", ") + "." : "")
+          : changed.length && !active.schedules ? " Vérifiez les horaires dans Tâches." : "";
+        done("Version " + active.version + " en ligne." + summary);
         close();
       })}>{busy ? "Un instant…" : label}</button>
     </div>

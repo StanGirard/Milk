@@ -6,6 +6,7 @@ import {
   type DeployInput, type Files, type Manifest,
 } from "../../../../packages/core/src/index.js";
 import { hasArchiveCredential } from "../../../../packages/core/src/credential.js";
+import { schemaModule } from "../../../../packages/core/src/schema-module.js";
 import { fail } from "./errors.js";
 
 const privateName = /^(?:node_modules|__macosx|__pycache__|id_(?:rsa|ed25519|dsa|ecdsa)|credentials?|secrets?|private|real[-_]data|production[-_]data|service[-_]account|kubeconfig|netrc|passwd|shadow|thumbs\.db)(?:[._-]|$)/i;
@@ -76,7 +77,7 @@ function yaml(files: Files, path: string): unknown {
 export function database(manifest: Manifest, source: Files) {
   const db = manifest.services?.database;
   if (!db) return;
-  const schema = DatabaseSchemaSchema.parse(yaml(source, db.schema));
+  const schema = DatabaseSchemaSchema.parse(schemaModule(db.schema, read(source, db.schema), manifest.frontend)?.value ?? yaml(source, db.schema));
   const seed = db.seed ? SeedSchema.parse(JSON.parse(read(source, db.seed))) : undefined;
   return { schema, seed };
 }

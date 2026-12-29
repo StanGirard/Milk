@@ -13,5 +13,5 @@ const transport = connectParent(window);
 reportProblems(window, transport);
 export const milk = createClient(transport);
 window.milk = milk;
-installCharts(milk);
+installCharts(milk, transport);
 export default milk;

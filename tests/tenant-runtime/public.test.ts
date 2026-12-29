@@ -113,9 +113,18 @@ test("public apps require owner consent and expose only selected live team field
   assert.equal(rows.data[0].body, "OK");
   const aggregate = { table: "notes", action: "aggregate", metrics: { revenue: { op: "sum", column: "amount" } } };
   assert.deepEqual((await call("db.query", aggregate)).data, [{ revenue: 27 }]);
+  const describe = { table: "notes", action: "describe" };
+  assert.deepEqual((await call("db.query", describe)).data, [{ visibility: "team", columns: { body: "text", amount: "number" } }]);
+  const browse = { table: "notes", action: "browse", browse: { columns: ["body"], limit: 1, offset: 0 } };
+  assert.deepEqual((await call("db.query", browse)).data, [{ body: "OK" }]);
+  const series = { table: "notes", action: "series", series: { mode: "metric", operation: "latest", column: "amount" } };
+  assert.equal((await call("db.query", series)).data[0].value, 27);
   assert.ok((await call("db.watch", { table: "notes" })).data.cursor);
   assert.equal((await call("db.watch", { table: "private_notes" })).ok, false);
   for (const args of [insert, { ...query, table: "reports" }, { ...query, table: "private_notes" },
+    { ...describe, table: "private_notes" }, { ...describe, table: "reports" },
+    { ...series, table: "reports" }, { ...browse, browse: { ...browse.browse, columns: ["comment"] } },
+    { ...browse, browse: { ...browse.browse, columns: ["user_id"] } },
     { ...query, columns: "user_id" }, { ...query, columns: "comment" }, { ...aggregate, groupBy: "user_id" },
     { ...aggregate, groupBy: "comment" }, { ...query, filters: [{ column: "comment", value: "hidden" }] },
     { ...query, page: { order: [{ column: "user_id", ascending: true }], limit: 1, offset: 0 } }]) {
@@ -133,6 +142,7 @@ test("public apps require owner consent and expose only selected live team field
   assert.equal(second.version, 2);
   assert.equal((await call("db.query", { ...query, columns: "extra" }, second)).ok, false);
   assert.deepEqual((await call("db.query", query, second)).data, rows.data);
+  assert.deepEqual((await call("db.query", describe, second)).data[0].columns, { body: "text", amount: "number" });
   const next = { version: 2, revisionId: second.revisionId, shareId: second.shareId };
   const siteOnly = await admin(settings, "PUT", { ...next, fields: {} });
   const third = await get();

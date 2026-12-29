@@ -1,16 +1,20 @@
-# Huit applications Milk en français
+# Neuf applications Milk en français
 
 Chaque dossier contient un projet autonome. Depuis le dossier choisi, lancez
 `milk dev` pour l’essayer avec le SDK local. Le manifeste pointe sur `web/`,
 qui contient les fichiers prêts à servir. Il n’y a ni compilation du frontend
 ni dépendance distante. Le SDK est fourni par Milk à l’adresse `/sdk.js`.
-Les tables sont vides à la création. Congés, Déjeuner du jeudi, Stock de
+Les tables de production sont vides à la création. Congés, Déjeuner du jeudi, Stock de
 l’atelier et Comptoir tournent aussi sur la page d’accueil, avec des lignes fictives
 gardées en mémoire par la page.
 
 Une application créée depuis un modèle est une copie indépendante. Elle ne suit
 pas les versions suivantes du modèle. Pour y reporter une colonne ajoutée ici,
 remplissez-la d’abord dans les lignes existantes, sinon l’écran les ignore.
+
+## Dossiers
+
+Lancez `milk create dossiers mon-atelier --draft --json` ou ouvrez le [modèle](../examples/dossiers/) depuis le portail. Le brouillon contient six dossiers fictifs. Essayez le filtre par client, la modification du budget et le rattachement d’un document personnel. Ajoutez une colonne dans `milk/schema.ts` pour obtenir un nouveau champ sans modifier le HTML. Voir [le parcours de bout en bout](front.md).
 
 ## Congés
 

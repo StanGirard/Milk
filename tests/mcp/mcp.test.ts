@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { parse } from "yaml";
 import { test } from "node:test";
 import { Hono } from "hono";
 import { Pool } from "pg";
@@ -91,7 +94,9 @@ test("serves current and earlier MCP clients without a session", async t => {
   assert.deepEqual((await legacy("ping")).body.result, {});
   const listed = (await legacy("tools/list")).body.result;
   assert.deepEqual(Object.keys(listed), ["tools"]);
-  assert.equal((await legacy("resources/list")).body.error.code, -32601);
+  const legacyResources = (await legacy("resources/list")).body.result.resources;
+  assert.equal(legacyResources.length, 5);
+  assert.deepEqual((await legacy("resources/templates/list")).body.result.resourceTemplates, []);
   assert.equal((await legacy("tools/call", { name: "absent" })).body.error.code, -32602);
 
   // Current protocol. Each request stands alone.
@@ -102,6 +107,29 @@ test("serves current and earlier MCP clients without a session", async t => {
   assert.equal(discovered.resultType, "complete");
   assert.deepEqual(discovered.supportedVersions, [revision, "2025-11-25", "2025-06-18"]);
   assert.equal(discovered._meta["io.modelcontextprotocol/serverInfo"].name, "milk");
+  assert.deepEqual(discovered.capabilities.extensions["io.modelcontextprotocol/skills"], {});
+  assert.ok(discovered.capabilities.resources);
+  const skills = (await modern("skills/list")).body.result;
+  assert.equal(skills.resultType, "complete");
+  assert.equal(skills.cacheScope, "private");
+  assert.equal(skills.skills.length, 5);
+  assert.deepEqual((await modern("resources/list")).body.result.resources, legacyResources);
+  for (const skill of skills.skills) {
+    const { uri, frontmatter, resources } = skill;
+    const text = readFileSync("skills/" + frontmatter.name + "/SKILL.md", "utf8");
+    assert.deepEqual(frontmatter, parse(text.split("---")[1]));
+    assert.equal(uri, "skill://milk/" + frontmatter.name + "/SKILL.md");
+    assert.deepEqual(resources, [{ uri, size: Buffer.byteLength(text), digest: "sha256:" + createHash("sha256").update(text).digest("hex") }]);
+    assert.deepEqual((await modern("skills/get", { uri })).body.result.skill, skill);
+    assert.equal((await modern("resources/read", { uri })).body.error.code, -32020);
+    assert.deepEqual((await modern("resources/read", { uri }, { "Mcp-Name": uri })).body.result.contents, [{ uri, mimeType: "text/markdown", text }]);
+    assert.equal((await legacy("resources/read", { uri })).body.result.contents[0].text, text);
+    assert.equal((await legacy("tools/call", { name: "read_guide", arguments: { skill: frontmatter.name } })).body.result.content[0].text, text);
+  }
+  for (const uri of ["file:///etc/hosts", "skill://milk/../milk-data/SKILL.md", "skill://milk/missing/SKILL.md"]) {
+    assert.equal((await modern("skills/get", { uri })).body.error.code, -32602);
+    assert.equal((await modern("resources/read", { uri }, { "Mcp-Name": uri })).body.error.code, -32602);
+  }
   const current = (await modern("tools/list")).body.result;
   assert.deepEqual(current.tools, listed.tools);
   assert.equal(current.cacheScope, "private");
@@ -156,6 +184,104 @@ test("serves current and earlier MCP clients without a session", async t => {
 
 const page = "<!doctype html><title>Repas</title><script src=\"/sdk.js\"></script><h1>Où mange-t-on ?</h1>";
 const schema = "tables:\n  choices:\n    visibility: team\n    columns: { place: text }\n";
+
+test("registry resolution for check, draft and update is pinned, transitive and preserves local CSS", async t => {
+  const { agent, owner } = await setup(t);
+  const call = await agent(owner);
+  const { blocks, registryRevision } = await call("list_blocks", { names: ["brief", "triage"] });
+  assert.deepEqual(blocks.map((b: {name: string}) => b.name), ["deadlines", "brief", "triage"]);
+  const input = {
+    slug: "revue", blocks: ["brief", "triage"], registryRevision,
+    files: [{ path: "web/index.html", content: '<!doctype html><title>Revue</title><script type="module">import {brief} from "./milk-ui/brief.js";document.body.append(brief([]))</script>' }],
+  };
+  assert.match((await call("check_app", { ...input, blocks: ["unknown"] })).error, /^UNKNOWN_BLOCK/);
+  assert.match((await call("create_app", { ...input, registryRevision: "0000000000000000" })).error, /^REGISTRY_CHANGED/);
+  assert.equal((await call("check_app", { ...input, blocks: undefined })).codeValid, false);
+  const checked = await call("check_app", input);
+  assert.equal(checked.codeValid, true);
+  assert.equal((await call("list_apps")).apps.length, 0);
+  const result = await call("create_app", input);
+  assert.equal(result.preview, true);
+  assert.deepEqual(result.registry, checked.registry);
+  const update = await call("update_app", {
+    slug: input.slug, basedOn: result.revisionId, blocks: ["triage", "brief", "data-table"],
+    files: [{path:"web/milk-ui/brief.css",content:"h1{color:navy}"}],
+  });
+  assert.deepEqual(update.registry.preserved, ["web/milk-ui/brief.css"]);
+  const source = await call("read_files", { slug: input.slug, revisionId: update.revisionId });
+  assert.match(source, /h1\{color:navy\}/);
+  assert.equal(source.match(/href="\.\/milk-ui\/brief.css"/g)?.length, 1);
+  assert.equal(source.match(/src="\/sdk.js"/g)?.length, 1);
+  assert.match(source, /=== web\/milk-ui\/deadlines.js ===/);
+  assert.match(source, /=== web\/milk-ui\/data-table.js ===/);
+  assert.match(source, /=== web\/milk-ui\/LICENSE.txt ===/);
+});
+
+test("two agents can check a typed model change without writing, keep live data and restore the old shape", async t => {
+  const { agent, owner, api, pool, invite } = await setup(t);
+  const call = await agent(owner);
+  const editor = await invite("expert");
+  const second = await agent(editor);
+  const slug = "atelier";
+  const path = "milk/schema.ts";
+  const model = 'export default { tables: { orders: { visibility: "personal", columns: { title: "text" } } } } as const;';
+  const files = [
+    { path, content: model },
+    { path: "web/index.html", content: '<!doctype html><title>Dossiers</title><milk-table table="orders" detail="auto"></milk-table>' },
+  ];
+  assert.match((await call("check_app", { slug, files: [...files, { path: "milk/schema.yaml", content: schema }] })).error, /^AMBIGUOUS_SCHEMA/);
+  const noCode = await call("check_app", { slug, files: [files[1], { path, content: 'export default { tables: makeTables() };' }] });
+  assert.match(noCode.error, /^INVALID_FILE: milk\/schema.ts:1/);
+  const first = await call("create_app", { slug, blocks: ["table"], files, mode: "publish" });
+  assert.equal(first.version, 1, first.error);
+  await owner.request("apps/atelier/members/" + editor.id, "PUT", { role: "editor" });
+  const { rows: [{ id: appId }] } = await pool.query("select id from milk.apps where slug='atelier'");
+  const scope = { appId, actorId: owner.id, environment: "production" as const, revisionId: first.revisionId };
+  await api.query({ ...scope, query: { action: "insert", table: "orders", values: { title: "Hêtre" } } });
+  const proposal = { slug, basedOn: first.revisionId,
+    edits: [{ path, find: 'title: "text"', replace: 'title: "text", total: "number"' }] };
+  const check = await second("check_app", proposal);
+  assert.deepEqual(check.migration, { status: "additive", version: 1, create: [], add: ["orders.total number"], conflicts: [] });
+  assert.equal(check.canPublish, true);
+  assert.equal((await call("get_app", { slug })).revisions.length, 1);
+  const rejected = await second("check_app", { ...proposal, edits: [{ path, find: '"text"', replace: '"number"' }] });
+  assert.equal(rejected.canPublish, false);
+  assert.match(rejected.migration.conflicts[0], /orders.title changed from text to number/);
+  const draft = await second("update_app", proposal);
+  assert.equal(draft.basedOnVersion, 1, draft.error);
+  const describe = { action: "describe" as const, table: "orders" };
+  assert.deepEqual((await api.query({ ...scope, query: describe }))[0].columns, { title: "text" });
+  const renewed = await call("update_app", { slug, basedOn: draft.revisionId,
+    edits: [{ path: "web/index.html", find: "Dossiers", replace: "Atelier" }] });
+  const live = await call("publish_update", { slug, revisionId: renewed.revisionId });
+  assert.equal(live.version, 2, live.error);
+  const data = await api.query({ ...scope, revisionId: renewed.revisionId,
+    query: { action: "select", table: "orders", columns: "title,total" } });
+  assert.deepEqual(data, [{ title: "Hêtre", total: null }]);
+  const restored = await call("rollback_app", { slug, revisionId: first.revisionId });
+  assert.equal(restored.version, 3);
+  assert.deepEqual((await api.query({ ...scope, query: describe }))[0].columns, { title: "text" });
+  const reintroduce = await second("check_app", proposal);
+  assert.deepEqual(reintroduce.migration.restore, ["orders.total"]);
+  const bad = { ...proposal, edits: [{ path, find: 'title: "text"', replace: 'title: "text", total: "text"' }] };
+  const plan = await second("check_app", bad);
+  assert.equal(plan.canPublish, false);
+  assert.equal(plan.migration.status, "incompatible");
+  assert.match(plan.migration.conflicts[0], /orders.total conflicts with its earlier type/);
+  const conflict = await call("update_app", bad);
+  assert.match(conflict.error, /^INCOMPATIBLE_SCHEMA/);
+});
+
+test("MCP rejects a change to compiled input in an otherwise editable direct project", () => {
+  const base = change({ source: {}, assets: {} }, { files: [
+    { path: "milk.yaml", content: "app: panneau\nfrontend: web\n" },
+    { path: "src/main.ts", content: 'const x = "a"' }, { path: "web/index.html", content: page },
+  ] });
+  base.assets["bundle.js"] = Buffer.from('const x="a"').toString("base64");
+  const mixed = { ...base, frontend: "web" };
+  assert.throws(() => change(mixed, { files: [{ path: "src/main.ts", content: 'const x = "b"' }] }), {code:"BUILD_REQUIRED"});
+  assert.ok(change(mixed, { edits: [{ path: "web/index.html", find: "Repas", replace: "A" }] }));
+});
 
 test("an agent creates, previews, publishes, shares and rolls back an app", async t => {
   const { owner, invite, agent, api, pool } = await setup(t);

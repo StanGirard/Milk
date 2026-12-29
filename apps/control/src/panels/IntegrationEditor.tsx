@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { ArrowRight, Braces, Cloud, CreditCard, Hash, Mail, KeyRound, LockKeyhole, Plus, Server, Trash2 } from "lucide-react";
 import {
-  ApiAuthSchema, IntegrationSchema, isStripePreset, stripePreset, type ProviderId, type ResourceProject, type Input,
+  ApiAuthSchema, IntegrationSchema, isStripePreset, mcpFields, stripePreset, type ProviderId, type ResourceProject, type Input,
   type Connector, type HttpIntegration, type Integration, type IntegrationInfo, type SecretRef,
 } from "../../../../packages/core/src/index.js";
 import { Dialog, Failure } from "../ui.js";
@@ -19,7 +19,7 @@ const providers = {
   slack: { title: "Slack", text: "Publier dans un canal choisi", Icon: Hash },
   resend: { title: "Resend", text: "Envoyer depuis votre domaine", Icon: Mail },
   s3: { title: "Stockage S3", text: "Conserver des images et fichiers", Icon: Cloud },
-  http: { title: "API sur mesure", text: "Enregistrer une clé, limiter les appels si besoin", Icon: Braces },
+  http: { title: "API sur mesure", text: "Clé API, endpoints et outils MCP pour les tâches", Icon: Braces },
   mcp: { title: "Compte de service", text: "Opérations approuvées par l’équipe", Icon: Server },
 };
 export function Mark({ kind }: { kind: ProviderId }) {
@@ -95,9 +95,43 @@ function Flexible({ source, suggested, scheduled }: { source?: HttpIntegration; 
   </>;
 }
 
+function McpJobFields({ source, label }: { source?: HttpIntegration; label: string }) {
+  const [rows, setRows] = useState(() => (source?.actions.length ? source.actions : [blank()]).map((route, id) => ({ id, route })));
+  const [next, setNext] = useState(rows.length);
+  return <>
+    <small>Milk ouvre une session par exécution, puis appelle l’outil choisi en POST. La tâche fournit ses arguments et reçoit la réponse JSON-RPC.</small>
+    <small className="api-warning">Réservé aux tâches. Choisissez un outil de lecture et une clé limitée aux données utiles.</small>
+    {rows.map(({ id, route }, index) => <fieldset className="api-route" key={id}>
+      <legend>Outil MCP {index + 1}</legend>
+      <div className="api-duo">
+        <label>Chemin du serveur
+          <input required name="path" maxLength={512} placeholder="/mcp" autoCapitalize="none" spellCheck={false}
+            defaultValue={route.dynamic ? "/mcp" : route.path || "/mcp"} />
+        </label>
+        <label>Nom de l’outil
+          <input required name="mcpTool" maxLength={128} placeholder="get_metrics" autoCapitalize="none" spellCheck={false}
+            defaultValue={route.mcpTool} />
+        </label>
+      </div>
+      <label>Identifiant de l’action dans Milk
+        <input required name="action" maxLength={63} placeholder="mes_statistiques" pattern="[a-z][a-z0-9_]*"
+          spellCheck={false} autoCapitalize="none" defaultValue={route.name || (index === 0 ? alias(label) : "")} />
+      </label>
+      <input type="hidden" name="title" value={route.title || route.name} />
+      {rows.length > 1 && <button className="text-link" type="button" onClick={() => setRows(rows.filter(r => r.id !== id))}>
+        Retirer cet outil
+      </button>}
+    </fieldset>)}
+    {rows.length < 8 && <button type="button" className="button" onClick={() => {
+      setRows([...rows, { id: next, route: blank() }]);
+      setNext(next + 1);
+    }}><Plus /> Ajouter un outil</button>}
+  </>;
+}
+
 function HttpFields({ source, label, scheduled }: { source?: HttpIntegration; label: string; scheduled?: boolean }) {
   const [flexible, setFlexible] = useState(!source || source.actions.some(a => a.dynamic));
-  const [stream, setStream] = useState(!!source?.accept);
+  const [format, setFormat] = useState<string>(source?.accept ?? "json");
   const [rows, setRows] = useState(() => (source?.actions.some(a => a.dynamic) ? [blank()] : source?.actions ?? [blank()]).map((route, id) => ({ id, route })));
   const [next, setNext] = useState(rows.length);
   return <>
@@ -114,13 +148,15 @@ function HttpFields({ source, label, scheduled }: { source?: HttpIntegration; la
     </div>
     <small>La clé reste sur le serveur. Seul ce domaine HTTPS la recevra, pour les méthodes autorisées.</small>
     <label>Format de réponse
-      <select name="accept" value={stream ? "json-sse" : "json"} onChange={event => setStream(event.target.value === "json-sse")}>
+      <select name="accept" value={format} onChange={event => setFormat(event.target.value)}>
         <option value="json">JSON</option>
         <option value="json-sse">JSON et flux d’événements (SSE)</option>
+        <option value="mcp">MCP avec initialisation de session</option>
       </select>
-      {stream && <small>Milk envoie <code>Accept: application/json, text/event-stream</code> et lit une réponse JSON, y compris dans un événement du flux.</small>}
-      {source && !!source.accept !== stream && <small className="api-warning">Après cette modification, vérifiez les autorisations des projets et créez un nouveau brouillon pour chaque app concernée.</small>}
+      {format === "json-sse" && <small>Milk envoie <code>Accept: application/json, text/event-stream</code> et lit une réponse JSON, y compris dans un événement du flux.</small>}
+      {source && (source.accept ?? "json") !== format && <small className="api-warning">Après cette modification, vérifiez les autorisations des projets et créez un nouveau brouillon pour chaque app concernée.</small>}
     </label>
+    {format === "mcp" ? <McpJobFields source={source} label={label} /> : <>
     <div className="service-choice api-mode" role="group" aria-label="Choix des chemins">
       <button type="button" aria-pressed={flexible} onClick={() => setFlexible(true)}>
         Domaine entier<small>Le code choisit les chemins</small>
@@ -162,6 +198,7 @@ function HttpFields({ source, label, scheduled }: { source?: HttpIntegration; la
       setRows([...rows, { id: next, route: blank() }]);
       setNext(next + 1);
     }}><Plus /> Ajouter un endpoint</button>}
+    </>}
     </>}
   </>;
 }
@@ -242,6 +279,12 @@ function parseDefinition(kind: Provider, form: FormData, source?: Integration) {
   const column = (key: string, index: number) => String(form.getAll(key)[index] ?? "").trim();
   const origin = field(form, "origin").replace(/\/+$/, "");
   const auth = field(form, "auth");
+  if (field(form, "accept") === "mcp") {
+    return { kind, origin, auth, accept: "mcp", actions: form.getAll("action").map((name, i) => ({
+      name, title: column("title", i) || name, path: column("path", i), method: "POST", fields: mcpFields,
+      execution: "scheduled", mcpTool: column("mcpTool", i),
+    })) };
+  }
   const format = field(form, "accept") === "json-sse" ? { accept: "json-sse" } : {};
   const usage = (i: number) => column("usage", i) === "interactive" ? {} : { execution: column("usage", i) };
   if (form.has("dynamicName")) {
@@ -281,7 +324,8 @@ export function IntegrationEditor({ provider: kind, source, connectors, slug, sa
     const parsed = IntegrationSchema.safeParse(parseDefinition(kind, form, previous));
     if (!parsed.success || (kind === "stripe" && !parsed.data.actions.length)) {
       setInvalid(kind === "slack" ? "Vérifiez les canaux et choisissez un identifiant unique par canal." : kind === "stripe" ? "Choisissez au moins une lecture Stripe." : kind === "mcp" ?
-        "Choisissez une à huit opérations distinctes." :
+        "Choisissez une à huit opérations distinctes." : field(form, "accept") === "mcp" ?
+        "Vérifiez le domaine HTTPS sans chemin, le chemin du serveur, le nom de l’outil et l’identifiant unique de chaque action." :
         "Vérifiez l’adresse HTTPS sans chemin, les routes sans paramètres et les identifiants uniques.");
       return;
     }

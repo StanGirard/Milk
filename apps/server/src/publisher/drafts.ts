@@ -7,6 +7,7 @@ import { authorize, type Access } from "./catalog.js";
 import { fail } from "./errors.js";
 import { applyCard } from "./cards.js";
 import { applySchemaChange } from "./schema-change.js";
+import { migrationPlan } from "../../../../packages/core/src/migration.js";
 
 export async function activeSchema(client: PoolClient, app: Access) {
   authorize(app.role, "editor");
@@ -15,6 +16,14 @@ export async function activeSchema(client: PoolClient, app: Access) {
     from milk.revisions where app_id=$1 and id=$2`, [app.id, app.revision_id]);
   const schema = current.db_schema ? definition(current.db_schema) : current.file ? revisionSchema(current.file) : null;
   return { version: app.version, revisionId: app.revision_id, schema };
+}
+
+export async function planSchema(client: PoolClient, app: Access, input: Input<"schemaPlan">) {
+  const current = await activeSchema(client, app);
+  if (!input.schema) return migrationPlan(current);
+  const { rows: [live] } = await client.query(
+    "select definition from milk.environments where app_id=$1 and environment='production'", [app.id]);
+  return migrationPlan(current, definition(input.schema), live && definition(live.definition));
 }
 
 export async function baseForDraft(client: PoolClient, app: Access, change: Pick<Input<"createDraft">, "version" | "revisionId">,

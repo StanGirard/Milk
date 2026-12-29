@@ -12,14 +12,15 @@ For a dashboard, start with \`milk jobs <slug> --json\` and the Hourly backgroun
 section below. Use services.jobs and report tables for scheduled data, including while closed.
 Choose type script to transform an approved API response or selected rows with JavaScript.
 Share jobsUrl with the owner to test the draft. Inspect tests with \`milk jobs <preview-url> --json\`.
+After the first scheduled slot use \`milk jobs <slug> --verify --if-version <version> --json\`.
 Apps require Milk sign-in by default. Only the owner can explicitly enable anonymous access
-in Studio. For visitors, \`(await milk.auth.getUser()).publicFields\` lists the readable team columns.
+or a password-protected visitor link in app settings. For visitors, \`(await milk.auth.getUser()).publicFields\` lists the readable team columns.
 Hide write controls, private data and account features in that mode. Never embed confidential
 information in assets or demo content. Sharing a live app makes its frontend readable.
 
 ## Steps
 
-1. Read milk.yaml, DESIGN.md and milk/schema.yaml when they exist.
+1. Read milk.yaml, DESIGN.md and the declared database schema when present.
 2. Edit the sources. With a build step, rebuild before every command below. Vite needs \`base: "./"\`.
 3. After changing tables or connections, run \`milk types\`. It writes the typed module milk/client.ts.
 4. \`milk dev --json\` starts the app locally with Docker. Rerun it after each change, then reload the page.
@@ -36,7 +37,23 @@ information in assets or demo content. Sharing a live app makes its frontend rea
 Keep credentials out of source, assets and seeds, .milk/ out of Git, and review dependencies before
 running them.
 
+## Blocks, design and skills
+
+Use milk blocks --json to choose connected tags or editable modules. For direct HTML run
+milk add table metric or milk add kanban. Import copied functions from ./milk-ui/ beside
+the entry module. In Vite, add @milk/vite to the plugins and use milk add --compiled.
+The plugin sets relative paths, installs the SDK tag, refreshes the typed client and
+checks the sources and the finished build. Use milk skills milk-design for CSS and shadcn/ui.
+For React 19, import MilkMetric, MilkTrend, MilkTable or MilkDocuments from @milk/vite/react.
+Use the editable record-form block to turn describe() columns into inputs. See milk skills milk-data.
+
 ## Data
+
+For code-first models set services.database.schema to milk/schema.js or milk/schema.ts.
+Export one default object with literal fields using the shape below. Keep one definition.
+Use milk check --connected --json to compare it with the live version. Add columns without
+changing existing names, visibility or types. Use milk.from("taches").describe() to read
+the fields available to the viewer. See milk skills milk-data for examples.
 
 \`\`\`yaml
 # milk.yaml

@@ -2,6 +2,7 @@ import { escapeIdentifier as ident, type PoolClient } from "pg";
 import { DbQuerySchema, type DatabaseSchema, type DbQuery } from "../../../../packages/core/src/index.js";
 import { isPortJson } from "../../../../packages/core/src/records.js";
 import { DataError, invalid, maxRows, tooManyRows, validateValue } from "./validation.js";
+import { browseSQL, seriesSQL } from "./blocks.js";
 
 type Resolved = { schema: DatabaseSchema; profile: string; role: string; actorId: string; visitor?: boolean };
 const functions = { sum: "sum", avg: "avg", min: "min", max: "max" };
@@ -25,7 +26,11 @@ export async function analytics(client: PoolClient, scope: Resolved, input: DbQu
   }
 
   let sql: string;
-  if (action === "increment" && increment) {
+  if (action === "series" && request.data.series) {
+    sql = seriesSQL(request.data.series, source, readable, bind);
+  } else if (action === "browse" && request.data.browse) {
+    sql = browseSQL(request.data.browse, source, readable, bind);
+  } else if (action === "increment" && increment) {
     if (scope.schema.tables[table].visibility === "report") throw new DataError(403, "READ_ONLY_REPORT", "Only a job can append to a report");
     const { id, column, by, min, max } = increment;
     if (fields[column] !== "number" || (min !== undefined && max !== undefined && max < min)) invalid();

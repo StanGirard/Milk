@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { JobTestsSchema, ScriptExampleOutput, ScriptExampleSchema, TestedJobSchema, TestJobInput } from "./job-tests.js";
+import { JobDiagnosticSchema, JobTestsSchema, ScriptExampleOutput, ScriptExampleSchema, TestedJobSchema, TestJobInput } from "./job-tests.js";
 import { metricFormats } from "./trends.js";
 import { SchemaChangeSchema } from "./schema-change.js";
 import {
@@ -16,7 +16,7 @@ import {
   ActionSignatureSchema, ApiCatalogSchema, ApiNameSchema, AppConfigSchema, ChangeIntegrationSchema, GrantApiSchema,
   NewIntegrationSchema, PublicVariableSchema, RemoveIntegrationSchema,
 } from "./integrations.js";
-import { CreateSecretSchema, RotateSecretSchema, RemoveSecretSchema, SecretInfoSchema, SecretRefSchema, VariableNameSchema } from "./secrets.js";
+import { CreateSecretSchema, ProjectTarget, RotateSecretSchema, RemoveSecretSchema, SecretInfoSchema, SecretRefSchema, VariableNameSchema } from "./secrets.js";
 import { PortRequestSchema, PortResponseSchema } from "./port.js";
 import {
   AudienceSchema, MembershipsSchema, OrganizationNameSchema, OrganizationSchema, PortalOptionsSchema,
@@ -36,10 +36,11 @@ export type Ok = z.infer<typeof OkSchema>;
 // Only the owner's exact selection is shared, never a wildcard.
 export const PublicFieldsSchema = record(identifier, z.array(identifier).min(1)
   .refine(fields => new Set(fields).size === fields.length));
-const audienceStatus = AudienceSchema.extend({ public: z.boolean().optional() });
+const sitePassword = z.string().min(8).max(128).refine(value => !!value.trim() && !value.includes("\0"));
+const audienceStatus = AudienceSchema.extend({ public: z.boolean().optional(), passwordProtected: z.boolean().optional() });
 const publicSettings = z.strictObject({
   version: z.int().nonnegative(), revisionId: id, shareId: z.uuid().nullable(),
-  fields: PublicFieldsSchema, available: PublicFieldsSchema,
+  fields: PublicFieldsSchema, available: PublicFieldsSchema, passwordProtected: z.boolean().optional(),
 });
 export const ActorSchema = z.strictObject({ id, name, email });
 const guestEmail = z.email().max(254).toLowerCase();
@@ -93,7 +94,9 @@ export const InventoryItemSchema = z.strictObject({
 export type InventoryItem = z.infer<typeof InventoryItemSchema>;
 // Released CLIs reject unknown summary keys. Only administrators get ownerDisabled.
 export const AppSummarySchema = InventoryItemSchema.omit({ ownerDisabled: true }).extend({
-  public: z.boolean().optional(), role: RoleSchema, favorite: z.boolean(), hasCover: z.literal(true).optional(), draftCount: z.int().positive().optional(),
+  ownRelease: z.boolean().optional(),
+  latestDraft: z.strictObject({ revisionId: id, createdAt: time, own: z.boolean() }).optional(),
+  public: z.boolean().optional(), passwordProtected: z.boolean().optional(), role: RoleSchema, favorite: z.boolean(), hasCover: z.literal(true).optional(), draftCount: z.int().positive().optional(),
 });
 export type AppSummary = z.infer<typeof AppSummarySchema>;
 export const AppDetailSchema = AppSummarySchema.extend({
@@ -157,7 +160,16 @@ export const DeployInputSchema = z.strictObject({
   .refine((d) => validateFiles(d.source, "source") && validateFiles(d.assets, "assets"),
     "File count or byte limit exceeded");
 export type DeployInput = z.infer<typeof DeployInputSchema>;
+export const SchedulePolicySchema = z.enum(["auto", "paused", "confirm-post"]);
+export type SchedulePolicy = z.infer<typeof SchedulePolicySchema>;
+export const ReleaseScheduleSchema = z.strictObject({
+  name: identifier, enabled: z.boolean(), nextRun: time.nullable(),
+  reason: z.enum(["started", "restarted", "unchanged", "paused", "requested_pause", "confirm_post", "manual_update",
+    "unavailable", "unscheduled", "removed", "already_published"]),
+});
+export type ReleaseSchedule = z.infer<typeof ReleaseScheduleSchema>;
 export const DeployResultSchema = z.strictObject({
+  schedules: z.array(ReleaseScheduleSchema).optional(),
   slug: SlugSchema, revisionId: id, version, url: z.httpUrl(), preview: z.boolean(), changes, diagnostics: diagnostics.optional(),
 });
 export type DeployResult = z.infer<typeof DeployResultSchema>;
@@ -183,7 +195,8 @@ export const GoogleReturnSchema = z.string().refine(path => path === "/" || path
   (path.startsWith("/apps/") && SlugSchema.safeParse(path.slice(6).replace(/\/$/, "")).success));
 const issued = z.strictObject({ token: id, expiresAt: time });
 const change = z.strictObject({ version });
-export const JobRunSchema = z.strictObject({
+export const JobRunSchema = JobDiagnosticSchema.extend({
+  running: z.literal(true).optional(),
   id, name: identifier, version, trigger: z.enum(["manual", "schedule"]), scheduledAt: time,
   startedAt: time, durationMs: z.int().nonnegative(), rows: z.int().nonnegative(), error: z.string().nullable(),
 });
@@ -250,9 +263,16 @@ export const routes = {
   setPublicAccess: route("PUT", "/api/apps/:slug/public-access", z.strictObject({
     version: z.int().positive(), revisionId: id, shareId: z.uuid().nullable(),
     fields: PublicFieldsSchema.nullable(),
-  }), publicSettings),
+    // An omitted password keeps the existing protection. Only an explicit null removes it.
+    password: sitePassword.nullable().optional(),
+  }).refine(input => input.fields !== null || input.password === undefined), publicSettings),
+  unlockPublic: route("POST", "/api/public/:slug/unlock", z.strictObject({
+    password: z.string().min(1).max(128),
+  }), OkSchema),
+  lockPublic: route("POST", "/api/public/:slug/lock", empty, OkSchema),
   publicApp: route("GET", "/api/public/:slug", empty, z.strictObject({
     slug: SlugSchema, name, revisionId: id, version: z.int().positive(), shareId: z.uuid(), url: z.httpUrl(),
+    passwordProtected: z.literal(true).optional(),
   })),
   publicRuntime: route("POST", "/api/public/:slug/runtime", z.strictObject({
     revisionId: id, shareId: z.uuid(), version: z.int().positive(), request: PortRequestSchema,
@@ -283,12 +303,18 @@ export const routes = {
   transfer: route("POST", "/api/apps/:slug/transfer", z.strictObject({ userId: id.regex(/^[^\0]+$/) }), OkSchema),
   deploy: route("POST", "/api/deploy", DeployInputSchema, DeployResultSchema),
   starter: route("POST", "/api/starters", z.strictObject({
-    template: z.enum(["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin", "comptoir", "tresorerie", "vierge"]),
+    template: z.enum(["conges", "dejeuner", "stock", "pistes", "signal", "point-du-matin", "comptoir", "tresorerie", "dossiers", "vierge"]),
     title: z.string().trim().min(1).max(80).regex(/^[^\x00-\x1f\x7f]+$/).optional(),
     slug: SlugSchema, mode: mode.optional(), balanceAction: ApiNameSchema.optional(), slackAction: ApiNameSchema.optional(),
   }), DeployResultSchema),
   schema: route("GET", "/api/apps/:slug/schema", empty, z.strictObject({
     revisionId: id, version, schema: DatabaseSchemaSchema.nullable(),
+  })),
+  schemaPlan: route("POST", "/api/apps/:slug/schema/plan", z.strictObject({
+    schema: DatabaseSchemaSchema.nullable(),
+  }), z.strictObject({
+    version, status: z.enum(["unchanged", "additive", "disable", "incompatible"]),
+    create: z.array(name), add: z.array(name), restore: z.array(name).optional(), conflicts: z.array(name),
   })),
   editor: route("GET", "/api/apps/:slug/editor/:revisionId", empty, CheckoutSchema.extend({
     editable: z.array(z.string()), direct: z.boolean(),
@@ -344,6 +370,7 @@ export const routes = {
   setTeamVariable: route("PUT", "/api/variables/:name", PublicVariableSchema.extend({ allowed: ResourceSelection }), OkSchema),
   removeTeamVariable: route("DELETE", "/api/variables/:name", z.strictObject({ revision: z.uuid() }), OkSchema),
   integrations: route("GET", "/api/integrations", empty, ApiCatalogSchema),
+  connectionTarget: route("GET", "/api/integrations/targets/:slug", empty, ProjectTarget),
   createSecret: route("POST", "/api/secrets", CreateSecretSchema, OkSchema.extend({ secret: SecretRefSchema.optional() })),
   rotateSecret: route("PUT", "/api/secrets/:secret", RotateSecretSchema, OkSchema),
   removeSecret: route("DELETE", "/api/secrets/:secret", RemoveSecretSchema, OkSchema),

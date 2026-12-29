@@ -125,15 +125,15 @@ exit 1
   assert.equal(services.postgres.volumes[0], "pgdata18:/var/lib/postgresql");
   assert.equal(services.postgres.ports, undefined);
   assert.deepEqual(services.milk.ports, ["127.0.0.1:${DEV_PORT}:${DEV_PORT}"]);
-  assert.deepEqual(readdirSync(join(cwd, "dist")).sort(), ["local.mjs", "registry", "script-worker.mjs", "sdk.js", "starters", "sync.mjs", "web"]);
+  assert.deepEqual(readdirSync(join(cwd, "dist")).sort(), ["local.mjs", "milk-vite.tgz", "registry", "script-worker.mjs", "sdk.js", "starters", "sync.mjs", "web"]);
   const starters = join(cwd, "dist/starters");
   assert.deepEqual(readdirSync(starters).sort(), [
-    "comptoir.json", "conges.json", "dejeuner.json", "pistes.json", "point-du-matin.json", "signal.json", "stock.json", "tresorerie.json",
+    "comptoir.json", "conges.json", "dejeuner.json", "dossiers.json", "pistes.json", "point-du-matin.json", "signal.json", "stock.json", "tresorerie.json",
   ]);
   for (const template of readdirSync(starters)) {
     const source = JSON.parse(readFileSync(join(starters, template), "utf8"));
     assert.equal(parse(Buffer.from(source["milk.yaml"], "base64").toString("utf8")).app, template.slice(0, -5));
-    assert.ok(source["web/index.html"] && source["milk/schema.yaml"] && source["DESIGN.md"]);
+    assert.ok(source["web/index.html"] && (source["milk/schema.yaml"] || source["milk/schema.ts"]) && source["DESIGN.md"]);
   }
   const image = readFileSync(join(cwd, "Dockerfile"), "utf8");
   for (const source of ["package.json package-lock.json", "apps/server/migrations", "dist"]) {

@@ -47,7 +47,7 @@ export async function encrypt(ctx: ServiceContext, binding: Omit<Binding, "ciphe
   if (definition.kind === "mcp" && !bearer.safeParse(key).success) problem(400, "API_KEY");
   accepts(destination(definition, url), key);
   const setup = JSON.stringify([label, definition, url]);
-  if (hasArchiveCredential("config.json", setup) || setup.includes(key)) problem(400, "API_SENSITIVE_SETTING");
+  if (hasArchiveCredential("config.json", setup) || setup.includes(JSON.stringify(key).slice(1, -1))) problem(400, "API_SENSITIVE_SETTING");
   const secret = binding.secret_id;
   return ctx.vault.seal(binding.id, secret ? "api:reference" : purpose, context(binding, url),
     secret ?? Buffer.from(key).toString("base64url"), org);

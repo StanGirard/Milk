@@ -1,10 +1,13 @@
 import { z } from "zod";
 import {
-  identifier, routes, SlugSchema, type Input, type Operation, type Output, type RevisionSummary,
+  identifier, routes, SlugSchema, SchedulePolicySchema, type SchedulePolicy, type Input, type Operation, type Output, type RevisionSummary,
 } from "../../../../packages/core/src/index.js";
 import type { MetadataStore } from "../base/index.js";
 import { standardAction } from "../../../../packages/core/src/actions.js";
+import { kit, listBlocks } from "../../../../packages/kit/src/catalog.js";
+import { planBlocks } from "../../../../packages/kit/src/install.js";
 import { analyze, blockers } from "../../../../packages/core/src/analyze.js";
+import { migrationPlan } from "../../../../packages/core/src/migration.js";
 import { allows } from "../exchanges/contracts.js";
 import { database } from "../publisher/archive.js";
 import { guide } from "./guide.js";
@@ -13,9 +16,12 @@ import { change, defaultManifest, print, refuse, review, ToolError, type Changes
 // Every operation goes through the public API with the caller's own token.
 // The MCP endpoint grants nothing by itself. It reads revisions from storage,
 // after checking that the caller can already open them in Milk.
-export type Api = <K extends Operation>(operation: K, input: Input<K>, params?: Record<string, string>) => Promise<Output<K>>;
+export type Api = <K extends Operation>(operation: K, input: Input<K>, params?: Record<string, string>, policy?: SchedulePolicy) => Promise<Output<K>>;
 export type Context = { api: Api; store: MetadataStore; origin: string; token: string };
 
+const schedulePolicy = SchedulePolicySchema.optional().describe(
+  "On release, auto starts new and changed append jobs. Existing pauses stay. Use paused to defer activation. " +
+  "Only use confirm-post when the owner approved the effects of scheduling all new or changed POSTs.");
 const slug = SlugSchema.describe("App address, e.g. team-lunch");
 const revisionId = z.string().min(1).max(128);
 const path = z.string().min(1).max(4096);
@@ -69,27 +75,61 @@ async function owned({ api }: Context, slug: string, id: string) {
   return { app, revision };
 }
 
-function assemble(base: Project, changes: Changes, slug: string, token: string) {
+const blockNames = z.array(z.string().regex(/^(?:@milk\/)?[a-z][a-z0-9-]{0,62}$/)).min(1).max(32);
+const blockOptions = {
+  blocks: blockNames.optional().describe("Copy editable JS, CSS and dependencies from list_blocks into a direct HTML app. Keep existing copies. Add the imports or connected tags in your HTML."),
+  registryRevision: z.string().regex(/^[0-9a-f]{16}$/).optional().describe("Pin the catalog returned by list_blocks."),
+};
+type BlockOptions = { blocks?: string[]; registryRevision?: string };
+const edits = z.array(z.strictObject({
+  path, find: z.string().min(1).describe("Exact text that occurs once in the file"), replace: z.string(),
+})).max(200).optional();
+const remove = z.array(path).max(1000).optional();
+
+function assemble(base: Project, changes: Changes & BlockOptions, slug: string, token: string) {
   const { touched, ...project } = change(base, changes);
-  if (!touched) refuse("INVALID_INPUT", "Send at least one file, edit or removal");
+  if (!touched && !changes.blocks) refuse("INVALID_INPUT", "Send at least one file, edit, removal or block");
   review(project, slug, token);
-  return project;
+  if (!changes.blocks) return { project };
+  const target = project.manifest.frontend.replace(/\/$/, "");
+  const root = target + "/";
+  if (project.source[root + "index.html"] !== project.assets["index.html"]) {
+    refuse("BUILD_REQUIRED", "Use milk add in the source checkout of a compiled app. Rebuild and send the new assets.");
+  }
+  const { writes, metadata } = planBlocks({ names: changes.blocks, revision: changes.registryRevision,
+    target, compiled: false }, path => {
+    const data = project.assets[path.slice(root.length)];
+    return data === undefined ? undefined : Buffer.from(data, "base64").toString("utf8");
+  });
+  for (const [path, content] of writes) {
+    project.source[path] = project.assets[path.slice(root.length)] = Buffer.from(content).toString("base64");
+  }
+  review(project, slug, token);
+  return { project, registry: metadata };
 }
 
 type SubmittedFiles = z.infer<typeof files>;
-function initial(slug: string, files: SubmittedFiles, token: string, name?: string, description?: string) {
+function initial(slug: string, files: SubmittedFiles, token: string, options: BlockOptions, name?: string, description?: string) {
   const paths = files.map(file => file.path.replace(/^\.\//, ""));
-  const manifest = { path: "milk.yaml", content: defaultManifest(slug, paths, name, description) };
-  const all = paths.includes("milk.yaml") ? files : [manifest, ...files];
-  return assemble({ source: {}, assets: {} }, { files: all }, slug, token);
+  const all = paths.includes("milk.yaml") ? files : [
+    { path: "milk.yaml", content: defaultManifest(slug, paths, name, description) }, ...files,
+  ];
+  return assemble({ source: {}, assets: {} }, { ...options, files: all }, slug, token);
 }
 
 const definitions = [
   tool({
+    name: "list_blocks", title: "Explore Milk blocks", annotations: read,
+    description: "Find connected elements and editable registry blocks. Returns examples, data contracts, imports and dependencies. Pass blocks by name to check_app, create_app or update_app.",
+    input: z.strictObject({ names: blockNames.optional() }),
+    async run(_, { names }) { return listBlocks(names); },
+  }),
+  tool({
     name: "read_guide", title: "Read the app guide", annotations: read,
-    description: "How to build a good Milk app: files, database, SDK, limits and workflow. Read it before creating or changing an app.",
-    input: z.strictObject({}),
-    async run({ api, origin }) {
+    description: "Read Milk’s app guide or a focused skill. Use the skill argument when the client cannot load MCP skills directly.",
+    input: z.strictObject({ skill: z.enum(kit.skills.map(s => s.frontmatter.name)).optional() }),
+    async run({ api, origin }, { skill }) {
+      if (skill) return kit.skills.find(s => s.frontmatter.name === skill)!.text;
       const { user, organization } = await api("context", {});
       const { connectors } = await api("catalog", {});
       const available = connectors.filter(item => item.available !== false)
@@ -149,7 +189,7 @@ const definitions = [
         target === app.revisionId ? appUrl(origin, slug) : assessment?.studioUrl;
       return {
         slug, revisionId: target, name: revision?.manifest.name ?? app.name, description: revision?.manifest.description ?? app.description,
-        url, role: app.role,
+        url, role: app.role, public: app.public, passwordProtected: app.passwordProtected,
         version: app.version, liveRevisionId: app.version ? app.revisionId : null, ownerName: app.ownerName, updatedAt: app.updatedAt,
         database: assessment ? (assessment.schema ? "ready" : "disabled") : app.database,
         tables: assessment ? Object.keys(assessment.schema?.tables ?? {}) : app.tables, connections: app.connections,
@@ -159,9 +199,13 @@ const definitions = [
           ...item, ...(item.preview && item.baseVersion === app.version && { previewUrl: appUrl(origin, slug) + "/preview/" + item.id }),
         })),
         ...(services && { services, config, jobs: tasks?.jobs.map(({ name, enabled, nextRun }) => ({ name, enabled, nextRun })),
-          recentRuns: tasks?.runs.slice(0, 10) }),
+          recentRuns: tasks?.runs.slice(0, 12) }),
         ...(inspect && (jobTests && jobTests.version === app.version && jobTests.revisionId === target
           ? { jobTests, jobsUrl: assessment.studioUrl + "#taches" } : { jobTestsUnavailable: true })),
+        ...(assessment?.storage === "disabled" && { storageSetup: {
+          message: "Production storage is disabled. The owner can activate Milk storage or connect a private S3 bucket.",
+          url: assessment.studioUrl + "#services", organization: origin + "/connections#s3",
+        } }),
         ...(assessment && { review: assessment, problems: problems?.filter(problem => problem.revisionId === target),
           checks: [{ revisionId: target, diagnostics: assessment.diagnostics }] }),
         ...(revision && { frontend: revision.manifest.frontend, source: Object.entries(revision.source).map(([path, data]) =>
@@ -194,10 +238,28 @@ const definitions = [
   }),
   tool({
     name: "check_app", title: "Check project files", annotations: read,
-    description: "Analyze a complete project without saving it. Returns file, line, severity and actionable diagnostics. Uses the same manifest defaults and checks as create_app.",
-    input: z.strictObject({ slug, files: files.min(1) }),
-    async run({ token, api, origin }, { slug, files }) {
-      const project = initial(slug, files, token);
+    description: "Check a complete project, or pass basedOn and the exact edits planned for update_app. Reports migration conflicts with the live version, blocks, file and line diagnostics. Writes nothing.",
+    input: z.strictObject({ slug, basedOn: revisionId.optional(), files: files.optional(), edits, remove, ...blockOptions }),
+    async run(context, { slug, basedOn, ...changes }) {
+      const { token, api, origin } = context;
+      if (!basedOn && (!changes.files?.length || changes.edits || changes.remove)) {
+        refuse("INVALID_INPUT", "Send complete files, or pass basedOn from get_app to check edits.");
+      }
+      const base = basedOn ? await editable(context, slug, basedOn) : undefined;
+      if (base && base.revision.id !== base.app.revisionId && base.revision.baseVersion !== base.app.version) {
+        refuse("VERSION_CONFLICT", "Use get_app and start from the current revision.");
+      }
+      const { project, registry } = base ? assemble({
+        source: base.revision.source, assets: base.revision.assets, frontend: base.revision.manifest.frontend,
+      }, changes, slug, token) : initial(slug, changes.files!, token, changes);
+      const schema = database(project.manifest, project.source)?.schema;
+      const migration = await api("schemaPlan", { schema: schema ?? null }, { slug }).catch((error: unknown) => {
+        if (!base && error instanceof ToolError && error.code.toUpperCase() === "NOT_FOUND") {
+          return migrationPlan({ version: 0, schema: null }, schema);
+        }
+        throw error;
+      });
+      if (base && base.app.version !== migration.version) refuse("VERSION_CONFLICT", "Refresh this revision with get_app.");
       const required = project.manifest.services?.api ?? [];
       const config = required.length ? await api("appConfig", {}, { slug }).catch((error: unknown) => {
         if (error instanceof ToolError && ["NOT_FOUND", "FORBIDDEN"].includes(error.code)) return;
@@ -219,13 +281,14 @@ const definitions = [
         const offer = links?.offers.find(item => item.definition.contract === definition.contract);
         return { name, status: !offer ? "missing" : allows(offer.definition, definition) ? "ready" : "changed" };
       });
-      const diagnostics = analyze(project, database(project.manifest, project.source)?.schema,
-        actions.flatMap(a => a.contract ? [a.contract] : []));
+      const diagnostics = analyze(project, schema, actions.flatMap(a => a.contract ? [a.contract] : []));
       const codeValid = !blockers(diagnostics);
       const linked = exchanges.every(item => item.status === "ready");
       const authorized = linked && actions.every(a => a.status === "ready");
-      return { slug, codeValid, canPublish: codeValid && authorized, diagnostics, actions, ...(imports.length && { exchanges }), preview: "not_run",
-        next: !codeValid ? "Fix errors at the reported lines. You can save the project as a draft." :
+      return { slug, basedOn, migration, codeValid, registry, canPublish: codeValid && authorized && migration.status !== "incompatible",
+        diagnostics, actions, ...(imports.length && { exchanges }), preview: "not_run",
+        next: migration.status === "incompatible" ? "Keep published fields and visibility. Resolve migration.conflicts before creating a draft." :
+          !codeValid ? "Fix errors at the reported lines. You can save the project as a draft." :
           !linked ? "Save a draft and use list_exchanges. Ask the source owner for access in Studio → Échanges, then update services.imports." :
           !authorized ? "Save a draft and ask the service administrator to grant these actions in " + origin + "/connections#api." :
           "Save a draft. Test the primary interaction in the isolated player before publishing." };
@@ -233,26 +296,30 @@ const definitions = [
   }),
   tool({
     name: "create_app", title: "Create an app", annotations: create,
-    description: "Save a private draft by default. Use mode=publish only on explicit request. Send all project files, or start from a template. milk.yaml is generated when omitted, from name and description, with the database enabled if milk/schema.yaml is present.",
+    description: "Save a private draft by default. Use mode=publish only on explicit request. Send project files, or start from a template. Omit milk.yaml for an HTML app with an optional milk/schema.js, milk/schema.ts or milk/schema.yaml and milk/seed.json.",
     input: z.strictObject({
-      slug, mode: z.enum(["draft", "publish"]).default("draft").describe("draft reserves a slug and uses isolated test data without publishing"),
+      slug, ...blockOptions, schedulePolicy, mode: z.enum(["draft", "publish"]).default("draft").describe("draft reserves a slug and uses isolated test data without publishing"),
       name: z.string().min(1).max(120).optional().describe("Title shown to the team. Ignored when you send milk.yaml"),
       description: z.string().max(500).optional().describe("Ignored when you send milk.yaml"), files: files.min(1).optional(),
       template: routes.starter.input.shape.template.optional()
         .describe("tresorerie: draft-only available EUR balance with a daily Stripe snapshot and optional manual Slack report. "
           + "comptoir: live sales dashboard with charts, a journal and optional daily totals. "
+          + "dossiers: personal records with schema-driven forms, searchable table, totals and personal documents. "
           + "conges: team leave calendar. dejeuner: weekly vote for a lunch place. stock: parts inventory with movements. "
           + "pistes: visual comparison and votes. signal: chart dashboard with shared notes. point-du-matin: deadline brief"),
       balanceAction: routes.starter.input.shape.balanceAction.describe("tresorerie only. Stripe balance action from list_integrations, default stripe_solde."),
       slackAction: routes.starter.input.shape.slackAction.describe("tresorerie only. Optional Slack action for a reviewed message. Omit for copy only."),
     }),
-    async run({ api, origin, token }, { slug, name, description, files, template, mode, balanceAction, slackAction }) {
+    async run({ api, origin, token }, { slug, name, description, files, template, mode, balanceAction, slackAction, schedulePolicy, ...options }) {
+      if (template && options.blocks) refuse("INVALID_INPUT", "Use update_app with blocks on the template draft.");
       if (!template && (balanceAction || slackAction)) refuse("INVALID_INPUT", "Use an action name with the tresorerie template");
       if (!files === !template) refuse("INVALID_INPUT", "Send either files or a template");
-      const result = template
-        ? await api("starter", { template, slug, mode, balanceAction, slackAction })
-        : await api("deploy", { ...initial(slug, files!, token, name, description), mode });
-      return { ...result, access: "private", studio: origin + "/studio/" + slug + "?revision=" + result.revisionId,
+      const prepared = files && initial(slug, files, token, options, name, description);
+      const policy = mode === "publish" ? schedulePolicy ?? "auto" : undefined;
+      const result = prepared
+        ? await api("deploy", { ...prepared.project, mode }, {}, policy)
+        : await api("starter", { template: template!, slug, mode, balanceAction, slackAction }, {}, policy);
+      return { ...result, registry: prepared?.registry, access: "private", studio: origin + "/studio/" + slug + "?revision=" + result.revisionId,
         next: result.preview ? "Review diagnostics and try the isolated draft. Use update_app to fix issues, then publish_update once approved."
           : "Give the URL to the person. Use share_app only if they ask to open it to others." };
     },
@@ -261,16 +328,13 @@ const definitions = [
     name: "update_app", title: "Update an app", annotations: affectsTeam,
     description: "Save a draft by default. Only publish directly at the owner’s explicit request, with mode=publish and expectedVersion from get_app. Combine whole files, find-and-replace edits and removals. Everything else is kept. Requires the owner or editor role.",
     input: z.strictObject({
-      slug, mode: z.enum(["draft", "publish"]).default("draft"),
+      slug, ...blockOptions, schedulePolicy, mode: z.enum(["draft", "publish"]).default("draft"),
       expectedVersion: z.int().nonnegative().optional().describe("Required to publish. Version 0 means no live version yet."),
       files: files.optional().describe("Files to add or replace entirely"),
-      edits: z.array(z.strictObject({
-        path, find: z.string().min(1).describe("Exact text that occurs once in the file"), replace: z.string(),
-      })).max(200).optional(),
-      remove: z.array(path).max(1000).optional(),
+      edits, remove,
       basedOn: revisionId.optional().describe("Continue from this preview instead of the live version"),
     }),
-    async run(context, { slug, basedOn, mode, expectedVersion, ...changes }) {
+    async run(context, { slug, basedOn, mode, expectedVersion, schedulePolicy, ...changes }) {
       const { app, revision } = await editable(context, slug, basedOn);
       if (!basedOn && !app.version && app.revisions.filter(r => r.preview && r.baseVersion === 0).length > 1) {
         refuse("AMBIGUOUS_DRAFT", "Several drafts exist. Use get_app with revisionId and pass that exact revision as basedOn.");
@@ -283,18 +347,19 @@ const definitions = [
         refuse("VERSION_CONFLICT", "The app was published since that revision. Start again from the live version");
       }
       const { source, assets, manifest: { frontend } } = revision;
-      const project = assemble({ source, assets, frontend }, changes, slug, context.token);
-      const result = await context.api("deploy", { ...project, mode, version: app.version, expectedRevisionId: revision.id });
-      if (!result.preview) return result;
-      return { slug, studio: context.origin + "/studio/" + slug + "?revision=" + result.revisionId, diagnostics: result.diagnostics, previewUrl: result.url, revisionId: result.revisionId, basedOnVersion: app.version, changes: result.changes,
+      const { project, registry } = assemble({ source, assets, frontend }, changes, slug, context.token);
+      const result = await context.api("deploy", { ...project, mode, version: app.version, expectedRevisionId: revision.id },
+        {}, mode === "publish" ? schedulePolicy ?? "auto" : undefined);
+      if (!result.preview) return { ...result, registry };
+      return { slug, registry, studio: context.origin + "/studio/" + slug + "?revision=" + result.revisionId, diagnostics: result.diagnostics, previewUrl: result.url, revisionId: result.revisionId, basedOnVersion: app.version, changes: result.changes,
         next: "Ask the person to try the preview, which has its own test data. get_app then lists the errors their browser raised. Once they approve, the owner can use publish_update." };
     },
   }),
   tool({
     name: "publish_update", title: "Publish a preview", annotations: affectsTeam,
     description: "Make a preview the live version for everyone with access. Address, data and access stay the same. Only the owner, and only once the person approved the preview.",
-    input: z.strictObject({ slug, revisionId }),
-    async run(context, { slug, revisionId }) {
+    input: z.strictObject({ slug, revisionId, schedulePolicy }),
+    async run(context, { slug, revisionId, schedulePolicy }) {
       const { app: { version, ...app }, revision } = await owned(context, slug, revisionId);
       // A repeated call after a lost answer is not an error.
       if (version && revisionId === app.revisionId) {
@@ -304,7 +369,7 @@ const definitions = [
       if (revision.baseVersion !== version) {
         refuse("VERSION_CONFLICT", "The live version changed since this preview. Prepare the change again with update_app");
       }
-      return context.api("promote", { version }, { revisionId });
+      return context.api("promote", { version }, { revisionId }, schedulePolicy ?? "auto");
     },
   }),
   tool({
@@ -315,7 +380,7 @@ const definitions = [
       const { app: { version, ...app }, revision } = await owned(context, slug, revisionId);
       if (revisionId === app.revisionId) refuse("INVALID_INPUT", "This revision is already live");
       if (revision.preview) refuse("INVALID_INPUT", "This revision was never published. Use publish_update");
-      return context.api("rollback", { version }, { revisionId });
+      return context.api("rollback", { version }, { revisionId }, "paused");
     },
   }),
   tool({
@@ -328,7 +393,13 @@ const definitions = [
     async run({ api }, { slug, organization, member }) {
       // One change per call, so a refusal always means that nothing changed.
       if ((organization === undefined) === !member) refuse("INVALID_INPUT", "Choose either organization or member");
-      if (!member) return { slug, ...await api("setAudience", { organization: organization! }, { slug }) };
+      if (!member) {
+        const updated = await api("setAudience", { organization: organization! }, { slug });
+        return { slug, organization: updated.organization, ...(updated.public && {
+          public: true, passwordProtected: updated.passwordProtected,
+          warning: "This action kept the visitor link active. Change visitor access separately in Milk.",
+        }) };
+      }
       const { members } = await api("members", {});
       const target = members.find(item => !item.disabled && item.email.toLowerCase() === member.email.toLowerCase());
       if (!target) refuse("NOT_FOUND", "No active member has this email. An administrator can invite them from Milk");

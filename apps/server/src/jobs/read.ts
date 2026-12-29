@@ -1,4 +1,4 @@
-import type { Job, Manifest } from "../../../../packages/core/src/index.js";
+import type { Job, JobFailure, Manifest } from "../../../../packages/core/src/index.js";
 import { apiSource, responseIssue, snapshotInput } from "../../../../packages/core/src/api-snapshot.js";
 import { MetadataStore } from "../base/index.js";
 import { readBalance, scheduledApi, type TestLease } from "../integrations/runtime.js";
@@ -8,7 +8,7 @@ import { sourceRows } from "./database.js";
 import { runScript } from "./script.js";
 
 type Receipt = Awaited<ReturnType<typeof scheduledApi>>;
-export type Reading = { value: Receipt } | { error: string };
+export type Reading = { value: Receipt } | JobFailure;
 
 // Shared by the manual runner, cron and the owner's explicit test. Scripts
 // only see a single resolved input. No app, credential or DB handle crosses

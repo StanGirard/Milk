@@ -19,6 +19,8 @@ body {
 .mast a:not(.wordmark) { margin-left:auto; }
 .layout { display:grid; grid-template-columns:210px minmax(0,1fr); gap:clamp(28px,6vw,86px); margin-top:44px; }
 .menu { align-self:start; }
+#demo-record-form .demo-action { display:block; margin:18px 0 10px; padding:12px 18px; border:0; border-radius:8px; background:#193ea8; color:white; cursor:pointer; font:inherit; }
+#demo-record-form output { overflow-wrap:anywhere; }
 .menu a { display:flex; align-items:center; gap:12px; padding:12px; border-radius:10px; color:#455372; font-weight:550; text-decoration:none; margin-bottom:5px; }
 .menu a:hover { background:#eceef5; }
 .menu [aria-current] { background:#e2eafe; color:#143fae; font-weight:650; }

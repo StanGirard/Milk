@@ -25,7 +25,7 @@ type Row = Pick<Binding, "id" | "label" | "definition" | "app_id" | "enabled" | 
 
 // Only metadata crosses this boundary. In particular no query here selects
 // ciphertext, and grants for other apps are only loaded by management().
-async function list(ctx: ServiceContext, db: PoolClient, org: string, appId?: string) {
+async function list(ctx: ServiceContext, db: PoolClient, org: string, mcpTools: boolean, appId?: string) {
   const { rows } = await db.query<Row>(`select id,label,definition,app_id,enabled,revision,secret_id,updated_at,
     array(select name from milk.api_grants g where g.integration_id=i.id and g.app_id=$2) as allowed
     from milk.integrations i where organization_id=$1 and (app_id is null or app_id=$2)
@@ -48,9 +48,12 @@ async function list(ctx: ServiceContext, db: PoolClient, org: string, appId?: st
       if (definition.actions.some(a => !fields.has(a.tool))) enabled = false;
     }
     for (const action of definition.actions) {
+      const contract = signature(definition, action, action.method === "MCP" ? fields.get(action.tool)?.inputSchema : undefined);
+      // Older device clients use strict descriptor schemas.
+      if (!mcpTools) delete contract.mcpTool;
       actions.push({
         provider: providerOf(definition), title: action.title, label: row.label,
-        ...signature(definition, action, action.method === "MCP" ? fields.get(action.tool)?.inputSchema : undefined),
+        ...contract,
         source: row.app_id ? "app" : "team", authorized: row.allowed.includes(action.name), enabled,
       });
     }
@@ -79,8 +82,8 @@ async function management(db: PoolClient, rows: Row[]): Promise<IntegrationInfo[
   });
 }
 
-export async function catalog(ctx: ServiceContext, db: PoolClient, org: string, admin: boolean, actor?: string) {
-  const { rows, actions } = await list(ctx, db, org);
+export async function catalog(ctx: ServiceContext, db: PoolClient, org: string, admin: boolean, actor?: string, mcpTools = true) {
+  const { rows, actions } = await list(ctx, db, org, mcpTools);
   const { rows: [totals] } = await db.query<{ resend: number; s3: number }>(`
     select (select count(*)::int from milk.team_senders t where organization_id=$1 and ($2 or ${visible("sender", "$3")})) as resend,
       (select count(*)::int from milk.team_buckets t where organization_id=$1 and ($2 or ${visible("bucket", "$3")})) as s3`, [org, admin, actor ?? null]);
@@ -113,8 +116,8 @@ export async function catalog(ctx: ServiceContext, db: PoolClient, org: string, 
   return ApiCatalogSchema.parse(result);
 }
 
-export async function appConfig(ctx: ServiceContext, db: PoolClient, app: Access, owner: boolean, sources = false) {
-  const { rows, actions } = await list(ctx, db, app.organization_id, app.id);
+export async function appConfig(ctx: ServiceContext, db: PoolClient, app: Access, owner: boolean, sources = false, mcpTools = true) {
+  const { rows, actions } = await list(ctx, db, app.organization_id, mcpTools, app.id);
   const { rows: [appState] } = await db.query(`select coalesce(r.manifest#>'{services,api}','[]') as declared,
     ${requested} as requested from milk.apps a left join milk.revisions r on r.app_id=a.id and r.id=a.revision_id
     where a.id=$1`, [app.id]);

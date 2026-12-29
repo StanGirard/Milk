@@ -26,10 +26,14 @@ export function registerIntegrations(app: Hono, ctx: ServiceContext, deps: {
   async function handle<T>(c: Context, schema: z.ZodType<T>, work: (s: Session, input: T) => Promise<object>,
     preflight?: (s: Session, input: T) => Promise<(() => Promise<void>) | undefined>) {
     c.header("Cache-Control", "private, no-store");
-    if (c.req.method !== "GET") requireBrowser(c, deps.publicOrigin);
+    const browser = c.req.header("Authorization") === undefined;
+    // Only creation accepts a device token. Keep the cookie + origin check
+    // for browser writes and for all changes to existing resources.
+    const cliCreate = !browser && c.req.method === "POST" && c.req.path === routes.newIntegration.path
+      && c.req.header("Cookie") === undefined && c.req.header("Origin") === undefined;
+    if (c.req.method !== "GET" && !cliCreate) requireBrowser(c, deps.publicOrigin);
     const actor = (await deps.requireActor(c)).id;
     const org = organization(c);
-    const browser = c.req.header("Authorization") === undefined;
     const input = await body(c, schema);
     try {
       const run = <R>(fn: (s: Session, input: T) => Promise<R>) => store.transaction(async db => {
@@ -66,6 +70,13 @@ export function registerIntegrations(app: Hono, ctx: ServiceContext, deps: {
     return {
       get account() { return account; },
       async prepare(s: Session, input: Input) {
+        if (!s.browser) {
+          // A device can supply a new credential. Only the browser can
+          // authorize use of an existing vault reference with a provider.
+          if (!input.key || input.secret) problem(403, "FORBIDDEN");
+          const token = c.req.header("Authorization")!.slice(7);
+          if (JSON.stringify(input).includes(token)) problem(400, "API_SENSITIVE_SETTING");
+        }
         if (!input.key && !input.secret && !input.definition) return;
         const app = await scope(s, input.app);
         const row = "revision" in input ? await current(s, app, id(c), input.revision) : undefined;
@@ -86,11 +97,22 @@ export function registerIntegrations(app: Hono, ctx: ServiceContext, deps: {
   }
 
   app.get(routes.integrations.path, c => handle(c, routes.integrations.input,
-    s => catalog(ctx, s.db, s.org, s.admin && s.browser, s.browser ? s.actor : undefined)));
+    s => catalog(ctx, s.db, s.org, s.admin && s.browser, s.browser ? s.actor : undefined,
+      s.browser || c.req.header("X-Milk-Mcp-Tools") === "1")));
+  app.get(routes.connectionTarget.path, c => handle(c, routes.connectionTarget.input, async s => {
+    // Pin exactly the application and owner selected by an administrator.
+    // The creation transaction rechecks both under lock in checkProjects.
+    if (!s.admin) problem(403, "FORBIDDEN");
+    const slug = SlugSchema.safeParse(param(c, "slug"));
+    if (!slug.success) problem(400, "INVALID_REQUEST");
+    const target = await locate(s.db, s.org, slug.data);
+    return { id: target.id, ownerId: target.owner_id };
+  }));
   app.get(routes.appConfig.path, c => handle(c, routes.appConfig.input, async s => {
     const app = await access(s.db, s.actor, s.org, param(c, "slug"));
     authorize(app.role, "editor");
-    return appConfig(ctx, s.db, app, s.browser && app.role === "owner", c.req.header("X-Milk-Visibility") === "1");
+    return appConfig(ctx, s.db, app, s.browser && app.role === "owner", ["1", "2"].includes(c.req.header("X-Milk-Visibility") ?? ""),
+      s.browser || c.req.header("X-Milk-Mcp-Tools") === "1");
   }));
   app.post(routes.createSecret.path, c => handle(c, routes.createSecret.input, async (s, input) =>
     createSecret(ctx, s, await scope(s, input.app), input.name, input.value, input.returnRef)));

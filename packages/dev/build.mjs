@@ -1,6 +1,7 @@
 import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { build } from "esbuild";
+import { kitDefine } from "../../scripts/kit.mjs";
 import { create } from "tar";
 import { starterFiles } from "../../scripts/starters.mjs";
 import { buildGallery, buildRegistry } from "../../examples/registry/build.mjs";
@@ -12,7 +13,7 @@ export async function bundleDev(cwd) {
   for (const file of ["Dockerfile", "compose.yaml", "init-db.sql"]) {
     await copyFile(join("packages/dev/docker", file), join(cwd, file));
   }
-  for (const file of ["package.json", "package-lock.json", "apps/server/migrations/001_metadata.sql", "dist/sdk.js"]) {
+  for (const file of ["package.json", "package-lock.json", "apps/server/migrations/001_metadata.sql", "dist/sdk.js", "dist/milk-vite.tgz"]) {
     await mkdir(dirname(join(cwd, file)), { recursive: true });
     await copyFile(file, join(cwd, file));
   }
@@ -23,6 +24,7 @@ export async function bundleDev(cwd) {
     ["../services/index.js", "app-services"],
   ]);
   await build({
+    define: kitDefine(),
     entryPoints: {
       local: "apps/server/src/main.ts", sync: "packages/dev/src/sync.ts",
       "script-worker": "apps/server/src/jobs/script-worker.ts",

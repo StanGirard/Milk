@@ -26,26 +26,36 @@ function scalarBytes(value: string | number | boolean | null): number {
 }
 
 export function isJson(value: unknown, limit = Infinity): boolean {
+  return measure(value, limit) !== undefined;
+}
+
+// Exact compact UTF-8 bytes for diagnostics, even if several report columns
+// select the same subtree. Never materialize its repeated serialization.
+export function jsonByteLength(value: unknown) {
+  return measure(value, Number.MAX_SAFE_INTEGER);
+}
+
+function measure(value: unknown, limit: number): number | undefined {
   // null marks an active ancestor. Completed subtrees cache their expanded
   // byte cost so each edge is charged but each container is walked just once.
   const sizes = new Map<object, number | null>();
   const pending: Array<{ value: unknown; start?: number }> = [{ value }];
   let bytes = 0;
   while (pending.length) {
-    if (bytes > limit) return false;
+    if (bytes > limit) return;
     const { value: item, start } = pending.pop()!;
     if (item === null || typeof item === "string" || typeof item === "boolean" ||
         (typeof item === "number" && Number.isFinite(item))) {
       if (limit !== Infinity) bytes += scalarBytes(item);
       continue;
     }
-    if (typeof item !== "object") return false;
+    if (typeof item !== "object") return;
     if (start !== undefined) {
       sizes.set(item, bytes - start);
       continue;
     }
     const cached = sizes.get(item);
-    if (cached === null) return false;
+    if (cached === null) return;
     if (cached !== undefined) {
       if (limit !== Infinity) bytes += cached;
       continue;
@@ -55,25 +65,25 @@ export function isJson(value: unknown, limit = Infinity): boolean {
     pending.push({ value: item, start: bytes });
     bytes += 2; // Brackets or braces.
     if (Array.isArray(item)) {
-      if (Reflect.ownKeys(item).length !== item.length + 1) return false;
+      if (Reflect.ownKeys(item).length !== item.length + 1) return;
       bytes += Math.max(0, item.length - 1);
-      if (bytes > limit) return false;
+      if (bytes > limit) return;
       for (let i = 0; i < item.length; i++) {
-        if (!Object.hasOwn(item, i)) return false;
+        if (!Object.hasOwn(item, i)) return;
         pending.push({ value: item[i] });
       }
     } else {
-      if (!isRecord(item)) return false;
+      if (!isRecord(item)) return;
       const keys = Object.keys(item);
       bytes += Math.max(0, keys.length - 1);
       for (const key of keys) {
         if (limit !== Infinity) bytes += scalarBytes(key) + 1; // Colon.
-        if (bytes > limit) return false;
+        if (bytes > limit) return;
         pending.push({ value: item[key] });
       }
     }
   }
-  return bytes <= limit;
+  return bytes <= limit ? bytes : undefined;
 }
 
 type Json = z.infer<z.ZodJSONSchema>;

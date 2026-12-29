@@ -37,6 +37,7 @@ export async function request<T = { ok: true }>(
   body: object = {},
   signal?: AbortSignal,
   scoped = true,
+  previous?: { tag?: string; value?: T },
 ): Promise<T> {
   const scope = scoped ? organizationHeaders() : {};
   const response = await fetch("/api" + path, {
@@ -49,11 +50,13 @@ export async function request<T = { ok: true }>(
     redirect: "error",
     headers: {
       ...scope,
-      ...(path === "/apps" && { "X-Milk-Drafts": "1", "X-Milk-Visibility": "1" }),
+      ...(path === "/apps" && { "X-Milk-Drafts": "1", "X-Milk-Visibility": "2", "X-Milk-Previews": "1" }),
+      ...(previous?.tag && { "If-None-Match": previous.tag }),
       ...(method === "GET" ? {} : { "Content-Type": "application/json" }),
     },
     body: method === "GET" ? undefined : JSON.stringify(body),
   });
+  if (response.status === 304 && previous?.value !== undefined) return previous.value;
   if (!response.ok) {
     const publicRoute = ["/login", "/join", "/me", "/register", "/auth/google", "/options"].includes(path);
     if (!signal?.aborted && (response.status !== 401 || !publicRoute)) {
@@ -65,7 +68,12 @@ export async function request<T = { ok: true }>(
     }
     throw new RequestError(response.status);
   }
-  return response.json();
+  const value: T = await response.json();
+  if (previous) {
+    previous.tag = response.headers.get("ETag") ?? undefined;
+    previous.value = value;
+  }
+  return value;
 }
 
 function message(error: unknown, fallback: string) {
@@ -86,7 +94,7 @@ export function lastSeen<T>(path: string) {
   return visited.get(path) as T | undefined;
 }
 
-export function useResource<T>(path: string, { keep = false } = {}) {
+export function useResource<T>(path: string, { keep = false, refreshMs = 0 } = {}) {
   const [data, setData] = useState(() => keep ? lastSeen<T>(path) : undefined);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -94,18 +102,45 @@ export function useResource<T>(path: string, { keep = false } = {}) {
     const controller = new AbortController();
     const { signal } = controller;
     setError("");
-    request<T>(path, "GET", {}, signal).then(
-      (result) => {
-        if (!signal.aborted) setData(result);
-      },
-      (error) => {
+    const cache: { tag?: string; value?: T } = {};
+    let timer: number | undefined;
+    let loading = false;
+    let failures = 0;
+    async function read() {
+      if (loading || signal.aborted) return;
+      clearTimeout(timer);
+      loading = true;
+      const before = cache.value;
+      try {
+        const result = await request<T>(path, "GET", {}, signal, true, cache);
+        if (!signal.aborted && before !== result) setData(result);
+        failures = 0;
+      } catch (reason) {
         if (signal.aborted) return;
-        visited.delete(path);
-        setError(message(error, "Impossible de charger cette page. Vérifiez vos droits d’accès."));
-      },
-    );
-    return () => controller.abort();
-  }, [path, attempt]);
+        failures++;
+        if (!before || (reason instanceof RequestError && [401, 403, 404].includes(reason.status))) {
+          visited.delete(path);
+          setError(message(reason, "Impossible de charger cette page. Vérifiez vos droits d’accès."));
+          controller.abort();
+        }
+      } finally {
+        loading = false;
+        if (refreshMs && !signal.aborted && !document.hidden) {
+          timer = window.setTimeout(read, refreshMs * 2 ** Math.min(failures, 3));
+        }
+      }
+    }
+    void read();
+    if (refreshMs) {
+      function resume() {
+        clearTimeout(timer);
+        if (!document.hidden && navigator.onLine) void read();
+      }
+      window.addEventListener("online", resume, { signal });
+      document.addEventListener("visibilitychange", resume, { signal });
+    }
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [path, attempt, refreshMs]);
   useEffect(() => {
     if (keep && data !== undefined) visited.set(path, data);
   }, [path, data]);

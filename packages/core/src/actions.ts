@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiPathSchema, ApiQuerySchema, isStripePreset, SlackMessageSchema, stripePreset, type ActionSignature, type Integration } from "./integrations.js";
+import { ApiPathSchema, ApiQuerySchema, isStripePreset, McpJobCallSchema, SlackMessageSchema, stripePreset, type ActionSignature, type Integration } from "./integrations.js";
 
 const property = z.object({ type: z.enum(["string", "boolean", "number", "integer", "array", "object"]) });
 const object = z.object({
@@ -22,6 +22,10 @@ export function signature(definition: Integration, action: Integration["actions"
     };
   }
   const execution = action.execution ? { execution: action.execution } : {};
+  if (action.mcpTool) return {
+    name, method, fields: action.fields, required: action.fields, mcpTool: action.mcpTool, ...execution,
+    types: { jsonrpc: "string", method: "string", params: "object" },
+  };
   if (action.dynamic) return {
     name, method, dynamic: true, ...execution, fields: method === "GET" ? ["path", "query"] : ["path", "query", "body"],
     required: ["path"], types: { path: "string", query: "object", ...(method === "POST" && { body: "object" as const }) },
@@ -47,6 +51,12 @@ export function standardAction(name: string) {
 // value. At runtime every field is concrete and all required fields are checked.
 export const dynamic = Symbol("expression");
 export function inputIssue(action: ActionSignature, input: Record<string, unknown>, complete = true) {
+  if (action.mcpTool && complete) {
+    const request = McpJobCallSchema.safeParse(input);
+    if (!request.success || request.data.params.name !== action.mcpTool) {
+      return action.name + ' requires a JSON-RPC 2.0 tools/call with an id and params.name "' + action.mcpTool + '".';
+    }
+  }
   const expects = action.method === "SLACK" ? 'Use {text: "Message"} for Slack. The channel is fixed in Milk.'
     : action.fields.length ? "Allowed fields: " + action.fields.join(", ").slice(0, 250) + "." : "Call this action without parameters.";
   if (complete && action.required?.some(key => !Object.hasOwn(input, key))) {

@@ -2,6 +2,7 @@ import { pivot } from "./src/pivot.js"
 import { mediaLibrary } from "./src/media-library.js"
 import { comparison, breakdown } from "./src/comparison.js"
 import { dashboard } from "./src/dashboard.js"
+import { recordForm } from "./src/record-form.js"
 import { dataTable } from "./src/data-table.js"
 import { kanban } from "./src/kanban.js"
 import { agentChat } from "./src/agent-chat.js"
@@ -253,7 +254,22 @@ function sourceLinks(name) {
   get("styles").href = "./src/" + name + ".css"
 }
 
+const preview = get("demo-record-form")
+const form = recordForm({
+  columns: { titre: "text", places: "number", ouvert: "boolean", notes: "text" },
+  row: { titre: "Gravure sur bois", places: 8, ouvert: true },
+  labels: { titre: "Atelier", places: "Places", ouvert: "Inscriptions ouvertes", notes: "Consignes" },
+  required: ["titre"], multiline: ["notes"]
+})
+preview.prepend(form)
+preview.querySelector("button").onclick = () => {
+  const values = form.changes()
+  preview.querySelector("output").textContent = values === null ? "Une valeur est à corriger."
+    : Object.keys(values).length ? JSON.stringify(values) : "Aucune modification."
+}
+
 const hints = {
+  "record-form": "Modifiez un champ pour voir les seules valeurs à enregistrer. L’essai reste dans votre navigateur.",
   pivot: "Comparez ateliers et jours, puis ouvrez une case pour voir les deux séances.",
   "media-library": "Ajoutez une image et choisissez un tirage. Les fichiers restent dans cet onglet jusqu’au rechargement.",
   comparison: "Suivez les inscriptions sur deux semaines avec le doigt, la souris ou les flèches du clavier.",
@@ -277,7 +293,7 @@ function navigate() {
     } else link.removeAttribute("aria-current")
   }
   get("hint").textContent = hints[name]
-  get("simulate").hidden = ["dashboard", "comparison", "pivot", "connection-state", "brief"].includes(name)
+  get("simulate").hidden = ["dashboard", "comparison", "pivot", "connection-state", "brief", "record-form"].includes(name)
   get("failure").checked = false
   if (name === "pivot" && !get("demo-pivot").childElementCount) renderPivot()
   if (name === "media-library" && !get("demo-media-library").childElementCount) renderMedia()

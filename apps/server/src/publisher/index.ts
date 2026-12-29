@@ -1,12 +1,13 @@
+import { createHash } from "node:crypto";
 import { requireBrowser } from "../auth/http.js";
 import { analyze } from "../../../../packages/core/src/analyze.js";
 import type { Context, Hono } from "hono";
 import type { Pool, PoolClient } from "pg";
-import { MAX_DEPLOY_BYTES, routes, type Actor } from "../../../../packages/core/src/index.js";
+import { MAX_DEPLOY_BYTES, routes, SchedulePolicySchema, type Actor } from "../../../../packages/core/src/index.js";
 import { MetadataStore, type ProvisionDatabase } from "../base/index.js";
 import { stored, writeConfig, type ServiceContext } from "../services/common.js";
 import { organization } from "../runtime/organization.js";
-import { activeSchema, baseForDraft, prepareDraft } from "./drafts.js";
+import { activeSchema, baseForDraft, planSchema, prepareDraft } from "./drafts.js";
 import { exchangeLayout } from "./cards.js";
 import { editorFiles, editFiles } from "./editor.js";
 import { publicAccess } from "./public-access.js";
@@ -64,6 +65,21 @@ function parameter(c: Context, name: string) {
   return value;
 }
 
+// Older clients validate strict response shapes. Only v2 understands protected links.
+function visibility(c: Context) {
+  const version = c.req.header("X-Milk-Visibility");
+  return version === "2" ? 2 : version === "1" ? 1 : 0;
+}
+
+// Older clients expect new jobs to stay paused and reject additional response keys.
+function schedules(c: Context) {
+  const raw = c.req.header("X-Milk-Schedules");
+  if (raw === undefined) return;
+  const parsed = SchedulePolicySchema.safeParse(raw);
+  if (!parsed.success) fail(400, "INVALID_INPUT", "Choose a schedule policy");
+  return parsed.data;
+}
+
 export function registerPublisher(app: Hono, deps: PublisherDependencies) {
   const store = new MetadataStore(deps.pool);
   function run<T>(c: Context, actor: string, work: (client: PoolClient, organizationId: string) => Promise<T>, admin = false) {
@@ -81,7 +97,17 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
     const drafts = c.req.header("X-Milk-Drafts") === "1";
     // Old CLIs require a positive version and reject extra summary keys.
     const legacy = !drafts && !!c.req.header("Authorization");
-    return c.json(await run(c, id, (client, org) => catalog(client, id, org, drafts, legacy, c.req.header("X-Milk-Visibility") === "1")));
+    const previews = drafts && c.req.header("X-Milk-Previews") === "1";
+    c.header("Cache-Control", "private, no-store");
+    const result = await run(c, id, (client, org) => catalog(client, id, org, drafts, legacy, visibility(c), previews));
+    if (previews) {
+      // Only compare after rechecking organization membership and every app grant.
+      const hash = createHash("sha256").update(id).update(JSON.stringify(result)).digest("base64url");
+      const tag = '"' + hash + '"';
+      c.header("ETag", tag);
+      if (c.req.header("If-None-Match") === tag) return c.body(null, 304);
+    }
+    return c.json(result);
   });
   app.get(routes.cover.path, async (c, next) => {
     // A grant or rollback can make a 404 valid again. Include Hono's error responses.
@@ -114,11 +140,20 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
         if (operation === "audit") return audit(client, scope);
         if (operation === "checkout") return checkout(client, scope);
         if (operation === "checkoutDraft") return checkoutDraft(client, scope, parameter(c, "revisionId"));
-        return detail(client, scope, id, deps.connectionStatus, c.req.header("X-Milk-Visibility") === "1");
+        return detail(client, scope, id, deps.connectionStatus, visibility(c));
       });
       return c.json(data);
     });
   }
+  app.post(routes.schemaPlan.path, async c => {
+    const { id } = await deps.requireActor(c);
+    const slug = parameter(c, "slug");
+    const candidate = routes.schemaPlan.input.safeParse(await body(c, 5 * 1024 * 1024));
+    if (!candidate.success) fail(400, "INVALID_INPUT", "Expected a Milk database schema or null");
+    c.header("Cache-Control", "private, no-store");
+    return c.json(await run(c, id, async (client, org) =>
+      planSchema(client, await access(client, id, org, slug), candidate.data)));
+  });
   for (const method of ["get", "put"] as const) {
     app[method](routes.publicAccess.path, async c => {
       requireBrowser(c, deps.publicOrigin);
@@ -127,8 +162,9 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
       const write = method === "put";
       const update = write ? await body(c, 65536) : undefined;
       const slug = parameter(c, "slug");
-      return c.json(await run(c, id, async (client, org) =>
-        publicAccess(client, await access(client, id, org, slug, write), id, update)));
+      const { passwordProtected, ...settings } = await run(c, id, async (client, org) =>
+        publicAccess(client, await access(client, id, org, slug, write), id, update));
+      return c.json(visibility(c) === 2 ? { ...settings, passwordProtected } : settings);
     });
     app[method](routes.audience.path, async c => {
       const { id } = await deps.requireActor(c);
@@ -139,9 +175,10 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
       return c.json(await run(c, id, async (client, org) => {
         const scope = await access(client, id, org, slug, write);
         const result = await audience(client, scope, id, update);
-        if (c.req.header("X-Milk-Visibility") !== "1") return result;
-        const grant = await client.query("select from milk.public_apps where app_id=$1", [scope.id]);
-        return { ...result, public: !!grant.rowCount };
+        const format = visibility(c);
+        if (!format) return result;
+        const grant = await client.query("select protected from milk.visitor_grants where app_id=$1", [scope.id]);
+        return { ...result, public: !!grant.rowCount, ...(format === 2 && { passwordProtected: grant.rows[0]?.protected === true }) };
       }));
     });
   }
@@ -263,7 +300,7 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
       // Analyze outside the transaction so parsing never holds the app lock.
       const diagnostics = analyze(archive.input, archive.db?.schema);
       return c.json(await run(c, id, (client, organizationId) =>
-        deploy({ ...deps, actor: id, organizationId, client, via: c.req.header("Authorization") ? "token" : "browser" }, archive, diagnostics)));
+        deploy({ ...deps, actor: id, organizationId, client, schedules: schedules(c), via: c.req.header("Authorization") ? "token" : "browser" }, archive, diagnostics)));
     });
   }
   for (const action of ["promote", "rollback"] as const) {
@@ -273,7 +310,7 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
       if (!parsed.success) fail(400, "INVALID_INPUT", "Expected live version");
       const revision = parameter(c, "revisionId");
       return c.json(await run(c, id, (client, organizationId) =>
-        activate({ ...deps, actor: id, organizationId, client, via: c.req.header("Authorization") ? "token" : "browser" }, action, revision, parsed.data.version)));
+        activate({ ...deps, actor: id, organizationId, client, schedules: schedules(c), via: c.req.header("Authorization") ? "token" : "browser" }, action, revision, parsed.data.version)));
     });
   }
 }

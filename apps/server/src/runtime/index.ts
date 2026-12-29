@@ -14,6 +14,7 @@ import { registerDemos } from "./demos.js";
 import { organization } from "./organization.js";
 import { recordProblem, registerProblems } from "./problems.js";
 import { selectPublic, visitorCall } from "./public.js";
+import { registerVisitorSessions, visitorKey } from "./visitor-session.js";
 import { registerStatic } from "./static.js";
 
 export type RuntimeDeps = {
@@ -111,13 +112,16 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
     const actor = await deps.requireActor(c);
     return { actor, org: organization(c), session: undefined };
   }
+  registerVisitorSessions(app, deps.pool, origin);
   app.get(routes.publicApp.path, async c => {
     c.header("Cache-Control", "private, no-store");
     requireBrowser(c, origin);
     const slug = c.req.param("slug");
-    const { scope, name, version } = await selectPublic(deps.pool, slug);
+    const { scope, name, version } = await selectPublic(deps.pool, slug, undefined, null, false,
+      { tokenHash: visitorKey(c, origin, slug) });
     return c.json({ slug, name, version, revisionId: scope.revisionId,
-      shareId: scope.publicShare, url: await frameURL(slug, scope, version) });
+      shareId: scope.publicShare, ...(scope.publicSession && c.req.header("X-Milk-Visibility") === "2" && { passwordProtected: true }),
+      url: await frameURL(slug, scope, version) });
   });
 
   app.post(routes.publicRuntime.path, async c => {
@@ -127,7 +131,9 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
     if (!parsed.success) fail(400);
     const { request } = parsed.data;
     const { id } = request;
-    const { scope, fields } = await selectPublic(deps.pool, c.req.param("slug"), parsed.data, null, request.op === "auth.user");
+    const slug = c.req.param("slug");
+    const { scope, fields } = await selectPublic(deps.pool, slug, parsed.data, null, request.op === "auth.user",
+      { tokenHash: visitorKey(c, origin, slug) });
     try {
       const result = await visitorCall(deps, scope, request, c.req.raw.signal, fields);
       if ("error" in result) return c.json({ id, ok: false, error: result.error });

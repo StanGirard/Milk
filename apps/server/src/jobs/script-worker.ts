@@ -48,7 +48,8 @@ async function evaluate({ code, input }: { code: string; input: string }) {
       }
       if (vm.typeof(result.value) !== "string") return { error: "JOB_SCRIPT" };
       const json = vm.getString(result.value);
-      if (Buffer.byteLength(json) > 65536) return { error: "JOB_SIZE" };
+      const bytes = Buffer.byteLength(json);
+      if (bytes > 65536) return { error: "JOB_SIZE", bytes };
       return { json };
     } finally { result.dispose(); }
   } finally {

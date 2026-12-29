@@ -9,6 +9,31 @@ function inspect(page: string, extra: Files = {}) {
   return analyze({ assets, manifest }, { tables: { orders: { visibility: "team", columns: { total: "number" } } } });
 }
 
+test("connected components validate measurements, projections and storage before rendering", () => {
+  const sdk = '<script src="/sdk.js"></script>\n';
+  const ok = [
+    '<milk-metric table="orders" operation="count"></milk-metric>',
+    '<milk-metric table="orders" operation="sum" period="7d" column="total" compare></milk-metric>',
+    '<milk-trend table="orders" column="total" period="30d" operation="avg" live></milk-trend>',
+    '<milk-table table="orders" detail="auto"></milk-table>',
+    '<milk-table table="orders" columns="id,total" labels="Réf.|Total" page-size="25"></milk-table>',
+  ];
+  assert.deepEqual(inspect(sdk + ok.join("")), []);
+  for (const [html, code] of [
+    ['<milk-metric table="orders" operation="count" column="total">', "INVALID_METRIC"],
+    ['<milk-metric table="orders" operation="sum" column="total" compare>', "INVALID_METRIC"],
+    ['<milk-metric table="orders" column="total">', "INVALID_METRIC"],
+    ['<milk-trend table="orders" column="total" period="7d" points="10">', "INVALID_TREND"],
+    ['<milk-table table="orders" columns="total,total">', "INVALID_TABLE"],
+    ['<milk-table table="orders" detail="cost">', "INVALID_TABLE"],
+    ['<milk-table table="orders" columns="user_id">', "INVALID_TABLE"],
+    ['<milk-documents upload>', "INVALID_DOCUMENTS"],
+  ]) {
+    const error = inspect(sdk + html)[0];
+    assert.deepEqual([error.code, error.line, error.severity], [code, 2, "error"]);
+  }
+});
+
 test("walks reachable static imports once, with browser-relative resolution and accurate lines", () => {
   const findings = inspect('<script type="module" src="./js/a.js?v=1"></script>', {
     "js/a.js": 'export * from "../b.js";\nimport "./gone.js";',

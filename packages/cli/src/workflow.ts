@@ -1,10 +1,11 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { routes, SlugSchema, type ActionSignature, type DeployInput, type DeployResult } from "../../core/src/index.js";
+import { routes, SlugSchema, type ActionSignature, type DeployInput, type DeployResult, type SchedulePolicy } from "../../core/src/index.js";
 import { appUrl, defaultOrigin, originOf, request } from "./api.js";
 import { apiSource } from "../../core/src/api-snapshot.js";
 import { blockers } from "../../core/src/analyze.js";
+import { migrationPlan } from "../../core/src/migration.js";
 import { CliError, fail } from "./errors.js";
 import { incompatible } from "./explain.js";
 import { directory, inspect, jsonFile, localRoot, optional, protectState, save } from "./files.js";
@@ -136,7 +137,7 @@ export async function jobs(value?: string) {
     studio: studio + "#taches", connections: studio + "#api", secrets: origin + "/variables",
     next: "Use api_snapshot or script in services.jobs. The owner can test a draft with --test <name> or in Studio → Tâches. " +
       "Tests are advisory. Review POST effects before sending, never repeat an unknown outcome automatically. " +
-      "Recent runs are live. Use milk jobs <slug> --enable <names...> after publishing." };
+      "Inspect production with milk jobs " + slug + " --verify --json. Use --enable <names...> to resume a paused schedule." };
 }
 
 export async function listApps() {
@@ -187,9 +188,13 @@ export async function status() {
     state: version === 0 ? "draft" : id === revisionId ? "live" : !preview ? "previous" : baseVersion === version ? "preview" : "outdated",
   }));
   return {
-    slug, origin, published: version > 0, public: app.public, url, studio: origin + "/studio/" + slug, role, version, revisionId,
+    slug, origin, published: version > 0, public: app.public, passwordProtected: app.passwordProtected, url, studio: origin + "/studio/" + slug, role, version, revisionId,
     checkout: base && { version: base.version, revisionId: base.revisionId, previewId: base.previewId },
-    upToDate, revisions, problems, checks, services, config, review, ...(unavailable.length && { unavailable: unavailable.sort() }), jobs: tasks?.jobs, recentRuns: tasks?.runs.slice(0, 10),
+    ...(review?.storage === "disabled" && { storageSetup: {
+      message: "Production storage is disabled. The owner can activate Milk storage or connect a private S3 bucket.",
+      url: review.studioUrl + "#services", organization: origin + "/connections#s3",
+    } }),
+    upToDate, revisions, problems, checks, services, config, review, ...(unavailable.length && { unavailable: unavailable.sort() }), jobs: tasks?.jobs, recentRuns: tasks?.runs.slice(0, 12),
     ...(jobTests && jobTests.revisionId === target && jobTests.version === version && { jobTests }),
     ...(tasks && { jobsUrl: origin + "/studio/" + slug + (base?.previewId ? "?revision=" + encodeURIComponent(target) : "") + "#taches" }),
     next: !base ? "This directory is not a checkout of the published app. " + refresh({ origin, slug })
@@ -212,7 +217,9 @@ export async function access(mode?: string) {
     ? await request(origin, "audience", {}, slug)
     : await request(origin, "setAudience", { organization: mode === "organization" }, slug);
   return { origin, slug, ...audience, ...(audience.public && {
-    warning: "This app is publicly readable without signing in. Manage public access separately in Studio.",
+    warning: audience.passwordProtected
+      ? "Anyone with the link password can read the shared fields. Manage this link separately in app settings."
+      : "This app is publicly readable without signing in. Manage public access separately in Studio.",
     accessUrl: origin + "/studio/" + slug + "#acces",
   }) };
 }
@@ -283,7 +290,19 @@ function record(link: Link, result: DeployResult, preview: boolean, needsCheckou
   const base = preview ? { ...(version ? link.base! : { version, revisionId }), previewId: revisionId }
     : { version, revisionId, needsCheckout };
   writeLink({ ...link, base });
-  return { ...result, stableUrl, needsCheckout };
+  const jobsUrl = link.origin + "/studio/" + link.slug + "#taches";
+  const paused = result.schedules?.filter(job => !job.enabled && job.reason !== "removed");
+  const needsPost = paused?.filter(job => job.reason === "confirm_post").map(job => job.name);
+  return { ...result, stableUrl, needsCheckout,
+    ...(result.schedules?.length && {
+      jobsUrl, verifyJobs: "milk jobs " + link.slug + " --verify --if-version " + version + " --json",
+      ...(needsPost?.length && { confirmPost: "Review POST effects first. To start these schedules run milk jobs " +
+        link.slug + " --enable " + needsPost.join(" ") + " --if-version " + version + " --confirm-post" }),
+    }),
+    ...(!preview && !result.schedules && result.changes.some(change => /[+~] job /.test(change)) && {
+      jobsUrl, jobsWarning: "The server did not confirm schedules. Check milk jobs " + link.slug + " --json.",
+    }),
+  };
 }
 
 // Keep the project but forget a deleted app, so its next deploy creates a new one.
@@ -301,13 +320,24 @@ function needsAccess(manifest: ReturnType<typeof manifestFrom>) {
 
 // CI and agents can evaluate an entire build locally without linking an app,
 // writing an artifact, opening a browser, or sending credentials.
-export function check(options: { strict?: boolean; source?: string[] }, contracts?: readonly ActionSignature[]) {
-  const { payload, diagnostics, warnings, skippedBinaryAssets } = snapshot(options.source, contracts);
+export async function check(options: { strict?: boolean; source?: string[] }, contracts?: readonly ActionSignature[]) {
+  const { payload, schema, diagnostics, warnings, skippedBinaryAssets } = snapshot(options.source, contracts);
+  const slug = payload.manifest.app;
+  const migration = contracts ? await request(project(slug).origin, "schemaPlan", { schema: schema ?? null }, slug).catch((error: unknown) => {
+    if (error instanceof CliError && error.code === "NOT_FOUND" && !project(slug).base) {
+      return migrationPlan({ version: 0, schema: null }, schema);
+    }
+    throw error;
+  }) : { status: "unchecked" as const };
+  if (migration.status === "incompatible") diagnostics.push({
+    severity: "error", code: "INCOMPATIBLE_SCHEMA", file: payload.manifest.services!.database!.schema,
+    line: 1, message: migration.conflicts.slice(0, 5).join(", ") + ". Keep published columns and add new ones.",
+  });
   const errors = blockers(diagnostics);
   const strict = !!options.strict;
   const assets = Object.values(payload.assets);
   const report = {
-    slug: payload.manifest.app, codeValid: !errors, canPublish: !errors && !needsAccess(payload.manifest),
+    slug, migration, codeValid: !errors, canPublish: !errors && !needsAccess(payload.manifest),
     access: needsAccess(payload.manifest) ? "unknown" : "not_required", preview: "not_run", strict,
     assetCount: assets.length, assetBytes: assets.reduce((n, file) => n + Buffer.byteLength(file, "base64"), 0),
     diagnostics, warnings, ...(skippedBinaryAssets.length && { skippedBinaryAssets }),
@@ -320,12 +350,27 @@ export function check(options: { strict?: boolean; source?: string[] }, contract
   return report;
 }
 
-type DeployOptions = { preview?: boolean; draft?: boolean; publish?: boolean; dryRun?: boolean; artifact?: boolean; source?: string[] };
+type ActivationOptions = { jobs?: string; confirmPost?: boolean };
+function schedulePolicy(options: ActivationOptions, draft: boolean): SchedulePolicy | undefined {
+  if (draft) {
+    if (options.jobs || options.confirmPost) fail("USAGE", "A draft never runs scheduled jobs. Choose the policy at publication.");
+    return;
+  }
+  if (options.jobs !== undefined && !["auto", "paused"].includes(options.jobs)) {
+    fail("USAGE", "Use --jobs auto or --jobs paused when publishing.");
+  }
+  if (options.jobs === "paused" && options.confirmPost) fail("USAGE", "Choose either --jobs paused or --confirm-post.");
+  return options.confirmPost ? "confirm-post" : options.jobs === "paused" ? "paused" : "auto";
+}
+
+type DeployOptions = ActivationOptions & { preview?: boolean; draft?: boolean; publish?: boolean; dryRun?: boolean; artifact?: boolean; source?: string[] };
 export async function deploy(options: DeployOptions) {
   if (options.artifact && !options.dryRun) fail("USAGE", "Use --artifact with --dry-run.");
   if ([options.draft, options.preview, options.publish].filter(Boolean).length > 1) {
     fail("USAGE", "Choose one of --draft, --publish or --preview.");
   }
+  const preview = !!(options.draft || options.preview);
+  const schedules = schedulePolicy(options, preview);
   const { payload, skippedBinaryAssets, excluded, notIncluded, warnings, diagnostics } = snapshot(options.source);
   const notice = {
     ...(skippedBinaryAssets.length && { skippedBinaryAssets }),
@@ -341,7 +386,6 @@ export async function deploy(options: DeployOptions) {
       access: needsAccess(payload.manifest) ? "unknown" : "not_required", preview: "not_run", artifact, ...notice, notIncluded, source: Object.keys(payload.source), assets: Object.keys(payload.assets) };
   }
   const link = project(slug);
-  const preview = !!(options.draft || options.preview);
   if (link.base && !preview && !options.publish) fail("PREVIEW_REQUIRED", slug +
     " is linked. Use milk deploy --draft (or --preview) for review, or milk deploy --publish as owner.");
   if ((options.preview && !link.base) || link.base?.needsCheckout) {
@@ -353,7 +397,7 @@ export async function deploy(options: DeployOptions) {
   const mode = options.draft || (options.preview && !link.base?.version) ? "draft" : options.publish ? "publish" : undefined;
   const result = await explained(link, request(link.origin, "deploy", {
     ...payload, ...(link.base && { version: link.base.version, expectedRevisionId: link.base.previewId ?? link.base.revisionId }), ...(mode ? { mode } : preview && { preview: true }),
-  }), payload);
+  }, "", undefined, { schedules }), payload);
   return { ...notice, ...record(link, result, preview),
     ...(preview && Object.keys(payload.manifest.services?.jobs ?? {}).length && {
       jobsUrl: link.origin + "/studio/" + slug + "?revision=" + encodeURIComponent(result.revisionId) + "#taches",
@@ -361,7 +405,8 @@ export async function deploy(options: DeployOptions) {
     }) };
 }
 
-export async function activate(operation: "promote" | "rollback", id: string) {
+export async function activate(operation: "promote" | "rollback", id: string, options: ActivationOptions = {}) {
+  const schedules = operation === "rollback" ? "paused" : schedulePolicy(options, false);
   const link = project(manifestFrom().app);
   if (!link.base) fail("CHECKOUT_REQUIRED", "This directory is not linked to a published version. " + refresh(link));
   // The activation endpoint has no slug. Never act on a revision belonging
@@ -374,7 +419,7 @@ export async function activate(operation: "promote" | "rollback", id: string) {
   if (detail.slug !== link.slug || !detail.revisions.some(revision => revision.id === id)) {
     fail("UNKNOWN_REVISION", "No such revision of " + link.slug + ". Use a revisionId from milk status --json, not a version number.");
   }
-  const result = await explained(link, request(link.origin, operation, { version: link.base.version }, id));
+  const result = await explained(link, request(link.origin, operation, { version: link.base.version }, id, undefined, { schedules }));
   // Activating another author's revision or rolling back never rebases local edits.
   return record(link, result, false, operation === "rollback" || link.base.previewId !== id);
 }

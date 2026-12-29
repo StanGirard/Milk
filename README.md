@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/StanGirard/Milk/actions/workflows/ci.yml/badge.svg)](https://github.com/StanGirard/Milk/actions/workflows/ci.yml)
 
-**Créez des applications internes à partir d’un modèle ou avec votre agent de programmation. Modifiez-les dans le navigateur, reliez-les et partagez-les avec votre équipe.**
+**Créez des applications internes à partir d’un modèle ou avec votre agent de programmation. Essayez les changements dans un brouillon, reliez vos données et partagez l’app avec votre équipe.**
 
 *In English: Milk is a self-hosted home for the small internal apps your team builds with local coding agents. It serves static frontends behind team sign-in and gives each app versions, access control and PostgreSQL tables. The interface is in French. Operator and contributor guides are in English: [operations](docs/operations.md), [contributing](CONTRIBUTING.md).*
 
@@ -10,7 +10,7 @@
 
 Un lundi, vous publiez un tableau de suivi. Le mardi, une collègue récupère les sources depuis Milk, ajoute un filtre avec son agent local et vous envoie un aperçu. Vous l’essayez, puis vous mettez la nouvelle version en ligne. Chacun retrouve ses données et ses accès.
 
-- **Publier** · Commencez par un brouillon privé ou publiez directement. Le CLI et le serveur [vérifient le code](docs/contract.md) et signalent les erreurs à l’agent.
+- **Publier** · Commencez par un brouillon privé ou publiez directement. La CLI et le serveur [vérifient le code](docs/contract.md) et signalent les erreurs à l’agent.
 - **Partager** · Chaque app démarre en privé avec la connexion Milk. Invitez l’équipe ou rendez le site public en lecture seule. Vous choisissez les colonnes visibles.
 - **Gérer les clés** · Ouvrez **Variables et secrets** pour l’organisation ou un projet. Vous pouvez enregistrer une clé seule, puis autoriser un domaine ou des endpoints précis.
 - **Actualiser un dashboard** · [Planifiez un relevé d’API toutes les heures](docs/dashboard.md), même quand l’app est fermée.
@@ -36,6 +36,10 @@ docker compose up -d --build --wait
 ```
 
 Ouvrez le lien affiché pour créer le premier compte, puis choisissez un modèle dans **Mes applications**. Si le port 3000 est occupé, commencez par `./ops/init http://localhost:4000`. Pour tout supprimer, **données comprises**, lancez `docker compose down -v`.
+
+## Construire avec votre agent
+
+Dans **Mes applications**, choisissez **Dossiers** puis **Créer le brouillon**. Utilisez **Copier pour mon agent** et collez le texte dans votre agent [connecté à Milk](docs/mcp.md). Demandez-lui d’ajouter un champ. La fiche suit le modèle de données de chaque révision. Vous pouvez aussi [partir d’une page HTML, de Vite ou de React](docs/front.md).
 
 ## Créer et publier une application
 
@@ -71,7 +75,7 @@ docker compose --profile https up -d --build --wait
 
 Le [guide d’exploitation](docs/operations.md) décrit les mises à jour, l’installation sur [Railway](docs/operations.md#standalone-image-and-railway), la [copie chiffrée planifiée](docs/operations.md#scheduled-off-site-copy) et la [restauration](docs/operations.md#restore-to-an-isolated-cluster). Les [inscriptions](docs/operations.md#optional-instance-settings), [Google et les e-mails](docs/identity.md) et les [sous-domaines](docs/domains.md) sont facultatifs.
 
-## Huit exemples à reprendre
+## Neuf exemples à reprendre
 
 | Projet | À essayer | Données |
 | --- | --- | --- |
@@ -82,13 +86,14 @@ Le [guide d’exploitation](docs/operations.md) décrit les mises à jour, l’i
 | [Pistes](examples/pistes/) | Comparer deux affiches de festival et voter | Choix visibles par l’équipe |
 | [Comptoir](examples/comptoir/) | Suivre les ventes et comparer deux périodes en direct | Journal filtrable, bilan Resend et relevé planifié |
 | [Trésorerie](examples/tresorerie/) | Suivre le solde Stripe disponible en euros | Relevé à 8 h, historique interne et bilan à relire avant envoi sur Slack |
+| [Dossiers](examples/dossiers/) | Ouvrir une fiche et joindre un document | Modèle TypeScript, champs dynamiques et stockage personnel |
 | [Signal](examples/signal/) | Explorer 48 heures de houle et annoter un relevé | Mesures fictives et journal collectif |
 
-Les trois premiers et Comptoir s’essaient sans compte sur la [page d’accueil](https://milk.thevibecompany.co). Ces [exemples](docs/pilots.md) sont aussi les modèles du portail. Pour composer votre propre interface, explorez les [douze entrées du registre](docs/registry.md), servis par votre instance sur `/registry/`.
+Les trois premiers et Comptoir s’essaient sans compte sur la [page d’accueil](https://milk.thevibecompany.co). Ces [exemples](docs/pilots.md) sont aussi les modèles du portail. Pour composer votre propre interface, explorez les [treize entrées du registre](docs/registry.md), servies par votre instance sur `/registry/`.
 
 ## Documentation
 
-- **Créer avec un agent** · [Serveur MCP](docs/mcp.md) · [Agent local](docs/agent.md)
+- **Créer avec un agent** · [Composants et schéma en code](docs/front.md) · [Serveur MCP](docs/mcp.md) · [Agent local](docs/agent.md)
 - **Modifier dans Milk** · [Éditeur visuel](docs/editeur.md) · [Données et tâches](docs/edition-donnees.md) · [Échanges entre applications](docs/echanges.md)
 - **Créer et réviser** · [Prise en main](docs/quickstart.md) · [CLI](docs/cli.md) · [Studio](docs/studio.md)
 - **Administrer** · [Organisations](docs/organizations.md) · [Connexion et invitations](docs/identity.md) · [Domaines](docs/domains.md)

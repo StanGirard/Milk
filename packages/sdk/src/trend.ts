@@ -1,85 +1,157 @@
-import { metricFormatter, tones, type Trend } from "../../core/src/trends.js";
+import { metricFormatter, type Indicator, type Trend } from "../../core/src/trends.js";
+import { panel } from "./panel.js";
 
-export type Reading = { value: number; time: Date };
+export type Reading = { value: number; time: Date; bucket?: number };
 
-// The editor paints this same view with example values. It gets neither a
-// client nor an application's scripts. All labels and readings are plain text.
-export function trendView(host: HTMLElement, spec: Trend, refresh?: () => void) {
-  const panel = host.shadowRoot ?? host.attachShadow({ mode: "open" });
-  panel.innerHTML = `<style>
-    :host{display:block;min-width:0;margin:20px 0;grid-column:1/-1;color-scheme:light}
-    section{font:500 14px/1.45 system-ui,sans-serif;color:#14264b;text-align:left;background:#fff;
-      padding:clamp(16px,3vw,26px);border:1px solid #d5deed;border-radius:18px;overflow-wrap:anywhere}
-    header,footer,p{display:flex;align-items:center;justify-content:space-between;gap:6px 14px;flex-wrap:wrap;margin:0}
-    h2{flex:1 1 130px;font:700 19px/1.3 system-ui,sans-serif;letter-spacing:-.03em;margin:0}
-    button{min-height:42px;border-radius:10px;font:600 14px system-ui,sans-serif;color:var(--ink);
-      background:white;cursor:pointer;border:1px solid #b5c3de;padding:8px 13px}
-    button:hover{background:#f2f6ff}button:disabled{opacity:.65;cursor:default}
-    :focus-visible{outline:3px solid var(--ink);outline-offset:3px}
-    p{margin:8px 0 2px;justify-content:flex-start;align-items:baseline}
-    strong{font-size:clamp(28px,4vw,44px);line-height:1.2;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
-    span,time,footer,summary{color:#4b617c}svg{display:block;width:100%;height:130px;overflow:visible;margin:12px 0 6px}
-    [hidden]{display:none}footer{font-size:13px}summary{cursor:pointer;min-height:32px;padding-top:12px;color:var(--ink)}
-    table{width:100%;border-collapse:collapse;font:inherit;font-variant-numeric:tabular-nums}
-    td,th{border-top:1px solid #e4e9f1;padding:7px 0}td:last-child,th:last-child{text-align:right}
-    div{max-height:225px;overflow:auto}output{color:var(--ink)}
-  </style>
-  <section aria-labelledby="heading">
-    <header><h2 id="heading"></h2><button type="button">Actualiser</button></header>
-    <p><strong>—</strong><time></time></p>
-    <output role="status"></output>
+const measures = { latest: "Dernier relevé", sum: "Total", avg: "Moyenne", min: "Minimum", max: "Maximum", count: "Nombre" };
+const numberChange = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" });
+
+// The editor can also use this view without a data client.
+export function trendView(host: HTMLElement, spec: Trend | Indicator, refresh?: () => void) {
+  const metric = !("points" in spec);
+  const { root, find, status, button } = panel(host, spec.label, spec.tone, `
+    p{display:flex;align-items:baseline;gap:6px 12px;flex-wrap:wrap;margin:10px 0 2px}
+    strong{font-size:clamp(28px,4vw,44px);line-height:1.16;font-weight:650;letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+    .period{margin-top:5px;color:var(--dim);font-size:.92em}.change{margin-top:12px;color:var(--dim)}
+    .change b{font-weight:600;background:var(--tint);color:var(--ink);border-radius:8px;padding:4px 8px}
+    [data-stale]{color:var(--milk-stale,light-dark(#954715,#ffb780))}
+    article svg{display:block;width:100%;height:var(--milk-plot-height,135px);overflow:visible;margin:16px 0 6px}
+    .plot{position:relative}.marker{position:absolute;inset-block:0;width:1px;background:var(--ink);pointer-events:none}
+    .marker:after{content:"";position:absolute;top:var(--y);left:50%;transform:translate(-50%,-50%);width:9px;height:9px;
+      border-radius:50%;background:var(--ink);box-shadow:0 0 0 3px var(--bg)}
+    footer{margin:0}summary{cursor:pointer;min-height:36px;padding:12px 0 0;color:var(--ink);font-size:.92em}
+    td:last-child,th:last-child{text-align:right}.readings{max-height:225px;overflow:auto}
+  `, `
+    <div part="period" class="period"></div>
+    <p><strong part="value">—</strong><time part="timestamp"></time></p>
+    <p part="comparison" class="change" hidden><b></b><small></small></p>
     <article hidden>
-      <svg viewBox="0 0 400 130" preserveAspectRatio="none" aria-hidden="true">
-        <defs><linearGradient id="wash" x1="0" x2="0" y1="0" y2="1">
-          <stop stop-color="var(--ink)" stop-opacity=".21"/><stop offset="1" stop-color="var(--ink)" stop-opacity=".02"/>
-        </linearGradient></defs>
-        <path d="M0 10H400M0 65H400M0 120H400" stroke="#e0e7f2" stroke-dasharray="3,4"/>
-        <polygon fill="url(#wash)"/>
-        <polyline stroke="var(--ink)" fill="none" stroke-width="2.7" stroke-linecap="round"
-          stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
-      </svg>
+      <div class="plot" part="plot">
+        <svg viewBox="0 0 400 130" preserveAspectRatio="none" aria-hidden="true">
+          <defs><linearGradient id="wash" x1="0" x2="0" y1="0" y2="1">
+            <stop stop-color="var(--ink)" stop-opacity=".21"/><stop offset="1" stop-color="var(--ink)" stop-opacity=".02"/>
+          </linearGradient></defs>
+          <path d="M0 10H400M0 65H400M0 120H400" stroke="var(--line)" stroke-dasharray="3,4"/>
+          <g></g>
+        </svg><i class="marker" hidden></i>
+      </div>
       <footer><span></span><span></span></footer>
     </article>
-    <details hidden><summary></summary><div tabindex="0"><table aria-label="Valeurs du graphique">
+    <details hidden><summary part="action"></summary><div class="readings" tabindex="0"><table aria-label="Valeurs du graphique">
       <thead><tr><th>Date et heure</th><th>Valeur</th></tr></thead><tbody></tbody>
     </table></div></details>
-  </section>`;
-  const find = <K extends keyof HTMLElementTagNameMap>(tag: K) => panel.querySelector(tag)!;
+  `, refresh);
   const number = metricFormatter(spec.format);
-  const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" });
-  const button = find("button");
-  find("section").style.setProperty("--ink", tones[spec.tone]);
-  find("h2").textContent = spec.label;
-  button.hidden = !refresh;
-  button.onclick = refresh ?? null;
-  function show(readings: Reading[], status = "") {
-    const first = readings[0], last = readings.at(-1);
-    find("strong").textContent = last ? number(last.value) : "—";
-    find("time").textContent = last ? date.format(last.time) : "";
-    find("output").textContent = status || (last ? "" : "Aucune mesure disponible.");
-    find("article").hidden = readings.length < 2;
-    find("details").hidden = !last;
-    const body = find("tbody");
+  const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short", ...(spec.days && { timeZone: "UTC" }) });
+  const stamp = (d: Date) => date.format(d) + (spec.days ? " UTC" : "");
+  const period = spec.days ? spec.days + " jours · UTC" : "";
+  find(".period").textContent = spec.operation ? measures[spec.operation] + (period ? (metric ? " · " : " par jour · ") + period : "") : "";
+  const time = find("time"), value = find("strong"), marker = find(".marker");
+  const plot = find(".plot"), change = find(".change");
+  function display(reading?: Reading) {
+    value.textContent = reading ? number(reading.value) : "—";
+    time.textContent = reading ? stamp(reading.time) : "";
+    const stale = !!reading && !!spec.freshness && Date.now() - reading.time.getTime() > spec.freshness * 60000;
+    time.toggleAttribute("data-stale", stale);
+    if (stale) time.textContent += " · Données anciennes";
+  }
+  function show(readings: Reading[], message = "") {
+    const first = readings[0], last = metric ? readings.find(p => p.bucket === 0) : readings.at(-1);
+    display(last);
+    const emptyCount = !last && metric && spec.operation === "count" && !message;
+    if (emptyCount) value.textContent = "0";
+    status.textContent = message || (last || emptyCount ? "" : "Aucune mesure disponible.");
+    const body = find<HTMLTableSectionElement>("tbody");
+    const paths = find<SVGGElement>("g");
     body.replaceChildren();
+    paths.replaceChildren();
+    plot.onpointermove = plot.onpointerleave = plot.onkeydown = plot.onblur = null;
+    marker.hidden = change.hidden = find("article").hidden = find("details").hidden = true;
+    find("b").textContent = find("small").textContent = "";
+    root.querySelectorAll("footer span").forEach(s => { s.textContent = ""; });
     if (!last) return;
+    if (metric) {
+      if (!spec.compare) return;
+      const previous = readings.find(p => p.bucket === 1);
+      const ratio = previous && (last.value - previous.value) / Math.abs(previous.value);
+      const available = ratio !== undefined && Number.isFinite(ratio);
+      change.hidden = false;
+      find("b").hidden = !available;
+      find("b").textContent = available ? numberChange.format(ratio) : "";
+      find("small").textContent = previous ? "contre " + number(previous.value) +
+        (spec.days ? " les " + spec.days + " jours précédents" : " au relevé précédent") : "Aucune valeur précédente";
+      return;
+    }
+    find("details").hidden = false;
     find("summary").textContent = readings.length === 1 ? "Voir la mesure" : "Voir les " + readings.length + " mesures";
     for (const point of readings) {
       const row = body.insertRow(0);
-      row.insertCell().textContent = date.format(point.time);
+      row.setAttribute("part", "row");
+      row.insertCell().textContent = stamp(point.time);
       row.insertCell().textContent = number(point.value);
     }
     if (readings.length < 2) return;
-    // Scale before subtracting so even opposite large finite values stay finite.
+    find("article").hidden = false;
+    // Keep absent UTC dates empty. Never join disjoint samples or invent a zero.
     const scale = Math.max(...readings.map(p => Math.abs(p.value))) || 1;
     const values = readings.map(p => p.value / scale);
     const min = Math.min(...values), span = Math.max(...values) - min;
-    const points = values.map((value, i) => (400 * i / (values.length - 1)).toFixed(2) + "," +
-      (span ? 120 - (value - min) / span * 110 : 65).toFixed(2)).join(" ");
-    panel.querySelector("polyline")!.setAttribute("points", points);
-    panel.querySelector("polygon")!.setAttribute("points", "0,130 " + points + " 400,130");
-    const labels = panel.querySelectorAll("footer span");
-    labels[0].textContent = date.format(first.time);
-    labels[1].textContent = date.format(last.time);
+    const pts = readings.map(({ bucket }, i) => ({
+      x: spec.days && bucket !== undefined ? 1 - bucket / (spec.days - 1) : i / (values.length - 1),
+      y: span ? 120 - (values[i] - min) / span * 110 : 65,
+    }));
+    const segments: typeof pts[] = [];
+    pts.forEach((point, i) => {
+      if (!i || (spec.days && readings[i - 1].bucket !== readings[i].bucket! + 1)) segments.push([]);
+      segments.at(-1)!.push(point);
+    });
+    for (const segment of segments) {
+      const points = segment.map(p => (400 * p.x).toFixed(2) + "," + p.y.toFixed(2)).join(" ");
+      const shape = (name: "polygon" | "polyline", attrs: Record<string, string>) => {
+        const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+        for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+        paths.append(node);
+      };
+      if (segment.length > 1) shape("polygon", { fill: "url(#wash)",
+        points: (400 * segment[0].x) + ",130 " + points + " " + (400 * segment.at(-1)!.x) + ",130" });
+      shape("polyline", { fill: "none", stroke: "var(--ink)", "stroke-width": segment.length > 1 ? "2.7" : "6",
+        points: segment.length > 1 ? points : points + " " + points, "stroke-linecap": "round",
+        "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" });
+    }
+    const labels = root.querySelectorAll("footer span");
+    const day = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
+    const today = last.time.getTime() + (last.bucket ?? 0) * 86400000;
+    labels[0].textContent = spec.days ? day.format(today - (spec.days - 1) * 86400000) : stamp(first.time);
+    labels[1].textContent = spec.days ? day.format(today) : stamp(last.time);
+    let at = readings.length - 1;
+    plot.tabIndex = 0;
+    plot.role = "slider";
+    plot.setAttribute("aria-label", "Explorer les mesures de " + spec.label);
+    plot.setAttribute("aria-valuemin", "1");
+    plot.setAttribute("aria-valuemax", String(readings.length));
+    function select(i: number, active = true) {
+      at = i;
+      marker.hidden = !active;
+      marker.style.left = pts[i].x * 100 + "%";
+      marker.style.setProperty("--y", pts[i].y / 1.3 + "%");
+      display(readings[i]);
+      plot.setAttribute("aria-valuenow", String(i + 1));
+      plot.setAttribute("aria-valuetext", value.textContent + " · " + time.textContent);
+    }
+    select(at, false);
+    plot.onpointermove = event => {
+      const bounds = plot.getBoundingClientRect(), x = (event.clientX - bounds.left) / bounds.width;
+      const nearest = pts.reduce((best, p, i) => Math.abs(p.x - x) < Math.abs(pts[best].x - x) ? i : best, 0);
+      if (nearest !== at || marker.hidden) select(nearest);
+    };
+    plot.onkeydown = event => {
+      const last = readings.length - 1;
+      const options: Record<string, number> = { ArrowLeft: at - 1, ArrowDown: at - 1, ArrowRight: at + 1, ArrowUp: at + 1, Home: 0, End: last };
+      if (!Object.hasOwn(options, event.key)) return;
+      event.preventDefault();
+      select(Math.max(0, Math.min(last, options[event.key])));
+    };
+    plot.onblur = plot.onpointerleave = () => select(readings.length - 1, false);
   }
   return { button, show };
 }

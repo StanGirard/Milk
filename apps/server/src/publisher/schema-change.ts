@@ -1,6 +1,7 @@
 import { Document, parseDocument } from "yaml";
 import { ManifestSchema, SeedSchema, type Manifest } from "../../../../packages/core/src/index.js";
 import { exampleRows, type SchemaChange } from "../../../../packages/core/src/schema-change.js";
+import { schemaModule } from "../../../../packages/core/src/schema-module.js";
 import { definition } from "../data/validation.js";
 import { fail } from "./errors.js";
 
@@ -23,7 +24,8 @@ export function applySchemaChange(change: SchemaChange, source: Record<string, s
     return path;
   };
   const path = file(db?.schema, "schema.yaml");
-  const document = db ? parseDocument(decode(source[path]), { logLevel: "error" }) : new Document({ tables: {} });
+  const model = db && schemaModule(path, decode(source[path]), manifest.frontend);
+  const document = model ? new Document(model.value) : db ? parseDocument(decode(source[path]), { logLevel: "error" }) : new Document({ tables: {} });
   const { tables } = definition(document.toJS({ maxAliasCount: 0 }));
   const { table, columns } = change;
   const exists = Object.hasOwn(tables, table);
@@ -49,7 +51,7 @@ export function applySchemaChange(change: SchemaChange, source: Record<string, s
   const next = definition(document.toJS({ maxAliasCount: 0 }));
   // PostgreSQL caps tables at 1,600 columns, including Milk's three generated fields.
   if (Object.keys(next.tables[table].columns).length > 1597) fail(400, "COLUMN_LIMIT", "Too many columns");
-  updated[path] = /\.json$/i.test(path) ? json(next) : encode(document.toString());
+  updated[path] = model ? encode(model.add(change)) : /\.json$/i.test(path) ? json(next) : encode(document.toString());
   if (!db || seed !== db.seed) {
     const config = parseDocument(decode(source["milk.yaml"]), { logLevel: "error" });
     if (!db) config.setIn(["services", "database", "schema"], path);

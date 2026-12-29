@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 import { Command, CommanderError } from "commander";
 import { ZodError } from "zod";
+import { addBlocks } from "./blocks.js";
+import { createConnection } from "./connections.js";
+import { skills } from "./skills.js";
+import { BlockError, listBlocks } from "../../kit/src/catalog.js";
 import { manageJobs } from "./jobs.js";
 import { login } from "./api.js";
 import { dev, stop } from "./dev.js";
@@ -13,13 +17,14 @@ import { destroy, transfer } from "./lifecycle.js";
 import { access, actionTypes, activate, check, checkout, create, deploy, exchanges, integrations, jobs, link, listApps, status, templates, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
-const cli = new Command().name("milk").version("1.7.1").description("Author and publish private Milk apps")
+const cli = new Command().name("milk").version("1.8.0").description("Author and publish private Milk apps")
   .option("--json", "print one JSON object, also for errors").exitOverride()
   .configureOutput({ writeErr: () => {} }).configureHelp({ showGlobalOptions: true })
   .addHelpText("after", `
 New app      milk init mon-app, cd mon-app, edit web/, milk dev
+Blocks       milk blocks, milk add data-table brief, milk check --strict --json
 Check        milk check --json, or milk check --strict --json in CI
-Schedule     milk jobs [slug-or-preview-url] --json, review cron, JavaScript and task tests
+Schedule     milk jobs [slug-or-preview-url] --json, milk jobs <slug> --verify --json
 Publish      milk deploy --dry-run --json, then milk deploy --json (needs milk login)
 Draft        milk deploy --draft --json, test the URL, then milk promote <revisionId>
 Update       milk checkout <url>, edit, milk deploy --preview --json or milk deploy --publish --json
@@ -33,8 +38,26 @@ async function run(result: unknown) {
 
 cli.command("guide").description("Print the rules for building an app: data, SDK, sandbox limits, checklist")
   .action(() => json ? run({ guide }) : console.log(guide));
+cli.command("skills [name]").description("List or read skills offline, export project skills or package the private MCP plugin")
+  .option("--project <client>", "add local skills for codex or claude, keeping existing files")
+  .option("--codex <directory>", "create a local marketplace with the Milk MCP server and all five skills")
+  .option("--origin <url>", "Milk server for the Codex plugin, defaults to the current connection")
+  .action((name, options) => {
+    const result = skills(name, options);
+    if (!json && "content" in result) return console.log(result.content);
+    return run(result);
+  });
+cli.command("blocks [names...]").description("Explore connected elements and editable Milk blocks, including imports and examples")
+  .action(names => run(listBlocks(names)));
+cli.command("add <blocks...>").description("Add editable Milk blocks with local styles and dependencies, keeping customized files")
+  .option("--dry-run", "show the exact plan without changing files")
+  .option("--compiled", "put modules in src/milk-ui for a custom build")
+  .option("--revision <id>", "require the registry revision shown by milk blocks")
+  .action((names, options) => run(addBlocks(names, options)));
 cli.command("init [slug]").description("Create ./<slug>, or prepare the current project when no slug is given")
   .option("--here", "use the current directory even with an explicit slug")
+  .option("--vite", "start a new Vite + TypeScript project with a personal table")
+  .option("--origin <url>", "Milk server for the optional Vite package")
   .option("--frontend <directory>", "directory holding the built index.html, e.g. dist")
   .option("--design", "create DESIGN.md, a list of visual decisions to fill in")
   .option("--registry [origin]", "add the @milk shadcn registry to components.json")
@@ -50,6 +73,23 @@ cli.command("exchanges").description("List operations offered to the current pro
   .action(() => run(exchanges()));
 cli.command("integrations").description("List your organization's reusable API actions, their methods and accepted fields")
   .action(() => run(integrations()));
+cli.command("connections").description("Manage project or organization connections")
+  .command("create [name]").description("Create an API connection with a fresh provider key supplied at a hidden prompt or via --key-stdin")
+  .option("--app <slug>", "connect one app you own")
+  .option("--org", "create an organization connection as an administrator")
+  .option("--grant <slugs...>", "give these projects all actions of this new organization connection")
+  .option("--label <label>", "public label for the connection")
+  .option("--url <url>", "HTTPS provider URL with a fixed path, or origin with --dynamic")
+  .option("--method <method>", "GET (default) or POST")
+  .option("--auth <scheme>", "bearer (default), authorization, x-api-key, api-key, apikey, x-goog-api-key, x-auth-token or token")
+  .option("--fields <names>", "comma-separated query or JSON body field names for a fixed path")
+  .option("--dynamic", "let the app choose relative paths on this origin")
+  .option("--execution <mode>", "scheduled or both, omit for interactive use only")
+  .option("--accept <format>", "json (default), json-sse or mcp for an initialized MCP job session")
+  .option("--tool <name>", "one allowed MCP tool for --accept mcp (fixed POST, jobs only)")
+  .option("--definition <file>", "strict JSON integration definition with actions and no key, replaces the name and HTTP options")
+  .option("--key-stdin", "read one fresh provider key from standard input")
+  .action((name, options) => run(createConnection(name, options)));
 cli.command("apps").description("List apps available to this token in the current organization")
   .action(() => run(listApps()));
 cli.command("create <template> <slug>").description("Start a private release or a draft from " + templates.join(", "))
@@ -63,8 +103,9 @@ cli.command("jobs [app]").description("List scheduled jobs, advisory tests and l
   .option("--enable <names...>", "enable the named schedules on the live version as its owner")
   .option("--disable <names...>", "pause the named schedules on the live version as its owner")
   .option("--test <name>", "test a job with its real source without storing a report or changing its schedule")
+  .option("--verify", "check the latest scheduled runs and count target rows on a live app, without running jobs")
   .option("--confirm-post", "confirm that the selected POST operations can have external effects")
-  .option("--if-version <integer>", "refuse to change or test a different live version")
+  .option("--if-version <integer>", "refuse to change, test or verify a different live version")
   .action((app, options) => run(Object.keys(options).length ? manageJobs(app, options) : jobs(app)));
 cli.command("status").description("Compare this directory with the live app, list revision IDs and errors met in browsers")
   .action(() => run(status()));
@@ -81,14 +122,18 @@ cli.command("types").description("Generate milk/client.ts, the typed SDK module,
   .action(async options => run(types(options.connected ? await actionTypes() : undefined)));
 cli.command("check").description("Check local files and report blocking errors before publication")
   .option("--strict", "also fail on warnings and skipped binary assets")
-  .option("--connected", "check API calls and schedules against this app’s Milk configuration without running them")
+  .option("--connected", "compare the live schema, API definitions and schedules without running them")
   .option("--source <path...>", "replace the default choice of editable source files")
   .action(async options => {
-    const report = check(options, options.connected ? await actionTypes() : undefined);
+    const report = await check(options, options.connected ? await actionTypes() : undefined);
     if ("error" in report) process.exitCode = 1;
     return run(report);
   });
-cli.command("deploy").description("Publish a new private app, save a draft or explicitly release a new version")
+function scheduleOptions(command: Command) {
+  return command.option("--jobs <policy>", "auto (default) or paused for new or changed jobs. Existing pauses are kept.")
+    .option("--confirm-post", "also schedule new or changed provider POSTs after reviewing their effects");
+}
+scheduleOptions(cli.command("deploy").description("Publish a new private app, save a draft or explicitly release a new version"))
   .option("--draft", "save an isolated draft, even before the first publication")
   .option("--publish", "publish the local version now (owner only)")
   .option("--preview", "propose an update of the published app without changing it")
@@ -99,11 +144,10 @@ cli.command("deploy").description("Publish a new private app, save a draft or ex
 cli.command("checkout <url>").description("Copy the source from a live URL, a current preview URL or an app slug to a new directory")
   .option("--into <directory>", "use a new directory instead of ./<slug>")
   .action((url, options) => run(checkout(url, options.into)));
-for (const op of ["promote", "rollback"] as const) {
-  cli.command(op + " <revision>").description(op === "promote"
-    ? "Put a proposed preview live, as the owner" : "Put an earlier live revision back, as the owner. Data stays")
-    .action(id => run(activate(op, id)));
-}
+scheduleOptions(cli.command("promote <revision>").description("Put a proposed preview live, as the owner"))
+  .action((id, options) => run(activate("promote", id, options)));
+cli.command("rollback <revision>").description("Restore a previous live revision. Data stays. Changed schedules remain paused.")
+  .action(id => run(activate("rollback", id)));
 cli.command("stop").description("Stop the local server of this project and keep its data").action(() => run(stop()));
 cli.command("dev").description("Start the local server with Docker, or send it the current files")
   .option("--connected", "use the project's remote action definitions for local type generation")
@@ -120,6 +164,9 @@ cli.command("dev").description("Start the local server with Docker, or send it t
 
 // Repeat what was wrong without a value that could be a pasted token.
 function usage(error: CommanderError) {
+  if (process.argv.slice(2).includes("connections")) {
+    return new CliError("USAGE", "Check milk connections create --help. Use the hidden prompt or --key-stdin for your provider key.");
+  }
   const [name] = process.argv.slice(2).filter(argument => !argument.startsWith("-"));
   const known = cli.commands.some(command => command.name() === name);
   const detail = error.message.replace(/^error: /, "").replace(/=[^']*'/g, "'").split("\n").join(" ");
@@ -129,7 +176,7 @@ function usage(error: CommanderError) {
 }
 
 function explain(error: unknown) {
-  if (error instanceof CliError) return error;
+  if (error instanceof CliError || error instanceof BlockError) return error;
   if (error instanceof CommanderError) return usage(error);
   if (error instanceof ZodError) return new CliError("INVALID_DATA", "Unexpected value in local Milk state, " + describe(error) + ". Check .milk/link.json and MILK_ORIGIN, or run milk login again.");
   const { code, path, message } = error as NodeJS.ErrnoException;

@@ -45,7 +45,8 @@ export async function call<K extends Operation>(
   });
   const parsed = route.input.safeParse(input);
   if (!parsed.success) throw new FailureResponse(400);
-  const visitor = operation === "publicApp" || operation === "publicRuntime";
+  const visitor = operation === "publicApp" || operation === "publicRuntime" ||
+    operation === "unlockPublic" || operation === "lockPublic";
   const scope = visitor ? {} : organizationHeaders();
   const search = operation === "data" || operation === "senders" || operation === "buckets"
     ? new URLSearchParams(Object.entries(parsed.data).map(([k, v]) => [k, String(v)])).toString() : "";
@@ -53,13 +54,16 @@ export async function call<K extends Operation>(
     method: route.method,
     signal,
     cache: "no-store",
-    credentials: visitor ? "omit" : "same-origin",
+    // The visit cookie is HttpOnly. Public routes never resolve a Milk actor.
+    credentials: "same-origin",
     // See request() in ../api.ts for the origin sent by Firefox and Safari.
     mode: "cors",
     redirect: "error",
     headers: {
       ...scope,
-      ...((operation === "detail" || operation === "appConfig") && { "X-Milk-Visibility": "1" }),
+      ...(["jobs", "runJob", "jobTests", "testJob", "scriptExample"].includes(operation) && { "X-Milk-Job-Diagnostics": "1" }),
+      ...((operation === "appConfig" || operation === "detail" || operation === "publicAccess" ||
+        operation === "setPublicAccess" || operation === "publicApp") && { "X-Milk-Visibility": "2" }),
       ...(route.method === "GET" ? {} : { "Content-Type": "application/json", ...headers }),
     },
     body: route.method === "GET" ? undefined : JSON.stringify(parsed.data),

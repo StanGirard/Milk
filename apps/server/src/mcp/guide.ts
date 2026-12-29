@@ -3,7 +3,7 @@ import { reservedNames } from "../data/validation.js";
 
 export const instructions = `Milk publishes small internal web apps for a team: dashboards, trackers, votes, internal tools. \
 Each app gets a private URL, sign-in, sharing and its own database tables.
-Read read_guide before writing an app. Use list_integrations for reusable team services and list_exchanges for operations shared with a project. Start with check_app or create_app in draft mode. \
+Read read_guide before writing an app. Load a Milk skill or call read_guide with skill milk-build, milk-design, milk-data, milk-services or milk-verify. Use list_blocks for connected elements and editable modules, list_integrations for reusable team services and list_exchanges for operations shared with a project. Start with check_app or create_app in draft mode. \
 update_app prepares a preview by default. Show its URL to the person and wait for their approval before publish_update. \
 Change who can open an app only when asked.`;
 
@@ -17,7 +17,7 @@ no build step on Milk, and nothing to deploy elsewhere.
 
 - \`web/index.html\` is the page Milk opens. Use relative paths: \`./app.js\`, \`./style.css\`.
 - \`milk.yaml\` is the manifest. create_app writes it when you leave it out.
-- \`milk/schema.yaml\` declares tables. Leave it out if the app stores nothing.
+- Use one model. Choose milk/schema.js or milk/schema.ts with a literal default export, or keep milk/schema.yaml. Omit it if you have no tables. See milk-data.
 - \`DESIGN.md\` records the visual direction so the next editor keeps it. Recommended.
 
 \`\`\`yaml
@@ -121,22 +121,28 @@ real service. Their answers come from \`milk/fixtures.json\`: \`{"crispy":{"cris
 - Never invent business data. Label samples as samples. Never put passwords, tokens or personal data in files.
 - Add \`web/milk-cover.png\` or \`.webp\` (up to 512 KiB, 2048 px) if you have an image for the catalogue.
 
-Editable blocks include data-table, kanban, dashboard, comparison, pivot, agent-chat,
-file-explorer, media-library, brief, triage and connection-state. Browse ${origin}/registry/
-or read ${origin}/r/{name}.json. Copy both files into web/ and load the CSS.
+Call list_blocks to see connected HTML elements milk-metric, milk-trend, milk-table and milk-documents.
+For editable modules pass blocks and registryRevision to check_app and the draft tool.
+Milk copies missing files and dependencies into web/milk-ui/ and links styles. Keep customized copies.
+Use the returned imports. Browse ${origin}/registry/ or read ${origin}/r/{name}.json for shadcn.
+For a live case tracker ask create_app for template dossiers. To edit one row use the
+record-form block with columns from describe(), then apply the validated changes() patch
+with update and an id filter. Resolve migration.conflicts and review any migration.restore
+entries that can expose values retained through a rollback.
 Use pivot for a heatmap with row and column totals. Pass storage: milk.storage to
 mediaLibrary only after declaring services.storage and asking the owner to enable it.
 
 ## Workflow
 
-1. Use check_app to analyze files without saving. Inspect codeValid, the action requirements and canPublish.
+1. Use check_app to analyze files without saving. For edits pass basedOn from get_app and the same edits as update_app.
+   Inspect migration, codeValid, the action requirements and canPublish.
    create_app defaults to a private draft. Use mode=publish only for an explicitly requested immediate publication.
    Pass the same revisionId to get_app, read_data and read_files, then basedOn to update_app.
    See get_app.review for the exact revision, current grants, simulations, observed SDK activity and tasks to reactivate.
    If a team action needs consent, give its approvalUrl to the administrator. Never request the credential.
 Fix any error diagnostics before publishing. Warnings need review. Version 0 has no live app yet.
 2. Change: get_app and read_files, then update_app with find-and-replace edits or whole files. This
-   creates a preview with its own empty database. Give the preview URL to the person.
+   creates an isolated preview with only the declared test data. Give the preview URL to the person.
 3. Once they approve, publish_update. The address, data and access stay the same. For an explicit
 request to go live immediately use mode=publish. On update_app also supply expectedVersion from get_app.
 4. Milk checks files, not behaviour. Follow each click through your code before sending it, and open

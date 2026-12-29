@@ -5,6 +5,7 @@ import {
   DatabaseSchemaSchema, ManifestSchema, SeedSchema, validateFiles, type Files, type Manifest,
 } from "../../../../packages/core/src/index.js";
 import { hasArchiveCredential } from "../../../../packages/core/src/credential.js";
+import { modelPaths, ModelError, schemaModule } from "../../../../packages/core/src/schema-module.js";
 import { reservedName } from "../data/validation.js";
 import { rejectedFile } from "../publisher/archive.js";
 
@@ -48,6 +49,7 @@ function check<T>(file: string, schema: z.ZodType<T>, parse: () => unknown): T {
     value = parse();
   } catch (error) {
     if (error instanceof ToolError) throw error;
+    if (error instanceof ModelError) refuse("INVALID_FILE", error.message);
     refuse("INVALID_FILE", file + " cannot be parsed");
   }
   const result = schema.safeParse(value);
@@ -65,10 +67,12 @@ function yaml(file: string, encoded: string) {
 }
 
 export function defaultManifest(app: string, paths: string[], name?: string, description?: string) {
+  const found = modelPaths.filter(path => paths.includes(path));
+  if (found.length > 1) refuse("AMBIGUOUS_SCHEMA", "Choose one model in milk.yaml under services.database.schema.");
   return stringify({
     app, name, description, frontend: "web",
     ...(paths.includes("DESIGN.md") && { design: "DESIGN.md" }),
-    ...(paths.includes("milk/schema.yaml") && { services: { database: { schema: "milk/schema.yaml" } } }),
+    ...(found.length && { services: { database: { schema: found[0], ...(paths.includes("milk/seed.json") && { seed: "milk/seed.json" }) } } }),
   });
 }
 
@@ -139,6 +143,15 @@ export function change(base: Project, { files = [], edits = [], remove = [] }: C
     const kept = served ? editable && (!built.has(path) || touched.has(path)) : !built.has(path);
     if (kept) source[path] = content;
   }
+  // A directly editable HTML shell can still load a compiled application.
+  // Never report a source-only fix while serving the previous JavaScript.
+  const bundles = [...built].filter(path => /\.(?:[cm]?js|css)$/.test(path));
+  if (!compiled && bundles.length && [...touched].some(path => !path.startsWith(root) &&
+      /\.(?:[cm]?[jt]sx?|css|vue|svelte)$/.test(path) && !path.startsWith("milk/")) &&
+      ![...touched].some(path => path.startsWith(root) && /\.(?:[cm]?js|css)$/.test(path) &&
+        tree.has(path) && tree.get(path) !== base.assets[path.slice(root.length)])) {
+    refuse("BUILD_REQUIRED", "Rebuild the compiled modules used by this page and send the changed assets, or use the Milk CLI");
+  }
   if (compiled && base.frontend && ![...touched].some(path => path.startsWith(root)) &&
       [...touched].some(path => ![...references(manifest), "milk.yaml"].includes(path) &&
         !path.startsWith("milk/") && !path.endsWith(".md"))) {
@@ -183,7 +196,9 @@ export function review({ manifest, source, assets }: { manifest: Manifest; sourc
   if (manifest.design) load(manifest.design);
   const database = manifest.services?.database;
   if (!database) return;
-  const schema = check(database.schema, DatabaseSchemaSchema, yaml(database.schema, load(database.schema)));
+  const encoded = load(database.schema);
+  const schema = check(database.schema, DatabaseSchemaSchema, () =>
+    schemaModule(database.schema, text(encoded), manifest.frontend)?.value ?? yaml(database.schema, encoded)());
   const reserved = reservedName(schema);
   if (reserved) refuse("INVALID_FILE", `${database.schema} uses the reserved name ${reserved}. Rename that table or column`);
   const { seed } = database;

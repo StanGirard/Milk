@@ -1,9 +1,10 @@
 # Héberger et utiliser le registre Milk
 
-Le registre shadcn distribue des fichiers modifiables dans `src/milk-ui/`. Les blocs fonctionnent sans bibliothèque, CDN ni appel au registre à l’exécution. [Découvrir les douze entrées avec des données fictives](../examples/registry/README.md).
+Le registre shadcn distribue des fichiers modifiables dans `src/milk-ui/`. Les blocs fonctionnent sans bibliothèque, CDN ni appel au registre à l’exécution. [Découvrir les treize entrées avec des données fictives](../examples/registry/README.md).
 
 | Entrée | Fichiers copiés | Usage |
 |---|---|---|
+| `@milk/record-form` | `record-form.js`, `record-form.css` | Transformer les colonnes d’une table en formulaire et obtenir les modifications validées. |
 | `@milk/data-table` | `data-table.js`, `data-table.css` | Rechercher, trier et paginer les données. |
 | `@milk/kanban` | `kanban.js`, `kanban.css` | Déplacer une tâche après enregistrement. |
 | `@milk/comparison` | `comparison.js`, `comparison.css` | Comparer deux périodes et visualiser une répartition. |
@@ -18,6 +19,12 @@ Le registre shadcn distribue des fichiers modifiables dans `src/milk-ui/`. Les b
 | `@milk/connection-state` | `connection-state.js`, `connection-state.css` | Afficher l’état d’une source et proposer une nouvelle tentative. |
 
 Seuls `brief` et `triage` dépendent de `@milk/deadlines`. Chaque autre bloc fonctionne seul. On peut aussi copier directement la paire JS/CSS depuis [src](../examples/registry/src/) dans le répertoire statique de l’application. Conserver la [notice MIT](../examples/registry/LICENSE) avec les copies.
+
+## Installer depuis Milk
+
+La CLI contient les fichiers de cette version. `milk blocks --json` présente aussi les quatre éléments intégrés au SDK. `milk add record-form table --dry-run` donne la liste des fichiers puis `milk add record-form table` les ajoute. En HTML, les styles et le SDK sont référencés dans `index.html`. Pour un projet compilé, utilisez `--compiled` et reprenez les imports JS et CSS indiqués. Avec MCP, `list_blocks` fournit les exemples et la révision à épingler.
+
+Pour une fiche dynamique, appelez `recordForm({columns, row, labels, required, omit})` avec les colonnes renvoyées par `describe()` et la ligne ouverte. `choices` configure des listes, `multiline` les textes longs. `changes()` rend un objet limité aux modifications ou `null` si un champ est invalide. `isDirty()` aide à prévenir la perte de données à la fermeture. Le [modèle Dossiers](front.md) illustre la lecture et l’écriture.
 
 ## Générer et servir le catalogue
 
@@ -54,11 +61,11 @@ Pour le serveur temporaire à la racine, ouvrir un projet de test avec un `compo
 ```sh
 npx shadcn@4.24.1 registry add '@milk=http://127.0.0.1:8086/{name}.json'
 npx shadcn@4.24.1 search @milk --json
-npx shadcn@4.24.1 add @milk/brief @milk/triage @milk/connection-state @milk/data-table @milk/kanban @milk/dashboard @milk/comparison @milk/agent-chat @milk/file-explorer @milk/pivot @milk/media-library --dry-run
-npx shadcn@4.24.1 add @milk/brief @milk/triage @milk/connection-state @milk/data-table @milk/kanban @milk/dashboard @milk/comparison @milk/agent-chat @milk/file-explorer @milk/pivot @milk/media-library
+npx shadcn@4.24.1 add @milk/brief @milk/triage @milk/connection-state @milk/data-table @milk/kanban @milk/dashboard @milk/comparison @milk/agent-chat @milk/file-explorer @milk/pivot @milk/media-library @milk/record-form --dry-run
+npx shadcn@4.24.1 add @milk/brief @milk/triage @milk/connection-state @milk/data-table @milk/kanban @milk/dashboard @milk/comparison @milk/agent-chat @milk/file-explorer @milk/pivot @milk/media-library @milk/record-form
 ```
 
-La recherche renvoie dix entrées. La simulation annonce dix-neuf fichiers dans un projet vierge. Vérifier les différences avant de remplacer des fichiers personnalisés.
+Le catalogue comporte treize entrées et vingt-cinq fichiers JS et CSS. Vérifier les différences avant de remplacer des fichiers personnalisés.
 
 Pour un hébergement sous `/r/`, adapter les origines dans la section `registries` de `components.json`. L’espace `@team` est facultatif et permet à une équipe de publier ses propres variantes. Garder `@milk` si ces variantes référencent `@milk/deadlines`.
 

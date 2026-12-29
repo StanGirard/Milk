@@ -8,7 +8,12 @@
 .public-editor fieldset { min-width: 0; margin: 0; border: 1px solid var(--line); padding: 6px 12px; border-radius: 12px; }
 .public-editor legend { font-weight: 650; font-size: 15px; padding-inline: 5px; }
 .public-editor fieldset label { display: flex; align-items: center; min-height: 38px; gap: 9px; cursor: pointer; }
-.public-editor input[type=checkbox] { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+.public-editor input:is([type=checkbox],[type=radio]) { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+.public-editor .share-mode { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.share-mode label:has(input:checked) { color: var(--accent); }
+.public-editor .text-link { justify-self: start; }
+.share-secret { display: grid; gap: 6px; }
+.share-secret .password input { padding-right: 47px; }
 .public-recap { padding: 14px 16px; background: var(--accent-soft); border-radius: 12px; gap: 5px; }
 .public-recap small { color: var(--ink); }
 .public-fields { list-style: none; padding: 0; color: var(--muted); font-size: 14px; }
@@ -241,3 +246,12 @@
   .studio-panel .heading .app-identity { width: calc(100% - 50px); }
   .studio-panel .heading > .actions > .icon-button { position: absolute; right: 0; top: 0; }
 }
+.release-schedules {
+  min-width: 0; margin: 18px 0; padding: 14px; display: grid; gap: 8px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--soft);
+}
+.release-schedules legend { padding-inline: 5px; font-size: 15px; font-weight: 650; color: var(--ink); }
+dialog .release-schedules label { display: grid; grid-template-columns: 19px minmax(0, 1fr); gap: 9px; cursor: pointer; }
+.release-schedules input[type=checkbox] { margin: 1px 0; width: 18px; height: 18px; min-height: 0; padding: 0; accent-color: var(--accent); }
+.release-schedules label + small { padding-left: 28px; }
+.release-schedules small + label { margin-top: 5px; }

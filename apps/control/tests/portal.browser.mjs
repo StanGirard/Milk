@@ -228,7 +228,7 @@ test("Control Center browser contract", async (t) => {
   await field("Mot de passe").fill(state.password);
   await button("Se connecter").click();
   await expect(link("Signal")).toBeVisible();
-  await expect(link("Studio de Pistes")).toHaveCount(0);
+  await expect(link("Réglages de Pistes")).toHaveCount(0);
   await screenshot("shelf");
   await button("Afficher en liste").click();
   await expect(page.locator(".shelf.list article")).toHaveCount(3);
@@ -284,9 +284,9 @@ test("Control Center browser contract", async (t) => {
   await link("Pistes").click();
   await expect(page.frameLocator("iframe").locator("body")).toHaveText("Pistes");
   await expect(page.getByRole("banner")).toHaveCount(0);
-  await expect(link("Studio de Pistes")).toHaveCount(0);
+  await expect(link("Réglages de Pistes")).toHaveCount(0);
   await link("Milk").click();
-  await link("Studio de Signal").click();
+  await link("Réglages de Signal").click();
   await page.waitForURL("**/studio/signal");
   await expect(link("Voir l’aperçu")).toHaveAttribute("href", "/apps/signal/preview/r-1");
   await expect(button("Publier")).toHaveCount(0);
@@ -413,8 +413,12 @@ test("Control Center browser contract", async (t) => {
   await expect(page.frameLocator("iframe").locator("body")).toHaveText("Aperçu Signal");
   await expect(page.getByText("Données fictives")).toBeVisible();
   await expect(page.getByText("Connexions de test uniquement")).toBeVisible();
-  await expect(link("Modifier l’application")).toHaveAttribute("href", "/studio/signal?revision=r-1#editeur");
-  await expect(link("Studio de Signal")).toHaveAttribute("href", "/studio/signal?revision=r-1");
+  await button("Copier pour mon agent").click();
+  const brief = await page.evaluate(() => navigator.clipboard.readText());
+  expect(brief).toContain("/apps/signal/preview/r-1");
+  expect(brief).toContain("basedOn=r-1");
+  expect(brief).toContain("mode=draft");
+  await expect(link("Réglages de l’application")).toHaveAttribute("href", "/studio/signal?revision=r-1");
   await screenshot("player-preview-mobile");
 
   await page.goto(invite);

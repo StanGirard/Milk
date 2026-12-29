@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
-import { JobProblemSchema, type JobProblem, type JobRun, type Manifest } from "../../../../packages/core/src/index.js";
+import type { JobRun, Manifest } from "../../../../packages/core/src/index.js";
+import { diagnostic } from "./diagnostic.js";
 import { MetadataStore } from "../base/index.js";
 import { schedule } from "../../../../packages/core/src/schedules.js";
 import { apiSource } from "../../../../packages/core/src/api-snapshot.js";
@@ -64,22 +65,6 @@ export async function reserve(client: PoolClient, task: Task, trigger: Claim["tr
   };
 }
 
-export function failure(reason: unknown): JobProblem {
-  if (reason instanceof ServiceError) {
-    const mapped = JobProblemSchema.safeParse(reason.code.replace(/^API_HTTP_/, "JOB_HTTP_"));
-    if (mapped.success) return mapped.data;
-    if (reason.code === "API_ACCESS") return "JOB_AUTH";
-    if (reason.code === "API_FORMAT") return "JOB_FORMAT";
-    if (reason.code === "API_TOO_LARGE") return "JOB_TOO_LARGE";
-    if (reason.code === "API_OUTCOME_UNKNOWN") return "JOB_OUTCOME_UNKNOWN";
-    if (reason.code === "API_SENT") return "JOB_SENT";
-    if (reason.code === "API_INPUT") return "JOB_INPUT";
-    if (reason.status === 403 || reason.status === 409) return "JOB_ACCESS";
-    if (reason.status === 429) return "JOB_RATE_LIMIT";
-  }
-  return "JOB_PROVIDER";
-}
-
 export async function collect(ctx: ServiceContext, pending: Claim,
   commit: (client: PoolClient, reading: Reading) => Promise<JobRun>): Promise<JobRun | undefined> {
   const { task, token, scope, manifest, trigger } = pending;
@@ -95,9 +80,9 @@ export async function collect(ctx: ServiceContext, pending: Claim,
   try {
     const { date } = occurrence(task, trigger, pending.now);
     const value = await readJob(ctx, scope, manifest, task.name, task.definition, date, beforeSend);
-    reading = value ? { value } : { error: "JOB_FAILED" };
+    reading = value ? { value } : { ok: false, error: "JOB_FAILED" };
   } catch (reason) {
-    reading = { error: failure(reason) };
+    reading = diagnostic(reason, "JOB_PROVIDER");
   }
   return new MetadataStore(ctx.pool).transaction(async client => {
     const current = await client.query(`

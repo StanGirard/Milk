@@ -27,6 +27,9 @@ test("Studio builds a JavaScript report, tries synthetic data and checks a draft
   await button("Tester le calcul").click();
   await expect(modal).toContainText("ligne 2");
   await expect(modal).toContainText("noms des variables");
+  await code.fill("return { x: 'é'.repeat(32765) }");
+  await button("Tester le calcul").click();
+  await expect(modal).toContainText(/JOB_SIZE.*65\s?538 octets.*65\s?536 octets/);
   const script = "const ventes = rows.filter(row => row.payee);\n" +
     "const total = ventes.reduce((n, row) => n + row.montant, 0);\nreturn { total, jour: today };";
   await code.fill(script);
@@ -141,6 +144,10 @@ test("a real POST requires individual owner confirmation and an invalid result s
   await launch.click();
   await expect(page.locator(".job-check")).toContainText("Échec du test");
   await expect(page.locator(".job-check")).toContainText("data.total → total");
+  await expect(page.locator(".job-check")).toContainText("JOB_FIELDS");
+  await page.locator(".job-check").getByText("Structure reçue").click();
+  await expect(page.locator(".job-check .job-excerpt dl")).toContainText("objet · 1 champ");
+  await expect(page.locator(".job-check .job-excerpt dl")).toContainText("texte");
   await expect(page.locator(".job-check")).not.toContainText("fake-private-note");
   assert.equal(calls, 1);
   await shot("script-failed-mobile");
@@ -156,6 +163,19 @@ test("a real POST requires individual owner confirmation and an invalid result s
   await button("Annuler").click();
   await post("revisions/" + id + "/promote", { version: 1 });
   assert.equal(calls, 1);
+  await page.goto("/studio/atelier#taches");
+  await button("Exécuter maintenant").click();
+  await modal.getByRole("button", { name: "Exécuter maintenant", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("JOB_FIELDS");
+  await expect(page.getByRole("status")).toHaveAttribute("data-failed", "true");
+  const history = page.locator(".job-history");
+  await expect(history).toContainText("data.total → total");
+  await expect(history).toContainText("Type attendu « nombre » · Reçu « texte »");
+  await history.getByText("Structure reçue").click();
+  await expect(history.locator(".job-excerpt dl")).toContainText("texte");
+  await expect(history).not.toContainText("fake-private-note");
+  assert.equal(calls, 2);
+  await shot("script-history-failed-mobile");
 });
 
 test("convert an hourly sync into a script and check GET and local tasks together without posting", async t => {

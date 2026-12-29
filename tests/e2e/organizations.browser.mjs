@@ -117,15 +117,22 @@ test("organization signup, real starters, private checkout, sharing and a cross-
   await button(guest, "Ouvrir dans Mon organisation").tap();
   await expect(guest.frameLocator("iframe").getByRole("link", { name: /Votes/ })).toBeVisible();
   const visibility = "/api/apps/festival/public-access";
-  const setPublic = async fields => {
+  const setPublic = async (fields, password) => {
     const { version, revisionId, shareId } = await api(owner, "apps/festival/public-access");
     const result = await owner.request.put(origin + visibility, {
-      headers: { origin }, data: { version, revisionId, shareId, fields },
+      headers: { origin }, data: { version, revisionId, shareId, fields, password },
     });
     assert.equal(result.status(), 200);
   };
   assert.equal(cli(folder, token, "access").public, false);
-  await setPublic({});
+  await setPublic({}, "Le toit du festival 2032");
+  const protectedAccess = cli(folder, token, "access");
+  assert.equal(protectedAccess.public, true);
+  assert.equal(protectedAccess.passwordProtected, true);
+  assert.match(protectedAccess.warning, /link password/);
+  assert.equal(cli(folder, token, "status").passwordProtected, true);
+  assert.equal(cli(root, token, "apps").apps.find(app => app.slug === "festival").passwordProtected, true);
+  await setPublic({}, null);
   const change = cli(folder, token, "access", "private");
   assert.equal(change.organization, false);
   assert.equal(change.public, true);

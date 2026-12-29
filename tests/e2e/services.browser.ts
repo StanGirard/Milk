@@ -161,13 +161,15 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   assert.equal(deliveries.length, 1);
   await page.goto("/studio/studio");
   await version.getByRole("button", { name: "Publier" }).click();
+  await expect(modal.getByLabel("Activer les nouvelles tâches", { exact: false })).toBeChecked();
+  await shot("schedule-release");
   await modal.getByRole("button", { name: "Publier", exact: true }).click();
   await expect(page.getByText("Version 2 en ligne.")).toBeVisible();
   const checkout = await (await page.request.get("/api/apps/studio/checkout")).json();
   assert.match(Buffer.from(checkout.source["milk.yaml"], "base64").toString(), /Garder cette ligne/);
   assert.ok(!JSON.stringify(checkout).includes(key));
   await button("Tâches").click();
-  await button("Activer").click();
+  await expect(button("Suspendre")).toBeVisible();
   await expect(page.getByText(/Prochaine exécution/)).toBeVisible();
   await button("Exécuter maintenant").click();
   await modal.getByRole("button", { name: "Exécuter maintenant" }).click();
@@ -226,6 +228,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   assert.equal(guest.url(), origin + "/acces/studio");
   await confirm.click();
   await expect(guest.frameLocator("iframe").locator("main")).toHaveText("Invité Alex · 1 image");
+  await guest.getByRole("button", { name: "Options Milk" }).click();
   await expect(guest.getByRole("button", { name: "Se déconnecter" })).toBeVisible();
   await page.locator(".guest-directory").getByRole("button", { name: "Révoquer" }).click();
   await modal.getByRole("button", { name: "Révoquer" }).click();

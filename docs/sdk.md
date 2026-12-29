@@ -159,6 +159,58 @@ The SDK reports uncaught errors, unhandled rejections, missing files and
 blocked requests to Milk, and the server adds the queries it refuses. Read
 them per revision with [`milk status --json`](cli.md), under `problems`.
 
+## Connected components
+
+Load `/sdk.js` once. The four custom elements work with hand-written HTML,
+a bundled site or the optional [React 19 adapters](cli.md#vite-and-react).
+Each reads through the same viewer and revision as the surrounding app.
+One live watch per table feeds every visible component that requested it.
+
+```html
+<milk-metric table="orders" label="Total" column="amount" operation="sum"
+             period="7d" compare format="eur" freshness="180" live></milk-metric>
+<milk-trend table="orders" label="Daily sales" column="amount" operation="sum"
+            period="30d" format="eur" live></milk-trend>
+<milk-table table="orders" columns="label,amount" labels="Order|Amount"
+            page-size="10" detail="auto" live></milk-table>
+<milk-documents visibility="personal" upload selectable></milk-documents>
+```
+
+- A metric takes `latest`, `sum`, `avg`, `min` or `max` with a numeric column.
+  `count` takes no column. `period` covers the last `7d`, `30d` or `90d` by UTC
+  creation date including today. `compare` uses the previous period or,
+  for an unbounded `latest`, the previous reading. `freshness` marks a reading
+  as old after a number of minutes since creation. The underlying SQL sees
+  the full scoped table even if the app displays a single page.
+- A trend with `period` reads daily values. The default operation is
+  `latest`. Use `sum` for daily flows. Missing days leave gaps. For the
+  most recent individual observations omit `period` and `operation`.
+- `await milk.from("orders").describe()` returns `{visibility, columns}`,
+  even without rows. It excludes generated fields and applies the viewer's
+  access to the selected revision. A table with `columns="auto"` uses up to
+  12 readable scalar model fields in name order. Select explicit field names
+  to fix their order. `labels` separates the corresponding headings with `|`.
+  Page size ranges from 1 to 50. Sorting and literal search run on the server.
+  `detail` takes `auto` or a comma-separated field list. For a custom page,
+  pass `row-action="Open"` and handle `milk-row`. Its `detail` contains
+  `{table,id,row}` with only the projected fields in `row`. Call `preventDefault()`
+  to suppress the built-in detail. See the [Dossiers source](../examples/dossiers/web/app.js).
+- For documents declare `services.storage.visibility` in the manifest.
+  The element defaults to personal and disables imports on a mismatch.
+  `upload` enables a file picker, `selectable` adds a button to choose a file.
+  `milk-upload` and `milk-file` carry file metadata (`id,name,size,type,createdAt`).
+  Keep only the references needed in a row of the same visibility.
+  Image and text previews stay inside the sandbox. Files are limited to 5 MiB.
+  The app owner activates managed storage or S3 for live use.
+
+Use `slot="actions"` on a button inside a block to place it in the header.
+All blocks inherit the app's typography. Customize `--milk-surface`, `--milk-text`,
+`--milk-muted`, `--milk-accent`, `--milk-border`, `--milk-space`, `--milk-radius`,
+`--milk-control-radius`, `--milk-size`, `--milk-plot-height` and `--milk-table-height`.
+Style the exposed parts with selectors such as `milk-table::part(primary)`,
+`milk-table::part(column-amount)` or `milk-metric::part(value)`. Keep keyboard
+focus, missing data and error messages visible.
+
 ## Show a trend
 
 The browser SDK registers `<milk-trend>` for plain HTML and compiled apps.
@@ -174,7 +226,7 @@ Choose a numeric column. Each instance reads only that field and
 `created_at`, within the viewer's access, when near the viewport. It requests
 the latest 2–90 rows (30 by default), skips nulls, and plots consecutive
 values in creation order, equally spaced. This is a sequence of readings.
-Precompute day totals in a scheduled job if you need one reading per day.
+For one reading per UTC day use the period option above.
 Use **Actualiser** to request a new page. One value is enough for the
 headline. Two values also show a line. The expandable table lists dates
 in the viewer's time zone, newest first.
