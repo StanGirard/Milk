@@ -113,7 +113,7 @@ test("the scheduler snapshots the approved Stripe currency once per occurrence a
   assert.equal((await manual()).error, "JOB_CURRENCY");
   for (const amount of [1.01, "300", Number.MAX_SAFE_INTEGER + 1, null]) {
     data = { available: [{ amount, currency: "eur" }, { amount: 0, currency: "eur" }] };
-    assert.equal((await manual()).error, "JOB_PROVIDER");
+    assert.equal((await manual()).error, "JOB_FORMAT");
   }
   beforeReply = async () => { throw new Error("unavailable"); };
   assert.equal((await manual()).error, "JOB_PROVIDER");

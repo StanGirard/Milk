@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useRef, useState, type FormEvent } from "react";
 import { CalendarClock, FlaskConical, Pencil } from "lucide-react";
 import { identifier, type JobStatus, type RevisionReview } from "../../../../packages/core/src/index.js";
 import { Dialog, Failure, Loading } from "../ui.js";
@@ -11,7 +11,8 @@ import { ApiJobFields } from "./ApiJobFields.js";
 import { JobClock } from "./JobClock.js";
 import "./job-editor.css";
 
-type Props = DraftProps & { close(): void; current?: JobStatus; synchronization?: boolean };
+const ScriptJobFields = lazy(() => import("./ScriptJobFields.js").then(m => ({ default: m.ScriptJobFields })));
+type Props = DraftProps & { close(): void; current?: JobStatus; synchronization?: boolean; script?: boolean };
 export type EditorState = Props & { mutation: ReturnType<typeof useMutation>; changed(): void };
 
 type Simulation = ReturnType<typeof simulateJob>;
@@ -136,6 +137,9 @@ function RevisionFields(props: EditorState & { revisionId: string }) {
     return review;
   });
   if (!data) return <Loading error={error} retry={retry} />;
+  if (props.script) return <Suspense fallback={<small>Ouverture de l’éditeur…</small>}>
+    <ScriptJobFields {...props} review={data} />
+  </Suspense>;
   return props.synchronization ? <ApiJobFields {...props} review={data} /> : <Fields {...props} review={data} />;
 }
 
@@ -153,7 +157,7 @@ export function JobEditor(props: Props) {
     dirty.current = false;
     setRevisionId(event.target.value);
   }
-  return <Dialog title={current ? "Modifier la tâche" : props.synchronization ? "Synchroniser une API" : "Nouvelle tâche"} close={close} busy={mutation.busy}>
+  return <Dialog title={current ? "Modifier la tâche" : props.script ? "Script JavaScript" : props.synchronization ? "Synchroniser une API" : "Nouvelle tâche"} close={close} busy={mutation.busy}>
     {current ? <small className="job-origin"><CalendarClock />
       {app.review?.state === "draft" ? "Brouillon · " + revisionId.slice(0, 8) : "Version en ligne · v" + app.version}
     </small> : <div className="job-origin" onChange={choose} inert={mutation.busy}><Source app={app} /></div>}

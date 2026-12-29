@@ -1,0 +1,67 @@
+.job-test-bar, .review-tests {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 18px 20px;
+  border-radius: var(--radius);
+}
+.job-test-bar, .job-test-bar > div:last-child, .job-counts, .job-counts > div, .review-tests li > div, .job-check, .job-check-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.job-test-bar, .review-tests li > div, .job-check { justify-content: space-between; }
+.job-test-bar { position: relative; margin-top: 16px; }
+.snapshot-target { overflow-wrap: anywhere; margin: -4px 0 12px; }
+.snapshot-target details { margin-top: 6px; }
+.snapshot-target .convert-script { display: inline-flex; gap: 6px; align-items: center; margin-top: 10px; font-size: 14px; }
+.job-test-bar:has(button:only-child) { padding-right: 58px; }
+.job-test-bar > div:last-child:has(button:only-child) { position: absolute; top: 8px; right: 9px; width: auto; }
+.job-test-bar > div:last-child { gap: 8px; }
+.job-test-bar > div:first-child > small { margin-top: 5px; }
+.job-counts > div { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.job-counts > div span, .job-state { display: inline-flex; gap: 5px; align-items: center; }
+.job-counts svg, .job-state svg { width: 16px; height: 16px; }
+.job-counts .passed-total svg, .job-state[data-status="passed"] { color: var(--success); }
+.job-state { color: var(--muted); font-size: 14px; font-weight: 635; }
+.job-state[data-status="running"] { color: var(--accent); }
+.job-state[data-status="failed"] { color: var(--danger); }
+.job-state:is([data-status="stale"], [data-status="unknown"]) { color: var(--warning); }
+.job-check { padding: 12px 14px; margin-top: 15px; border-radius: 12px; background: var(--soft); }
+.job-check > div:first-child { flex: 1 1 212px; min-width: 0; overflow-wrap: anywhere; }
+.job-check-title { gap: 2px 10px; }
+.job-check-title small { font-size: 12px; }
+.job-check > div > small { margin-top: 5px; color: var(--ink); }
+.job-check[data-status="failed"] { background: color-mix(in srgb, var(--danger) 7%, var(--surface)); }
+.job-check[data-status="passed"] { background: color-mix(in srgb, var(--success-soft) 64%, var(--surface)); }
+.job-check:is([data-status="stale"], [data-status="unknown"]) { background: var(--warning-soft); }
+.job-check .button { font-size: 14px; min-height: 38px; padding: 7px 12px; }
+.job-sample { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
+.job-sample div { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; background: var(--surface); padding: 4px 9px; border-radius: 8px; }
+.job-sample dt { font-size: 13px; color: var(--muted); }
+.job-sample dd { margin: 0; font-weight: 620; font-variant-numeric: tabular-nums; }
+.review-tests { display: grid; gap: 10px; overflow-wrap: anywhere; border-radius: 14px; padding: 16px; }
+.review-tests ul { margin: 0; list-style: none; padding: 0; }
+.review-tests li { display: block; padding-block: 9px; border-block-start: 1px solid var(--line); font-size: 14px; }
+.review-tests li > div { gap: 5px; margin-bottom: 3px; }
+.review-tests .text-link { font-size: 14px; justify-self: start; }
+.job-test-request { display: grid; gap: 8px; min-width: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; margin-block: 12px; }
+.job-test-request code { font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
+.jobs pre, .review-summary pre { max-height: 240px; padding: 12px; overflow: auto; font-size: 13px; line-height: 1.55; background: var(--soft); border-radius: 10px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.job-test-dialog .job-post-confirm { display: flex; align-items: start; gap: 10px; padding: 14px; background: var(--warning-soft); color: var(--warning); font-size: 15px; border-radius: 12px; }
+.job-test-dialog .job-post-confirm input { flex-shrink: 0; margin: 2px 0; }
+.jobs .job-test-dialog .actions { margin-top: 20px; }
+@media (max-width: 560px) {
+  .jobs > .row > .actions { width: 100%; }
+  .jobs > .row > .actions .button { flex: 1 1 auto; min-height: 44px; }
+  .jobs > .row > .actions .primary { flex-basis: 100%; }
+  .job-test-bar, .review-tests, .job-check { padding: 12px; }
+  .job-test-bar > div:last-child { width: 100%; }
+  .job-test-bar .button { flex: 1; }
+  .job-check .button { width: 100%; min-height: 44px; }
+  .job-test-dialog .actions .button { flex: 1 1 auto; min-height: 44px; }
+  .job-test-dialog .job-test-request { padding: 12px; }
+  .job-test-dialog .job-test-request pre { max-height: 128px; }
+  .review-tests .job-counts > div { gap: 4px 10px; }
+}

@@ -1,6 +1,7 @@
 // Studio, the CLI and the server predict and validate the same dates.
 // Croner never registers a timer, PostgreSQL owns the durable schedule.
 import { Cron } from "croner";
+import { hasArchiveCredential } from "./credential.js";
 import type { DatabaseSchema, Job } from "./project.js";
 
 export function schedule({ cron, timezone = "UTC" }: Pick<Job, "cron" | "timezone">) {
@@ -37,6 +38,19 @@ export function jobIssue(job: Job, database?: DatabaseSchema) {
   if (report && action.type === "update") return "Reports are append-only. Insert a new observation instead.";
   if (action.type === "app_snapshot") {
     if (!report || columns[action.column] !== "number") return "Choose a numeric column in a report table for the shared metric.";
+    return;
+  }
+  if (action.type === "script") {
+    if (!report) return "Choose a report table for the result of the script.";
+    if (hasArchiveCredential("job.js", action.code)) return "Keep credentials in Milk secrets, never in the script.";
+    const source = action.source;
+    if (source?.type === "rows") {
+      const input = shared(source.table);
+      if (!input) return "Select a team or report table in this app for the script input.";
+      for (const column of source.columns) {
+        if (column !== "created_at" && !Object.hasOwn(input, column)) return "Unknown script input column " + column + ".";
+      }
+    }
     return;
   }
   if (action.type === "api_snapshot") {

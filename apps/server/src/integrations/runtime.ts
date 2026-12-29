@@ -52,23 +52,33 @@ export async function readVariable(ctx: ServiceContext, scope: Scope, name: stri
 
 // Re-evaluate the exact effective principal and the active revision at each
 // external boundary, including after a long-running request or an MCP change.
-async function authorized(db: Pool | PoolClient, scope: Scope, name: string, lock = false) {
+export type TestLease = { token: string; version: number; name: string; api: string };
+async function authorized(db: Pool | PoolClient, scope: Scope, name: string, lock = false, lease?: TestLease) {
+  if (lease && lease.api !== name) problem(403, "JOB_ACCESS");
+  // Only a test explicitly reserved by this owner may use a draft's contract.
+  // Normal preview/app calls never receive a lease and still use fixtures.
+  const revision = lease ? `a.version=$6 and a.owner_id=w.user_id
+      and (a.revision_id=$2 or exists(select from milk.open_previews p where p.app_id=a.id and p.id=$2))
+      and exists(select from milk.job_tests t where t.app_id=a.id and t.revision_id=$2
+        and t.actor_id=w.user_id and t.name=$7 and t.token=$8 and t.result is null
+        and t.started_at>clock_timestamp()-interval '60 seconds')` : "a.revision_id=$2";
   type Authorized = Binding & { grant: string; expected: string | null; key_version: string | null };
   const { rows: [row] } = await db.query<Authorized>(`
     select i.*, case when i.app_id is not null then a.owner_id end owner_id,
       g.revision as grant,k.fingerprint as expected,s.revision as key_version
     from milk.apps a join milk.api_grants g on g.organization_id=a.organization_id and g.app_id=a.id
     join milk.integrations i on g.integration_id=i.id and i.organization_id=a.organization_id
-    left join milk.action_contracts k on k.app_id=a.id and k.revision_id=a.revision_id and k.name=g.name
+    left join milk.action_contracts k on k.app_id=a.id and k.revision_id=$2 and k.name=g.name
     left join milk.secrets s on s.id=i.secret_id
     join milk.workspace_members w on w.organization_id=a.organization_id and w.user_id=$3 and not w.disabled
     join milk.workspace_members o on o.organization_id=a.organization_id and o.user_id=a.owner_id and not o.disabled
-    where a.id=$1 and a.revision_id=$2 and a.organization_id=$4 and g.name=$5 and i.enabled
+    where a.id=$1 and ${revision} and a.organization_id=$4 and g.name=$5 and i.enabled
       and (i.app_id is null or i.app_id=a.id)
       and (a.owner_id=w.user_id or a.organization_access or
         exists (select from milk.app_members m where m.user_id=w.user_id and m.app_id=a.id))
     ${lock ? "for share of i,g,w,o" : ""}`,
-  [scope.appId, scope.revisionId, scope.actorId, scope.organizationId ?? "default", name]);
+  [scope.appId, scope.revisionId, scope.actorId, scope.organizationId ?? "default", name,
+    ...(lease ? [lease.version, lease.name, lease.token] : [])]);
   if (!row) problem(403, "API_NOT_CONNECTED");
   // A nullable outer join cannot lock the named secret. Check its revision
   // under a separate shared lock until the scheduled snapshot commits.
@@ -122,16 +132,16 @@ export async function apiCall(ctx: ServiceContext, scope: Scope, manifest: Manif
 
 // Scheduled calls have their own permission. A browser cannot ask for
 // this execution mode, and an existing interactive grant never implies it.
-export async function scheduledApi(ctx: ServiceContext, scope: Scope, manifest: Manifest, call: ApiCall, beforeSend: () => Promise<void>) {
-  if (ctx.simulation || scope.guestSession || scope.environment !== "production" ||
+export async function scheduledApi(ctx: ServiceContext, scope: Scope, manifest: Manifest, call: ApiCall, beforeSend: () => Promise<void>, lease?: TestLease) {
+  if (ctx.simulation || scope.guestSession || (scope.environment !== "production" && !lease) ||
       !manifest.services?.api?.includes(call.name)) problem(403, "UNDECLARED_SERVICE");
-  return connected(ctx, scope, call, "scheduled", beforeSend);
+  return connected(ctx, scope, call, "scheduled", beforeSend, lease);
 }
 
-export async function readBalance(ctx: ServiceContext, scope: Scope, manifest: Manifest, name: string, currency: string, beforeSend?: () => Promise<void>) {
-  if (ctx.simulation || scope.guestSession || scope.environment !== "production" ||
+export async function readBalance(ctx: ServiceContext, scope: Scope, manifest: Manifest, name: string, currency: string, beforeSend?: () => Promise<void>, lease?: TestLease) {
+  if (ctx.simulation || scope.guestSession || (scope.environment !== "production" && !lease) ||
       !manifest.services?.api?.includes(name)) problem(403, "UNDECLARED_SERVICE");
-  const { result, recheck } = await connected(ctx, scope, { name, input: {} }, "balance", beforeSend);
+  const { result, recheck } = await connected(ctx, scope, { name, input: {} }, "balance", beforeSend, lease);
   if (!result || typeof result !== "object" || Array.isArray(result) || !Array.isArray(result.available)) {
     problem(502, "API_FORMAT");
   }
@@ -148,8 +158,8 @@ export async function readBalance(ctx: ServiceContext, scope: Scope, manifest: M
 }
 
 async function connected(ctx: ServiceContext, scope: Scope, call: ApiCall, mode: "balance" | "interactive" | "scheduled",
-  beforeSend?: () => Promise<void>) {
-  const binding = await authorized(ctx.pool, scope, call.name);
+  beforeSend?: () => Promise<void>, lease?: TestLease) {
+  const binding = await authorized(ctx.pool, scope, call.name, false, lease);
   const { definition } = binding;
   const action = definition.actions.find(a => a.name === call.name);
   if (!action || (mode === "balance" && (
@@ -169,7 +179,7 @@ async function connected(ctx: ServiceContext, scope: Scope, call: ApiCall, mode:
   if (binding.expected && binding.expected !== fingerprint(definition, call.name)) problem(409, "API_CONTRACT_CHANGED");
   try { checkPayload(call.input, key); } catch { problem(400, "API_INPUT"); }
   const recheck = async (client?: PoolClient) => {
-    const current = await authorized(client ?? ctx.pool, scope, call.name, !!client);
+    const current = await authorized(client ?? ctx.pool, scope, call.name, !!client, lease);
     // Editing another project's access bumps the shared form revision.
     // The operation depends on the selected grant and credential only.
     if (current.id !== binding.id || current.grant !== binding.grant || current.key_version !== binding.key_version ||
@@ -207,6 +217,10 @@ async function connected(ctx: ServiceContext, scope: Scope, call: ApiCall, mode:
   } catch (error) {
     if (send && outcome === "confirmed") problem(409, "API_SENT");
     if (outcome === "unknown") {
+      if (error instanceof ServiceError && ["API_FORMAT", "API_TOO_LARGE"].includes(error.code)) {
+        outcome = "confirmed";
+        problem(409, "API_SENT");
+      }
       if (error instanceof ServiceError && [400, 403, 429].includes(error.status)) outcome = "refused";
       else problem(502, "API_OUTCOME_UNKNOWN");
     }

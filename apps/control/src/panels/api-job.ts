@@ -2,9 +2,10 @@ import {
   ApiCallSchema, ApiSnapshotSchema, identifier, type ApiCall, type ApiSnapshot,
   type AppConfig, type JobStatus, type RevisionReview,
 } from "../../../../packages/core/src/index.js";
-import { snapshotIssue, snapshotValues } from "../../../../packages/core/src/api-snapshot.js";
+import { inspectSnapshot, snapshotIssue } from "../../../../packages/core/src/api-snapshot.js";
 import { jsonValue } from "../../../../packages/core/src/records.js";
 import { SchemaChangeSchema } from "../../../../packages/core/src/schema-change.js";
+import { describeResult } from "./job-results.js";
 import { get, jobFromForm, JobFormError, type Tables } from "./job-draft.js";
 
 export type Operation = AppConfig["actions"][number];
@@ -31,7 +32,7 @@ export function readRequest(form: FormData, operation: Operation): Request {
   } : json(form, "input");
   const parsed = ApiCallSchema.safeParse({ name: api, method, input });
   if (!parsed.success) throw new JobFormError("Utilisez un objet JSON de moins de 32 Ko pour les paramètres.");
-  const problem = snapshotIssue({ type: "api_snapshot", method, api, input: parsed.data.input, fields: {}, table: "" }, operation);
+  const problem = snapshotIssue({ method, api, input: parsed.data.input }, operation);
   if (problem) {
     if (problem.includes("credentials")) throw new JobFormError("Placez vos clés dans Variables et secrets. Les paramètres font partie du projet.");
     if (problem.includes("path")) throw new JobFormError("Utilisez un chemin comme /v1/commandes et placez les paramètres dans le champ suivant.");
@@ -63,8 +64,11 @@ export function readMapping(form: FormData, request: Request, tables: Tables) {
   if (!parsed.success) throw new JobFormError("Indiquez les chemins JSON avec des points, par exemple data.stats.0.visites.");
   let example;
   if (get(form, "example").trim()) {
-    example = snapshotValues(fields, target.columns, json(form, "example"));
-    if (!example) throw new JobFormError("Cet exemple ne correspond pas à toutes les colonnes. Vérifiez chaque chemin et son type.");
+    const result = inspectSnapshot(fields, target.columns, json(form, "example"));
+    if ("error" in result) throw new JobFormError("Cet exemple ne correspond pas à toutes les colonnes. " +
+      (result.detail ? "Vérifiez chaque chemin et son type, en particulier " + result.detail.path + " → " + result.detail.column + "." :
+        describeResult({ ok: false, error: result.error })));
+    example = result.values;
   }
   return { action: parsed.data, schemaChange, tables: { ...tables, [table]: target }, example };
 }

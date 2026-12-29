@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { JobTestsSchema, ScriptExampleOutput, ScriptExampleSchema, TestedJobSchema, TestJobInput } from "./job-tests.js";
 import { metricFormats } from "./trends.js";
 import { SchemaChangeSchema } from "./schema-change.js";
 import {
@@ -376,6 +377,9 @@ export const routes = {
   jobs: route("GET", "/api/apps/:slug/jobs", empty, z.strictObject({
     jobs: z.array(JobStatusSchema), runs: z.array(JobRunSchema),
   })),
+  scriptExample: route("POST", "/api/apps/:slug/script-example", ScriptExampleSchema, ScriptExampleOutput),
+  jobTests: route("GET", "/api/apps/:slug/job-tests/:revisionId", empty, JobTestsSchema),
+  testJob: route("POST", "/api/apps/:slug/job-tests/:revisionId/:job", TestJobInput, TestedJobSchema),
   toggleJob: route("PATCH", "/api/apps/:slug/jobs/:job", change.extend({ enabled: z.boolean() }), OkSchema),
   runJob: route("POST", "/api/apps/:slug/jobs/:job/run", change, JobRunSchema),
   review: route("GET", "/api/apps/:slug/review/:revisionId", empty, RevisionReviewSchema),

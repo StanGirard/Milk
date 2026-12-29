@@ -35,16 +35,30 @@ export const SnapshotPathSchema = z.string().max(256).refine(path => {
   return segments.length <= 24 && segments.every(part => /^[a-zA-Z0-9_@-]+$/.test(part) &&
     !["constructor", "prototype", "__proto__"].includes(part));
 });
+const apiSource = {
+  api: ApiNameSchema, method: z.enum(["GET", "POST"]), input: ApiCallSchema.shape.input.optional(),
+};
+export const ScriptActionSchema = z.strictObject({
+  type: z.literal("script"), table: identifier,
+  code: z.string().max(16384).refine(code => !!code.trim() && !code.includes("\0") &&
+    new TextEncoder().encode(code).length <= 16384, "Write a JavaScript function body up to 16 KiB."),
+  source: z.discriminatedUnion("type", [
+    z.strictObject({ type: z.literal("api"), ...apiSource }),
+    z.strictObject({ type: z.literal("rows"), table: identifier,
+      columns: z.array(identifier).min(1).max(24).refine(list => new Set(list).size === list.length),
+      limit: z.int().min(1).max(500) }),
+  ]).optional(),
+});
+export type ScriptAction = z.infer<typeof ScriptActionSchema>;
 export const ApiSnapshotSchema = z.strictObject({
-  type: z.literal("api_snapshot"), api: ApiNameSchema, method: z.enum(["GET", "POST"]),
-  input: ApiCallSchema.shape.input.optional(), table: identifier,
+  type: z.literal("api_snapshot"), ...apiSource, table: identifier,
   fields: record(identifier, SnapshotPathSchema).refine(v => Object.keys(v).length > 0 && Object.keys(v).length <= 24),
 });
 export type ApiSnapshot = z.infer<typeof ApiSnapshotSchema>;
 export const JobSchema = z.strictObject({
   cron: z.string().trim().min(1).max(128), timezone: z.string().trim().min(1).max(100).optional(),
   action: z.discriminatedUnion("type", [
-    ApiSnapshotSchema,
+    ApiSnapshotSchema, ScriptActionSchema,
     z.strictObject({ type: z.literal("insert"), table: identifier, values }),
     z.strictObject({ type: z.literal("app_snapshot"), app: AppAliasSchema, table: identifier, column: identifier }),
     z.strictObject({

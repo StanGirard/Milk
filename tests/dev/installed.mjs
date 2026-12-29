@@ -55,9 +55,11 @@ test("clean CLI install, local session, data, fixtures, sandbox and refresh", as
   const write = (file, value) => writeFileSync(join(app, file),
     typeof value === "string" || Buffer.isBuffer(value) ? value : JSON.stringify(value));
   mkdirSync(join(app, "milk"));
-  const schema = { tables: { notes: { visibility: "personal", columns: { body: "text" } } } };
+  const schema = { tables: { notes: { visibility: "personal", columns: { body: "text" } },
+    history: { visibility: "report", columns: { total: "number" } } } };
   write("milk.yaml", { app: "notes", frontend: "web",
     services: { database: { schema: "milk/schema.yaml", seed: "milk/seed.json" }, email: true, storage: { visibility: "personal" },
+      jobs: { daily: { cron: "0 9 * * *", action: { type: "script", code: "return { total: 6 * 7 };", table: "history" } } },
       imports: { total: { source: "example", operation: "orders", contract: "a7afa641-4461-4213-a0e3-c54092e36cc4",
         type: "metric", interactive: true, scheduled: false } } },
     connections: { crispy: { connector: "crispy@1", identity: "viewer", allow: ["crispy_find_tenders"] } } });
@@ -123,7 +125,7 @@ exit 1
   assert.equal(services.postgres.volumes[0], "pgdata18:/var/lib/postgresql");
   assert.equal(services.postgres.ports, undefined);
   assert.deepEqual(services.milk.ports, ["127.0.0.1:${DEV_PORT}:${DEV_PORT}"]);
-  assert.deepEqual(readdirSync(join(cwd, "dist")).sort(), ["local.mjs", "registry", "sdk.js", "starters", "sync.mjs", "web"]);
+  assert.deepEqual(readdirSync(join(cwd, "dist")).sort(), ["local.mjs", "registry", "script-worker.mjs", "sdk.js", "starters", "sync.mjs", "web"]);
   const starters = join(cwd, "dist/starters");
   assert.deepEqual(readdirSync(starters).sort(), [
     "comptoir.json", "conges.json", "dejeuner.json", "pistes.json", "point-du-matin.json", "signal.json", "stock.json", "tresorerie.json",
@@ -215,6 +217,13 @@ exit 1
     return response.json();
   }
   const { revisionId } = await call();
+  const tests = "/job-tests/" + revisionId;
+  const [{ stamp }] = (await call(tests)).tests;
+  const tested = await call(tests + "/daily", { version: 1, stamp, confirm: true });
+  assert.deepEqual(tested.sample, [{ name: "total", value: 42 }]);
+  assert.equal((await call("/data/history")).rows.length, 0);
+  assert.equal((await call("/jobs/daily/run", { version: 1 })).rows, 1);
+  assert.equal((await call("/data/history")).rows[0].total, 42);
   const runtime = (op, args) => call("/runtime", { revisionId, request: { id: "1", op, args } });
   const local = { environment: "development", email: "simulated", storage: "personal" };
   assert.deepEqual((await runtime("services.status", {})).data, local);

@@ -10,7 +10,7 @@ Pour exploiter un chiffre publié par une autre application, ouvrez le dossier d
 
 ## Préparer un tableau de bord à valider
 
-Pour [actualiser les données chaque heure](dashboard.md), lancez `milk jobs <app> --json`. Préparez une tâche `api_snapshot` et une table `report` par source. Dans le dossier du projet, vérifiez les paramètres avec `milk check --connected --json`. Le propriétaire choisit les accès, publie puis active la tâche dans le Studio.
+Pour [actualiser les données chaque heure](dashboard.md), lancez `milk jobs <app> --json`. Préparez une tâche `api_snapshot` ou un calcul JavaScript `script` et une table `report` par source. Vérifiez les paramètres avec `milk check --connected --json` puis enregistrez le brouillon. Le propriétaire peut tester la tâche dans le Studio. Consultez `milk jobs <url-de-l-aperçu> --json` ou `get_app` avec le bon `revisionId`. Signalez les échecs et les tests manquants avant publication. Le propriétaire choisit les accès, publie puis active la tâche.
 
 Pour essayer un flux complet, donnez cette consigne à un agent déjà connecté à l’organisation souhaitée.
 

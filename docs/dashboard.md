@@ -47,11 +47,41 @@ le même objet dans **Paramètres d’URL (JSON)**.
    Remplacez les chemins par ceux de votre fournisseur.
 3. Choisissez **Toutes les heures**, le fuseau et **Vérifier l’horaire**.
    Créez le brouillon. Milk peut y ajouter la première table de l’application.
-4. Relisez le brouillon et publiez-le. Ouvrez **Tâches → Exécuter maintenant**
-   pour vérifier une première lecture réelle. Vérifiez le nombre de lignes
-   et la date dans l’historique.
-5. Cliquez sur **Activer** pour les passages suivants. La prochaine exécution
+4. Dans **Tâches**, vérifiez que le sélecteur indique le bon brouillon.
+   Cliquez sur **Tester la tâche**, relisez la méthode, la destination et
+   les paramètres, puis lancez le test. Il contacte réellement la source
+   sans ajouter de relevé. **Tester les lectures** regroupe les calculs
+   et les lectures autorisées. Chaque POST demande sa propre confirmation.
+5. Dans **Versions → Publier**, vérifiez le bilan. Les résultats restent
+   indicatifs. Un test raté ou manquant ne bloque pas la publication.
+   Les contrôles du code et les autorisations restent obligatoires.
+6. Sur la version en ligne, **Exécuter maintenant** ajoute le premier
+   relevé. Vérifiez le nombre de lignes et la date dans l’historique.
+   Cliquez sur **Activer** pour les passages suivants. La prochaine exécution
    doit apparaître. **Suspendre** arrête le calendrier.
+
+### Comprendre un échec
+
+- **Champ absent ou type inattendu**. Vérifiez le chemin indiqué. Une
+  chaîne comme `"42"` demande une conversion pour une colonne numérique.
+  Un script peut la faire avant d’écrire le relevé.
+- **Relevé trop volumineux**. Le chemin `$` sélectionne toute la réponse.
+  La ligne complète est limitée à 64 Kio. Sélectionnez seulement les
+  champs utiles ou calculez le total dans un script.
+- **Résultat inconnu**. Un POST a pu atteindre le fournisseur. Vérifiez
+  son journal avant de renvoyer quoi que ce soit. Un test ne peut pas
+  annuler un effet externe. Utilisez une clé en lecture seule.
+- **HTTP 406**. Si le service exige les deux formats, modifiez la connexion
+  API sur mesure et sélectionnez **Format de réponse → JSON et flux
+  d’événements (SSE)**. Milk envoie `Accept: application/json, text/event-stream`.
+  Vérifiez les autorisations de l’organisation, puis créez un nouveau brouillon.
+
+Pour une requête JSON-RPC, Milk conserve l’enveloppe et attend l’identifiant
+demandé. Un résultat peut par exemple se lire via `result.structuredContent.total`.
+Le [transport HTTP de MCP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports)
+prévoit ces deux formats. Ce réglage HTTP lit une réponse et ne négocie
+pas de session MCP. Vérifiez les exigences propres à votre service, comme
+celles d’[OpenSEO](https://www.openseo.so/docs/mcp).
 
 L’application doit lire la nouvelle table pour afficher ces chiffres.
 Évitez de remplacer les données réelles par des chiffres d’exemple quand
@@ -138,6 +168,60 @@ type incorrect empêche l’ajout de la ligne entière. Si le résultat d’un
 POST est incertain, vérifiez l’historique chez le fournisseur avant de
 relancer manuellement.
 
+## Calculer un relevé avec JavaScript
+
+Dans **Tâches → Script JavaScript**, choisissez une source, un nom et un
+horaire. **Tester le calcul** utilise uniquement votre exemple fictif.
+Milk suggère les colonnes d’après le résultat. Créez ensuite un brouillon
+et utilisez **Tester la tâche** pour essayer la source complète. Le script
+peut aussi fonctionner seul avec `today`, `now` et `timezone`.
+
+Pour adapter une synchronisation existante, choisissez **Transformer avec
+JavaScript** sur sa carte. Milk reprend la requête, la destination et
+l’horaire. Il traduit les chemins JSON en code modifiable et propose un
+exemple fictif. Ajustez cet exemple aux types réels du fournisseur avant
+de tester le calcul. Une fois la nouvelle version publiée, réactivez la
+tâche si vous souhaitez conserver les passages automatiques.
+
+Par exemple, pour additionner les montants réglés d’une réponse JSON fictive
+`{"items":[{"amount":"25.50","paid":true},{"amount":"5.00","paid":false}]}`,
+déclarez l’action GET `factures` dans `services.api`, une table de relevés
+avec `total: number` et `jour: text`, puis ajoutez ceci à `services.jobs`.
+
+```yaml
+ventes:
+  cron: "0 8 * * *"
+  timezone: Europe/Paris
+  action:
+    type: script
+    table: releves_ventes
+    source:
+      type: api
+      api: factures
+      method: GET
+      input: {path: /factures, query: {date: "{{yesterday}}"}}
+    code: |
+      const reglees = data.items.filter(item => item.paid);
+      const total = reglees.reduce((somme, item) => somme + Number(item.amount), 0);
+      return { total, jour: today };
+```
+
+`data` contient la réponse de l’API. Adaptez les champs et la pagination
+à votre fournisseur. Un script traite une réponse par exécution. Pour
+calculer sur les données de l’app, remplacez la source par la sélection
+ci-dessous et utilisez `rows` à la place de `data.items`.
+
+```yaml
+source: {type: rows, table: commandes, columns: [amount, paid], limit: 100}
+```
+
+Le script voit les dernières lignes de la table d’équipe ou de relevés
+de la révision choisie, au maximum 500 lignes et 1 Mio d’entrée. Un
+brouillon lit sa base d’aperçu. Vérifiez les cas où elle est vide.
+Milk fournit les dates et les données, puis écrit le résultat d’une
+exécution réelle. Le JavaScript synchrone ne reçoit ni les clés ni un
+accès réseau. Le calcul dispose de 300 ms et de 16 Mio de mémoire.
+
 ## Afficher le dernier relevé
 
 Ajoutez `<p id="releve" aria-live="polite"></p>` dans l’app. Après le
@@ -181,9 +265,12 @@ milk deploy --dry-run --json
 milk deploy --draft --json
 ```
 
-Le propriétaire publie et active chaque tâche dans le Studio.
-`milk jobs --json` permet ensuite de vérifier `enabled`, `nextRun` et
-`recentRuns`. Les aperçus ne déclenchent aucun passage réel.
+Avec la CLI 1.7, `milk jobs --json` dans le dossier du brouillon ou
+`milk jobs <url-de-l-aperçu> --json` affiche les résultats dans `tests`.
+Le champ `recentRuns` concerne toujours la version en ligne. L’ouverture
+de l’aperçu ne lance aucune tâche. Le propriétaire choisit les tests,
+publie puis active les horaires dans le Studio. Sur la version publiée,
+vérifiez `enabled`, `nextRun` et la dernière exécution réussie.
 
 ## Conserver le dashboard en privé
 

@@ -1,4 +1,5 @@
 export * from "./api.js";
+export * from "./job-tests.js";
 export * from "./exchanges.js";
 export * from "./port.js";
 export * from "./services.js";

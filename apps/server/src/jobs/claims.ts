@@ -1,16 +1,14 @@
 import type { PoolClient } from "pg";
-import type { JobRun, Manifest } from "../../../../packages/core/src/index.js";
+import { JobProblemSchema, type JobProblem, type JobRun, type Manifest } from "../../../../packages/core/src/index.js";
 import { MetadataStore } from "../base/index.js";
 import { schedule } from "../../../../packages/core/src/schedules.js";
-import { snapshotInput } from "../../../../packages/core/src/api-snapshot.js";
-import { readBalance, scheduledApi } from "../integrations/runtime.js";
+import { apiSource } from "../../../../packages/core/src/api-snapshot.js";
+import { readJob, type Reading } from "./read.js";
 import { fail } from "../publisher/errors.js";
 import type { Scope } from "../runtime/access.js";
 import { ServiceError, type ServiceContext } from "../services/common.js";
 import type { Task } from "./runner.js";
 
-type Receipt = Awaited<ReturnType<typeof scheduledApi>>;
-export type Reading = { value: Receipt } | { error: string };
 export type Claim = {
   token: string; scope: Scope; manifest: Manifest; task: Task;
   trigger: JobRun["trigger"]; now: Date; started: number; receipt?: string;
@@ -41,12 +39,14 @@ export async function reserve(client: PoolClient, task: Task, trigger: Claim["tr
     from milk.apps a join milk.revisions r on r.app_id=a.id and r.id=a.revision_id
     where a.id=$1 and a.version=$2 and j.app_id=a.id and j.name=$3 and j.definition=$4::jsonb
       and (j.claim_until is null or j.claim_until<=clock_timestamp())
+      and not exists (select from milk.job_tests t where t.app_id=j.app_id and t.name=j.name
+        and t.result is null and t.started_at>clock_timestamp()-interval '60 seconds')
       and r.manifest->'services'->'jobs'->$3::text=j.definition
     returning j.claim as token,a.owner_id as actor,a.organization_id as org,a.revision_id as revision,r.manifest`,
   [task.app_id, task.version, task.name, task.definition]);
   if (!job) fail(409, "JOB_BUSY", "A run is already in progress. Refresh the job history.");
   const { action } = task.definition;
-  const post = action.type === "api_snapshot" && action.method === "POST";
+  const post = apiSource(action)?.method === "POST";
   if (post) {
     // POST may have side effects. Reserve its slot durably *before* dispatch.
     // Even a process restart or a new release must not replay that occurrence.
@@ -64,9 +64,13 @@ export async function reserve(client: PoolClient, task: Task, trigger: Claim["tr
   };
 }
 
-export function failure(reason: unknown) {
+export function failure(reason: unknown): JobProblem {
   if (reason instanceof ServiceError) {
-    if (reason.code === "JOB_CURRENCY" || reason.code === "JOB_FIELDS") return reason.code;
+    const mapped = JobProblemSchema.safeParse(reason.code.replace(/^API_HTTP_/, "JOB_HTTP_"));
+    if (mapped.success) return mapped.data;
+    if (reason.code === "API_ACCESS") return "JOB_AUTH";
+    if (reason.code === "API_FORMAT") return "JOB_FORMAT";
+    if (reason.code === "API_TOO_LARGE") return "JOB_TOO_LARGE";
     if (reason.code === "API_OUTCOME_UNKNOWN") return "JOB_OUTCOME_UNKNOWN";
     if (reason.code === "API_SENT") return "JOB_SENT";
     if (reason.code === "API_INPUT") return "JOB_INPUT";
@@ -79,8 +83,6 @@ export function failure(reason: unknown) {
 export async function collect(ctx: ServiceContext, pending: Claim,
   commit: (client: PoolClient, reading: Reading) => Promise<JobRun>): Promise<JobRun | undefined> {
   const { task, token, scope, manifest, trigger } = pending;
-  const { action } = task.definition;
-  if (action.type !== "stripe_balance" && action.type !== "api_snapshot") throw new Error("Missing external source");
   // Cancellation during credential lookup or rate limiting must also stop
   // dispatch, especially for a POST that can have remote side effects.
   const beforeSend = async () => {
@@ -91,14 +93,9 @@ export async function collect(ctx: ServiceContext, pending: Claim,
   };
   let reading: Reading;
   try {
-    if (action.type === "stripe_balance") {
-      const { amount, recheck } = await readBalance(ctx, scope, manifest, action.api, action.currency, beforeSend);
-      reading = { value: { result: amount, recheck } };
-    } else {
-      const { date } = occurrence(task, trigger, pending.now);
-      const call = snapshotInput(action, date, task.definition.timezone);
-      reading = { value: await scheduledApi(ctx, scope, manifest, call, beforeSend) };
-    }
+    const { date } = occurrence(task, trigger, pending.now);
+    const value = await readJob(ctx, scope, manifest, task.name, task.definition, date, beforeSend);
+    reading = value ? { value } : { error: "JOB_FAILED" };
   } catch (reason) {
     reading = { error: failure(reason) };
   }

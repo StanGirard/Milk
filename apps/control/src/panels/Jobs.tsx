@@ -1,7 +1,10 @@
 import { lazy, Suspense, useState } from "react";
 import "./services.css";
-import { CalendarClock, CircleCheck, CircleX, Pause, Play, Plus, RefreshCw, Timer } from "lucide-react";
-import type { JobRun, JobStatus } from "../../../../packages/core/src/index.js";
+import { CalendarClock, CircleCheck, CircleX, CodeXml, Pause, Play, Plus, RefreshCw, Timer } from "lucide-react";
+import { apiSource } from "../../../../packages/core/src/api-snapshot.js";
+import type { JobRun, JobStatus, TestedJob } from "../../../../packages/core/src/index.js";
+import { TestBar, TestDialog, TestLine, useJobTests, type Choice } from "./JobTests.js";
+import { jobMessage } from "./job-results.js";
 import { CopyLine, Failure, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
 import { type DraftProps, workingId } from "./Draft.js";
@@ -10,17 +13,7 @@ import { Confirm, date, useMutation } from "./shared.js";
 const JobEditor = lazy(() => import("./JobEditor.js").then(m => ({ default: m.JobEditor })));
 
 function result(run: JobRun) {
-  if (run.error === "TOO_MANY_ROWS") return "Plus de 1 000 lignes ciblées. Affinez le filtre.";
-  if (run.error === "JOB_TIMEOUT") return "Délai dépassé. Vérifiez le volume et les verrous.";
-  if (run.error === "JOB_ACCESS") return "Accès modifié. Vérifiez les droits dans Connexions ou Échanges.";
-  if (run.error === "JOB_INPUT") return "Requête refusée. Vérifiez le chemin et les paramètres de l’API.";
-  if (run.error === "JOB_FIELDS") return "Réponse incomplète ou incompatible. Vérifiez les chemins JSON et les types. Dernier relevé conservé.";
-  if (run.error === "JOB_OUTCOME_UNKNOWN") return "Envoi en cours ou résultat inconnu. Vérifiez le service avant de relancer.";
-  if (run.error === "JOB_SENT") return "Requête envoyée, réponse non conservée. Vérifiez le service avant de relancer.";
-  if (run.error === "JOB_CURRENCY") return "Solde indisponible pour cette devise. Dernier relevé conservé.";
-  if (run.error === "JOB_RATE_LIMIT") return "Quota atteint. Réessayez plus tard.";
-  if (run.error === "JOB_PROVIDER") return "Source indisponible. Dernier relevé conservé.";
-  if (run.error) return "Échec de l’écriture. Vérifiez le schéma.";
+  if (run.error) return jobMessage(run.error);
   return run.rows + (run.rows === 1 ? " ligne" : " lignes");
 }
 
@@ -34,9 +27,15 @@ export function Jobs(props: DraftProps) {
   const { app } = props;
   const { slug, version } = app;
   const { data, error, retry } = useLoad(signal => call("jobs", { slug }, {}, signal), { keep: true });
-  const [edit, setEdit] = useState<JobStatus | "create" | "api">();
+  const revisionId = workingId(app);
+  const tests = useJobTests(slug, revisionId, version);
+  const [choices, openTests] = useState<Choice[]>();
+  const [latest, setLatest] = useState<Record<string, TestedJob>>({});
+  const [edit, setEdit] = useState<JobStatus | { convert: JobStatus } | "create" | "api" | "script">();
   const [notice, setNotice] = useState("");
   const change = useMutation();
+  const converting = typeof edit === "object" && "convert" in edit;
+  const current = typeof edit === "object" ? ("convert" in edit ? edit.convert : edit) : undefined;
   if (!data) return <Loading error={error} retry={retry} />;
   const preview = app.review?.state === "draft";
   const jobs: JobStatus[] = preview ? app.review!.jobs.flatMap(({ name, after }) =>
@@ -47,32 +46,42 @@ export function Jobs(props: DraftProps) {
         <h2>Tâches planifiées</h2>
         <div className="actions">
           {app.database === "ready" && <button className="button" onClick={() => setEdit("create")}><Plus /> Nouvelle tâche</button>}
+          <button className="button" onClick={() => setEdit("script")}><CodeXml /> Script JavaScript</button>
           <button className="button primary" onClick={() => setEdit("api")}><RefreshCw /> Synchroniser une API</button>
         </div>
       </div>
-      <p>{preview ? "Ces tâches ne tournent pas dans le brouillon. Revenez à la version en ligne pour gérer leur exécution." :
+      <p>{preview ? "Testez ce brouillon avant publication. Les tâches automatiques restent désactivées dans l’aperçu." :
         "Les tâches s’exécutent sur le serveur, même quand l’app est fermée."}
         {app.role !== "owner" && " Seul le propriétaire peut les activer ou les exécuter."}</p>
       {notice && <p role="status">{notice}</p>}
       <Failure error={change.error} />
+      {jobs.length > 0 && (tests.data
+        ? <TestBar data={tests.data} jobs={jobs} open={openTests} refresh={tests.retry} />
+        : tests.error ? <button className="text-link" onClick={tests.retry}>Tests indisponibles · Actualiser les résultats</button>
+          : <small>Lecture des tests…</small>)}
       <div className="studio-grid">
         <div className="stack">
           {!jobs.length && <div className="sheet jobs-intro">
             <CalendarClock />
             <h3>Des données à jour, même app fermée</h3>
             <p>Relevez vos indicateurs toutes les heures ou calculez le total de vos commandes chaque matin.</p>
-            {app.database !== "ready" && <p>« Synchroniser une API » crée aussi la table de relevés. Pour les autres tâches, <a className="text-link" href="#donnees">créez une table</a> dans le Studio.</p>}
+            {app.database !== "ready" && <p>Les scripts et les synchronisations peuvent créer leur table de relevés.
+              Vous pouvez aussi <a className="text-link" href="#donnees">créer une table</a> dans le Studio.</p>}
             <details><summary>Exemple à ajouter dans milk.yaml</summary><CopyLine label="la tâche" value={sample} /></details>
           </div>}
           {jobs.map(job => {
             const { name, enabled, definition: { cron, timezone, action } } = job;
             const params = { slug, job: name };
+            const request = apiSource(action);
+            const test = tests.data?.tests.find(item => item.name === name);
             return <article className="sheet job-card" key={name}>
               <div className="row flow">
                 <strong><Timer /> {name}</strong>
                 <span className={enabled ? "tag live" : "tag"}>{enabled ? "Active" : !version || preview ? "Brouillon" : "En pause"}</span>
               </div>
               <p>{action.type === "app_snapshot" ? <>Indicateur partagé · <code>{action.app}</code> vers </> :
+                action.type === "script" ? <>JavaScript · {request ? request.method + " " + request.api :
+                  action.source?.type === "rows" ? action.source.table : "Calcul"} vers </> :
                 action.type === "api_snapshot" ? <>{action.method} · <code>{action.api}</code> vers </> :
                 action.type === "stripe_balance" ? <>Solde Stripe · {action.currency.toUpperCase()} via <code>{action.api}</code> vers </> :
                 action.type === "insert" ? "Ajout dans " : "Mise à jour de "}<code>{action.table}</code>
@@ -84,11 +93,20 @@ export function Jobs(props: DraftProps) {
                 <details><summary>Lire le dernier relevé</summary>
                   <CopyLine label="la lecture du relevé" value={'await milk.from("' + action.table + '").select().order("created_at", { ascending: false }).limit(1)'} />
                 </details>
+                <button className="text-link convert-script" onClick={() => setEdit({ convert: job })}>
+                  <CodeXml size={16} /> Transformer avec JavaScript
+                </button>
+              </div>}
+              {action.type === "script" && <div className="snapshot-target">
+                {action.source?.type === "rows" && <small>{action.source.columns.join(", ")} · {action.source.limit} lignes maximum</small>}
+                {request?.method === "POST" && <small className="api-warning">POST peut modifier des données chez le fournisseur.</small>}
+                <details><summary>Voir le script</summary><pre>{action.code}</pre></details>
               </div>}
               {job.nextRun && <p>Prochaine exécution · {date(job.nextRun)} <small>Heure de votre appareil</small></p>}
               <details><summary>Voir l’action</summary>
                 <CopyLine label="la définition" value={JSON.stringify(action, null, 2)} />
               </details>
+              {test && <TestLine job={job} test={test} open={openTests} latest={latest[name]} />}
               <div className="actions">
                 {app.role === "owner" && version > 0 && !preview && <>
                   <button className="button primary" disabled={change.busy} onClick={() => change.run(async () => {
@@ -101,8 +119,9 @@ export function Jobs(props: DraftProps) {
                     setNotice(name + " · " + result(run));
                     retry();
                   }}>
-                    {action.type === "api_snapshot" && <p>Milk va envoyer une requête {action.method} via <code>{action.api}</code>.
-                      {action.method === "POST" && " Elle peut modifier des données chez le fournisseur."}</p>}
+                    {request && <p>Milk va envoyer une requête {request.method} via <code>{request.api}</code>.
+                      {request.method === "POST" && " Elle peut modifier des données chez le fournisseur."}</p>}
+                    {action.type === "script" && <pre>{action.code}</pre>}
                     {action.type === "app_snapshot" && <p>Milk va lire l’indicateur partagé <code>{action.app}</code> et enregistrer sa valeur dans <code>{action.column}</code>.</p>}
                     {action.type === "stripe_balance" && <p>Milk va lire le solde disponible en {action.currency.toUpperCase()} via <code>{action.api}</code>.</p>}
                     <p>Cette action modifiera la table <code>{action.table}</code> de la version en ligne. L’horaire de la prochaine exécution sera conservé.</p>
@@ -130,9 +149,13 @@ export function Jobs(props: DraftProps) {
           </li>)}</ol>
         </aside>
       </div>
+      {choices && <TestDialog choices={choices} slug={slug} revisionId={revisionId} version={version}
+        draft={preview} close={() => openTests(undefined)} refresh={tests.retry}
+        result={result => setLatest(all => ({ ...all, [result.test.name]: result }))} />}
       {edit && <Suspense fallback={<div role="status">Ouverture de la tâche…</div>}>
-        <JobEditor {...props} current={typeof edit === "object" ? edit : undefined} close={() => setEdit(undefined)}
-          synchronization={edit === "api" || (typeof edit === "object" && edit.definition.action.type === "api_snapshot")} />
+        <JobEditor {...props} current={current} close={() => setEdit(undefined)}
+          script={edit === "script" || converting || current?.definition.action.type === "script"}
+          synchronization={edit === "api" || (!converting && current?.definition.action.type === "api_snapshot")} />
       </Suspense>}
     </div>
   );

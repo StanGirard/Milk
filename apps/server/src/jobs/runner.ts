@@ -3,7 +3,8 @@ import { JobRunSchema, JobSchema, type Job, type JobRun } from "../../../../pack
 import { MetadataStore } from "../base/index.js";
 import { reapPreviews } from "../data/drop.js";
 import { ServiceError, type ServiceContext } from "../services/common.js";
-import { advance, collect, failure, occurrence, reserve, type Claim, type Reading } from "./claims.js";
+import { advance, collect, failure, occurrence, reserve, type Claim } from "./claims.js";
+import type { Reading } from "./read.js";
 import { execute } from "./execute.js";
 
 export type Task = { app_id: string; version: number; name: string; definition: Job; next_run: Date | null };
@@ -21,7 +22,7 @@ export async function history(client: PoolClient, appId: string) {
 }
 
 export function begin(client: PoolClient, task: Task, trigger: JobRun["trigger"], now: Date) {
-  return ["stripe_balance", "api_snapshot"].includes(task.definition.action.type) ?
+  return ["stripe_balance", "api_snapshot", "script"].includes(task.definition.action.type) ?
     reserve(client, task, trigger, now) : run(client, task, trigger, now);
 }
 
@@ -44,7 +45,7 @@ async function run(client: PoolClient, task: Task, trigger: JobRun["trigger"], n
     await client.query("set local statement_timeout='5s'; set local lock_timeout='1500ms'");
     const sample = reading && "value" in reading ? reading.value : undefined;
     if (sample) await sample.recheck(client);
-    if (!error) affected = await execute(client, appId, name, job, date, sample?.result);
+    if (!error) affected = (await execute(client, appId, name, job, date, sample?.result)).rows;
     await client.query("release savepoint job_action");
   } catch (reason) {
     await client.query("rollback to savepoint job_action");
@@ -53,7 +54,7 @@ async function run(client: PoolClient, task: Task, trigger: JobRun["trigger"], n
       : reason instanceof RangeError && reason.message === "TOO_MANY_ROWS" ? "TOO_MANY_ROWS"
       : code === "57014" || code === "55P03" ? "JOB_TIMEOUT" : "JOB_FAILED";
   }
-  if (error === "JOB_ACCESS" && ["app_snapshot", "api_snapshot"].includes(job.action.type)) {
+  if ((error === "JOB_ACCESS" || error === "JOB_AUTH") && ["app_snapshot", "api_snapshot", "script"].includes(job.action.type)) {
     await client.query("update milk.jobs set enabled=false,next_run=null where app_id=$1 and name=$2", [appId, name]);
   }
   const duration = Math.round(performance.now() - started);
@@ -72,7 +73,6 @@ async function run(client: PoolClient, task: Task, trigger: JobRun["trigger"], n
 // A provider context selects the independent external queue. A slow provider
 // must never delay local updates or the preview reaper.
 export async function runDue(pool: Pool, ctx?: ServiceContext, simulation = false): Promise<JobRun | undefined> {
-  if (ctx?.simulation) return;
   const pending = await new MetadataStore(pool).transaction<JobRun | Claim | undefined>(async client => {
     const { rows: [task] } = await client.query<Task & { now: Date }>(`
       select j.app_id,j.name,j.definition,j.next_run,a.version,now() as now
@@ -80,10 +80,14 @@ export async function runDue(pool: Pool, ctx?: ServiceContext, simulation = fals
       join milk.workspace_members w on w.organization_id=a.organization_id and w.user_id=a.owner_id
       where j.enabled and j.next_run<=now() and not w.disabled and a.version>0
         and (j.claim_until is null or j.claim_until<=now())
-        and (j.definition#>>'{action,type}' in ('stripe_balance','api_snapshot'))=$1::boolean
+        and not exists (select from milk.job_tests t where t.app_id=j.app_id and t.name=j.name
+          and t.result is null and t.started_at>clock_timestamp()-interval '60 seconds')
+        and (j.definition#>>'{action,type}' in ('stripe_balance','api_snapshot','script'))=$1::boolean
         and (not $2::boolean or j.definition#>>'{action,type}'<>'app_snapshot')
+        and (not $3::boolean or (j.definition#>>'{action,type}'='script'
+          and j.definition#>>'{action,source,type}' is distinct from 'api'))
       order by j.next_run,j.app_id,j.name limit 1
-      for no key update of a skip locked for update of j skip locked for share of w skip locked`, [!!ctx, simulation]);
+      for no key update of a skip locked for update of j skip locked for share of w skip locked`, [!!ctx, simulation, !!ctx?.simulation]);
     if (task) return await begin(client, task, "schedule", task.now);
   });
   return pending && "token" in pending ? finish(ctx!, pending) : pending;
@@ -91,8 +95,8 @@ export async function runDue(pool: Pool, ctx?: ServiceContext, simulation = fals
 
 export function startJobs(ctx: ServiceContext) {
   const local = startWorker(ctx.pool, undefined, ctx.simulation);
-  const external = ctx.simulation ? null : startWorker(ctx.pool, ctx);
-  return async () => { await Promise.all([local(), external?.()]); };
+  const external = startWorker(ctx.pool, ctx);
+  return async () => { await Promise.all([local(), external()]); };
 }
 
 function startWorker(pool: Pool, ctx?: ServiceContext, simulation = false) {

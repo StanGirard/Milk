@@ -90,6 +90,20 @@ test("installed milk CLI against the HTTP contract", async t => {
         })),
       });
     }
+    if (req.url === "/api/apps/sample/review/candidate") {
+      return send({ version: 1, revisionId: "candidate", baseVersion: 1, state: "draft", codeValid: true, canApprove: true,
+        canPublish: true, diagnostics: [], changes: [], schema: null, preview: { openedAt: null, readyAt: null, usedAt: null },
+        otherDrafts: 0, organization: false, audience: 1, email: "off", storage: "off", actions: [],
+        studioUrl: origin + "/studio/sample?revision=candidate",
+        jobs: [{ name: "sum", status: "start", after: { cron: "0 9 * * *", action: { type: "script", table: "history",
+          source: { type: "api", method: "GET", api: "stats" }, code: "return { total: data.count };" } } }] });
+    }
+    if (req.url.startsWith("/api/apps/sample/job-tests/")) {
+      const revisionId = req.url.split("/").at(-1);
+      return send({ revisionId, version: 1, tests: revisionId === "candidate" ?
+        [{ name: "sum", status: "failed", result: { ok: false, error: "JOB_FIELDS" } }] :
+        [{ name: "sync_stats", status: "untested" }] });
+    }
     if (req.url === "/api/apps/sample/jobs") {
       return send({ jobs: [{ name: "sync_stats", enabled: false, nextRun: null, definition: {
         cron: "0 * * * *", action: { type: "api_snapshot", table: "history", method: "GET",
@@ -238,7 +252,7 @@ test("installed milk CLI against the HTTP contract", async t => {
   });
 
   await t.test("named init isolates a new app and configures a public shadcn consumer", async () => {
-    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.6.1");
+    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.7.0");
     const parent = join(root, "parent");
     mkdirSync(parent);
     writeFileSync(join(parent, "milk.yaml"), "unrelated");
@@ -394,6 +408,22 @@ test("installed milk CLI against the HTTP contract", async t => {
     const result = await run(dir, ["check", "--connected"], { vars, error: "CHECKS_FAILED" });
     assert.ok(result.diagnostics.some((d: { code: string; message: string }) =>
       d.code === "INVALID_JOB" && d.message.includes("match GET")));
+    const script = (code: string, method = "GET") => {
+      const source = { type: "api", api: "stats", method, input: { path: "/stats" } };
+      const action = { type: "script", source, table: "history", code };
+      writeFileSync(join(dir, "milk.yaml"), JSON.stringify({ app: "sample", frontend: "web", services: {
+        database: { schema: "schema.yaml" }, api: ["stats"], jobs: { hourly: { cron: "0 * * * *", action } },
+      } }));
+    };
+    script("return { count: data.items.length };");
+    assert.equal((await run(dir, ["check", "--connected"], { vars })).codeValid, true);
+    script("const rowsFound = data.items;\nreturn { count: ;");
+    const broken = await run(dir, ["check"], { vars, error: "CHECKS_FAILED" });
+    assert.equal(broken.diagnostics[0].code, "INVALID_JOB");
+    assert.match(broken.diagnostics[0].message, /hourly.*line 2/);
+    script("return { count: data.items.length };", "POST");
+    const mismatch = await run(dir, ["check", "--connected"], { vars, error: "CHECKS_FAILED" });
+    assert.match(mismatch.diagnostics[0].message, /match GET/);
   });
 
   await t.test("default selection roundtrips every unmodified pilot", async () => {
@@ -772,7 +802,13 @@ test("installed milk CLI against the HTTP contract", async t => {
     assert.deepEqual(tasks.missing, ["stats"]);
     assert.deepEqual(await run(root, ["jobs", url]), tasks);
     assert.deepEqual(await run(root, ["jobs", "sample"]), tasks);
-    await run(root, ["jobs", url + "/preview/candidate"], { error: "INVALID_URL" });
+    assert.deepEqual(tasks.tests, [{ name: "sync_stats", status: "untested" }]);
+    const jobPreview = await run(root, ["jobs", url + "/preview/candidate"]);
+    assert.equal(jobPreview.draft, true);
+    assert.deepEqual(jobPreview.missing, ["stats"]);
+    assert.equal(jobPreview.jobs[0].definition.action.type, "script");
+    assert.equal(jobPreview.tests[0].result.error, "JOB_FIELDS");
+    assert.equal(jobPreview.studio, origin + "/studio/sample?revision=candidate#taches");
     const fresh = await run(edit, ["status"]);
     assert.deepEqual([fresh.published, fresh.role, fresh.version, fresh.upToDate], [true, "owner", 1, true]);
     assert.deepEqual(fresh.revisions.map((revision: { revisionId: string; state: string }) => [revision.revisionId, revision.state]),

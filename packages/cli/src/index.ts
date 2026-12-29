@@ -12,13 +12,13 @@ import { destroy, transfer } from "./lifecycle.js";
 import { access, actionTypes, activate, check, checkout, create, deploy, exchanges, integrations, jobs, link, listApps, status, templates, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
-const cli = new Command().name("milk").version("1.6.1").description("Author and publish private Milk apps")
+const cli = new Command().name("milk").version("1.7.0").description("Author and publish private Milk apps")
   .option("--json", "print one JSON object, also for errors").exitOverride()
   .configureOutput({ writeErr: () => {} }).configureHelp({ showGlobalOptions: true })
   .addHelpText("after", `
 New app      milk init mon-app, cd mon-app, edit web/, milk dev
 Check        milk check --json, or milk check --strict --json in CI
-Schedule     milk jobs [slug] --json, use services.jobs for hourly API snapshots and local reports
+Schedule     milk jobs [slug-or-preview-url] --json, review cron, JavaScript and task tests
 Publish      milk deploy --dry-run --json, then milk deploy --json (needs milk login)
 Draft        milk deploy --draft --json, test the URL, then milk promote <revisionId>
 Update       milk checkout <url>, edit, milk deploy --preview --json or milk deploy --publish --json
@@ -58,7 +58,7 @@ cli.command("create <template> <slug>").description("Start a private release or 
   .action((template, slug, options) => run(create(template, slug, !!options.draft, {
     balanceAction: options.balanceAction, slackAction: options.slackAction,
   })));
-cli.command("jobs [app]").description("List scheduled jobs, recent runs and approved API sources for a slug, live URL or the current project")
+cli.command("jobs [app]").description("List scheduled jobs, advisory tests and live runs for the current project, slug, app or preview URL")
   .action(app => run(jobs(app)));
 cli.command("status").description("Compare this directory with the live app, list revision IDs and errors met in browsers")
   .action(() => run(status()));

@@ -12,8 +12,9 @@ import { VariableNameSchema } from "./secrets.js";
 import { importMap } from "./import-map.js";
 import { moduleIndex } from "./modules.js";
 import { appInputIssue, appJobIssue, exportIssue } from "./exchanges.js";
-import { snapshotIssue } from "./api-snapshot.js";
+import { apiSource, snapshotIssue } from "./api-snapshot.js";
 import { jobIssue } from "./schedules.js";
+import { scriptIssue } from "./script.js";
 import type { DatabaseSchema } from "./project.js";
 
 type Location = { file: string; line: number };
@@ -90,10 +91,12 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
   for (const [name, job] of Object.entries(manifest.services?.jobs ?? {})) {
     let issue = jobIssue(job, schema) ?? appJobIssue(job, manifest.services?.imports);
     const { action } = job;
-    if (!issue && action.type === "api_snapshot") {
-      const known = signatures?.get(action.api) ?? standardAction(action.api);
-      if (!manifest.services?.api?.includes(action.api)) issue = "Declare " + action.api + " in services.api.";
-      else issue = snapshotIssue(action, known);
+    if (!issue && action.type === "script") issue = scriptIssue(action.code);
+    const request = apiSource(action);
+    if (!issue && request) {
+      const known = signatures?.get(request.api) ?? standardAction(request.api);
+      if (!manifest.services?.api?.includes(request.api)) issue = "Declare " + request.api + " in services.api.";
+      else issue = snapshotIssue(request, known);
     }
     if (!issue && action.type === "stripe_balance") {
       const known = signatures?.get(action.api) ?? standardAction(action.api);

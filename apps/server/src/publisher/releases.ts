@@ -19,6 +19,7 @@ type Project = Pick<StoredRevision, "manifest" | "source">;
 type Context = {
   client: PoolClient;
   actor: string;
+  via?: "browser" | "token";
   organizationId: string;
   publicOrigin: string;
   provisionDatabase: ProvisionDatabase;
@@ -162,7 +163,7 @@ async function publish(ctx: Context, action: Action, appId: string, release: Dep
       values ($1,$2,$3,$4)`, [appId, version, revisionId, actor]);
   }
   await client.query(`insert into milk.audit(app_id,actor_id,action,details) values ($1,$2,$3,$4)`,
-    [appId, actor, action, { revisionId, version, sha256: digest }]);
+    [appId, actor, action, { revisionId, version, sha256: digest, via: ctx.via }]);
   return release;
 }
 

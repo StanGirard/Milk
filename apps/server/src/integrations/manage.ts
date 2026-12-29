@@ -102,7 +102,7 @@ export function actionContract(definition: Integration, name: string) {
   if (!action) return;
   const { title: _, ...contract } = action;
   if ("fields" in contract) contract.fields = [...contract.fields].sort();
-  return JSON.stringify([target(definition), contract]);
+  return JSON.stringify([target(definition), contract, ...(definition.kind === "http" && definition.accept ? [definition.accept] : [])]);
 }
 
 export async function change(ctx: ServiceContext, s: Session, app: App | null, row: Binding,
