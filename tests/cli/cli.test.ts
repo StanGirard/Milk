@@ -71,6 +71,7 @@ test("installed milk CLI against the HTTP contract", async t => {
   const requests: DeployInput[] = [];
   const apps = new Map<string, Checkout>();
   let denied = false;
+  let planned = false;
   let checkoutOverride: unknown;
   let problems: Problem[] | undefined;
   app.all("/api/*", async c => {
@@ -98,14 +99,27 @@ test("installed milk CLI against the HTTP contract", async t => {
         jobs: [{ name: "sum", status: "start", after: { cron: "0 9 * * *", action: { type: "script", table: "history",
           source: { type: "api", method: "GET", api: "stats" }, code: "return { total: data.count };" } } }] });
     }
+    if (req.url === "/api/apps/sample/jobs/sync_stats" && req.method === "PATCH") {
+      const body = await c.req.json<{ version: number; enabled: boolean }>();
+      assert.equal(body.version, 1);
+      assert.equal(c.req.header("X-Milk-Job-Intent"), body.enabled ? "enable" : "disable");
+      planned = body.enabled;
+      return send({ ok: true });
+    }
+    if (req.url === "/api/apps/sample/job-tests/candidate/sum") {
+      assert.equal(req.method, "POST");
+      assert.equal(c.req.header("X-Milk-Job-Intent"), "test");
+      assert.deepEqual(await c.req.json(), { version: 1, stamp: "b".repeat(64), confirm: true });
+      return send({ test: { name: "sum", status: "passed", result: { ok: true, rows: 1, columns: ["sum"] } }, sample: [] });
+    }
     if (req.url.startsWith("/api/apps/sample/job-tests/")) {
       const revisionId = req.url.split("/").at(-1);
       return send({ revisionId, version: 1, tests: revisionId === "candidate" ?
-        [{ name: "sum", status: "failed", result: { ok: false, error: "JOB_FIELDS" } }] :
+        [{ name: "sum", status: "failed", ...(c.req.header("X-Milk-Job-Intent") === "test" && { stamp: "b".repeat(64) }), result: { ok: false, error: "JOB_FIELDS" } }] :
         [{ name: "sync_stats", status: "untested" }] });
     }
     if (req.url === "/api/apps/sample/jobs") {
-      return send({ jobs: [{ name: "sync_stats", enabled: false, nextRun: null, definition: {
+      return send({ jobs: [{ name: "sync_stats", enabled: planned, nextRun: planned ? "2030-01-01T10:00:00.000Z" : null, definition: {
         cron: "0 * * * *", action: { type: "api_snapshot", table: "history", method: "GET",
           api: "stats", input: { path: "/stats" }, fields: { count: "count" } },
       } }], runs: [] });
@@ -252,7 +266,7 @@ test("installed milk CLI against the HTTP contract", async t => {
   });
 
   await t.test("named init isolates a new app and configures a public shadcn consumer", async () => {
-    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.7.0");
+    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.7.1");
     const parent = join(root, "parent");
     mkdirSync(parent);
     writeFileSync(join(parent, "milk.yaml"), "unrelated");
@@ -805,6 +819,18 @@ test("installed milk CLI against the HTTP contract", async t => {
     assert.deepEqual(tasks.tests, [{ name: "sync_stats", status: "untested" }]);
     const jobPreview = await run(root, ["jobs", url + "/preview/candidate"]);
     assert.equal(jobPreview.draft, true);
+    await run(root, ["jobs", "sample", "--enable", "sync_stats", "unknown"], { error: "UNKNOWN_JOB" });
+    await run(root, ["jobs", "sample", "--enable", "sync_stats", "--if-version", "0"], { error: "VERSION_CONFLICT" });
+    await run(root, ["jobs", url + "/preview/candidate", "--enable", "sum"], { error: "DRAFT_ONLY" });
+    assert.equal(planned, false);
+    const enabled = await run(root, ["jobs", "sample", "--enable", "sync_stats", "--if-version", "1"]);
+    assert.equal(enabled.schedules[0].nextRun, "2030-01-01T10:00:00.000Z");
+    const paused = await run(root, ["jobs", "sample", "--disable", "sync_stats"]);
+    assert.equal(paused.schedules[0].enabled, false);
+    const tested = await run(root, ["jobs", url + "/preview/candidate", "--test", "sum"]);
+    assert.equal(tested.test.status, "passed");
+    assert.equal(tested.persisted, false);
+    assert.ok(!JSON.stringify(tested).includes("stamp"));
     assert.deepEqual(jobPreview.missing, ["stats"]);
     assert.equal(jobPreview.jobs[0].definition.action.type, "script");
     assert.equal(jobPreview.tests[0].result.error, "JOB_FIELDS");

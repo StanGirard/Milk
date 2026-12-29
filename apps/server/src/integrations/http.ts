@@ -33,7 +33,15 @@ export function externalApi(connect = openClient): ExternalApi {
     validateInput(action, input);
     const target = endpoint(definition.origin);
     const { auth } = definition;
-    const stream = definition.accept === "json-sse";
+    const payload = (action.dynamic ? input.body ?? {} : input) as ApiCall["input"];
+    const route = action.dynamic ? String(input.path) : action.path;
+    // Existing HTTP actions pointing at a Streamable HTTP MCP endpoint
+    // must negotiate both response types on the first attempt. Never replay
+    // a POST on failure or change the request body/credential binding.
+    const mcp = action.method === "POST" && /\/mcp\/?$/.test(route) &&
+      payload.jsonrpc === "2.0" && payload.method === "tools/call" &&
+      (typeof payload.id === "string" || typeof payload.id === "number");
+    const stream = definition.accept === "json-sse" || mcp;
     const headers: Record<string, string> = { accept: stream ? "application/json, text/event-stream" : "application/json",
       "user-agent": "Milk/1.0" };
     if (auth === "bearer" || auth === "token") headers.authorization = (auth === "bearer" ? "Bearer " : "Token ") + key;
@@ -42,9 +50,8 @@ export function externalApi(connect = openClient): ExternalApi {
     const params = action.dynamic ? input.query ?? {} : action.method === "GET" ? input : {};
     for (const [name, value] of Object.entries(params)) query.set(name, String(value));
     if (action.method === "POST") headers["content-type"] = "application/json";
-    const path = (action.dynamic ? String(input.path) : action.path) + (query.size ? "?" + query : "");
+    const path = route + (query.size ? "?" + query : "");
     if (path.length > 4096) problem(400, "API_INPUT");
-    const payload = (action.dynamic ? input.body ?? {} : input) as ApiCall["input"];
     const client = connect(target);
     try {
       const result = await client.request({

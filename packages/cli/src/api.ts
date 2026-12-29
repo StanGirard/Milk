@@ -154,9 +154,10 @@ function advice(origin: string, operation: Endpoint, status: number, code: unkno
 }
 
 type Endpoint = "detail" | "me" | "deploy" | "checkout" | "checkoutDraft" | "promote" | "rollback" |
-  "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp" | "problems" | "checks" | "review" | "services" | "jobs" | "jobTests" | "integrations" | "appConfig" | "exchanges";
+  "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp" | "problems" | "checks" | "review" | "services" | "jobs" | "jobTests" | "toggleJob" | "testJob" | "integrations" | "appConfig" | "exchanges";
 export async function request<K extends Endpoint>(
-  origin: string, operation: K, input: Input<K>, id: string | { slug: string; revisionId: string } = "", token = tokenFor(origin),
+  origin: string, operation: K, input: Input<K>, id: string | { slug: string; revisionId: string; job?: string } = "", token = tokenFor(origin),
+  intent?: "test" | "enable" | "enable-post" | "disable",
 ): Promise<Output<K>> {
   if (!/^[!-~]{1,8192}$/.test(token)) fail("INVALID_TOKEN", "Expected one token without spaces or line breaks. " + signIn(origin));
   if ("source" in input) {
@@ -164,7 +165,7 @@ export async function request<K extends Endpoint>(
     rejectToken(input.assets, token);
   }
   const route = routes[operation];
-  const path = route.path.replace(/:(revisionId|slug)/g, (_, field: "revisionId" | "slug") => {
+  const path = route.path.replace(/:(revisionId|slug|job)/g, (_, field: "revisionId" | "slug" | "job") => {
     const value = typeof id === "string" ? id : id[field];
     if (!value || value === "." || value === "..") fail("INVALID_ID", "Invalid app or revision.");
     return encodeURIComponent(value);
@@ -174,7 +175,8 @@ export async function request<K extends Endpoint>(
   try {
     const response = await fetch(origin + path, {
       method: route.method, body, redirect: "error", signal: AbortSignal.timeout(60000),
-      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "X-Milk-Drafts": "1", "X-Milk-Visibility": "1" },
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "X-Milk-Drafts": "1", "X-Milk-Visibility": "1",
+        ...(intent && { "X-Milk-Job-Intent": intent }) },
     });
     let size = 0;
     const chunks: Uint8Array[] = [];

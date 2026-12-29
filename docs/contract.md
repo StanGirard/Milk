@@ -517,7 +517,9 @@ modes. An optional projects selection grants newly created team actions to
 specific current projects after checking their owner IDs.
 
 The optional HTTP definition field `accept: "json-sse"` sends
-`Accept: application/json, text/event-stream`. The default remains JSON.
+`Accept: application/json, text/event-stream`. Existing POST actions sending a JSON-RPC 2.0 tools/call
+with a request ID to a path ending in /mcp or /mcp/ also negotiate both
+formats automatically on their first request. Other actions default to JSON.
 This setting is part of the reviewed action contract and applies to all of
 its paths. The transport consumes one JSON response or a complete JSON
 event, capped at 1 MiB and nine seconds. For a JSON-RPC 2.0 request with a
@@ -577,8 +579,10 @@ GraphQL errors leave the last row intact. The result map is limited to 64 KiB.
 In input string values {{now}} and {{hour_ago}} are UTC instants. {{today}},
 {{yesterday}}, {{week_ago}} and {{month_start}} are dates in the job zone.
 The CLI exposes schedules and sources through milk jobs and checks connected
-contracts through milk check --connected. Scheduling is an owner browser
-decision. A POST advances the slot and creates a JOB_OUTCOME_UNKNOWN receipt
+contracts through milk check --connected. The owner's scoped CLI token can
+change a live schedule with X-Milk-Job-Intent set to enable, enable-post
+or disable. An HTTP POST schedule requires enable-post. Browser changes
+require same-origin authentication. Manual production runs stay in Studio. A POST advances the slot and creates a JOB_OUTCOME_UNKNOWN receipt
 before dispatch. The final transaction updates this receipt. A lost lease
 never causes an automatic replay of that POST.
 
@@ -635,12 +639,14 @@ line number and a fixed error category. The message and stack stay in the
 worker. A change of owner, version,
 grant, credential or selected integration invalidates old results.
 
-Editors and CLI tokens get metadata only. An owner browser can additionally
-see a destination and one-use stamp. POST testJob requires this stamp and
+Editors and ordinary CLI reads get metadata only. An owner browser or an
+owner token with X-Milk-Job-Intent set to test can obtain a destination
+and one-use stamp for a real test. CLI writes require a bearer token without
+a browser origin or cookies. POST testJob requires this stamp and
 current version. Each POST to a provider requires confirmPost:true. The
 request only selects a saved job. The server verifies the owner, active
 revision and grant before dispatch and again before committing the check.
-Only the owner who requested it gets a transient sample of numeric/boolean
+Only the owner browser that requested it gets a transient sample of numeric/boolean
 fields. A test uses SELECT for the report or update and the exact preview
 or production environment for local data. A shared metric reads the approved
 producer's published data and counts against its scheduled quota, including

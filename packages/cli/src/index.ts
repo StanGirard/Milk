@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { Command, CommanderError } from "commander";
 import { ZodError } from "zod";
+import { manageJobs } from "./jobs.js";
 import { login } from "./api.js";
 import { dev, stop } from "./dev.js";
 import { CliError, fail } from "./errors.js";
@@ -12,7 +13,7 @@ import { destroy, transfer } from "./lifecycle.js";
 import { access, actionTypes, activate, check, checkout, create, deploy, exchanges, integrations, jobs, link, listApps, status, templates, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
-const cli = new Command().name("milk").version("1.7.0").description("Author and publish private Milk apps")
+const cli = new Command().name("milk").version("1.7.1").description("Author and publish private Milk apps")
   .option("--json", "print one JSON object, also for errors").exitOverride()
   .configureOutput({ writeErr: () => {} }).configureHelp({ showGlobalOptions: true })
   .addHelpText("after", `
@@ -59,7 +60,12 @@ cli.command("create <template> <slug>").description("Start a private release or 
     balanceAction: options.balanceAction, slackAction: options.slackAction,
   })));
 cli.command("jobs [app]").description("List scheduled jobs, advisory tests and live runs for the current project, slug, app or preview URL")
-  .action(app => run(jobs(app)));
+  .option("--enable <names...>", "enable the named schedules on the live version as its owner")
+  .option("--disable <names...>", "pause the named schedules on the live version as its owner")
+  .option("--test <name>", "test a job with its real source without storing a report or changing its schedule")
+  .option("--confirm-post", "confirm that the selected POST operations can have external effects")
+  .option("--if-version <integer>", "refuse to change or test a different live version")
+  .action((app, options) => run(Object.keys(options).length ? manageJobs(app, options) : jobs(app)));
 cli.command("status").description("Compare this directory with the live app, list revision IDs and errors met in browsers")
   .action(() => run(status()));
 cli.command("access [mode]").description("Show public visibility and change organization access (private or organization). Manage public access in Studio")

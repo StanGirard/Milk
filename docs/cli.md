@@ -35,13 +35,35 @@ deploy creates a private app. Open the returned `url` as a signed-in member.
 
 From the checkout run `milk check --connected --json` and `milk deploy --draft --json`.
 For a draft with jobs, open the returned `jobsUrl` as the owner. Choose **Tester la tâche**
-and review any real provider call. The CLI has read-only access to the results.
+and review any real provider call. The owner can also use the CLI.
 `milk jobs --json` follows the checked-out preview when present. Pass a slug
 to inspect the live installation or an exact preview URL for another draft.
 Check `revisionId`, `draft`, `tests` and `missing`. A stale, missing or unavailable
 result is not evidence of success. `recentRuns` always shows live execution history.
 `milk status --json` also returns `jobTests` for the working revision. Test outcomes
 are advisory. Only publish a draft when the owner requested publication.
+
+### Test and manage schedules as the app owner
+
+```sh
+milk jobs https://milk.example.org/apps/sales/preview/revision-id --test fetch_invoices --json
+milk jobs sales --test fetch_stats --confirm-post --json
+milk jobs sales --enable fetch_invoices fetch_stats --if-version 4 --confirm-post --json
+milk jobs sales --disable fetch_invoices --json
+```
+
+A test calls the real source and checks the mapping against the chosen revision.
+It consumes provider quota. It writes no reports, moves no clock and returns
+diagnostics without the response values. A failed test exits with code 1.
+For a POST, review the external effect first and add `--confirm-post` to test
+or enable it. Check the provider before retrying an uncertain outcome.
+Manual runs that write data are available in Studio.
+
+Pass a live slug to change schedules. Use `--if-version` to pin the live version
+you reviewed. The CLI validates the names first, applies each change in order,
+then prints the verified status and next execution of each job. If it stops
+partway, review the names already applied and run `milk jobs sales --json`.
+A draft URL can only be used for inspection and testing.
 
 ## Choose an organization and start from a template
 

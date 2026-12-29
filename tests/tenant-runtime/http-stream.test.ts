@@ -46,6 +46,23 @@ test("custom API can negotiate JSON plus SSE explicitly without accepting arbitr
   }
 });
 
+test("an existing dynamic MCP tool call negotiates JSON and SSE without a retry", async t => {
+  const agent = new MockAgent();
+  agent.disableNetConnect();
+  t.after(() => agent.close());
+  const action = { ...definition.actions[0], dynamic: true as const, path: "/", fields: [] };
+  const call = externalApi(url => {
+    const client = new MockClient(url.origin, { agent });
+    client.intercept({ method: "POST", path: "/mcp",
+      headers: { accept: "application/json, text/event-stream", "x-api-key": "synthetic" },
+      body: JSON.stringify(request) }).reply(200, "data: " + JSON.stringify(success) + "\n\n", { headers });
+    return client;
+  });
+  assert.deepEqual(await call({ ...definition, actions: [action] }, action, "synthetic", {
+    path: "/mcp", body: request,
+  }), success);
+});
+
 test("SSE handles heartbeats, progress, split UTF-8, multi-line events and the requested RPC id only", async () => {
   function read(chunks: (string | Buffer)[]) {
     const body = Readable.from(chunks.map(part => Buffer.from(part))) as Dispatcher.ResponseData["body"];
