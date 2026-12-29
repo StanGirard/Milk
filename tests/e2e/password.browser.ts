@@ -46,6 +46,7 @@ test("the owner protects a site, rotates the password, tests the visitor link an
   await expect(button("Protégé")).toBeVisible();
   await expect(page.getByText("Lien protégé · Mot de passe")).toBeVisible();
   await expect(page.getByRole("button", { name: "Copier le lien protégé" })).toBeVisible();
+  await expect(page.getByText("Aperçu du lien partagé")).toHaveCount(0);
   await shot("link-password-shared");
   await viewer.goto(url);
   await expect(gate).toBeVisible();
@@ -106,6 +107,13 @@ test("the owner protects a site, rotates the password, tests the visitor link an
   await expect(modal.getByText(/Toute personne disposant/)).toBeVisible();
   await button("Retirer le mot de passe").click();
   await expect(button("Public")).toBeVisible();
+  await page.getByText("Aperçu du lien partagé").click();
+  const preview = page.locator(".shared-preview");
+  await expect(preview.locator("figcaption strong")).toHaveText("Comptoir · Ventes");
+  await expect(preview.locator("img")).toHaveJSProperty("naturalWidth", 1200);
+  await shot("link-public-card");
+  await page.setViewportSize(mobile);
+  await shot("link-public-card-mobile");
   await viewer.context().clearCookies();
   await viewer.reload();
   await expect(live.locator("#name")).toHaveText("Visiteur");

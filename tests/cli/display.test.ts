@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { promisify, stripVTControlCharacters } from "node:util";
+import { serve } from "@hono/node-server";
+import { terminal } from "../../packages/cli/src/display.js";
+import { listBlocks } from "../../packages/kit/src/catalog.js";
+
+const plain = terminal(80, { TERM: "dumb" });
+const origin = "https://milk.example";
+const app = { slug: "sales", version: 4, revisionId: "draft-5", origin };
+const stableUrl = origin + "/apps/sales";
+const instant = "2026-03-21T11:00:00.000Z";
+const hidden = "synthetic-private-data";
+const summary = { ...app, name: "Sales", description: hidden, role: "owner" as const, public: true, passwordProtected: true,
+  url: stableUrl, ownerName: hidden, favorite: false, updatedAt: instant };
+
+test("terminal tables bound long fields and reject control sequences, link credentials and secrets", () => {
+  const name = "海".repeat(12) + "\x1b[2J\x1b]8;;https://unsafe.example\x07\nfake\rvalue\u202e";
+  const report = { origin, apps: [{ ...summary, name }, { ...summary, name: "password=" + hidden }] };
+  const clean = plain.apps(report);
+  assert.match(clean, /Protected/);
+  assert.match(clean, /milk checkout sales/);
+  assert.match(clean, /\[redacted\]/);
+  assert.doesNotMatch(clean, /synthetic-private-data|unsafe\.example|[\x00-\x09\x0b-\x1f\x7f-\x9f\u202e]/);
+  assert.equal(terminal(80, { TERM: "xterm", NO_COLOR: "" }).apps(report), clean);
+  assert.equal(stripVTControlCharacters(terminal(80, { TERM: "xterm" }).apps(report)), clean);
+  const narrow = terminal(40, { TERM: "dumb" }).apps({ origin, apps: [{ ...summary, slug: "s".repeat(63) }] });
+  assert.match(narrow, /…/);
+  assert.ok(narrow.split("\n").filter(line => line.includes("Protected") || line.startsWith("ss")).every(line => line.length <= 40));
+  for (const value of ["Bearer " + hidden, "https://u:" + hidden + "@example.org", "https://x.example/key?value=" + hidden]) {
+    assert.ok(!plain.error("ERROR", value).includes(hidden));
+  }
+});
+
+test("draft, activation and rollback show stable addresses, pauses and the checkout constraint", () => {
+  const published = { ...app, stableUrl, url: stableUrl, needsCheckout: false, changes: [hidden] };
+  const draft = plain.deploy({ ...published, preview: true, warnings: [], excluded: [], diagnostics: [], testJobs: "review" });
+  assert.match(draft, /Draft saved/);
+  assert.match(draft, /Live +https:\/\/milk.example\/apps\/sales\n/);
+  assert.match(draft, /Preview +https:\/\/milk.example\/apps\/sales\/preview\/draft-5/);
+  assert.match(draft, /milk promote draft-5 if approved/);
+  const schedule = { name: "export", enabled: true, nextRun: instant, reason: "started" as const };
+  const live = plain.promote({ ...published, preview: false, schedules: [schedule] });
+  assert.match(live, /Published · v4/);
+  assert.match(live, /milk jobs sales --verify --if-version 4/);
+  const paused = plain.rollback({ ...published, preview: false, needsCheckout: true, schedules: [
+    { ...schedule, name: "invoices", reason: "confirm_post", enabled: false, nextRun: null },
+  ] });
+  assert.match(paused, /Restored · v4/);
+  assert.match(paused, /invoices +paused/);
+  assert.match(paused, /Review external POST effects/);
+  assert.match(paused, /milk checkout sales --into sales-live/);
+  assert.ok(![live, paused, draft].join("").includes(hidden));
+  const invalid = plain.promote({ ...published, preview: true, revisionId: "value && echo " + hidden });
+  assert.ok(!invalid.includes(hidden) && !invalid.includes("milk promote"));
+});
+
+test("advisory tests explain mappings, limits and uncertain outcomes without samples, paths outside mappings or scripts", () => {
+  const testResult = { name: "sync", status: "failed", durationMs: 123, result: { ok: false as const,
+    error: "JOB_FIELDS" as const, detail: { path: "data.0.value", column: "price", expected: "number" as const, actual: "text" as const },
+    excerpt: [{ path: hidden, kind: "text" as const }] }, target: { method: "POST", url: hidden }, stamp: hidden };
+  const output = plain.jobs({ ...app, test: testResult, draft: true });
+  assert.match(output, /sync +failed +123 ms/);
+  assert.match(output, /data\.0\.value → price expected number, received text/);
+  assert.ok(output.includes("/studio/sales?revision=draft-5#taches"));
+  assert.ok(!output.includes(hidden));
+  const batch = plain.jobs({ ...app, persisted: false, tests: [
+    { name: "invoices", status: "failed", result: { ok: false, error: "JOB_SIZE", size: { bytes: 71320, limit: 65536 } } },
+    { name: "custom", status: "unknown", result: { ok: false, error: "JOB_OUTCOME_UNKNOWN" } },
+    { name: "send", status: "skipped", reason: "confirm_post" },
+    { name: "broken", status: "failed", result: { ok: false, error: "JOB_SCRIPT", fault: { line: 12, type: "TypeError" } } },
+  ] });
+  assert.match(batch, /71320 B > 65536 B \(64 KiB\)/);
+  assert.match(batch, /TypeError at script line 12/);
+  assert.match(batch, /send +skipped +— +review POST/);
+  assert.match(batch, /Check the provider before retrying/);
+});
+
+test("scheduled results distinguish the live revision from a manual run and zero rows from a missing count", () => {
+  const definition = { cron: "0 * * * *", action: { type: "script" as const, table: "history", code: hidden } };
+  const run = { id: hidden, name: "sync", scheduledAt: instant, startedAt: instant, version: 4, trigger: "schedule" as const,
+    rows: 1, durationMs: 10, error: null };
+  const output = plain.jobs({ ...app, draft: false, tests: [], jobs: [{ name: "sync", definition, enabled: true, nextRun: instant }],
+    recentRuns: [{ ...run, trigger: "manual", error: "JOB_SIZE" }, { ...run, version: 3, error: "JOB_AUTH" }, run],
+    actions: [], missing: [], advisory: true, studio: hidden, connections: hidden, secrets: hidden, next: hidden });
+  assert.match(output, /sync +active +— +1 row/);
+  assert.match(output, /Cron +0 \* \* \* \* · UTC/);
+  assert.doesNotMatch(output, /JOB_SIZE|JOB_AUTH|synthetic-private-data/);
+  const items = { table: "history", nextRun: instant, lastScheduled: run };
+  const checked = plain.jobs({ ...app, verified: false, checkedAt: instant, studio: hidden,
+    summary: { active: 2, passed: 0, pending: 0, paused: 1, unscheduled: 0, stale: 0, failed: 0, denied: 1, unknown: 0, empty: 1 },
+    jobs: [
+      { ...items, name: "denied", status: "denied", countStatus: "denied", tableRows: null },
+      { ...items, name: "empty", status: "empty", countStatus: "ok", tableRows: 0 },
+      { ...items, name: "paused", status: "paused", countStatus: "unknown", tableRows: null, lastScheduled: null },
+    ] });
+  assert.match(checked, /0\/2 passed · 1 paused/);
+  assert.match(checked, /denied +denied +1 +history +denied/);
+  assert.match(checked, /empty +empty +1 +history +0/);
+  assert.ok(!checked.includes(hidden));
+});
+
+test("the CLI formats an actual PTY while preserving JSON through pipes and --json", async t => {
+  const cwd = mkdtempSync(join(tmpdir(), "milk-terminal-"));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const server = serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+    const path = new URL(request.url).pathname;
+    if (path === "/api/apps/sales") {
+      const { origin, url, ...detail } = summary;
+      return Response.json({ ...detail, database: "disabled", tables: [], connections: [], members: [], revisions: [
+        { id: "history-3", createdAt: instant, authorName: hidden, baseVersion: 2, preview: false, changes: [hidden] },
+        { id: "other-draft", createdAt: instant, authorName: hidden, baseVersion: 4, preview: true, changes: [] },
+      ] });
+    }
+    return Response.json({ error: { code: "NOT_FOUND", message: hidden } }, { status: 404 });
+  } });
+  await once(server, "listening");
+  t.after(() => new Promise<void>(done => server.close(() => done())));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const origin = "http://127.0.0.1:" + address.port;
+  const env = { PATH: process.env.PATH, HOME: cwd, TERM: "xterm-256color", MILK_ORIGIN: origin, MILK_TOKEN: randomUUID(),
+    NODE: process.execPath, TSX: import.meta.resolve("tsx"), CLI: resolve("packages/cli/src/index.ts") };
+  mkdirSync(join(cwd, ".milk"));
+  mkdirSync(join(cwd, "web"));
+  writeFileSync(join(cwd, ".milk/link.json"), JSON.stringify({
+    origin, slug: "sales", base: { version: 4, revisionId: app.revisionId, previewId: "change-1" },
+  }), { mode: 0o600 });
+  writeFileSync(join(cwd, "milk.yaml"), "app: sales\nfrontend: web\n");
+  writeFileSync(join(cwd, "web/index.html"), "<!doctype html><title>Hello</title>");
+  const exec = promisify(execFile);
+  async function pty(command: string, extra: NodeJS.ProcessEnv = {}) {
+    const call = exec("script", ["-qec", 'stty cols 76 && exec "$NODE" --import "$TSX" "$CLI" ' + command, "/dev/null"],
+      { cwd, env: { ...env, ...extra }, timeout: 15_000 });
+    call.child.stdin!.end();
+    return (await call).stdout.replaceAll("\r\n", "\n");
+  }
+  const query = ["--import", env.TSX, env.CLI, "blocks", "metric"];
+  const redirected = await exec(env.NODE, query, { cwd, env });
+  assert.equal(redirected.stdout, JSON.stringify(listBlocks(["metric"]), null, 2) + "\n");
+  assert.equal(await pty("blocks metric --json"), JSON.stringify(listBlocks(["metric"])) + "\n");
+  const catalog = await pty("blocks metric");
+  assert.ok(catalog.includes("\x1b["));
+  assert.match(stripVTControlCharacters(catalog), /<milk-metric/);
+  assert.equal(await pty("blocks metric", { NO_COLOR: "1" }), stripVTControlCharacters(catalog));
+  const state = await pty("status", { TERM: "dumb" });
+  assert.match(state, /Protected · owner/);
+  assert.ok(state.includes(origin + "/apps/sales/preview/change-1"));
+  assert.ok(state.includes(origin + "/apps/sales/preview/other-draft"));
+  assert.match(state, /History +history-3/);
+  assert.match(state, /Missing +checks/);
+  assert.ok(!state.includes(hidden) && !state.includes("\x1b"));
+  assert.match(await pty("check", { TERM: "dumb" }), /Checks · passed/);
+  assert.match(await pty("deploy --dry-run", { TERM: "dumb" }), /Dry run · passed/);
+});

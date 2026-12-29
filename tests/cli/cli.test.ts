@@ -73,6 +73,22 @@ test("installed milk CLI against the HTTP contract", async t => {
   const apps = new Map<string, Checkout>();
   let denied = false;
   let planned = false;
+  let sharing: "private" | "password" | "public" = "private";
+  const picture = "f".repeat(32) + ".png";
+  const anonymous: string[] = [];
+  app.get("/api/public/sample/card", c => {
+    assert.equal(c.req.header("authorization"), undefined);
+    assert.equal(c.req.header("cookie"), undefined);
+    anonymous.push(c.req.method);
+    return c.json({ slug: "sample", version: 1, title: "Sales summary", description: "Activity",
+      file: picture, artwork: "custom" });
+  });
+  app.get("/share/sample/" + picture, c => {
+    assert.equal(c.req.header("authorization"), undefined);
+    assert.equal(c.req.header("cookie"), undefined);
+    anonymous.push(c.req.method);
+    return c.body("test", 200, { "content-type": "image/png", "content-length": "4" });
+  });
   let checkoutOverride: unknown;
   let problems: Problem[] | undefined;
   app.all("/api/*", async c => {
@@ -94,6 +110,7 @@ test("installed milk CLI against the HTTP contract", async t => {
       const { revisionId, version } = apps.get("sample")!;
       const now = new Date().toISOString();
       return send({
+        ...(sharing === "private" ? {} : { public: true, passwordProtected: sharing === "password" }),
         slug: "sample", name: "Sample", description: "", role: denied ? "editor" : "owner",
         ownerName: "Author", version, revisionId, updatedAt: now, favorite: false,
         database: "disabled", tables: [], connections: [], members: [],
@@ -310,7 +327,7 @@ test("installed milk CLI against the HTTP contract", async t => {
   });
 
   await t.test("named init isolates a new app and configures a public shadcn consumer", async () => {
-    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.8.0");
+    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.8.1");
     const parent = join(root, "parent");
     mkdirSync(parent);
     writeFileSync(join(parent, "milk.yaml"), "unrelated");
@@ -900,6 +917,18 @@ test("installed milk CLI against the HTTP contract", async t => {
     const url = origin + "/apps/sample";
     const edit = join(root, "edit");
     await run(root, ["checkout", url, "--into", "edit"]);
+    assert.equal((await run(edit, ["share"])).access, "private");
+    sharing = "password";
+    assert.equal((await run(root, ["share", "sample"])).card, null);
+    await run(root, ["share", url + "/preview/candidate"], { error: "DRAFT_ONLY" });
+    await run(root, ["share", "https://other.example.org/apps/sample"], { error: "WRONG_SERVER" });
+    assert.equal(anonymous.length, 0);
+    sharing = "public";
+    const shared = await run(root, ["share", url]);
+    assert.deepEqual(shared.card, { title: "Sales summary", description: "Activity", artwork: "custom",
+      image: origin + "/share/sample/" + picture });
+    assert.deepEqual(anonymous, ["GET", "HEAD"]);
+    sharing = "private";
     const tasks = await run(edit, ["jobs"]);
     assert.equal(tasks.jobs[0].definition.cron, "0 * * * *");
     assert.equal(tasks.actions[0].execution, "scheduled");

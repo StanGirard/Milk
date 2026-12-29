@@ -80,6 +80,10 @@ test("owner session, org isolation, global collision, proof rotation and host ga
     assert.equal(visit.headers.get("location"), publicOrigin + "/apps/" + slug + "#");
     assert.equal(visit.headers.get("set-cookie"), null);
   }
+  const probe = await app.request("https://" + managed, { method: "HEAD", headers: { host: managed } });
+  assert.equal(probe.status, 302);
+  assert.equal(probe.headers.get("location"), publicOrigin + "/apps/brief#");
+  assert.equal(await probe.text(), "");
   assert.equal((await managedVisit("two." + managed)).status, 421);
   assert.equal((await managedVisit(managed, "/api/me")).status, 421);
   await api(domains, member, undefined, 403);
@@ -111,6 +115,10 @@ test("owner session, org isolation, global collision, proof rotation and host ga
   assert.equal(redirect.status, 302);
   assert.equal(redirect.headers.get("location"), publicOrigin + "/apps/brief#");
   assert.equal(redirect.headers.get("set-cookie"), null);
+  const head = await visit("/", "HEAD");
+  assert.equal(head.status, 302);
+  assert.equal(head.headers.get("location"), redirect.headers.get("location"));
+  assert.equal((await visit("/?code=synthetic", "HEAD")).status, 421);
   for (const port of ["443", "8443"]) {
     const response = await app.request("https://" + alias, { headers: { host: alias + ":" + port } });
     assert.equal(response.headers.get("location"), publicOrigin + "/apps/brief#");

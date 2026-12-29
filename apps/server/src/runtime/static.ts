@@ -1,6 +1,11 @@
 import { readFile, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Context, Hono } from "hono";
+import type { Pool } from "pg";
+import { routes } from "../../../../packages/core/src/index.js";
+import { requireBrowser } from "../auth/http.js";
+import { fail } from "./access.js";
+import { linkPreviews } from "./link-preview.js";
 import { encoding, publicFile } from "./representations.js";
 
 const types = new Map(Object.entries({
@@ -47,14 +52,43 @@ async function sendFile(c: Context, path: string, type = mime(path)) {
 }
 
 // Link previews need absolute addresses, which only the server knows.
-async function shell(c: Context, origin?: string) {
+async function shell(c: Context, origin?: string, previews?: ReturnType<typeof linkPreviews>) {
   const response = await sendFile(c, "dist/web/index.html");
   if (!response.ok || !origin) return response;
+  const slug = c.req.param("slug");
+  if (previews && slug && c.req.path.startsWith("/apps/")) {
+    const head = await previews.head(slug, c.req.param("revisionId") !== undefined);
+    c.header("Cache-Control", "private, no-store");
+    // Replace only our own built template, before inserting any app text.
+    // Link bots often stop after the first few KB and do not execute the SPA.
+    return c.body((await response.text())
+      .replace(/\s*<meta (?:name|property)="(?:description|og:[^"]+|twitter:[^"]+)"[^>]*>/g, "")
+      .replace(/\s*<title>[^<]*<\/title>/, "")
+      .replace(/<meta charset="utf-8"\s*\/?>/, match => match + "\n    " + head));
+  }
   const image = `<meta property="og:image" content="${new URL(origin).origin}/preview.jpg" />`;
   return c.body((await response.text()).replace("</head>", () => image + "\n  </head>"));
 }
 
-export function registerStatic(app: Hono, origin?: string) {
+export function registerStatic(app: Hono, origin?: string, pool?: Pool) {
+  const previews = pool && origin ? linkPreviews(pool, new URL(origin).origin) : undefined;
+  app.get(routes.publicCard.path, async c => {
+    c.header("Cache-Control", "private, no-store");
+    if (!origin || !previews) fail(404);
+    requireBrowser(c, origin);
+    const info = await previews.info(c.req.param("slug"));
+    if (!info) fail(404);
+    return c.json(info);
+  });
+  app.get("/share/:slug/:file", async c => {
+    c.header("Cache-Control", "private, no-store");
+    c.header("X-Content-Type-Options", "nosniff");
+    const image = await previews?.image(c.req.param("slug"), c.req.param("file"));
+    if (!image) return c.body(null, 404);
+    c.header("Content-Type", image.mime);
+    c.header("Content-Length", String(image.bytes.length));
+    return c.body(image.bytes);
+  });
   app.get("/sdk.js", c => {
     opaqueResource(c);
     return sendFile(c, "dist/sdk.js");
@@ -95,8 +129,8 @@ export function registerStatic(app: Hono, origin?: string) {
   });
   for (const path of ["/", "/login", "/register", "/join", "/reset", "/members", "/tokens", "/connections", "/variables",
     "/acces/:slug", "/studio/:slug", "/apps/:slug", "/apps/:slug/preview/:revisionId"]) {
-    app.get(path, c => shell(c, origin));
-    if (path !== "/") app.get(path + "/", c => shell(c, origin));
+    app.get(path, c => shell(c, origin, previews));
+    if (path !== "/") app.get(path + "/", c => shell(c, origin, previews));
   }
   app.get("/preview.jpg", c => sendFile(c, "dist/web/preview.jpg"));
 }
@@ -104,7 +138,7 @@ export function registerStatic(app: Hono, origin?: string) {
 // People who mistype an address get a page. Programs keep the JSON error.
 export async function missingPage(c: Context) {
   if (c.req.method !== "GET" || !c.req.header("Accept")?.includes("text/html") ||
-      /^\/(?:api|assets|demo|downloads|r|registry|_milk)\//.test(c.req.path)) return;
+      /^\/(?:api|assets|demo|downloads|r|registry|share|_milk)\//.test(c.req.path)) return;
   // Reads the file itself, because sendFile() ends here when it is missing.
   const page = await read("dist/web/index.html");
   if (page) return c.html(page.toString(), 404, { "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache" });

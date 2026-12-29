@@ -28,6 +28,8 @@ deploy creates a private app. Open the returned `url` as a signed-in member.
 | See operations offered to the current project | `milk exchanges --json` |
 | Create a provider connection for one app or selected projects | `milk connections create --help` |
 | Generate types for an existing app’s configured actions | `milk types --connected` |
+| Inspect the live link and anonymous card without changing visibility | `milk share [slug-or-app-url] --json` |
+| Test all eligible jobs on a revision without saving any report rows | `milk jobs [slug-or-preview-url] --test-all --json` |
 | Inspect scheduled jobs, granted sources, advisory tests and live runs | `milk jobs [slug-or-app-or-preview-url] --json` |
 | Check local API parameters and job contracts against the connected project | `milk check --connected --json` |
 | Check for release blockers offline | `milk check --json` (add `--strict` in CI) |
@@ -67,11 +69,19 @@ A draft cannot enable a schedule.
 ### Test and manage schedules as the app owner
 
 ```sh
+milk jobs https://milk.example.org/apps/sales/preview/revision-id --test-all --if-version 4 --json
 milk jobs https://milk.example.org/apps/sales/preview/revision-id --test fetch_invoices --json
 milk jobs sales --test fetch_stats --confirm-post --json
 milk jobs sales --enable fetch_invoices fetch_stats --if-version 4 --confirm-post --json
 milk jobs sales --disable fetch_invoices --json
 ```
+
+Use `--test-all` to check GET sources and local jobs one by one. It always skips
+external POSTs and rejects `--confirm-post`. The summary distinguishes passed,
+failed, unknown, unavailable and skipped tasks. Any failure, unknown outcome or
+unavailable job exits with code 1. Skipped POSTs require an individual review.
+The command never changes activation or blocks publication. It updates test
+diagnostics and never retries a task whose previous outcome is unknown.
 
 A test calls the real source and checks the mapping against the chosen revision.
 It consumes provider quota. It writes no reports, moves no clock and returns
@@ -99,6 +109,29 @@ If the latest 40 runs across the app do not cover a job, its status may be
 passing. Paused and unscheduled jobs are reported separately. Exit 1 includes
 the summary for `JOBS_UNVERIFIED` or `NO_ACTIVE_JOBS`. A version or role change
 discards the report. Check `milk jobs sales --json` before verifying again.
+
+## Check a shared link
+
+Run `milk share sales` or `milk share --json` inside an existing checkout.
+The command shows the live address and audience. For an open public app it
+also checks the image as a new anonymous visitor. It never publishes an
+app, changes a password or sends a message. The Studio access panel shows
+the same card under **Aperçu du lien partagé**.
+
+Set a title, description and optional local PNG or WebP in the released head.
+Put `milk-share.png` in `web/` for direct HTML or `public/` in a Vite project.
+Prefer 1200 × 630 pixels and stay within 512 KiB and 2048 pixels per side.
+Use artwork safe for public sharing without any customer or financial data.
+
+```html
+<title>Agenda des ateliers</title>
+<meta name="description" content="Les ateliers de la semaine et les places disponibles.">
+<meta property="og:image" content="./milk-share.png">
+```
+
+Without custom artwork Milk uses a valid app cover or generates a poster from
+public metadata. Draft and protected links never include the app image.
+An external messenger may keep an older preview in its own cache.
 
 ## Choose an organization and start from a template
 

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { brotliCompressSync } from "node:zlib";
 import { build } from "esbuild";
@@ -29,6 +29,11 @@ for (const [entry, name] of [
     target: "node22",
     format: "esm",
   });
+}
+
+// The link preview renderer also runs in images without system fonts.
+if (existsSync("apps/server/src/runtime/share-card.ts")) {
+  copyFileSync("node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2", "dist/share-font.woff2");
 }
 
 // The SDK entry installs window.milk itself, or exports it as default or milk.

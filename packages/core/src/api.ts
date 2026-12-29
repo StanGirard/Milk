@@ -274,6 +274,11 @@ export const routes = {
     slug: SlugSchema, name, revisionId: id, version: z.int().positive(), shareId: z.uuid(), url: z.httpUrl(),
     passwordProtected: z.literal(true).optional(),
   })),
+  publicCard: route("GET", "/api/public/:slug/card", empty, z.strictObject({
+    slug: SlugSchema, version: z.int().positive(), title: z.string().min(1).max(220),
+    description: z.string().max(512), file: z.string().regex(/^[a-f0-9]{32}\.(?:png|webp)$/),
+    artwork: z.enum(["generated", "cover", "custom"]),
+  })),
   publicRuntime: route("POST", "/api/public/:slug/runtime", z.strictObject({
     revisionId: id, shareId: z.uuid(), version: z.int().positive(), request: PortRequestSchema,
   }), PortResponseSchema),

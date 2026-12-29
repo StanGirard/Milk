@@ -94,7 +94,10 @@ export function compose(config: Config, pool: Pool, data: PortalData, resolver?:
     const requested = c.req.header("Host")?.toLowerCase();
     if (requested !== host) {
       const origin = c.req.header("Origin");
-      if (requested && c.req.method === "GET" && !c.req.url.includes("?") &&
+      // Link expanders can check the app alias with HEAD before requesting
+      // its HTML. The previous portal host retains its GET-only redirect.
+      const inspect = c.req.method === "HEAD" && requested !== previousHost;
+      if (requested && (c.req.method === "GET" || inspect) && !c.req.url.includes("?") &&
           c.req.header("Authorization") === undefined &&
           (origin === undefined || (requested === previousHost && origin === "https://" + previousHost))) {
         const path = new URL(c.req.url).pathname;
