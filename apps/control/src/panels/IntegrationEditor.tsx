@@ -19,7 +19,7 @@ const providers = {
   slack: { title: "Slack", text: "Publier dans un canal choisi", Icon: Hash },
   resend: { title: "Resend", text: "Envoyer depuis votre domaine", Icon: Mail },
   s3: { title: "Stockage S3", text: "Conserver des images et fichiers", Icon: Cloud },
-  http: { title: "API sur mesure", text: "Clé API, endpoints et outils MCP pour les tâches", Icon: Braces },
+  http: { title: "API sur mesure", text: "Clé API, requêtes et tâches planifiées", Icon: Braces },
   mcp: { title: "Compte de service", text: "Opérations approuvées par l’équipe", Icon: Server },
 };
 export function Mark({ kind }: { kind: ProviderId }) {

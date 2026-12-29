@@ -227,7 +227,7 @@ export function Shelf({ userId }: { userId: string }) {
     const draft = app.latestDraft;
     if (app.role === "viewer" || (draft ? !draft.own : !app.ownRelease)) return [];
     const at = Date.parse(draft?.createdAt ?? app.updatedAt);
-    return !app.hasCover || Date.now() - at <= 15 * 60_000
+    return Date.now() - at <= 15 * 60_000
       ? [{ slug: app.slug, mode: draft ? "draft" as const : "live" as const, at }] : [];
   }).sort((a, b) => b.at - a.at)[0] : undefined;
   function updateFavorite(slug: string, favorite: boolean) {
