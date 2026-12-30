@@ -299,7 +299,21 @@ test("owner CLI --test-all checks a draft once, skips POST, keeps samples privat
   assert.equal(report.draft, true);
   assert.deepEqual(report.summary, { passed: 2, skipped: 1, failed: 0, unknown: 0, unavailable: 0 });
   assert.equal(report.persisted, false);
-  assert.doesNotMatch(JSON.stringify(report), /stamp|target|sample|metrics\.example|42137|3124/);
+  // A random UUID, port or duration can contain the digits of a sample.
+  // Check the actual output contract, including nested result fields.
+  assert.deepEqual(Object.keys(report).sort(),
+    ["draft", "origin", "persisted", "revisionId", "slug", "studio", "summary", "tests", "version"]);
+  assert.equal(report.origin, origin);
+  assert.equal(report.studio, origin + "/studio/sales?revision=" + revisionId + "#taches");
+  assert.equal(report.slug, "sales");
+  assert.equal(report.version, 1);
+  assert.equal(report.tests.length, 3);
+  for (const name of ["local_sum", "read_invoices"]) {
+    const item = report.tests.find((item: { name: string }) => item.name === name);
+    assert.ok(Number.isInteger(item?.durationMs) && item.durationMs >= 0);
+    assert.deepEqual(item, { name, status: "passed", durationMs: item.durationMs,
+      result: { ok: true, rows: 1, columns: ["total"] } });
+  }
   assert.deepEqual(report.tests.find((item: { name: string }) => item.name === "send_report"),
     { name: "send_report", status: "skipped", reason: "confirm_post" });
   assert.equal(reads, 1);

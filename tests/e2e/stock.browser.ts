@@ -53,8 +53,12 @@ test("Stock on mobile, from two private drafts to the right colleague and a sing
   assert.ok((await page.evaluate(() => navigator.clipboard.readText())).includes("basedOn=" + chosen.revisionId));
   await button("Publier").click();
   await expect(modal).toContainText(chosen.revisionId);
+  await expect(modal).toContainText("accès individuel");
+  await expect(modal).toContainText("Un autre brouillon deviendra obsolète.");
+  const publish = modal.getByRole("button", { name: "Publier", exact: true });
+  await expect(publish).toBeEnabled();
   await capture("stock-confirm");
-  await modal.getByRole("button", { name: "Publier", exact: true }).click();
+  await publish.click();
   await expect(page.getByText("Version 2 en ligne.")).toBeVisible();
   const release = await (await page.request.get(path)).json();
   assert.equal(release.revisionId, chosen.revisionId);
