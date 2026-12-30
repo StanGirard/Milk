@@ -125,5 +125,7 @@ test("from a private dashboard without a database to an hourly sync, with a dry 
   const edited = await review(await save(slug), slug);
   assert.equal(edited.jobs[0].after?.cron, "*/15 * * * *");
   assert.deepEqual(edited.jobs[0].after?.action, draft.jobs[0].after?.action);
+  // The new preview must load the actual SDK and read its own empty table.
+  await expect(page.frameLocator("iframe").locator("#releve")).toHaveText("En attente du premier relevé");
   assert.equal(calls, 2);
 });
