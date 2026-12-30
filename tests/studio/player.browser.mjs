@@ -194,7 +194,7 @@ test("reject unrelated, non-opaque and invalid ready events, never rebind a navi
   );
   await page.goto("/apps/signal");
   await page.getByRole("button", { name: "Options Milk" }).click();
-  await expect(page.getByText("En ligne · v2")).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("En ligne · v2");
   await page.evaluate(() => {
     const data = { type: "milk:ready", v: 1 };
     const source = document.querySelector("iframe").contentWindow;

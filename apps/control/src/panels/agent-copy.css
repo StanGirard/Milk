@@ -1,3 +1,5 @@
+.button.agent-copy { max-width: 100%; text-align: start; }
+.button.agent-copy span { min-width: 0; overflow-wrap: anywhere; }
 .agent-feedback {
   position:fixed; bottom:max(20px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
   display:flex; align-items:center; gap:10px; padding:13px 17px; width:max-content; max-width:calc(100vw - 28px);

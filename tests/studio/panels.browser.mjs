@@ -21,10 +21,17 @@ test("owner review, typed reads, empty tables, copy, access, conflicts, activati
   await expect(page.getByText(/Partagées/)).toBeVisible();
   await expect(page.getByText(/Aucune ligne/)).toBeVisible();
   await expect(page.getByText("À relire")).toHaveCount(0);
+  await expect(button("Code")).toHaveCount(0);
+  await expect(button("Avancé")).toHaveAttribute("aria-expanded", "false");
+  await button("Avancé").click();
   await button("Code").click();
+  await expect(page).toHaveURL(/#code$/);
+  await page.reload();
+  await expect(button("Avancé")).toHaveAttribute("aria-expanded", "true");
+  await expect(button("Code")).toHaveAttribute("aria-pressed", "true");
   await button("Copier les sources").click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    "milk checkout " + baseURL + "apps/signal --into signal-v2\ncd signal-v2",
+    "milk checkout " + baseURL + "apps/signal --if-revision current --into signal-v2\ncd signal-v2",
   );
   await expect(page.getByText("milk deploy --preview --json")).toBeVisible();
   await expect(page.getByText("Données fictives · local et aperçu")).toBeVisible();
@@ -38,17 +45,18 @@ test("owner review, typed reads, empty tables, copy, access, conflicts, activati
   await page.getByLabel("Membre", { exact: true }).selectOption("b");
   await page.getByLabel("Rôle").selectOption("editor");
   const confirm = (name) => page.getByRole("dialog").getByRole("button", { name, exact: true }).click();
-  await button("Appliquer").click();
+  await button("Accorder l’accès").click();
   await confirm("Annuler");
   expect(state.app.members).toHaveLength(1);
-  await button("Appliquer").click();
-  await confirm("Appliquer");
+  await button("Accorder l’accès").click();
+  await confirm("Accorder l’accès");
   await expect(button("Retirer")).toBeVisible();
   expect(state.app.members[1].role).toBe("editor");
   await button("Retirer").click();
   await confirm("Retirer");
-  await expect(page.getByText("Accès retiré.")).toBeVisible();
+  await expect(page.getByText("Rôle individuel retiré.")).toBeVisible();
   expect(state.app.members).toHaveLength(1);
+  await button("Avancé").click();
   await button("Journal").click();
   await expect(page.getByText("Aperçu publié")).toBeVisible();
   await expect(page.getByText("Propriété transférée")).toBeVisible();

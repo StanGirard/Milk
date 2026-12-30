@@ -424,6 +424,6 @@ Pour partager le site sans compte Milk, ouvrez **Accès → Partager avec un
 mot de passe**. Choisissez les colonnes d’équipe visibles et envoyez le mot
 de passe séparément. Chaque visite dure 12 heures au maximum. Vous pouvez
 couper les accès en changeant le mot de passe dans **Gérer le lien** ou en
-choisissant **Rendre privée**. Les données déjà consultées restent connues
+choisissant **Désactiver le lien protégé**. Les données déjà consultées restent connues
 des visiteurs. Les tables `report` restent réservées aux membres autorisés
 même avec ce mode de partage.

@@ -86,6 +86,7 @@ test("Studio builds a JavaScript report, tries synthetic data and checks a draft
   await button("Exécuter maintenant").click();
   await modal.getByRole("button", { name: "Exécuter maintenant", exact: true }).click();
   await expect(page.locator(".job-history")).toContainText("1 ligne");
+  await button("Avancé").click();
   await button("Journal").click();
   await page.getByLabel("Filtrer le journal").selectOption("releases");
   await expect(page.getByText("Version 2 · Session web")).toBeVisible();
@@ -155,6 +156,8 @@ test("a real POST requires individual owner confirmation and an invalid result s
   await page.goto("/studio/atelier?revision=" + id);
   await button("Publier").click();
   await expect(modal.locator(".review-tests")).toContainText("Échec du test");
+  await expect(modal.locator(".review-verdict.warning")).toContainText("Publication possible · 1 tâche à vérifier");
+  await expect(modal.getByLabel("Autoriser aussi les requêtes POST", { exact: false })).not.toBeChecked();
   await expect(modal).toContainText("ne bloquent pas la publication");
   await expect(modal.getByRole("button", { name: "Publier", exact: true })).toBeEnabled();
   await shot("script-review-failed");

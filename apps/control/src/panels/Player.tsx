@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronUp, RefreshCw, Settings } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, RefreshCw, Settings, Share2 } from "lucide-react";
 import { AgentCopy } from "./AgentCopy.js";
 import { PortRequestSchema, ReadySchema, UnwatchSchema, type Output, type PortResponse } from "../../../../packages/core/src/index.js";
 import type { PlayerProps } from "../features.js";
@@ -41,7 +41,7 @@ export function mount(
   slug: string,
   preview: string | undefined,
   userId: string,
-  named: (name: string, editableRevision: { revision: string; version: number } | undefined) => void,
+  named: (name: string, editableRevision: { revision: string; version: number; owner: boolean } | undefined) => void,
   status: (text: string) => void,
   fail: (error: PlayerError) => void,
   guest?: PlayerProps["guest"],
@@ -118,7 +118,9 @@ export function mount(
     }
     if (!detail.version && preview === undefined) {
       stop();
-      location.replace("/apps/" + slug + "/preview/" + encodeURIComponent(detail.revisionId));
+      const drafts = detail.revisions.filter(r => r.preview && r.baseVersion === 0);
+      location.replace(drafts.length === 1 ? "/apps/" + slug + "/preview/" + encodeURIComponent(drafts[0].id) :
+        "/studio/" + slug);
       return;
     }
     const revisionId = preview ?? detail.revisionId;
@@ -218,7 +220,7 @@ export function mount(
     const label = visitor ? (visitor.passwordProtected ? "Lien protégé" : "Public") + " · Lecture seule" :
       preview === undefined ? "En ligne · v" + detail.version : "Connexions de test uniquement";
     frame.title = detail.name;
-    named(detail.name, detail.role === "viewer" ? undefined : { revision: revisionId, version: detail.version });
+    named(detail.name, detail.role === "viewer" ? undefined : { revision: revisionId, version: detail.version, owner: detail.role === "owner" });
     frame.addEventListener(
       "load",
       () => {
@@ -324,7 +326,7 @@ type PlayerInput = Pick<PlayerProps, "slug" | "previewRevisionId" | "user" | "re
 export function Player({ slug, previewRevisionId, user, refresh, guest, visitor, member = !visitor && !guest }: PlayerInput) {
   const host = useRef<HTMLDivElement>(null);
   const [name, setName] = useState(slug);
-  const [editor, setEditor] = useState<{ revision: string; version: number }>();
+  const [editor, setEditor] = useState<{ revision: string; version: number; owner: boolean }>();
   const [status, setStatus] = useState("");
   const [error, setError] = useState<PlayerError>();
   const [open, setOpen] = useState(true);
@@ -346,6 +348,9 @@ export function Player({ slug, previewRevisionId, user, refresh, guest, visitor,
       aria-label="Réglages de l’application" title="Réglages de l’application">
       <Settings /><span>{preview ? "Réglages" : "Réglages de l’application"}</span>
     </a>
+    {!preview && editor.owner && <a className="edit" href={"/studio/" + slug + "#acces"}>
+      <Share2 /><span>Partager l’application</span>
+    </a>}
     <AgentCopy slug={slug} {...editor} draft={preview} compact />
   </>;
   const content = (

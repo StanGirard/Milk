@@ -42,8 +42,8 @@ function Publication({ slug, current, refresh, close, mode }: Props & { current:
           "Application publique. Le lien fonctionne sans compte Milk.");
       });
     }}>
-      <p>Les visiteurs verront la version en ligne (v{current.version}) et les suivantes sans compte Milk.
-        Vérifiez les fichiers inclus dans le site. Les brouillons restent privés.</p>
+      <p>Les visiteurs verront la version en ligne (v{current.version}) et les suivantes en lecture seule,
+        sans compte Milk. Les brouillons restent privés. Les rôles Milk et les accès invités restent inchangés.</p>
       <fieldset className="share-mode" disabled={save.busy}>
         <legend>Accès par lien</legend>
         <label><input type="radio" name="mode" checked={!protectedLink} onChange={() => protect(false)} />
@@ -124,14 +124,12 @@ function LinkCard({ slug }: { slug: string }) {
   </div>;
 }
 
-export function PublicAccess({ slug, published, refresh }: Props & { published: boolean }) {
+export function PublicAccess({ slug, url, data, refresh }: Props & { url: string; data: Visibility }) {
   const [editing, setEditing] = useState<Share>();
   const [showCard, setShowCard] = useState(false);
-  const { data, error, retry } = useLoad(async signal => published ? call("publicAccess", { slug }, {}, signal) : null);
-  const url = location.origin + "/apps/" + slug;
-  if (data === undefined) return <Loading error={error} retry={retry} />;
-  return <section className="sheet milk-auth" aria-label="Visibilité de l’application">
-    {data?.shareId ? <>
+  const revoke = data.passwordProtected ? "Désactiver le lien protégé" : "Désactiver le lien public";
+  return <section className="sheet milk-auth" aria-label="Visiteurs en lecture seule">
+    {data.shareId ? <>
       <div className="row flow">
         <strong>{data.passwordProtected ? <><KeyRound /> Lien protégé · Mot de passe</> :
           <><Globe /> Public · Sans connexion</>}</strong>
@@ -139,9 +137,13 @@ export function PublicAccess({ slug, published, refresh }: Props & { published: 
       </div>
       <p>{data.passwordProtected ? "Le mot de passe ouvre un accès en lecture seule pendant 12 heures." :
         "Les visiteurs accèdent à la version en ligne en lecture seule."} Les membres autorisés conservent leurs droits une fois connectés à Milk.</p>
-      {Object.keys(data.fields).length ? <ul className="public-fields">
-        {Object.entries(data.fields).map(([name, cols]) => <li key={name}><code>{name}</code> · {cols.join(", ")}</li>)}
-      </ul> : <small>Aucune table n’est partagée. Les fichiers inclus dans le site restent accessibles aux visiteurs.</small>}
+      {Object.keys(data.fields).length ? <>
+        <small>Toutes les lignes actuelles et futures des tables ci-dessous, avec leur identifiant et leur date de création.</small>
+        <ul className="public-fields">
+          {Object.entries(data.fields).map(([name, cols]) => <li key={name}><code>{name}</code> · {cols.join(", ")}</li>)}
+        </ul>
+      </> : <small>Aucune table n’est partagée.</small>}
+      <small>Les fichiers inclus dans le site restent accessibles aux visiteurs.</small>
       <CopyLine value={url} label={data.passwordProtected ? "le lien protégé" : "le lien public"} />
       {data.passwordProtected ? <small>L’aperçu partagé masque le titre, la description et l’image du site.</small> :
         <details className="shared-link" onToggle={event => setShowCard(event.currentTarget.open)}>
@@ -151,28 +153,26 @@ export function PublicAccess({ slug, published, refresh }: Props & { published: 
       <div className="actions">
         <button className="button" onClick={() => setEditing(data.passwordProtected ? "protected" : "open")}>Gérer le lien</button>
         {!data.passwordProtected && <button className="button" onClick={() => setEditing("protected")}><KeyRound /> Ajouter un mot de passe</button>}
-        <Confirm title="Rétablir la connexion Milk ?" label="Rendre privée" action={async () => {
+        <Confirm danger title={revoke + " ?"} label={revoke} action={async () => {
           await update(slug, data, null);
-          refresh("Application privée. Les visiteurs n’ont plus accès au site ni aux données.");
+          refresh("Lien visiteur désactivé. Les accès Milk et invités restent inchangés.");
         }}>
-          <p>Le même lien demandera une connexion Milk. Les accès des membres et les invitations par e-mail resteront valables.
-            Les contenus déjà téléchargés ne peuvent pas être retirés.</p>
+          <p>Les visiteurs perdront l’accès au site et aux données. Les contenus déjà téléchargés resteront sur leurs appareils.</p>
+          <p>Cette adresse fonctionnera encore pour les membres autorisés, y compris via l’organisation.
+            Les invités garderont leur page de connexion séparée.</p>
         </Confirm>
       </div>
     </> : <>
       <div className="row flow">
         <strong><LockKeyhole /> Privé · Connexion Milk</strong>
       </div>
-      <p>Un lien seul ne donne aucun accès. Milk vérifie le compte et les droits des membres, même sur un domaine personnalisé.</p>
-      {published ? <>
-        <small>Les invités par e-mail utilisent un lien de connexion séparé.</small>
-        <CopyLine value={url} label="le lien privé" />
-        <div className="actions">
-          <button className="button" onClick={() => setEditing("protected")}><KeyRound /> Partager avec un mot de passe</button>
-          <button className="button" onClick={() => setEditing("open")}><Globe /> Rendre publique</button>
-        </div>
-      </> : <small>La publication d’une première version permet d’activer l’accès public.</small>}
+      <p>Le lien de l’app exige un compte Milk autorisé. Les invités ont leur propre page de connexion.
+        Vous pouvez ouvrir la version en ligne aux visiteurs en lecture seule, avec les fichiers du site et les colonnes choisies.</p>
+      <div className="actions">
+        <button className="button" onClick={() => setEditing("protected")}><KeyRound /> Partager avec un mot de passe</button>
+        <button className="button" onClick={() => setEditing("open")}><Globe /> Rendre publique</button>
+      </div>
     </>}
-    {editing && data && <Publication slug={slug} current={data} refresh={refresh} mode={editing} close={() => setEditing(undefined)} />}
+    {editing && <Publication slug={slug} current={data} refresh={refresh} mode={editing} close={() => setEditing(undefined)} />}
   </section>;
 }

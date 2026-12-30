@@ -160,6 +160,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await expect(page.frameLocator("iframe").locator("main")).toHaveText("Simulation · 1 image");
   assert.equal(deliveries.length, 1);
   await page.goto("/studio/studio");
+  await version.getByRole("button", { name: "Examiner" }).click();
   await version.getByRole("button", { name: "Publier" }).click();
   await expect(modal.getByLabel("Activer les nouvelles tâches", { exact: false })).toBeChecked();
   await shot("schedule-release");
@@ -177,6 +178,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await shot("tasks");
   await button("Données").click();
   await expect(page.locator("table tbody")).toContainText("job/nouveau_jour");
+  await button("Avancé").click();
   await button("Domaines").click();
   await expect(page.getByRole("combobox", { name: "Domaine vérifié", exact: true })).toHaveValue("outils.example.org");
   await page.getByLabel("Nom de l’application").fill("rapport");
@@ -212,6 +214,9 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await modal.getByLabel("Adresse e-mail de l’invité").fill("guest@example.org");
   await button("Autoriser").click();
   await expect(page.getByText("guest@example.org", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Adresse autorisée. Aucun e-mail envoyé/)).toBeVisible();
+  await expect(page.locator(".guest-directory .copy code")).toHaveText(origin + "/acces/studio");
+  assert.equal(deliveries.length, 2);
   await shot("guests");
   const guest = await browser.newPage({ baseURL: origin, viewport: { width: 390, height: 844 } });
   guest.setDefaultTimeout(7500);
@@ -232,7 +237,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await expect(guest.getByRole("button", { name: "Se déconnecter" })).toBeVisible();
   await page.locator(".guest-directory").getByRole("button", { name: "Révoquer" }).click();
   await modal.getByRole("button", { name: "Révoquer" }).click();
-  await expect(page.getByText("Accès révoqué.")).toBeVisible();
+  await expect(page.getByText(/Accès invité révoqué/)).toBeVisible();
   await guest.reload();
   await expect(guest.getByRole("button", { name: "Recevoir mon lien" })).toBeVisible();
   assert.equal(deliveries.length, 3);

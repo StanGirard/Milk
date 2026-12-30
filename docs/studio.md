@@ -1,6 +1,10 @@
 # Studio and app playback
 
-Open Studio from an app card. An editor can inspect live data, retrieve
+Select an app title to open it. Use **Gérer** on the app card for settings.
+The draft count opens the only draft or a list of proposals if several
+are waiting. **Versions**, **Accès** and **Tâches** come first. Use
+**Avancé** for domains, exchanges, the audit log, code and the editor.
+On a phone, choose a section in the grouped menu. An editor can inspect live data, retrieve
 editable sources and review previews. An owner can also change membership,
 read the audit log, publish a pending revision and restore an earlier
 publication. Workspace administration alone gives no app permissions.
@@ -13,11 +17,18 @@ The first draft holds the address at version zero. It has a preview URL.
 Its data and files are disposable. Open **Versions** to inspect the proposed
 changes, see checks and run the preview. Use **Reprendre ce brouillon avec
 un agent** to copy its checkout command, even when a newer draft exists.
-The first publication creates an empty production database at version one.
+**Demander une correction** copies the selected revision, a guarded checkout
+command and the instructions for returning another draft. Share the review
+link with the owner. After publication, choose **Accès**, grant a teammate
+access and copy the live app link. An individual role can coexist with
+organization access. Removing one does not remove the other. Authorizing
+a guest email does not send an invitation. Public links and password links
+are separate options for read-only access. The first publication creates a
+production database at version one.
 
 ## Edit directly
 
-Open **Modifier** in the player or **Éditeur** in Studio. Choose a text
+Open **Avancé → Éditeur** in Studio. Choose a text
 element or a palette color, or edit the application's files. Save and try
 the isolated draft. The [manual editor](editeur.md) needs no agent.
 

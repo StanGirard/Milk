@@ -122,8 +122,25 @@ test("scheduled results distinguish the live revision from a manual run and zero
 test("the CLI formats an actual PTY while preserving JSON through pipes and --json", async t => {
   const cwd = mkdtempSync(join(tmpdir(), "milk-terminal-"));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  let override = {};
   const server = serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
     const path = new URL(request.url).pathname;
+    if (path === "/api/apps/sales/job-tests/other-draft" && request.method === "GET" && !request.headers.has("X-Milk-Job-Intent")) {
+      return Response.json({ revisionId: "other-draft", version: 4, tests: [
+        { name: "daily", status: "failed", result: { ok: false, error: "JOB_ACCESS" },
+          stamp: "b".repeat(64), target: { method: "POST", url: hidden, stream: false } },
+      ] });
+    }
+    if (path === "/api/apps/sales/review/other-draft") {
+      return Response.json({ revisionId: "other-draft", state: "draft", version: 4, baseVersion: 4, codeValid: true,
+        canApprove: true, canPublish: false, otherDrafts: 0, audience: 1, organization: false, email: "off", storage: "off",
+        changes: ["+ api stats"], schema: null, preview: { openedAt: null, readyAt: null, usedAt: null },
+        actions: [{ name: "stats", status: "denied", fixture: "ready", label: hidden }],
+        jobs: [{ name: "daily", status: "start", after: { cron: "0 9 * * *",
+          action: { type: "script", table: "history", code: hidden } } }],
+        diagnostics: [{ severity: "warning", code: "MISSING_SDK", file: "index.html", line: 1, message: "Load the SDK" }],
+        studioUrl: new URL(request.url).origin + "/studio/sales?revision=other-draft", ...override });
+    }
     if (path === "/api/apps/sales") {
       const { origin, url, ...detail } = summary;
       return Response.json({ ...detail, database: "disabled", tables: [], connections: [], members: [], revisions: [
@@ -169,6 +186,36 @@ test("the CLI formats an actual PTY while preserving JSON through pipes and --js
   assert.match(state, /History +history-3/);
   assert.match(state, /Missing +checks/);
   assert.ok(!state.includes(hidden) && !state.includes("\x1b"));
+  const preview = origin + "/apps/sales/preview/other-draft";
+  const review = origin + "/studio/sales?revision=other-draft";
+  const remote = await pty("status " + preview, { TERM: "dumb" });
+  assert.match(remote, /Draft · based on v4/);
+  assert.ok(remote.includes(review));
+  assert.ok(remote.includes("milk checkout " + preview + " --if-revision other-draft"));
+  assert.match(remote, /Checks +blocked/);
+  assert.match(remote, /Access +Review stats/);
+  assert.match(remote, /daily +failed +JOB_ACCESS/);
+  assert.doesNotMatch(remote, /change-1|synthetic-private-data|milk promote/);
+  const json = await pty("status " + preview + " --json");
+  assert.equal(json.trim().split("\n").length, 1);
+  assert.ok(!json.includes(hidden));
+  assert.deepEqual(JSON.parse(json).jobTests, { revisionId: "other-draft", version: 4, advisory: true,
+    tests: [{ name: "daily", status: "failed", error: "JOB_ACCESS" }] });
+  assert.deepEqual(JSON.parse(json).summary, { errors: 0, warnings: 1, blockedActions: ["stats"], blockedExchanges: [] });
+  for (const [change, code] of [
+    [{ version: 5 }, "VERSION_CONFLICT"], [{ baseVersion: 3 }, "VERSION_CONFLICT"],
+    [{ revisionId: "change-1" }, "VERSION_CONFLICT"], [{ state: "live" }, "VERSION_CONFLICT"],
+    [{ studioUrl: review + "&token=" + hidden }, "BAD_RESPONSE"],
+    [{ studioUrl: "https://other.example/studio/sales?revision=other-draft" }, "BAD_RESPONSE"],
+  ] as const) {
+    override = change;
+    const result = await exec(env.NODE, ["--import", env.TSX, env.CLI, "status", preview, "--json"], { cwd, env })
+      .catch((e: { stdout: string; stderr: string; code: number }) => e);
+    assert.ok("code" in result && result.code === 1);
+    assert.equal(result.stderr, "");
+    assert.ok(!result.stdout.includes(hidden));
+    assert.equal(JSON.parse(result.stdout).error.code, code);
+  }
   assert.match(await pty("check", { TERM: "dumb" }), /Checks · passed/);
   assert.match(await pty("deploy --dry-run", { TERM: "dumb" }), /Dry run · passed/);
 });

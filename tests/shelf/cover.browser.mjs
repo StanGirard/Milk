@@ -101,6 +101,8 @@ test("live posters, publication guide and Studio on the signed-in shelf", async 
     );
     const studio = card.getByRole("link", { name: "Réglages de Atelier" });
     await expect(studio).toBeVisible();
+    await expect(studio).toHaveText("Gérer");
+    await expect(studio).toHaveCSS("white-space", "nowrap");
     for (const colorScheme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme });
       await expect(page.locator("html")).toHaveCSS("background-color",

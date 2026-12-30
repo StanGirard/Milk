@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Command, Eye, FilePenLine, LayoutGrid, List, LockKeyhole, Pin, Plus, Search, Settings, X } from "lucide-react";
 import { request, useAction, useResource } from "./api.js";
 import { warm } from "./features.js";
-import { Canvas, ReleasePreview } from "./live-preview.js";
+import { Canvas, ReleasePreview, reviewPath, singleDraft } from "./live-preview.js";
 import { Poster } from "./art.js";
 import { navigate, useScrollRestoration } from "./navigation.js";
 import { useOrganization } from "./organizations.js";
@@ -73,12 +73,16 @@ function Guide() {
 const publicationDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" });
 const publicationTime = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "long" });
 
-function openPath(app: AppSummary) {
-  return "/apps/" + app.slug + (app.version ? "" : "/preview/" + encodeURIComponent(app.revisionId));
+function openPath(app: AppSummary, group: Filters["group"]) {
+  if (group === "drafts") return reviewPath(app);
+  const live = "/apps/" + encodeURIComponent(app.slug);
+  if (app.version) return live;
+  const draft = singleDraft(app);
+  return draft ? live + "/preview/" + encodeURIComponent(draft) : reviewPath(app);
 }
 
-function Card({ app, toggle, preview, live, userId }: {
-  app: AppSummary; toggle(): void; preview(): void; live?: "live" | "draft"; userId: string;
+function Card({ app, href, toggle, preview, live, userId }: {
+  app: AppSummary; href: string; toggle(): void; preview(): void; live?: "live" | "draft"; userId: string;
 }) {
   const { pending, error, run } = useAction();
   const [showTime, setShowTime] = useState(false);
@@ -92,15 +96,15 @@ function Card({ app, toggle, preview, live, userId }: {
   }
   return (
     <article className="card" data-draft={!app.version || undefined}>
-      <a className="launch" aria-label={app.name} href={openPath(app)}>
+      <a className="launch" aria-label={app.name} href={href}>
         <span className="print">
           <Poster key={app.revisionId} app={app} />
         </span>
         <h2>{app.name} <ArrowUpRight aria-hidden="true" /></h2>
       </a>
-      {live && <Canvas app={app} userId={userId} draft={live === "draft"} thumbnail />}
-      {app.version > 0 && app.draftCount && (
-        <a className="draft-badge" href={"/studio/" + app.slug} title="Voir les brouillons">
+      {live && <Canvas app={app} userId={userId} preview={live === "draft" ? singleDraft(app) : undefined} thumbnail />}
+      {app.role !== "viewer" && app.draftCount && (
+        <a className="draft-badge" href={reviewPath(app)} title={app.draftCount > 1 ? "Choisir un brouillon" : "Examiner le brouillon"}>
           <FilePenLine />{app.draftCount} brouillon{app.draftCount > 1 ? "s" : ""}
         </a>
       )}
@@ -119,10 +123,10 @@ function Card({ app, toggle, preview, live, userId }: {
         <button type="button" className="icon-button peek" aria-haspopup="dialog" aria-label={`Aperçu de ${app.name}`}
           title="Aperçu en direct" onClick={preview}><Eye /></button>
         {app.role !== "viewer" && (
-          <a className="icon-button" href={`/studio/${app.slug}`} aria-label={`Réglages de ${app.name}`} title="Réglages"
+          <a className="icon-button manage" href={`/studio/${app.slug}`} aria-label={`Réglages de ${app.name} · Gérer`} title="Gérer dans le Studio"
             onPointerEnter={() => void warm("/studio/" + app.slug).catch(() => {})}
             onFocus={() => void warm("/studio/" + app.slug).catch(() => {})}>
-            <Settings />
+            <Settings />Gérer
           </a>
         )}
         <button
@@ -224,7 +228,9 @@ export function Shelf({ userId }: { userId: string }) {
   // Start at most one recently deployed frame, and only for its own author.
   // Shared apps and older releases stay static until the user asks for an aperçu.
   const recent = !list && !guide && !focused ? results.flatMap(app => {
-    const draft = app.latestDraft;
+    const showDraft = group === "drafts" || !app.version;
+    if (showDraft && !singleDraft(app)) return [];
+    const draft = showDraft ? app.latestDraft : undefined;
     if (app.role === "viewer" || (draft ? !draft.own : !app.ownRelease)) return [];
     const at = Date.parse(draft?.createdAt ?? app.updatedAt);
     return Date.now() - at <= 15 * 60_000
@@ -275,7 +281,7 @@ export function Shelf({ userId }: { userId: string }) {
             onKeyDown={(event) => {
               if (event.key === "Escape") setQuery("");
               if (event.key === "Enter" && !event.nativeEvent.isComposing && results.length === 1) {
-                navigate(openPath(results[0]));
+                navigate(openPath(results[0], group));
               }
             }}
           />
@@ -306,7 +312,7 @@ export function Shelf({ userId }: { userId: string }) {
       </div>
       <div className={list ? "shelf list" : "shelf"}>
         {results.map((app) => (
-          <Card key={app.slug} app={app} userId={userId} toggle={() => updateFavorite(app.slug, !app.favorite)}
+          <Card key={app.slug} app={app} href={openPath(app, group)} userId={userId} toggle={() => updateFavorite(app.slug, !app.favorite)}
             live={recent?.slug === app.slug ? recent.mode : undefined} preview={() => setPeek(app.slug)} />
         ))}
       </div>

@@ -167,8 +167,8 @@ Never return stored token hashes or encrypted credentials.
 |checks|GET /apps/:slug/checks|{}|{checks:{revisionId,diagnostics:Diagnostic[]}[]}|
 |checkout|GET /apps/:slug/checkout|{}|Checkout|
 |checkoutDraft|GET /apps/:slug/checkout/:revisionId|{}|Checkout plus baseRevisionId|
-|promote|POST /revisions/:revisionId/promote|{version:number}|DeployResult|
-|rollback|POST /revisions/:revisionId/rollback|{version:number}|DeployResult|
+|promote|POST /revisions/:revisionId/promote|{version:number,expectedShareId?:uuid or null}|DeployResult|
+|rollback|POST /revisions/:revisionId/rollback|{version:number,expectedShareId?:uuid or null}|DeployResult|
 |catalog|GET /connectors|{}|{connectors:Connector[]}|
 |connections|GET /connections|{}|{connections:UserConnection[]}|
 |connect|PUT /connections/:connector|{credentials:Record<string,string>}|Ok|
@@ -427,6 +427,12 @@ milk-cover.png or milk-cover.webp at the frontend root. Only static PNG and
 WebP files up to 512 KiB and 2048 pixels per side are eligible. Without
 artwork Milk renders a 1200 × 630 PNG from public text and a hex theme color.
 It never executes an app, follows remote URLs or reads app tables for a card.
+
+For a browser promotion or rollback, refresh the visitor grant when
+opening confirmation. Send its UUID as `expectedShareId`, or null for a
+private site. The owner transaction checks the grant under the app lock.
+A password, column or link change invalidates the approval with HTTP 409.
+Older callers can omit this field.
 
 ## Manual editing in Studio
 

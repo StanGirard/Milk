@@ -88,7 +88,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       await expect(reader.getByRole("navigation", { name: "Studio" })).toHaveCount(0);
       await reader.goto("/");
       await expect(reader.getByRole("article")).toHaveCount(3);
-      await expect(link(reader, "Réglages de Pistes")).toHaveCount(0);
+      await expect(link(reader, "Réglages de Pistes · Gérer")).toHaveCount(0);
       await capture(reader, "shelf");
 
       step("Read and save a private note with Crispy disconnected");
@@ -201,7 +201,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       await studioSection(admin, "Accès");
       const member = admin.getByRole("listitem").filter({ hasText: viewer.email });
       await confirm(member, admin, "Retirer");
-      await expect(admin.getByText("Accès retiré.")).toBeVisible();
+      await expect(admin.getByText("Rôle individuel retiré.")).toBeVisible();
       await refreshFailure(reader, 404, "Accès refusé");
       await capture(reader, "revoked");
 

@@ -1,20 +1,20 @@
 import "./panels.css";
-import { lazy, Suspense, useEffect, useState } from "react";
-import { ArrowUpRight, Database, Globe, History, ListChecks, CircleCheck, FilePenLine, ShieldAlert, RefreshCw, Clock3, Blocks, Terminal, KeyRound, LockKeyhole, Users, Plug, PencilRuler, ArrowLeftRight } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { ArrowUpRight, ChevronDown, Database, Globe, History, ListChecks, CircleCheck, FilePenLine, ShieldAlert, RefreshCw, Clock3, Blocks, Terminal, KeyRound, LockKeyhole, Users, Plug, PencilRuler, ArrowLeftRight } from "lucide-react";
 import type { AppDetail, Diagnostic, Problem, RevisionSummary } from "../../../../packages/core/src/index.js";
 import type { StudioProps } from "../features.js";
 import { Poster } from "../art.js";
+import { Canvas, reviewPath } from "../live-preview.js";
 import { CopyLine, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
 import { Confirm, date } from "./shared.js";
 import { useOptions, useOrganization } from "../organizations.js";
-import { Guests } from "./Guests.js";
-import { PublicAccess } from "./PublicAccess.js";
-import { Audience } from "./Audience.js";
+import { Access } from "./Access.js";
 import { Lifecycle, Takeover, Unavailable } from "./Lifecycle.js";
 import { DraftButton, workingId, type WorkingApp } from "./Draft.js";
-import { Release, Repair, ReviewSummary } from "./Release.js";
+import { loadReview, Release, Repair, ReviewSummary } from "./Release.js";
 import { AgentCopy } from "./AgentCopy.js";
+import "./versions.css";
 
 const Domains = lazy(() => import("./Domains.js").then(m => ({ default: m.Domains })));
 const Services = lazy(() => import("./Services.js").then(m => ({ default: m.Services })));
@@ -32,22 +32,50 @@ const services = {
   disconnected: "À connecter",
   error: "Indisponible",
 };
+const groups = ["Application", "Ressources de l’app", "Avancé"] as const;
 const pages = [
-  ["Versions", History, "versions"],
-  ["Données", Database, "donnees"],
-  ["Échanges", ArrowLeftRight, "echanges"],
-  ["Services", Blocks, "services"],
-  ["Variables et secrets", KeyRound, "variables"],
-  ["Connexions", Plug, "api"],
-  ["Tâches", Clock3, "taches"],
-  ["Code", Terminal, "code"],
-  ["Éditeur", PencilRuler, "editeur"],
-  ["Accès", Users, "acces"],
-  ["Domaines", Globe, "domaines"],
-  ["Journal", ListChecks, "journal"],
+  ["Versions", History, "versions", "Application"],
+  ["Accès", Users, "acces", "Application"],
+  ["Tâches", Clock3, "taches", "Application"],
+  ["Données", Database, "donnees", "Ressources de l’app"],
+  ["Connexions", Plug, "api", "Ressources de l’app"],
+  ["Variables et secrets", KeyRound, "variables", "Ressources de l’app"],
+  ["Services", Blocks, "services", "Ressources de l’app"],
+  ["Domaines", Globe, "domaines", "Avancé"],
+  ["Échanges", ArrowLeftRight, "echanges", "Avancé"],
+  ["Journal", ListChecks, "journal", "Avancé"],
+  ["Code", Terminal, "code", "Avancé"],
+  ["Éditeur", PencilRuler, "editeur", "Avancé"],
 ] as const;
 type Page = (typeof pages)[number][0];
 const pageFromHash = () => location.hash ? pages.find(([, , key]) => key === location.hash.slice(1))?.[0] : "Versions";
+
+function Sections({ allowed, page, pending, select }: {
+  allowed: (typeof pages)[number][]; page: Page; pending: number; select: (label: Page) => void;
+}) {
+  const active = allowed.find(([label]) => label === page)?.[3];
+  const [expanded, setExpanded] = useState(active === "Avancé");
+  useEffect(() => { if (active === "Avancé") setExpanded(true); }, [active, page]);
+  return <nav className="sections" aria-label="Studio">
+    {groups.map(group => {
+      const advanced = group === "Avancé";
+      return <div key={group} className="section-group">
+        {advanced
+          ? <button className="advanced-toggle" aria-expanded={expanded} aria-controls="studio-advanced"
+              onClick={() => setExpanded(!expanded)}>Avancé <ChevronDown /></button>
+          : <div className="group-label">{group}</div>}
+        <div className="group-links" hidden={advanced && !expanded} id={advanced ? "studio-advanced" : undefined}>
+          {allowed.filter(item => item[3] === group).map(([label, Icon]) =>
+            <button key={label} aria-pressed={label === page} onClick={() => select(label)}>
+              <Icon />{label}
+              {label === "Versions" && pending > 0 && <span aria-hidden="true">{pending}</span>}
+            </button>
+          )}
+        </div>
+      </div>;
+    })}
+  </nav>;
+}
 
 function setRevision(id?: string) {
   const next = new URL(location.href);
@@ -59,21 +87,31 @@ function setRevision(id?: string) {
 async function workspace(slug: string, signal: AbortSignal): Promise<WorkingApp & { unavailable?: boolean }> {
   const detail = await call("detail", { slug }, {}, signal);
   if (detail.role === "viewer") return detail;
-  const requested = new URL(location.href).searchParams.get("revision") ?? (detail.version ? null : detail.revisionId);
-  if (!requested) return detail;
-  if (requested !== detail.revisionId && !detail.revisions.some(r =>
-    r.id === requested && r.preview && r.baseVersion === detail.version)) return { ...detail, unavailable: true };
-  const review = await call("review", { slug, revisionId: requested }, {}, signal);
-  if (review.revisionId !== requested || review.version !== detail.version ||
-      (review.state !== "draft" && review.state !== "live")) return { ...detail, unavailable: true };
+  const ids = new URL(location.href).searchParams.getAll("revision");
+  const drafts = detail.revisions.filter(r => r.preview && r.baseVersion === detail.version);
+  // Before v1 the app pointer follows the latest upload. It is not a selection.
+  const requested = ids[0] ?? (!detail.version && drafts.length === 1 ? drafts[0].id : undefined);
+  if (requested === undefined) return detail;
+  const live = detail.version > 0 && requested === detail.revisionId;
+  if (ids.length > 1 || (!live && !drafts.some(r => r.id === requested))) return { ...detail, unavailable: true };
+  const review = await loadReview(slug, requested, signal);
+  if (!review || review.revisionId !== requested || review.version !== detail.version ||
+      (live ? review.state !== "live" : review.state !== "draft" || review.baseVersion !== detail.version)) {
+    return { ...detail, unavailable: true };
+  }
   return { ...detail, review };
 }
 
 export function Studio({ slug, user, isAdmin }: StudioProps) {
   const options = useOptions();
   const organization = useOrganization();
-  const { data: app, error, retry } = useLoad(signal => workspace(slug, signal));
+  const search = useRef(location.search);
+  const { data: app, error, retry } = useLoad(signal => {
+    search.current = location.search;
+    return workspace(slug, signal);
+  });
   const [selected, select] = useState<Page>(() => pageFromHash() ?? "Versions");
+  const [sharedWith, setSharedWith] = useState<{ slug: string; userId: string }>();
   const [notice, setNotice] = useState("");
   useEffect(() => {
     function followSection() {
@@ -82,8 +120,21 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
       select(section);
       setNotice("");
     }
+    function restore() {
+      // The browser can restore a different revision of the same app while
+      // keeping the Studio mounted, even if the section did not change.
+      if (search.current !== location.search) {
+        setNotice("");
+        retry();
+        followSection();
+      }
+    }
     window.addEventListener("hashchange", followSection);
-    return () => window.removeEventListener("hashchange", followSection);
+    window.addEventListener("popstate", restore);
+    return () => {
+      window.removeEventListener("hashchange", followSection);
+      window.removeEventListener("popstate", restore);
+    };
   }, []);
   function setPage(next: Page) {
     const hash = pages.find(([label]) => label === next)?.[2];
@@ -121,7 +172,8 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
     );
   if (app.unavailable) return <section className="panel notice">
     <h1>Cette révision n’est plus disponible</h1>
-    <p>Elle a pu être écartée ou remplacée depuis l’envoi du lien. Choisissez une révision actuelle pour continuer.</p>
+    <p>Le brouillon a été écarté ou la version en ligne a changé. Examinez à nouveau les versions avant de publier.</p>
+    {!!app.version && <p><a className="text-link" href={live}>Ouvrir la version en ligne · v{app.version}</a></p>}
     <button className="button primary" onClick={() => transferred("")}>Voir les versions</button>
   </section>;
   const owner = app.role === "owner";
@@ -145,6 +197,13 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
     setNotice(text);
     retry();
   }
+  if (!app.version && !preview) return <section className="panel workbench draft-picker">
+    <h1>{app.name}</h1>
+    {notice && <p role="status">{notice}</p>}
+    <div className="section-body">
+      <Versions app={app} refresh={transferred} choose={choose} admin={isAdmin} userId={user.id} />
+    </div>
+  </section>;
   return (
     <section className="panel workbench studio-panel">
       <div className="row heading">
@@ -171,18 +230,10 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
         </div>
       </div>
       <div className="bench-layout">
-        <nav className="sections" aria-label="Studio">
-          {allowed.map(([label, Icon]) => (
-            <button key={label} aria-pressed={label === page} onClick={() => {
-              setPage(label);
-              setNotice("");
-            }}>
-              <Icon />
-              {label}
-              {label === "Versions" && pending > 0 && <span aria-hidden="true">{pending}</span>}
-            </button>
-          ))}
-        </nav>
+        <Sections allowed={allowed} page={page} pending={pending} select={label => {
+          setPage(label);
+          setNotice("");
+        }} />
         <div className="section-body">
           <div className="work-context">
             <select className="studio-section" aria-label="Section du Studio" value={page} onChange={event => {
@@ -190,7 +241,9 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
               if (selected) setPage(selected[0]);
               setNotice("");
             }}>
-              {allowed.map(([label]) => <option key={label} value={label}>{label}</option>)}
+              {groups.map(group => <optgroup key={group} label={group}>
+                {allowed.filter(item => item[3] === group).map(([label]) => <option key={label} value={label}>{label}</option>)}
+              </optgroup>)}
             </select>
             {pending > 0 && <select className="revision-switch" data-draft={preview} aria-label="Révision de travail"
               value={workingId(app)} onChange={event => choose(event.target.value)}>
@@ -201,7 +254,7 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
           {notice && <p role="status"><CircleCheck />{notice}</p>}
           <Suspense fallback={<div className="loading" role="status">Chargement…</div>}>
             {app.ownerDisabled && <Lifecycle app={app} transferred={transferred} />}
-            {page === "Versions" && <Versions app={app} refresh={transferred} choose={choose} admin={isAdmin} />}
+            {page === "Versions" && <Versions app={app} refresh={transferred} choose={choose} admin={isAdmin} userId={user.id} />}
             {page === "Éditeur" && <Editor app={working} drafted={transferred} close={() => setPage("Versions")} />}
             {page === "Données" && <Data app={working} drafted={continueEditing} />}
             {page === "Échanges" && <Exchanges app={working} drafted={continueEditing} />}
@@ -212,12 +265,12 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
             {page === "Code" && <Code app={app} />}
             {owner && page === "Accès" && (
               <>
-                <h2>Accès à l’application</h2>
-                {organization && <PublicAccess key={app.revisionId} slug={slug} published={!!app.version} refresh={refresh} />}
-                {app.version > 0 ? organization && <Audience slug={slug} /> : <p>Seuls les éditeurs peuvent vous aider à préparer la première publication. Les utilisateurs pourront ensuite accéder à la version en ligne.</p>}
-                {app.version > 0 && <Guests slug={slug} configure={() => setPage("Services")} />}
-                <p>Retrouvez la personne connectée avec <code>await milk.auth.getUser()</code>. Un visiteur public a l’identifiant <code>public</code>.</p>
-                <Access app={app} refresh={refresh} />
+                <Access key={app.slug} app={app} owner={user.id} refresh={refresh}
+                  target={sharedWith?.slug === app.slug ? sharedWith.userId : ""}
+                  select={userId => {
+                    setSharedWith(userId ? { slug: app.slug, userId } : undefined);
+                    setNotice("");
+                  }} />
                 <Lifecycle app={app} owner={user.id} transferred={transferred} />
               </>
             )}
@@ -254,7 +307,7 @@ function Problems({ revisionId, all }: { revisionId: string; all?: Problem[] }) 
   return (
     <details className="problems">
       <summary>{found.length > 1 ? `${found.length} erreurs relevées` : "1 erreur relevée"}</summary>
-      <p>Milk les a relevées dans les navigateurs de votre équipe. Copiez-les à votre agent pour qu’il les corrige.</p>
+      <p>Ces messages de navigateurs peuvent contenir des données privées. Relisez-les avant toute copie.</p>
       <CopyLine label="les erreurs" value={lines.join("\n")} />
     </details>
   );
@@ -267,13 +320,26 @@ function Checks({ items }: { items?: Diagnostic[] }) {
   return (
     <details className="problems build-checks" data-blocking={errors > 0} open={errors > 0}>
       <summary><ShieldAlert />{errors ? "Publication bloquée" : "À vérifier"} · {items.length} {items.length > 1 ? "points" : "point"}</summary>
-      <p>Ces contrôles portent sur les fichiers déployés. Transmettez le rapport à votre agent.</p>
+      <p>Ces contrôles portent sur les fichiers déployés. Vérifiez le contenu du rapport avant de le transmettre.</p>
       <CopyLine label="le diagnostic" value={items.map(d => d.file + ":" + d.line + " [" + d.severity + " · " + d.code + "] " + d.message).join("\n")} />
     </details>
   );
 }
 
-function Versions({ app, refresh, choose, admin }: ChangesProps & { choose(id: string): void; admin: boolean }) {
+// A review link is safe to pass on only for this exact app and revision.
+// Older servers may return a Studio URL without the revision.
+function reviewLink(app: WorkingApp, revision: string) {
+  const expected = new URL(reviewPath(app, revision), location.origin);
+  const url = app.review && URL.parse(app.review.studioUrl);
+  return url && url.origin === expected.origin && !url.username && !url.password && !url.hash &&
+    url.pathname === expected.pathname && url.searchParams.size === 1 && url.searchParams.get("revision") === revision
+    ? url.href : expected.href;
+}
+
+function Versions({ app, refresh, choose, admin, userId }: ChangesProps & {
+  choose(id: string): void; admin: boolean; userId: string;
+}) {
+  const [compare, setCompare] = useState(false);
   const report = useLoad((signal) => call("checks", { slug: app.slug }, {}, signal));
   const diagnostics = (id: string) => app.review?.revisionId === id ? app.review.diagnostics : report.data?.checks.find(c => c.revisionId === id)?.diagnostics;
   // Optional: the page stays complete if this list cannot load.
@@ -283,10 +349,13 @@ function Versions({ app, refresh, choose, admin }: ChangesProps & { choose(id: s
   const history = app.revisions.filter((r) => !r.preview);
   const pending = previews.filter(r => r.baseVersion === app.version);
   const stale = previews.filter(r => r.baseVersion !== app.version);
+  const live = "/apps/" + encodeURIComponent(app.slug);
+  const selecting = pending.length > 1 && app.review?.state !== "draft";
   const preview = (revision: RevisionSummary) =>
-    "/apps/" + encodeURIComponent(app.slug) + "/preview/" + encodeURIComponent(revision.id);
+    live + "/preview/" + encodeURIComponent(revision.id);
   function activate(revision: RevisionSummary) {
     if (app.role !== "owner" || (app.version && revision.id === app.revisionId)) return null;
+    if (revision.id === app.review?.revisionId && !app.review.canApprove) return null;
     if (revision.preview && diagnostics(revision.id)?.some(d => d.severity === "error")) return null;
     return <Release app={app} revision={revision} admin={admin} done={refresh} />;
   }
@@ -294,59 +363,74 @@ function Versions({ app, refresh, choose, admin }: ChangesProps & { choose(id: s
     <div className="studio-grid versions">
       <div>
         <div className="row flow">
-          <h2>Brouillons <span className="count">{pending.length}</span></h2>
-          <AgentCopy slug={app.slug} revision={workingId(app)} version={app.version}
-            draft={!app.version || app.review?.state === "draft"} />
+          <h2>{selecting ? "Choisir un brouillon" : "Brouillons"} <span className="count">{pending.length}</span></h2>
+          {app.version > 0 && !pending.length && app.role === "owner" &&
+            <a className="button primary" href="#acces"><Users />Partager</a>}
         </div>
-        <p>Chaque aperçu a sa propre base de test. L’envoi d’e-mails est simulé.{" "}
-          {app.role === "editor" && "Seul le propriétaire peut publier ou restaurer une version."}
-        </p>
+        {(pending.length > 0 || app.role === "editor") && <p>{selecting ? "Sélectionnez la proposition à examiner. " : ""}
+          {pending.length > 0 && "Les données de chaque aperçu restent isolées. Les e-mails sont simulés. "}
+          {app.role === "editor" && "Seul le propriétaire peut publier ou restaurer une version."}</p>}
         {!pending.length && (
           <div className="sheet no-preview">
             <FilePenLine />
             <strong>Aucun aperçu en attente</strong>
-            <p>Copiez le contexte pour votre agent et décrivez-lui les changements souhaités. Il pourra préparer un brouillon.</p>
+            <p>Pour préparer un brouillon, transmettez la version en ligne à votre agent avec votre demande.</p>
           </div>
         )}
-        {[...pending].sort((a, b) => Number(b.id === workingId(app)) - Number(a.id === workingId(app))).map(r => {
+        {[...pending].sort((a, b) => Number(b.id === app.review?.revisionId) - Number(a.id === app.review?.revisionId)).map(r => {
           const focused = app.review?.revisionId === r.id;
+          const comparing = focused && compare;
           return (
-            <article className="sheet" key={r.id} data-focused={focused}>
+            <article className="sheet proposal" key={r.id} data-focused={focused} aria-label={"Brouillon " + r.id}>
               <div className="row flow">
                 <span className="tag pending">
-                  {!r.baseVersion ? "Brouillon" : "En attente"}{r.baseVersion > 0 && " · base v" + r.baseVersion}
+                  {focused ? "En examen" : "Brouillon"}{r.baseVersion > 0 && " · base v" + r.baseVersion}
                 </span>
                 <small>{date(r.createdAt)}</small>
               </div>
-              <h3>
-                {r.authorName} · <code title={r.id}>{r.id.slice(0, 8)}</code>
-              </h3>
-              {focused && app.review && <ReviewSummary report={app.review} admin={admin} slug={app.slug} />}
-              <Diff revision={r} />
-              <Checks items={diagnostics(r.id)} />
-              <Problems revisionId={r.id} all={problems} />
-              <Repair app={app} id={r.id} diagnostics={diagnostics(r.id)} problems={problems} />
-              <div className="actions">
-                <a className="button" href={preview(r)}>
-                  Voir l’aperçu <ArrowUpRight />
-                </a>
-                {!focused && <button className="button" onClick={() => choose(r.id)}>Examiner</button>}
-                {activate(r)}
-              </div>
-              <details className="draft-checkout">
-                <summary>Reprendre ce brouillon avec un agent</summary>
-                <p>Cette commande copie les fichiers de ce brouillon dans un nouveau dossier.</p>
-                <CopyLine label="la commande du brouillon" value={"milk checkout " + location.origin + preview(r) +
-                  " --into " + app.slug + "-" + r.id.slice(0, 8).replace(/[^a-zA-Z0-9_-]/g, "")} />
-              </details>
-              {app.role === "owner" && (!!app.version || pending.length > 1) && <div className="draft-dismiss">
-                <Confirm danger label="Écarter" title="Écarter ce brouillon ?" action={async () => {
-                  await call("discard", { slug: app.slug, revisionId: r.id }, { version: app.version });
-                  refresh("Brouillon écarté.", focused ? undefined : app.review?.revisionId);
-                }}>
-                  <p>L’aperçu <code>{r.id.slice(0, 8)}</code>, ses fichiers et ses données de test ne seront plus accessibles. Les autres versions resteront disponibles.</p>
-                </Confirm>
+              <h3>{r.authorName} · <code title={r.id}>{r.id.slice(0, 8)}</code></h3>
+              {focused && <div className="draft-comparison">
+                {app.version > 0 && <div className="switcher" role="group" aria-label="Version à comparer">
+                  <button aria-pressed={comparing} onClick={() => setCompare(true)}>En ligne · v{app.version}</button>
+                  <button aria-pressed={!comparing} onClick={() => setCompare(false)}>Brouillon · {r.id.slice(0, 8)}</button>
+                </div>}
+                <Canvas app={app} userId={userId} preview={comparing ? undefined : r.id} inline />
+                <div className="row flow">
+                  <small>Lecture seule · {comparing ? "Données en ligne" : "Données de test"}</small>
+                  {comparing ? <button className="text-link" onClick={() => setCompare(false)}>Revenir au brouillon</button>
+                    : <a className="text-link" href={preview(r)}>Voir l’aperçu <ArrowUpRight /></a>}
+                </div>
               </div>}
+              {!comparing && <>
+                {focused && app.review && <ReviewSummary report={app.review} admin={admin} slug={app.slug} />}
+                <Diff revision={r} />
+                <Checks items={diagnostics(r.id)} />
+                <Problems revisionId={r.id} all={problems} />
+                <div className="actions">
+                  <AgentCopy slug={app.slug} revision={r.id} version={app.version} draft diagnostics={diagnostics(r.id)}
+                    incidents={problems?.filter(problem => problem.revisionId === r.id).length} />
+                  {!focused && <a className="button" href={preview(r)}>Voir l’aperçu <ArrowUpRight /></a>}
+                  {!focused && <button className={pending.length > 1 ? "button primary" : "button"} onClick={() => choose(r.id)}>Examiner</button>}
+                  {(focused || pending.length === 1) && activate(r)}
+                </div>
+                {focused && <CopyLine label="le lien d’examen" shown="Lien d’examen · équipe d’édition" value={reviewLink(app, r.id)} />}
+              </>}
+              <div className="draft-tools">
+                <details className="draft-checkout">
+                  <summary>Reprendre ce brouillon avec un agent</summary>
+                  <p>Cette commande copie les fichiers de ce brouillon dans un nouveau dossier.</p>
+                  <CopyLine label="la commande du brouillon" value={"milk checkout " + location.origin + preview(r) +
+                    " --if-revision " + r.id + " --into " + app.slug + "-" + r.id.slice(0, 8).replace(/[^a-zA-Z0-9_-]/g, "")} />
+                </details>
+                {!comparing && app.role === "owner" && (!!app.version || pending.length > 1) && <div className="draft-dismiss">
+                  <Confirm danger label="Écarter" title="Écarter ce brouillon ?" action={async () => {
+                    await call("discard", { slug: app.slug, revisionId: r.id }, { version: app.version });
+                    refresh("Brouillon écarté.", focused ? undefined : app.review?.revisionId);
+                  }}>
+                    <p>L’aperçu <code>{r.id.slice(0, 8)}</code>, ses fichiers et ses données de test ne seront plus accessibles. Les autres versions resteront disponibles.</p>
+                  </Confirm>
+                </div>}
+              </div>
             </article>
           );
         })}
@@ -383,14 +467,17 @@ function Versions({ app, refresh, choose, admin }: ChangesProps & { choose(id: s
           ))}
         </ul>
       </div>
-      <aside className="sheet release-summary">
+      {(!!app.version || !!app.review) && <aside className="sheet release-summary">
         {app.version ? <span className="tag live">En ligne · v{app.version}</span> : <span className="tag pending">Aucune publication</span>}
         <h3>{app.name}</h3>
         <small>
           {app.ownerName} · {date(app.updatedAt)}
         </small>
         {app.description && <p>{app.description}</p>}
-        {app.version > 0 && <><Checks items={diagnostics(app.revisionId)} /><Problems revisionId={app.revisionId} all={problems} />
+        {app.version > 0 && <>
+          {app.review?.state === "draft" && <a className="text-link" href={live}>Ouvrir la version en ligne <ArrowUpRight /></a>}
+          {app.review?.state !== "draft" && <AgentCopy slug={app.slug} revision={app.revisionId} version={app.version} draft={false} />}
+          <Checks items={diagnostics(app.revisionId)} /><Problems revisionId={app.revisionId} all={problems} />
           <Repair app={app} id={app.revisionId} diagnostics={diagnostics(app.revisionId)} problems={problems} /></>}
         <hr />
         {report.error && <div className="report-error">
@@ -415,86 +502,8 @@ function Versions({ app, refresh, choose, admin }: ChangesProps & { choose(id: s
         <a className="text-link" href={"/connections?" + new URLSearchParams(app.connections.map(c => ["personal", c.connector])) + "#comptes"}>
           Mes connexions
         </a>
-      </aside>
+      </aside>}
     </div>
-  );
-}
-
-function Access({ app, refresh }: ChangesProps) {
-  const { data, error, retry } = useLoad((signal) => call("members", {}, {}, signal));
-  const [target, setTarget] = useState("");
-  const [role, setRole] = useState<"editor" | "viewer">(app.version ? "viewer" : "editor");
-  if (!data) return <Loading error={error} retry={retry} />;
-  const active = data.members.filter(
-    (m) => !m.disabled && !app.members.some((a) => a.id === m.id && a.role === "owner"),
-  );
-  const selected = active.find((m) => m.id === target);
-  return (
-    <>
-      <h2 className="subhead">Partager avec l’équipe</h2>
-      <p>
-        Un utilisateur peut modifier les données et utiliser les services prévus par l’app en ligne. Un éditeur peut aussi récupérer le code, consulter ses données
-        autorisées et proposer des aperçus.
-      </p>
-      <div className="row flow sheet">
-        <select aria-label="Membre" value={target} onChange={(e) => setTarget(e.target.value)}>
-          <option value="">Choisir un membre actif</option>
-          {active.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name} · {m.email}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Rôle"
-          value={role}
-          onChange={(e) => setRole(e.target.value === "editor" ? "editor" : "viewer")}
-        >
-          {app.version > 0 && <option value="viewer">Utilisateur</option>}
-          <option value="editor">Éditeur</option>
-        </select>
-        {selected && (
-          <Confirm
-            label="Appliquer"
-            title="Confirmer l’accès"
-            action={async () => {
-              await call("grant", { slug: app.slug, userId: selected.id }, { role });
-              refresh("Accès mis à jour.");
-            }}
-          >
-            <p>
-              {selected.email} aura le rôle « {roles[role]} » dans {app.name}. Cette personne pourra utiliser les actions autorisées et modifier les données partagées.
-            </p>
-          </Confirm>
-        )}
-      </div>
-      <ul className="records">
-        {app.members.map((member) => (
-          <li key={member.id}>
-            <div>
-              <strong>{member.name}</strong>
-              <small>{member.email}</small>
-            </div>
-            <span>{roles[member.role]}</span>
-            {member.role !== "owner" && (
-              <Confirm
-                label="Retirer"
-                danger
-                title="Retirer l’accès ?"
-                action={async () => {
-                  await call("remove", { slug: app.slug, userId: member.id }, {});
-                  refresh("Accès retiré.");
-                }}
-              >
-                <p>
-                  Le rôle individuel de {member.email} sera retiré de {app.name}. L’accès par l’organisation reste applicable.
-                </p>
-              </Confirm>
-            )}
-          </li>
-        ))}
-      </ul>
-    </>
   );
 }
 
@@ -584,7 +593,7 @@ function Code({ app }: { app: WorkingApp }) {
         <CopyLine label="la connexion" value={"milk login " + location.origin} />
         <CopyLine
           label="les sources"
-          value={`milk checkout ${path} --into ${dir}\ncd ${dir}`}
+          value={`milk checkout ${path} --if-revision ${workingId(app)} --into ${dir}\ncd ${dir}`}
         />
         <p>Générez le client typé et lancez le serveur local.</p>
         <CopyLine label="le développement" value={"milk types\nmilk dev"} />

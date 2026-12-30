@@ -49,6 +49,7 @@ test("share two operations, try them on a private draft, publish the cards and r
   const version = await save("caisse");
   await page.setViewportSize(desktop);
   await publish(version);
+  await button("Avancé").click();
   await button("Échanges").click();
   for (const name of ["total_ventes", "vente"]) {
     const source = page.locator(".exchange-item").filter({ has: page.getByText(name, { exact: true }) });

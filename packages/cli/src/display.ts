@@ -26,7 +26,8 @@ function clean(value: string) {
   if ((process.env.MILK_TOKEN && text.includes(process.env.MILK_TOKEN)) || hasArchiveCredential("output", text) ||
       /\bBearer\s+\S+|:\/\/[^/\s]+@/i.test(text)) return "[redacted]";
   return text.replace(/(https?:\/\/[^\s?#]+)([?#]\S*)/gi, (url, path, tail) =>
-    /^(?:(?:\?revision=[\w-]{1,128})?#(?:taches|api|acces)|\?v=[1-9]\d{0,14})$/.test(tail) ? url : path);
+    /^(?:(?:\?revision=[\w-]{1,128})?#(?:taches|api|acces)|\?v=[1-9]\d{0,14})$/.test(tail) ||
+    (/\/studio\/[a-z][a-z0-9-]*$/.test(path) && /^\?revision=[\w-]{1,128}$/.test(tail)) ? url : path);
 }
 
 function cells(text: string) {
@@ -228,6 +229,36 @@ export function terminal(columns = 80, env: NodeJS.ProcessEnv = process.env) {
         draft || !report.jobs.some(job => job.enabled) ? "Review " + settings : verify));
   }
 
+  function remoteStatus(report: Extract<Report<typeof status>, { remote: true }>) {
+    const { slug, role, version, stableUrl } = report;
+    const label = !("draft" in report) ? "Choose a draft" : report.draft ?
+      version ? "Draft · based on v" + version : "Draft only" : "Live · v" + version;
+    const heading = title(slug, label + " · " + visibility(report) + " · " + role);
+    const live = stableUrl && field("Live", stableUrl);
+    if (!("drafts" in report)) return join(heading, live, next(report.next));
+    const options = report.selectionRequired ? report.drafts : report.drafts.filter(item => item.revisionId !== report.revisionId);
+    const drafts = join(...options.map(item => field("Draft", item.statusCommand) +
+      "\n          " + instant(item.createdAt) + " UTC" + (item.changes.length ? " · " + clean(item.changes[0]) : "")));
+    if (report.selectionRequired) return join(heading, drafts, next(report.next));
+    const { review, summary, draft } = report;
+    const { errors, warnings, blockedActions, blockedExchanges } = summary;
+    const blocked = [...blockedActions, ...blockedExchanges];
+    return join(heading, live,
+      draft && field("Preview", report.url), field("Revision", report.revisionId),
+      field("Review", report.reviewUrl),
+      review.changes.length > 0 && field("Changes", review.changes.slice(0, 3).join(" · ") +
+        (review.changes.length > 3 ? " · +" + (review.changes.length - 3) + " more" : "")),
+      field("Checks", (draft ? (review.canPublish ? "passed" : "blocked") + " · " : "") +
+        errors + (errors === 1 ? " error" : " errors") + " · " + warnings + (warnings === 1 ? " warning" : " warnings")),
+      !!blocked.length && field("Access", "Review " + blocked.join(", ")),
+      draft && field("Approval", review.canApprove ? "Owner decision required" : "Only the owner can publish"),
+      notices(review),
+      report.jobTests && table(["Job", "Advisory test", "Error"], report.jobTests.tests.map(item =>
+        [item.name, item.status, item.error ?? "—"])),
+      report.unavailable && "Advisory job tests unavailable.",
+      field("Checkout", report.checkoutCommand), drafts, next(report.next));
+  }
+
   return {
     jobs, checks,
     deploy: (report: Report<typeof deploy>) => "dryRun" in report ? checks(report) : release(report),
@@ -254,6 +285,7 @@ export function terminal(columns = 80, env: NodeJS.ProcessEnv = process.env) {
           : "milk init mon-app"));
     },
     status(report: Report<typeof status>) {
+      if ("remote" in report) return remoteStatus(report);
       const { slug, origin } = report;
       if (!("version" in report) || !origin) {
         return join(title(slug, "No release found"), next(origin ? "milk deploy --dry-run" : "milk dev"));

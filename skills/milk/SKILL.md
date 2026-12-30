@@ -11,6 +11,7 @@ Avec le MCP Milk, commence par `read_guide` et `list_blocks`. Utilise le paramè
 
 ## Choisir le point de départ
 
+- **Lien sans projet local** — lance `milk status <url> --json` avec le lien de l’app, de l’aperçu ou de l’examen. Si `selectionRequired` est vrai, invite à choisir une proposition. Utilise `checkoutCommand` avec `--if-revision` et un dossier neuf. Conserve cet identifiant pour les contrôles suivants.
 - **Brouillon partagé** — utilise son `revisionId` pour `get_app`, `read_files` et `read_data`. Vérifie `review.actions`, les simulations, les incidents et les tâches à réactiver. Pour chaque accès manquant, propose le lien `approvalUrl` à l’administrateur. Réutilise `basedOn` et `expectedVersion` pour la correction. Un contrôle statique ou un appel SDK réussi ne prouve pas que le parcours fonctionne.
 - **Projet lié** — travaille dans le dossier de `milk.yaml`. Lance `milk status --json` pour savoir si une autre version est en ligne. Conserve `.milk/link.json`, les modifications locales, le schéma et les droits existants.
 - **Application publiée** — comme éditeur ou propriétaire, utilise l’URL stable fournie à la place de l’exemple. Depuis le parent, lance `milk checkout https://milk.example.org/apps/carnet --into revue`, puis `cd revue`. Choisis un dossier neuf.

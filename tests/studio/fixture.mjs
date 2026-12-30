@@ -115,7 +115,9 @@ export async function fixture(t, mobile = false, history = false) {
         return { signup: true, google: false, email: false, domains: false };
       case "GET /api/public/signal": return 404;
       case "GET /api/apps/signal/public-access":
-        return { version: 1, revisionId: "live", shareId: null, fields: {}, available: {} };
+        return { version: app.version, revisionId: app.revisionId, shareId: null, fields: {}, available: {} };
+      case "GET " + path + "/guests":
+        return { ready: false, guests: [] };
       case "GET " + path + "/audience":
         return { organization: false };
       case "GET /api/apps":

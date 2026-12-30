@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { CircleCheck, CircleDashed, CircleX, Clock3, FlaskConical, RefreshCw, TriangleAlert } from "lucide-react";
 import type { JobDiagnostic, JobStatus, JobTest, JobTests, TestedJob } from "../../../../packages/core/src/index.js";
 import { apiSource } from "../../../../packages/core/src/api-snapshot.js";
@@ -48,9 +48,13 @@ function Detail({ test }: { test: JobTest }) {
   return null;
 }
 
+function needsAttention(tests: JobTest[]) {
+  return tests.filter(test => test.status === "failed" || test.status === "unknown").length;
+}
+
 function Summary({ data: { tests } }: { data: JobTests }) {
   const passed = tests.filter(t => t.status === "passed").length;
-  const failed = tests.filter(t => t.status === "failed" || t.status === "unknown").length;
+  const failed = needsAttention(tests);
   const running = tests.filter(t => t.status === "running").length;
   const rest = tests.length - passed - failed - running;
   return <div className="job-counts" aria-live="polite">
@@ -63,24 +67,32 @@ function Summary({ data: { tests } }: { data: JobTests }) {
   </div>;
 }
 
-export function ReviewTests({ slug, revisionId, version, close }: {
+export function ReviewTests({ slug, revisionId, version, close, verdict }: {
   slug: string; revisionId: string; version: number; close?(): void;
+  verdict(warning: string): ReactNode;
 }) {
   const { data, error, retry } = useJobTests(slug, revisionId, version);
   const href = "/studio/" + encodeURIComponent(slug) + "?revision=" + encodeURIComponent(revisionId) + "#taches";
-  return <section className="review-tests" aria-label="Tests des tâches">
-    {data ? <>
-      <Summary data={data} />
-      <ul>{data.tests.map(test => <li key={test.name}><div><strong>{test.name}</strong><State test={test} /></div>
-        {test.status !== "passed" && <Detail test={test} />}
-        {test.unavailable === "access" && <small>Vérifiez les autorisations de la source.</small>}
-        {test.at && <small>{date(test.at)}</small>}
-      </li>)}</ul>
-    </> : error ? <button className="text-link" onClick={retry}>Résultats indisponibles · Réessayer</button> :
-      <span role="status">Lecture des tests…</span>}
-    <small>Les tests sont facultatifs. Leurs résultats ne bloquent pas la publication.</small>
-    <a className="text-link" href={href} onClick={close}>Ouvrir les tâches pour les tester</a>
-  </section>;
+  const failed = data ? needsAttention(data.tests) : 0;
+  const warning = error ? "tests indisponibles" : !data ? "lecture des tests…" :
+    failed ? failed + (failed === 1 ? " tâche à vérifier" : " tâches à vérifier") :
+    data.tests.some(test => test.status !== "passed") ? "tests incomplets" : "";
+  return <>
+    {verdict(warning)}
+    <section className="review-tests" aria-label="Tests des tâches">
+      {data ? <>
+        <Summary data={data} />
+        <ul>{data.tests.map(test => <li key={test.name}><div><strong>{test.name}</strong><State test={test} /></div>
+          {test.status !== "passed" && <Detail test={test} />}
+          {test.unavailable === "access" && <small>Vérifiez les autorisations de la source.</small>}
+          {test.at && <small>{date(test.at)}</small>}
+        </li>)}</ul>
+      </> : error ? <button className="text-link" onClick={retry}>Résultats indisponibles · Réessayer</button> :
+        <span role="status">Lecture des tests…</span>}
+      <small>Les tests sont facultatifs. Leurs résultats ne bloquent pas la publication et ne changent aucun horaire.</small>
+      <a className="text-link" href={href} onClick={close}>Ouvrir les tâches pour les tester</a>
+    </section>
+  </>;
 }
 
 export type Choice = { job: JobStatus; test: JobTest };

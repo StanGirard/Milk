@@ -31,6 +31,13 @@ export function appUrl(value: string) {
   return { origin: originOf(parts[1]), slug: parts[2], previewId: parts[3] };
 }
 
+// A Studio link may name the live release or a draft. Keep that distinction
+// until detail confirms the revision. Do not accept arbitrary query strings.
+export function reviewUrl(value: string) {
+  const parts = /^(https?:\/\/[^/?#@\s\\]+)\/studio\/([a-z0-9-]+)\?revision=([\w-]{1,128})$/.exec(value);
+  if (parts) return { origin: originOf(parts[1]), slug: parts[2], revisionId: parts[3] };
+}
+
 const home = process.env.XDG_CONFIG_HOME;
 const config = join(home && isAbsolute(home) ? home : join(homedir(), ".config"), "milk");
 let resolvedConfig: string | undefined;
@@ -159,7 +166,7 @@ function advice(origin: string, operation: Endpoint, status: number, code: unkno
       ? "Only the owner of the app can do this." + (operation === "promote" ? " Send them the preview address." : "")
       : "Your account is not an editor of this app. Ask its owner to change your role in Studio → Accès.";
   }
-  if (status === 404 && operation === "checkoutDraft") return "Draft not found or no longer current. Check the preview URL and your organization. Open Studio for the latest draft.";
+  if (status === 404 && operation === "checkoutDraft") return "Draft not found or no longer current. Check the preview URL and your organization. Run milk status <slug> --json to choose a current proposal.";
   if (status === 404) return "This account sees no such app or revision. Check milk apps --json and the organization in milk whoami --json.";
   if (status === 409) return "Check out the current live version before retrying.";
   if (status === 413) return "The request is too large for this server.";

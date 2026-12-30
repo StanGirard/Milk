@@ -29,6 +29,7 @@ test("a private dashboard returns to the same page after Milk login, then offers
   await button("Options Milk").click();
   await expect(page.getByRole("link", { name: "Réglages de l’application" })).toHaveAttribute("href", "/studio/ventes");
   await expect(button("Copier pour mon agent")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Partager l’application" })).toHaveAttribute("href", "/studio/ventes#acces");
   await shot("app-settings");
   await page.keyboard.press("Escape");
   await dashboard.locator("#new").click();
@@ -104,8 +105,8 @@ test("a private dashboard returns to the same page after Milk login, then offers
     await expect(member.locator("iframe")).toHaveCount(1);
     await member.close();
   }
-  await button("Rendre privée").click();
-  await modal.getByRole("button", { name: "Rendre privée" }).click();
+  await button("Désactiver le lien public").click();
+  await modal.getByRole("button", { name: "Désactiver le lien public" }).click();
   await expect(button("Privé")).toBeVisible();
   await viewer.frameLocator("iframe").locator("#refresh").click();
   await expect(viewer.locator("iframe")).toHaveCount(0);

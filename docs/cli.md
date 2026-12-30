@@ -34,6 +34,7 @@ deploy creates a private app. Open the returned `url` as a signed-in member.
 | Check local API parameters and job contracts against the connected project | `milk check --connected --json` |
 | Check for release blockers offline | `milk check --json` (add `--strict` in CI) |
 | Review the files to publish | `milk deploy --dry-run --json` |
+| Inspect an app or resume a specific draft from any directory | `milk status <slug-or-url> --json` |
 | See what is live, what is proposed, every revision ID and the errors people met | `milk status --json` |
 | Options of a command | `milk deploy --help` |
 
@@ -185,8 +186,9 @@ The `public` flag in `milk access`, `milk apps` and `milk status` reports
 read access outside Milk on compatible servers. When `passwordProtected` is
 true the link also requires a site password. The organization switch keeps
 that flag unchanged. A public app includes a warning and link in the
-`milk access` result. Use **Studio → Accès → Rendre privée** to disable
-the public site, and review or revoke individual access there.
+`milk access` result. In **Studio → Accès**, use **Désactiver le lien public**
+or **Désactiver le lien protégé** to close the site to visitors. Check the
+remaining organization, individual and guest access separately.
 
 ## Connect a provider from a terminal
 
@@ -505,6 +507,59 @@ never uploads this directory.
   are 10 MiB for source and 20 MiB for assets. See [contract](contract.md)
   for request limits.
 
+## Resume a revision from a link
+
+Run `milk status` with a slug or a complete Milk URL from any directory.
+The command reads metadata without requesting a checkout, writing files,
+running jobs or changing access. Without an argument, `milk status --json`
+still compares the local project with its server and reports browser problems.
+
+```sh
+milk status mon-app --json
+milk status https://milk.example.org/apps/mon-app/preview/draft-b --json
+milk status 'https://milk.example.org/studio/mon-app?revision=draft-b' --json
+```
+
+Use the actual ID from Milk in place of `draft-b`. A slug uses the server
+linked to this directory or the current connection. A URL uses credentials
+for its own origin. Viewers can inspect the published app. Drafts, review
+details and checkout commands require an editor or owner.
+
+- A slug or a stable app URL selects the live revision when one exists.
+  `drafts` lists the open proposals based on that version. To continue one,
+  run `milk status` with its exact `url`, even if it is the only proposal.
+- Before first publication, a single draft is selected automatically. With
+  several drafts, `selectionRequired: true` means the command succeeded
+  without choosing a revision. Ask which proposal to use. Each option has
+  its own ID, creation time, changes, preview URL and checkout command.
+  Run the chosen option’s `statusCommand` to get its server review and link.
+- A preview URL selects exactly that open draft. A Studio review URL selects
+  the named draft or current live revision. A stale or discarded proposal
+  requires a fresh review. Milk never switches to a different draft.
+
+For a selected revision, check `revisionId`, `draft`, `version` and `url`.
+The published app keeps its own `liveRevisionId` and `stableUrl`. The
+`summary` counts errors and warnings and names blocked actions and exchanges.
+For a draft, `review.canPublish` reports whether the release checks pass.
+`review.canApprove` says whether this account can approve publication.
+For revisions with jobs, `jobTests` reports existing advisory results.
+Missing results appear under `unavailable`. These tests never grant approval
+or prove a scheduled run took place.
+Read `review.changes` and `next`, test the preview and send the owner the
+exact `reviewUrl` from Milk. Wait for approval before publishing.
+
+Run the returned `checkoutCommand` with an unused destination.
+
+```sh
+milk checkout https://milk.example.org/apps/mon-app/preview/draft-b --if-revision draft-b --into review
+```
+
+`--if-revision` checks the ID of the files returned by the server before
+creating any directories. It never selects a different revision. On a
+mismatch, `VERSION_CONFLICT` means you need to inspect the app again.
+An unguarded checkout by slug still follows the newest draft when no
+version is live. Use the complete preview URL to keep a proposal pinned.
+
 ## Propose and activate updates
 
 ```sh
@@ -607,7 +662,7 @@ destination. Check `milk status --json` before retrying a write after a network 
 | `UNAUTHORIZED`, `LOGIN_REQUIRED` | The token expired after 30 days, was revoked or is missing. A person creates one under **Jetons CLI** and runs `milk login` |
 | `FORBIDDEN` | Ask the owner for the editor role, or to promote the preview |
 | `NOT_FOUND` | Compare `milk whoami --json` and `milk apps --json` with the expected organization |
-| `VERSION_CONFLICT`, `CHECKOUT_REQUIRED` | Check out the live version in a new directory and reapply the edits |
+| `VERSION_CONFLICT`, `CHECKOUT_REQUIRED` | Run `milk status <slug> --json`, confirm the intended revision, then check it out in a new directory and reapply the edits |
 | `INCOMPATIBLE_SCHEMA` | Restore the published table or column named in the message and add new fields instead |
 | `REQUEST_FAILED` | Check the server address and the network. The message gives the cause |
 | `DOCKER_REQUIRED`, `DOCKER_NOT_RUNNING`, `COMPOSE_REQUIRED`, `PORT_IN_USE` | See [local development](development.md) |
@@ -642,8 +697,11 @@ local runtime.
 Avec la CLI 1.3, `milk deploy --draft --json` fonctionne dès le premier
 envoi. La version 0 réserve l’adresse. Ouvrez le lien d’aperçu pour
 essayer la base isolée. `milk create stock atelier --draft` fait de même
-pour un modèle. `milk checkout atelier` récupère le dernier brouillon si
-aucune version n’est en ligne. Les éditeurs peuvent proposer une révision.
+pour un modèle. Avant la première publication, `milk checkout atelier`
+récupère le dernier brouillon. Pour reprendre une proposition précise,
+utilisez `milk status atelier --json`, puis `milk status <url-du-brouillon> --json`
+et la commande `checkoutCommand` associée. Transmettez le lien `reviewUrl`
+au propriétaire. Les éditeurs peuvent proposer une révision.
 Seul le propriétaire peut la publier avec `milk promote <revisionId>`.
 
 Pour publier immédiatement le contenu local, le propriétaire utilise

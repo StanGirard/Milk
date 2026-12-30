@@ -84,6 +84,10 @@ function Transfer({ app, owner, transferred, close }: Props & { close: () => voi
             Cette personne décidera seule des accès, des publications et de la suppression de {app.name}.
             {owner && " Elle seule pourra vous rendre la propriété."}
           </p>
+          <p>Le transfert supprime les accès invités et le lien visiteur. Les autres rôles individuels et
+            l’accès collectif restent en place.</p>
+          <p>Les tâches seront suspendues. Les secrets, les connexions propres à l’app et les autorisations
+            d’échange seront supprimés. Le nouveau propriétaire devra vérifier les services et leurs accès.</p>
           <label>
             Nouveau propriétaire
             <select data-autofocus required value={target} onChange={(event) => setTarget(event.target.value)}>

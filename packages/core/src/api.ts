@@ -195,6 +195,7 @@ export const GoogleReturnSchema = z.string().refine(path => path === "/" || path
   (path.startsWith("/apps/") && SlugSchema.safeParse(path.slice(6).replace(/\/$/, "")).success));
 const issued = z.strictObject({ token: id, expiresAt: time });
 const change = z.strictObject({ version });
+const activation = change.extend({ expectedShareId: z.uuid().nullable().optional() });
 export const JobRunSchema = JobDiagnosticSchema.extend({
   running: z.literal(true).optional(),
   id, name: identifier, version, trigger: z.enum(["manual", "schedule"]), scheduledAt: time,
@@ -425,8 +426,8 @@ export const routes = {
   checkout: route("GET", "/api/apps/:slug/checkout", empty, CheckoutSchema),
   checkoutDraft: route("GET", "/api/apps/:slug/checkout/:revisionId", empty,
     CheckoutSchema.extend({ baseRevisionId: id })),
-  promote: route("POST", "/api/revisions/:revisionId/promote", change, DeployResultSchema),
-  rollback: route("POST", "/api/revisions/:revisionId/rollback", change, DeployResultSchema),
+  promote: route("POST", "/api/revisions/:revisionId/promote", activation, DeployResultSchema),
+  rollback: route("POST", "/api/revisions/:revisionId/rollback", activation, DeployResultSchema),
   catalog: route("GET", "/api/connectors", empty, z.strictObject({ connectors: z.array(ConnectorSchema) })),
   connections: route("GET", "/api/connections", empty, z.strictObject({
     connections: z.array(UserConnectionSchema), inactive: z.array(connectorId).optional(),
