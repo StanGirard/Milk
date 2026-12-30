@@ -207,6 +207,7 @@ export const JobStatusSchema = z.strictObject({ name: identifier, definition: Jo
 export type JobStatus = z.infer<typeof JobStatusSchema>;
 export const ScheduledReceiptSchema = z.strictObject({
   scheduledAt: time, startedAt: time, rows: z.int().nonnegative(), running: z.literal(true).optional(),
+  durationMs: z.int().nonnegative().optional(),
   error: z.union([JobProblemSchema, z.literal("UNKNOWN_ERROR")]).nullable(),
 });
 export type ScheduledReceipt = z.infer<typeof ScheduledReceiptSchema>;

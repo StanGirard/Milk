@@ -53,6 +53,7 @@ test("durable receipts survive a busy sibling and exclude old releases, manual w
   assert.deepEqual(await statuses(), [["first", "passed", true], ["second", "paused", true], ["weekly", "passed", true]]);
   const weekly = (await read()).sources[2];
   assert.equal(weekly.lastScheduled?.rows, 1);
+  assert.ok(Number.isInteger(weekly.lastScheduled?.durationMs));
   assert.ok(weekly.lastSuccessAt);
   await pool.query(`insert into milk.job_runs(app_id,name,version,trigger,scheduled_at,started_at,duration_ms,affected,error)
     select j.app_id,'first',1,'manual',now(),now()+n*interval '1 millisecond',1,1,null

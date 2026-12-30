@@ -23,7 +23,8 @@ export function agentBrief({ slug, revision, version, draft, diagnostics, incide
     ...(source ? [
       "Diagnostique la tâche " + source.name + " (" + source.status + "). " +
         (source.lastScheduled ? "Dernière échéance " + source.lastScheduled.scheduledAt + " · " +
-          (source.lastScheduled.running ? "en cours" : source.lastScheduled.error ?? source.lastScheduled.rows + " ligne(s)") :
+          (source.lastScheduled.running ? "en cours" : (source.lastScheduled.error ?? source.lastScheduled.rows + " ligne(s)") +
+            (source.lastScheduled.durationMs === undefined ? "" : " · " + source.lastScheduled.durationMs + " ms")) :
           "Aucun passage automatique confirmé pour cette activation."),
       "Vérifie avec milk jobs " + url + " --verify --if-version " + version + " --expect " + source.name +
         " --json. Une relance manuelle ne confirme pas le calendrier.",

@@ -62,7 +62,7 @@ const visibility = (app: Pick<AppSummary, "public" | "passwordProtected">) =>
 const instant = (date?: string | null) => date ? date.slice(5, 16).replace("T", " ") : "—";
 const rows = (n: number) => n + (n === 1 ? " row" : " rows");
 
-function issue(problem: JobDiagnostic & { error: string | null }) {
+function issue(problem: JobDiagnostic & { error: string | null; durationMs?: number }) {
   const { detail, size, fault } = problem;
   const code = JobProblemSchema.safeParse(problem.error).data ?? "UNKNOWN_ERROR";
   if (size) return code + "  " + size.bytes + " B > " + size.limit + " B (64 KiB). Reduce fields or script output.";
@@ -72,7 +72,8 @@ function issue(problem: JobDiagnostic & { error: string | null }) {
   switch (code) {
     case "JOB_SIZE": return "JOB_SIZE  Report exceeds 64 KiB. Select fewer fields or reduce the report in a script.";
     case "JOB_FIELDS": return "JOB_FIELDS  Check the JSON paths and target column types.";
-    case "JOB_OUTCOME_UNKNOWN": return "JOB_OUTCOME_UNKNOWN  Check the provider before retrying.";
+    case "JOB_OUTCOME_UNKNOWN": return code + (problem.durationMs ? " (" + problem.durationMs + " ms)" : "") +
+      "  Check the provider before retrying.";
     case "JOB_ACCESS": case "JOB_AUTH": return code + "  Review the connection and the app’s permission to use it.";
     case "JOB_HTTP_406": return code + "  Check the Accept format on the connection. For an MCP source, choose MCP.";
     default: return code;

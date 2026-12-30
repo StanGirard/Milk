@@ -7,7 +7,7 @@ import { mcpJob } from "./mcp-job.js";
 type Operation = HttpIntegration["actions"][number];
 export type ExternalApi = (
   definition: HttpIntegration, action: Operation, key: string, input: ApiCall["input"],
-  beforeTool?: () => Promise<void>,
+  beforeTool?: () => Promise<void>, mode?: "interactive" | "scheduled",
 ) => Promise<unknown>;
 
 export function validateInput(action: Operation, input: ApiCall["input"]) {
@@ -31,7 +31,7 @@ export function validateInput(action: Operation, input: ApiCall["input"]) {
 // A fixed HTTPS origin and credential header come only from the saved
 // connection. No URL, headers, cookies or redirects are taken from the app.
 export function externalApi(connect = openClient): ExternalApi {
-  return async (definition, action, key, input, beforeTool) => {
+  return async (definition, action, key, input, beforeTool, mode = "interactive") => {
     validateInput(action, input);
     const target = endpoint(definition.origin);
     const { auth } = definition;
@@ -61,7 +61,9 @@ export function externalApi(connect = openClient): ExternalApi {
     const path = route + (query.size ? "?" + query : "");
     if (path.length > 4096) problem(400, "API_INPUT");
     const client = connect(target);
-    const signal = AbortSignal.timeout(9000);
+    // The same action can serve both a page and a job. Only the server's
+    // job runner has a 60 s lease. Leave half of it for checks and commit.
+    const signal = AbortSignal.timeout(mode === "scheduled" ? 30_000 : 9_000);
     // All phases share one deadline, origin, fixed URL and authentication
     // strategy. Client.request does not follow redirects or replay a POST.
     async function send(request: ApiCall["input"], phase?: "initialize" | "ready" | "tool") {

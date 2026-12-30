@@ -174,6 +174,7 @@ test("verify separates scheduled runs, stale clocks, provider failures and missi
   assert.equal(result.jobs[0].lastScheduled.error, null);
   assert.equal(result.jobs[2].lastScheduled.error, "UNKNOWN_ERROR");
   assert.equal(result.jobs[5].lastScheduled.error, "JOB_OUTCOME_UNKNOWN");
+  assert.equal(result.jobs[5].lastScheduled.durationMs, 48);
   for (const i of [1, 6, 8, 9]) assert.equal(result.jobs[i].tableRows, null);
   assert.equal(result.jobs[7].tableRows, 0);
   assert.equal(result.jobs[9].lastScheduled, null);

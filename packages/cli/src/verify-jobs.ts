@@ -102,10 +102,11 @@ export async function verifyJobs(value: string | undefined, pin?: string, requir
     return { name, table, status: state, nextRun, ...rows,
       ...((source || required.size) && { expected: required.has(name), lastSuccessAt: source?.lastSuccessAt }),
       lastScheduled: last ? {
-      scheduledAt: last.scheduledAt, startedAt: last.startedAt, rows: last.rows,
-      ...(last.running && { running: true }),
-      error: last.error === null || last.running ? null : JobProblemSchema.safeParse(last.error).data ?? "UNKNOWN_ERROR",
-    } : null };
+        scheduledAt: last.scheduledAt, startedAt: last.startedAt, rows: last.rows,
+        ...(last.running && { running: true }),
+        ...(!last.running && (last.error !== "JOB_OUTCOME_UNKNOWN" || last.durationMs) && { durationMs: last.durationMs }),
+        error: last.error === null || last.running ? null : JobProblemSchema.safeParse(last.error).data ?? "UNKNOWN_ERROR",
+      } : null };
   });
   const missing = [...required].filter(name => !jobs.some(job => job.name === name));
   const delivered = jobs.filter(job => required.has(job.name) && job.status === "passed").length;

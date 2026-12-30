@@ -95,7 +95,8 @@ export function SourceLine({ source, health, job, slug, owner, refresh }: {
     <details>
       <summary>Diagnostic et suivi</summary>
       {last && <small>Dernier passage planifié · {date(last.scheduledAt)} · {last.running ? "en cours" :
-        last.rows + (last.rows > 1 ? " lignes" : " ligne")}</small>}
+        last.rows + (last.rows > 1 ? " lignes" : " ligne")}
+        {!last.running && last.durationMs !== undefined && " · " + last.durationMs + " ms"}</small>}
       <div className="source-actions">
         <AgentCopy slug={slug} revision={revisionId} version={version} draft={false} source={source} />
         {owner && <Confirm label={title} title={title + " ?"} action={async () => {

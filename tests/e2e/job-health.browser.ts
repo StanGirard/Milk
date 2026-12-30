@@ -68,6 +68,12 @@ test("two of three expected reports, a safe handoff, and an actual automatic rec
   await button("Rafraîchir").click();
   await expect(panel).toContainText("3 sources à jour sur 3");
   await expect(card.locator(".source-stamp")).toContainText("Dernier relevé automatique");
+  if (!await local("Copier le diagnostic").isVisible()) await card.getByText("Diagnostic et suivi").click();
+  await expect(card.locator(".source-detail")).toContainText(/1 ligne · \d+ ms/);
+  await local("Copier le diagnostic").click();
+  const updated = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(updated, /1 ligne\(s\) · \d+ ms/);
+  assert.doesNotMatch(updated, /synthetic-only|visites|ventes|Suivi de l’équipe/);
   const draft = await post("deploy", { ...input, version: 1, mode: "draft" });
   await page.goto("/studio/atelier?revision=" + draft.revisionId + "#taches");
   await expect(card).toBeVisible();

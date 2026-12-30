@@ -647,7 +647,7 @@ Milk makes three POSTs to the same approved HTTPS endpoint. It sends
 (2025-11-25, 2025-06-18 or 2025-03-26), then sends `notifications/initialized`.
 It rechecks project access, the credential, release and job lease immediately
 before the single `tools/call`. Only Milk supplies the [protocol version and optional session ID](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports).
-The requests share one nine-second deadline. Each JSON or SSE response is
+The requests share one 30-second job deadline. Each JSON or SSE response is
 limited to 1 MiB. Only the matching tool response envelope reaches the job.
 At completion Milk destroys the HTTP client and discards the session ID.
 No DELETE is authorized on a POST-only route. The provider expires its own
@@ -742,6 +742,11 @@ require same-origin authentication. Manual production runs stay in Studio. A POS
 before dispatch. The final transaction updates this receipt. A lost lease
 never causes an automatic replay of that POST.
 
+The server allows 30 seconds for an HTTP job call, including an explicit
+test or manual run, within its 60-second lease. Interactive calls retain a
+nine-second limit, even on an action approved for both contexts. A timeout
+after a POST leaves the outcome unknown. Check the provider before retrying.
+
 A script job has `{type:"script", table, code, source?}`. The script is
 a strict synchronous JavaScript function body up to 16 KiB, parsed by
 Acorn before publication. Milk supplies `now` (ISO UTC), `today` (local
@@ -793,6 +798,7 @@ draft status from live deliveries. Older clients receive the original shape.
 Each source has `name`, `expected`, `status`, nullable `lastSuccessAt`
 and nullable `lastScheduled`. A scheduled receipt contains `scheduledAt`,
 `startedAt`, `rows`, an optional `running` flag and a nullable error code.
+Completed receipts include `durationMs` when available.
 It contains no payload. The worker commits the receipt with the data write.
 History pruning keeps the latest scheduled receipt and the last successful
 delivery of each current job within the 200 retained runs. A burst of manual
