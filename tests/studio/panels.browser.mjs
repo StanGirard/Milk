@@ -2,6 +2,34 @@ import { test } from "node:test";
 import { expect } from "@playwright/test";
 import { fixture } from "./fixture.mjs";
 
+test("the wheel over Avancé reaches the last Studio tool and can scroll back out of the sidebar", async t => {
+  const { page, button } = await fixture(t);
+  await page.setViewportSize({ width: 1360, height: 800 });
+  await page.goto("/studio/signal#acces");
+  await button("Supprimer").waitFor();
+  await button("Avancé").click();
+  await expect(button("Avancé")).toHaveAttribute("aria-expanded", "true");
+  // Keep the pointer over the toggle. Locator.hover() would scroll it into view for us.
+  await page.mouse.wheel(0, 480);
+  await expect(button("Éditeur")).toBeInViewport({ ratio: 1 });
+  await page.mouse.wheel(0, -480);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+
+  // On a short screen the menu and the page share a single scroll range.
+  await page.setViewportSize({ width: 1360, height: 460 });
+  const nav = page.getByRole("navigation", { name: "Studio" });
+  await expect.poll(() => nav.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+  const box = await nav.boundingBox();
+  await page.mouse.move(box.x + 30, box.y + 40);
+  await page.mouse.wheel(0, 500);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await expect(button("Éditeur")).toBeInViewport({ ratio: 1 });
+  await button("Éditeur").focus();
+  await expect(button("Éditeur")).toBeFocused();
+  await page.mouse.wheel(0, -600);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+});
+
 test("owner review, typed reads, empty tables, copy, access, conflicts, activation history", async (t) => {
   const { page, state, button, shot, baseURL } = await fixture(t);
   await page.goto("/studio/signal");
@@ -21,10 +49,17 @@ test("owner review, typed reads, empty tables, copy, access, conflicts, activati
   await expect(page.getByText(/Partagées/)).toBeVisible();
   await expect(page.getByText(/Aucune ligne/)).toBeVisible();
   await expect(page.getByText("À relire")).toHaveCount(0);
+  await expect(button("Code")).toHaveCount(0);
+  await expect(button("Avancé")).toHaveAttribute("aria-expanded", "false");
+  await button("Avancé").click();
   await button("Code").click();
+  await expect(page).toHaveURL(/#code$/);
+  await page.reload();
+  await expect(button("Avancé")).toHaveAttribute("aria-expanded", "true");
+  await expect(button("Code")).toHaveAttribute("aria-pressed", "true");
   await button("Copier les sources").click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    "milk checkout " + baseURL + "apps/signal --into signal-v2\ncd signal-v2",
+    "milk checkout " + baseURL + "apps/signal --if-revision current --into signal-v2\ncd signal-v2",
   );
   await expect(page.getByText("milk deploy --preview --json")).toBeVisible();
   await expect(page.getByText("Données fictives · local et aperçu")).toBeVisible();
@@ -38,17 +73,18 @@ test("owner review, typed reads, empty tables, copy, access, conflicts, activati
   await page.getByLabel("Membre", { exact: true }).selectOption("b");
   await page.getByLabel("Rôle").selectOption("editor");
   const confirm = (name) => page.getByRole("dialog").getByRole("button", { name, exact: true }).click();
-  await button("Appliquer").click();
+  await button("Accorder l’accès").click();
   await confirm("Annuler");
   expect(state.app.members).toHaveLength(1);
-  await button("Appliquer").click();
-  await confirm("Appliquer");
+  await button("Accorder l’accès").click();
+  await confirm("Accorder l’accès");
   await expect(button("Retirer")).toBeVisible();
   expect(state.app.members[1].role).toBe("editor");
   await button("Retirer").click();
   await confirm("Retirer");
-  await expect(page.getByText("Accès retiré.")).toBeVisible();
+  await expect(page.getByText("Rôle individuel retiré.")).toBeVisible();
   expect(state.app.members).toHaveLength(1);
+  await button("Avancé").click();
   await button("Journal").click();
   await expect(page.getByText("Aperçu publié")).toBeVisible();
   await expect(page.getByText("Propriété transférée")).toBeVisible();

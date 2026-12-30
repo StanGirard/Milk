@@ -87,9 +87,10 @@ document.querySelector("main")!.append(brief([]));`);
   config.compilerOptions.jsx = "react-jsx";
   write("tsconfig.json", JSON.stringify(config));
   write("milk.yaml", read("milk.yaml").replace("app: carnet", "app: carnet-react")
-    .replace("  database:", "  storage: { visibility: personal }\n  database:")
+    .replace("  database:", '  storage: { visibility: personal }\n  jobs:\n    daily: { cron: "0 9 * * *", action: { type: insert, table: reports, values: { total: 3 } } }\n  database:')
     .replace("schema: milk/schema.ts", "schema: milk/schema.ts\n    seed: milk/seed.json"));
   write("milk/seed.json", JSON.stringify({ notes: [{ sujet: "Papier", texte: "Mat", numero: 1 }] }));
+  write("milk/schema.ts", read("milk/schema.ts").replace("    notes:", '    reports: { visibility: "report", columns: { total: "number" } },\n    notes:'));
   write("index.html", '<!doctype html><html lang="fr"><head><title>Carnet</title></head><body>' +
     '<div id="root"></div><script type="module" src="./src/main.tsx"></script></body></html>');
   const jsx = `import { createRoot } from "react-dom/client";
@@ -103,6 +104,8 @@ function App() {
       onRow={e => show(String(e.detail.row.sujet))}><button type="button" slot="actions">Mes actions</button></MilkTable>
     <MilkMetric operation="count" table="notes" live />
     <MilkTrend column="numero" table="notes" />
+    <MilkMetric table="reports" column="total" operation="latest" job="daily" staleAfter={90} live={false} />
+    <MilkTrend table="reports" column="total" job="daily" staleAfter={120} />
     <MilkDocuments upload onFile={e => show(e.detail.name)} onUpload={e => show(e.detail.type)} />
   </main>;
 }
@@ -117,10 +120,15 @@ createRoot(document.getElementById("root")!).render(<App/>);`;
   await page.goto("/apps/carnet-react/preview/" + draft.revisionId);
   await expect(app.getByRole("button", { name: "Mes actions" })).toBeVisible();
   await expect(app.locator("milk-table.notes")).toHaveAttribute("page-size", "6");
-  await expect(app.locator("milk-metric strong")).toHaveText("1");
+  await expect(app.locator('milk-metric[table="notes"] strong')).toHaveText("1");
+  await expect(app.locator("milk-metric[job=daily]")).toHaveAttribute("live", "false");
+  await expect(app.locator("milk-metric[job=daily]")).toHaveAttribute("stale-after", "90");
+  await expect(app.locator("milk-trend[job=daily]")).toHaveAttribute("stale-after", "120");
   await app.getByRole("button", { name: /Ouvrir · Papier/ }).click();
   await expect(app.locator("#result")).toHaveText("Papier");
   const docs = app.locator("milk-documents");
+  await docs.scrollIntoViewIfNeeded();
+  await expect(docs.locator("input")).toBeEnabled();
   await docs.locator("input").setInputFiles({ name: "test.txt", mimeType: "text/plain", buffer: Buffer.from("Lettre") });
   await docs.getByRole("button", { name: "Importer" }).click();
   await expect(app.locator("#result")).toHaveText("text/plain");

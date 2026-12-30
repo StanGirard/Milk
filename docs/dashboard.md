@@ -65,6 +65,24 @@ le même objet dans **Paramètres d’URL (JSON)**.
    `ventes` par l’identifiant de l’application. Le bilan distingue les
    lignes écrites par la dernière exécution et le total visible en base.
 
+### Retrouver la source en retard
+
+Si **Tâches** affiche **2 sources à jour sur 3**, sélectionnez la source en
+pause. Sur un grand tableau, ce raccourci déplie son horaire et ses actions.
+Dans **Diagnostic et suivi**, copiez le diagnostic pour votre agent. Il
+identifie la version à examiner sans transmettre le contenu des relevés.
+
+Après correction, **Tester la tâche** vérifie le résultat sans l’enregistrer.
+**Exécuter maintenant** ajoute un relevé manuel. Seul le passage automatique
+attendu sur cette version confirme la reprise. Si la tâche est suspendue,
+le propriétaire doit d’abord l’activer. Pour une requête POST, vérifiez les
+effets chez le fournisseur avant de confirmer l’envoi.
+
+Le propriétaire peut retirer une source facultative du suivi sans changer
+son horaire. Pour vérifier aussi qu’une source indispensable existe encore,
+ajoutez son nom à la commande, par exemple
+`milk jobs ventes --verify --if-version 4 --expect sync_stats --json`.
+
 ### Comprendre un échec
 
 - **`JOB_FIELDS`** indique la colonne, le chemin JSON s’il existe, le type
@@ -360,15 +378,37 @@ return { total_ht_centimes, factures: data.items.length }
 
 ## Afficher le dernier relevé
 
+Pour un relevé horaire, ces deux composants suivent une seule tâche et
+signalent un retard après 90 minutes. La date affichée est celle du relevé,
+y compris s’il a été ajouté manuellement. Le propriétaire vérifie le bon
+fonctionnement du calendrier dans **Tâches**.
+
+```html
+<milk-metric table="releves_stats" column="visiteurs" label="Visiteurs"
+  operation="latest" job="sync_stats" stale-after="90"></milk-metric>
+<milk-trend table="releves_stats" column="visiteurs" label="24 derniers relevés"
+  points="24" job="sync_stats" stale-after="90"></milk-trend>
+```
+
+La source sélectionnée peut être vide dans un aperçu. Une app existante
+conserve son propre code. Pour adapter sa lecture, préparez un brouillon,
+vérifiez les états vide et en retard, puis examinez le rendu avant publication.
+
+### Avec une vue sur mesure
+
 Ajoutez `<p id="releve" aria-live="polite"></p>` dans l’app. Après le
-chargement du SDK et de cet élément, abonnez la vue à la table. Le premier
-affichage et chaque nouveau relevé utilisent la ligne la plus récente.
+chargement du SDK et de cet élément, abonnez la vue à la table. Le filtre
+`job/sync_stats` cible cette tâche, même si d’autres écrivent dans la même
+table. Adaptez-le au nom déclaré dans `services.jobs`. Utilisez `range(0, 0)`
+pour demander une seule ligne au serveur. Avec `limit(1)` le SDK découpe
+après réception et la lecture échoue au-delà de 1 000 lignes correspondantes.
 
 ```js
 async function afficherReleve(sortie) {
   const { data, error } = await milk.from("releves_stats")
     .select("visiteurs, vues, created_at")
-    .order("created_at", { ascending: false }).limit(1);
+    .eq("user_id", "job/sync_stats")
+    .order("created_at", { ascending: false }).range(0, 0);
   if (error) {
     sortie.textContent = "Lecture indisponible";
     return;
@@ -401,12 +441,12 @@ milk deploy --dry-run --json
 milk deploy --draft --json
 ```
 
-Avec la CLI 1.7, `milk jobs --json` dans le dossier du brouillon ou
+Avec la CLI, `milk jobs --json` dans le dossier du brouillon ou
 `milk jobs <url-de-l-aperçu> --json` affiche les résultats dans `tests`.
 Le champ `recentRuns` concerne toujours la version en ligne. L’ouverture
 de l’aperçu ne lance aucune tâche. Le propriétaire choisit les tests,
-publie puis active les horaires dans le Studio. Sur la version publiée,
-vérifiez `enabled`, `nextRun` et la dernière exécution réussie.
+vérifie les horaires et les pauses conservées avant de publier. Sur la version
+publiée, vérifiez `enabled`, `nextRun` et le dernier passage automatique.
 
 ## Conserver le dashboard en privé
 
@@ -420,6 +460,6 @@ Pour partager le site sans compte Milk, ouvrez **Accès → Partager avec un
 mot de passe**. Choisissez les colonnes d’équipe visibles et envoyez le mot
 de passe séparément. Chaque visite dure 12 heures au maximum. Vous pouvez
 couper les accès en changeant le mot de passe dans **Gérer le lien** ou en
-choisissant **Rendre privée**. Les données déjà consultées restent connues
+choisissant **Désactiver le lien protégé**. Les données déjà consultées restent connues
 des visiteurs. Les tables `report` restent réservées aux membres autorisés
 même avec ce mode de partage.

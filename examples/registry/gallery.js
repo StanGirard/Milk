@@ -274,7 +274,7 @@ const hints = {
   "media-library": "Ajoutez une image et choisissez un tirage. Les fichiers restent dans cet onglet jusqu’au rechargement.",
   comparison: "Suivez les inscriptions sur deux semaines avec le doigt, la souris ou les flèches du clavier.",
   dashboard: "Choisissez un indicateur et une période pour explorer l’activité des ateliers.",
-  "data-table": "Filtrez les projets ou activez un en-tête pour trier les lignes.",
+  "data-table": "Filtrez et triez les six projets chargés. Pour rechercher dans toute une table Milk, utilisez milk-table.",
   kanban: "Changez le statut d’une carte pour la déplacer dans une autre colonne.",
   "agent-chat": "Posez une question au guide. Les réponses sont préécrites et restent locales.",
   "file-explorer": "Parcourez un dossier ou ouvrez un fichier pour lire son contenu.",

@@ -5,19 +5,22 @@ import { CliError, fail } from "./errors.js";
 import { verifyJobs } from "./verify-jobs.js";
 import { jobs } from "./workflow.js";
 
-type Options = { enable?: string[]; disable?: string[]; test?: string; testAll?: boolean; verify?: boolean; confirmPost?: boolean; ifVersion?: string };
+type Options = { enable?: string[]; disable?: string[]; test?: string; testAll?: boolean; verify?: boolean;
+  expect?: string[]; track?: string; untrack?: string; confirmPost?: boolean; ifVersion?: string };
 
 export async function manageJobs(app: string | undefined, options: Options) {
-  const { enable, disable, test, testAll, verify, confirmPost, ifVersion: pin } = options;
-  if ([enable, disable, test, testAll, verify].filter(value => value !== undefined).length !== 1 || (confirmPost && (disable || verify || testAll))) {
-    fail("USAGE", "Choose one operation: --enable <names...>, --disable <names...>, --test <name>, --test-all or --verify. Use --confirm-post only with a named test or activation.");
+  const { enable, disable, test, testAll, verify, track, untrack, confirmPost, ifVersion: pin } = options;
+  const monitor = track ?? untrack;
+  if ([enable, disable, test, testAll, verify, track, untrack].filter(value => value !== undefined).length !== 1 ||
+      (confirmPost && !(enable || test)) || (options.expect && !verify)) {
+    fail("USAGE", "Choose one operation: --enable, --disable, --track, --untrack, --test, --test-all or --verify. Use --expect with --verify and --confirm-post only with a named test or activation.");
   }
-  if (verify) return verifyJobs(app, pin);
-  const names = [...new Set(test ? [test] : (enable ?? disable ?? []).flatMap(n => n.split(",")))];
+  if (verify) return verifyJobs(app, pin, options.expect);
+  const names = [...new Set(monitor ? [monitor] : test ? [test] : (enable ?? disable ?? []).flatMap(n => n.split(",")))];
   if (!testAll && (!names.length || names.length > 12 || names.some(name => !identifier.safeParse(name).success))) {
     fail("INVALID_JOB", "Choose up to 12 existing job names. List them with milk jobs <slug> --json.");
   }
-  const state = await jobs(app);
+  const state = await jobs(app, "manage");
   const { origin, slug, version, revisionId } = state;
   if (pin !== undefined && pin !== String(version)) fail("VERSION_CONFLICT", "The live version changed. Review milk jobs again.");
   if (testAll) return testReadOnly(state);
@@ -27,6 +30,19 @@ export async function manageJobs(app: string | undefined, options: Options) {
     if (!job) fail("UNKNOWN_JOB", "Unknown job " + name + " on this revision. List jobs with milk jobs " + slug + " --json.");
     return job;
   });
+  if (monitor) {
+    if (!state.health || selected[0].definition.action.type === "update") {
+      fail("INVALID_JOB", "Choose a report source on a server with monitoring support.");
+    }
+    await request(origin, "monitorJob", { version, expected: !!track }, { slug, revisionId, job: monitor }, undefined,
+      { intent: track ? "track" : "untrack" });
+    const updated = await jobs(app, "manage");
+    if (updated.version !== version || updated.revisionId !== revisionId ||
+        updated.health?.sources.find(item => item.name === monitor)?.expected !== !!track) {
+      fail("VERSION_CONFLICT", "The monitored sources changed. Review milk jobs again.");
+    }
+    return updated;
+  }
   const posts = selected.filter(j => apiSource(j.definition.action)?.method === "POST").map(j => j.name);
   if (!disable && posts.length && !confirmPost) {
     fail("JOB_CONFIRM_POST", "Review external POST effects for " + posts.join(", ") + " and add --confirm-post.");

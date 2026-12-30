@@ -111,9 +111,14 @@ type Report = ${reports.map(name => JSON.stringify(name)).join(" | ") || "never"
 type Write<F> = Partial<F> & { [K in keyof F]: Pick<F, K> }[keyof F];
 // Check every member of a sparse batch, including variables with metadata.
 type WriteKeys<V> = V extends readonly (infer Item)[] ? WriteKeys<Item> : keyof V;
-type Checked<V, F> = Exclude<WriteKeys<V>, keyof F> extends never
+type ExtraKeys<V, F> = Exclude<WriteKeys<V>, keyof F>;
+type Checked<V, F> = ExtraKeys<V, F> extends never
   ? Exclude<V, readonly []>
   : never;
+type Writable = Exclude<keyof Fields, Report>;
+type Append = { [T in Writable]: { table: T; values: Values<T> } }[Writable];
+// Check each possible destination against its own fields before combining the keys.
+type ExtraAppendKeys<A> = A extends Append ? ExtraKeys<A["values"], Fields[A["table"]]> : never;
 
 export type Result<R> =
   | { data: R[]; error: null }
@@ -176,7 +181,10 @@ type Table<R, F> = {
   aggregate<const Metrics extends Record<string, Metric<F>>, Group extends GroupColumn<R> | undefined = undefined>(
     metrics: Metrics, options?: { groupBy?: Group; window?: TimeWindow<R> }
   ): Summary<R, Record<keyof Metrics, number> & (Group extends keyof R ? { group: R[Group] } : {})>;
-  increment(column: Numeric<F>, by: number, options: { id: string; min?: number; max?: number }): Mutation<R>;
+  increment<const A extends Append>(
+    column: Numeric<F>, by: number, options: { id: string; min?: number; max?: number; append?: A }
+      & (ExtraAppendKeys<A> extends never ? unknown : never)
+  ): Mutation<R>;
   select(columns?: "*"): Selection<R>;
   select<S extends string>(
     columns: S & (Columns<S> extends keyof R ? S : never)

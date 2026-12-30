@@ -37,7 +37,8 @@ test("Studio can provision a report and hourly read in one draft on a project wi
   let next: unknown = data;
   let beforeReply = async () => {};
   const { pool, owner: { request: admin }, invite, jobContext, app } = await fixture(t, {
-    async externalApi(definition, operation, saved, input) {
+    async externalApi(definition, operation, saved, input, _beforeTool, mode) {
+      assert.equal(mode, "scheduled");
       calls++;
       assert.ok(key === saved);
       assert.equal(definition.origin, origin);
@@ -130,7 +131,8 @@ test("Studio can provision a report and hourly read in one draft on a project wi
 test("GraphQL snapshots validate scheduled use and never replay a POST after losing its lease", async t => {
   let calls = 0;
   let beforeReply = async () => {};
-  const { pool, owner: { request }, jobContext } = await fixture(t, { async externalApi(_def, operation, _key, input) {
+  const { pool, owner: { request }, jobContext } = await fixture(t, { async externalApi(_def, operation, _key, input, _beforeTool, mode) {
+    assert.equal(mode, "scheduled");
     calls++;
     assert.equal(operation.method, "POST");
     assert.equal(input.path, "/graphql");
@@ -177,13 +179,18 @@ test("GraphQL snapshots validate scheduled use and never replay a POST after los
   assert.equal((await request("apps/dashboard-demo/data/work?limit=100")).rows[0].tickets, 2);
   await due();
   beforeReply = async () => {
-    const pending = await request(path, "GET", undefined, 200, { "X-Milk-Job-Diagnostics": "1" });
+    const headers = { "X-Milk-Job-Diagnostics": "1", "X-Milk-Job-Health": "1" };
+    const pending = await request(path, "GET", undefined, 200, headers);
     assert.equal(pending.runs[0].running, true);
+    assert.equal(pending.health.sources[0].lastScheduled.running, true);
+    assert.equal(pending.health.sources[0].lastScheduled.durationMs, undefined);
     assert.equal((await request(path)).runs[0].running, undefined, "legacy receipt");
     await pool.query("update milk.jobs set claim_until=now()-interval '1 second'");
-    const expired = await request(path, "GET", undefined, 200, { "X-Milk-Job-Diagnostics": "1" });
+    const expired = await request(path, "GET", undefined, 200, headers);
     assert.equal(expired.runs[0].running, undefined);
     assert.equal(expired.runs[0].error, "JOB_OUTCOME_UNKNOWN");
+    assert.equal(expired.health.sources[0].lastScheduled.error, "JOB_OUTCOME_UNKNOWN");
+    assert.equal(expired.health.sources[0].lastScheduled.durationMs, undefined);
     assert.equal(await tick(), undefined);
   };
   assert.equal(await tick(), undefined, "a late callback is not allowed to publish");

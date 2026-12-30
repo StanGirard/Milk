@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 import type { InventoryItem } from "../../../../packages/core/src/index.js";
+import { leave } from "../api.js";
 import { Dialog, Failure, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
 import { useMutation } from "./shared.js";
@@ -51,7 +52,7 @@ export function Lifecycle({ app, owner, transferred }: Props) {
         </li>
       </ul>
       {open === "transfer" && <Transfer app={app} owner={owner} transferred={transferred} close={close} />}
-      {open === "delete" && <Delete app={app} close={close} />}
+      {open === "delete" && <DeleteApp app={app} close={close} />}
     </>
   );
 }
@@ -84,6 +85,10 @@ function Transfer({ app, owner, transferred, close }: Props & { close: () => voi
             Cette personne décidera seule des accès, des publications et de la suppression de {app.name}.
             {owner && " Elle seule pourra vous rendre la propriété."}
           </p>
+          <p>Le transfert supprime les accès invités et le lien visiteur. Les autres rôles individuels et
+            l’accès collectif restent en place.</p>
+          <p>Les tâches seront suspendues. Les secrets, les connexions propres à l’app et les autorisations
+            d’échange seront supprimés. Le nouveau propriétaire devra vérifier les services et leurs accès.</p>
           <label>
             Nouveau propriétaire
             <select data-autofocus required value={target} onChange={(event) => setTarget(event.target.value)}>
@@ -110,7 +115,7 @@ function Transfer({ app, owner, transferred, close }: Props & { close: () => voi
   );
 }
 
-function Delete({ app, close }: { app: Target; close: () => void }) {
+export function DeleteApp({ app, close, deleted }: { app: Target; close: () => void; deleted?: () => void }) {
   const { busy, error, run } = useMutation();
   const [confirm, setConfirm] = useState("");
   return (
@@ -121,18 +126,19 @@ function Delete({ app, close }: { app: Target; close: () => void }) {
           if (confirm !== app.slug) return;
           void run(async () => {
             await call("deleteApp", { slug: app.slug }, { confirm });
+            if (deleted) return deleted();
             // Never return to the Studio of an app that no longer exists.
-            location.replace("/");
+            return leave(() => location.replace("/"));
           });
         }}
       >
         <p>
-          <strong>{app.name}</strong> disparaîtra pour tous les membres, avec son historique, ses accès et toutes
-          ses données. Aucune restauration n’est possible. Son adresse redeviendra disponible.
+          <strong>{app.name}</strong> disparaîtra pour tous les membres, avec ses brouillons, ses versions,
+          ses accès et ses données dans Milk. Aucune restauration n’est possible. Son adresse redeviendra disponible.
         </p>
         <label>
           <span>
-            Saisissez <code>{app.slug}</code> pour confirmer
+            Saisissez <code className="delete-slug">{app.slug}</code> pour confirmer
           </span>
           <input
             data-autofocus
@@ -140,6 +146,7 @@ function Delete({ app, close }: { app: Target; close: () => void }) {
             onChange={(event) => setConfirm(event.target.value)}
             required
             autoCapitalize="none"
+            autoCorrect="off"
             autoComplete="off"
             spellCheck={false}
           />
@@ -150,7 +157,7 @@ function Delete({ app, close }: { app: Target; close: () => void }) {
             Annuler
           </button>
           <button className="button destructive" disabled={busy || confirm !== app.slug}>
-            Supprimer définitivement
+            {busy ? "Suppression…" : "Supprimer définitivement"}
           </button>
         </div>
       </form>

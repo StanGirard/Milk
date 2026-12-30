@@ -16,6 +16,34 @@ const request = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "
 const headers = { "content-type": "text/event-stream; charset=utf-8" };
 const success = { jsonrpc: "2.0", id: 1, result: { structuredContent: { count: 182 } } };
 
+test("the server selects the job deadline even for a shared POST and never retries on timeout", async t => {
+  const agent = new MockAgent();
+  agent.disableNetConnect();
+  t.after(() => agent.close());
+  const budgets: number[] = [];
+  t.mock.method(AbortSignal, "timeout", (milliseconds: number) => {
+    budgets.push(milliseconds);
+    return new AbortController().signal;
+  });
+  let requests = 0;
+  const call = externalApi(url => {
+    const client = new MockClient(url.origin, { agent });
+    client.intercept({ method: "POST", path: "/rpc" }).reply(() => {
+      requests++;
+      if (requests === 3) throw new DOMException("Timed out", "TimeoutError");
+      return { statusCode: 200, data: success, responseOptions: { headers: { "content-type": "application/json" } } };
+    }).persist();
+    return client;
+  });
+  const action = { ...definition.actions[0], execution: "both" as const };
+  const shared = { ...definition, actions: [action] };
+  await call(shared, action, "synthetic", request);
+  await call(shared, action, "synthetic", request, undefined, "scheduled");
+  await assert.rejects(call(shared, action, "synthetic", request, undefined, "scheduled"), /API_UPSTREAM/);
+  assert.deepEqual(budgets, [9000, 30000, 30000]);
+  assert.equal(requests, 3);
+});
+
 test("custom API can negotiate JSON plus SSE explicitly without accepting arbitrary headers", async t => {
   const agent = new MockAgent();
   agent.disableNetConnect();

@@ -179,8 +179,7 @@ One live watch per table feeds every visible component that requested it.
 - A metric takes `latest`, `sum`, `avg`, `min` or `max` with a numeric column.
   `count` takes no column. `period` covers the last `7d`, `30d` or `90d` by UTC
   creation date including today. `compare` uses the previous period or,
-  for an unbounded `latest`, the previous reading. `freshness` marks a reading
-  as old after a number of minutes since creation. The underlying SQL sees
+  for an unbounded `latest`, the previous reading. The underlying SQL sees
   the full scoped table even if the app displays a single page.
 - A trend with `period` reads daily values. The default operation is
   `latest`. Use `sum` for daily flows. Missing days leave gaps. For the
@@ -210,6 +209,39 @@ All blocks inherit the app's typography. Customize `--milk-surface`, `--milk-tex
 Style the exposed parts with selectors such as `milk-table::part(primary)`,
 `milk-table::part(column-amount)` or `milk-metric::part(value)`. Keep keyboard
 focus, missing data and error messages visible.
+
+## Read one source from a shared report
+
+Use the same job name on the headline and its history. For an hourly
+collection, `stale-after="90"` allows 30 minutes for the next run to finish.
+
+```html
+<milk-metric table="history" job="sync_stats" column="visitors" label="Visitors"
+             operation="latest" compare stale-after="90"></milk-metric>
+<milk-trend table="history" job="sync_stats" column="visitors" label="Last 24 readings"
+            points="24" stale-after="90"></milk-trend>
+```
+
+On a `report` table, `job="sync_stats"` selects only rows written by
+`job/sync_stats`. Milk applies this filter before finding the latest non-null
+value, comparing, limiting points or aggregating by UTC day. Omitting `job`
+includes all visible sources. An empty source shows a dash and an explanation.
+A measured zero shows 0. A failed read clears the values and shows an error.
+Drafts only read their own data. Ordinary preview seed rows have no job
+identity, so a job-filtered preview can be empty.
+
+Job-bound components share a live watch by default. Set `live="false"` for
+manual refresh. The displayed date is the observation's `created_at`, or the
+latest contributing timestamp for an aggregate. Both components mark the
+displayed observation as old after `stale-after` minutes, even on an idle
+page. Use a positive whole number. The existing `freshness` spelling works
+with the same units. A recent observation can come from a manual run and
+doesn't establish whether the schedule is active.
+
+In React 19, import `MilkMetric` and `MilkTrend` from `@milk/vite/react`.
+Pass the same `job` and a numeric `staleAfter={90}`. Use `live={false}`
+to disable the automatic subscription. Use either `staleAfter` or the
+older `freshness` prop on a component.
 
 ## Show a trend
 
@@ -285,6 +317,23 @@ The counter changes atomically, starting at zero for a null value.
 Use min and max to bound the new value. The call returns no row if the row
 is invisible, missing, or would go out of bounds. Use the same error handling
 as for a regular update. Never blindly replay a write after a network error.
+
+To record a movement with the adjustment, pass one row in `append`.
+
+```js
+const { data, error } = await milk.from("items")
+  .increment("quantity", -1, {
+    id: item.id, min: 0,
+    append: { table: "movements", values: { item: item.id, change: -1 } },
+  })
+  .select("quantity").maybeSingle();
+```
+
+The counter and the row commit together. The same insert rules apply to the
+destination table, including visibility and generated fields. An insert error
+undoes the adjustment. With `append`, a change of zero also returns no row
+and creates no movement. On success subscribers to both tables are notified.
+Only the adjusted row is returned. Keep the receipt if a later read fails.
 
 ## What a page cannot do
 

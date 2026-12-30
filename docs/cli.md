@@ -34,6 +34,7 @@ deploy creates a private app. Open the returned `url` as a signed-in member.
 | Check local API parameters and job contracts against the connected project | `milk check --connected --json` |
 | Check for release blockers offline | `milk check --json` (add `--strict` in CI) |
 | Review the files to publish | `milk deploy --dry-run --json` |
+| Inspect an app or resume a specific draft from any directory | `milk status <slug-or-url> --json` |
 | See what is live, what is proposed, every revision ID and the errors people met | `milk status --json` |
 | Options of a command | `milk deploy --help` |
 
@@ -104,11 +105,35 @@ counts rows affected by that run. `tableRows` counts all visible rows in the
 table and stays null if access is denied or the count is unknown. A manual run
 cannot validate a schedule. `pending` means the first run is still awaited or
 the current slot is less than a minute overdue. `stale` signals a missed slot.
-If the latest 40 runs across the app do not cover a job, its status may be
-`unknown`. Exit 0 requires at least one active schedule and all active checks
-passing. Paused and unscheduled jobs are reported separately. Exit 1 includes
-the summary for `JOBS_UNVERIFIED` or `NO_ACTIVE_JOBS`. A version or role change
-discards the report. Check `milk jobs sales --json` before verifying again.
+An owner can change which reports the team expects without changing the schedule.
+For example, the following commands track an existing report, check both required
+names and finally remove an optional report from monitoring.
+
+```sh
+milk jobs sales --track invoices --if-version 4
+milk jobs sales --verify --if-version 4 --expect revenue invoices --json
+milk jobs sales --untrack legacy_sample --if-version 4
+```
+
+Milk 1.10 tracks every job that appends a report by default. A paused source
+remains expected. Tests and manual refreshes leave the schedule unverified.
+For a quick read outside the checkout, `milk status sales --json` returns
+`jobHealth.sources` on a live app with jobs. `milk jobs sales --json` adds
+the definitions and recent history and uses `health.sources`. An absent
+health report never means that the schedule passed.
+After resuming, wait for a scheduled delivery from that activation. The CLI
+reports `coverage.passed` out of `coverage.expected` and lists absent names
+in `coverage.missing`. `--expect` adds requirements for this check alone.
+Use it to detect a job removed from the manifest. For example, two successful
+schedules and a third expected but paused source produce 2 of 3 and exit 1.
+
+Exit 0 requires at least one active schedule, every active check passing and
+all expected reports delivered. Removing a source from monitoring preserves
+checks of its active schedule. Exit 1 includes the summary for `JOBS_UNVERIFIED`
+or `NO_ACTIVE_JOBS`. This check is advisory for publication. A version or role
+change discards the report. Older servers lack per-source receipts. On those
+servers the CLI checks active schedules plus `--expect` against the latest
+40 runs and may report `unknown` when that history is incomplete.
 
 ## Check a shared link
 
@@ -185,8 +210,9 @@ The `public` flag in `milk access`, `milk apps` and `milk status` reports
 read access outside Milk on compatible servers. When `passwordProtected` is
 true the link also requires a site password. The organization switch keeps
 that flag unchanged. A public app includes a warning and link in the
-`milk access` result. Use **Studio → Accès → Rendre privée** to disable
-the public site, and review or revoke individual access there.
+`milk access` result. In **Studio → Accès**, use **Désactiver le lien public**
+or **Désactiver le lien protégé** to close the site to visitors. Check the
+remaining organization, individual and guest access separately.
 
 ## Connect a provider from a terminal
 
@@ -505,6 +531,67 @@ never uploads this directory.
   are 10 MiB for source and 20 MiB for assets. See [contract](contract.md)
   for request limits.
 
+## Resume a revision from a link
+
+Run `milk status` with a slug or a complete Milk URL from any directory.
+The command reads metadata without requesting a checkout, writing files,
+running jobs or changing access. Without an argument, `milk status --json`
+still compares the local project with its server and reports browser problems.
+
+```sh
+milk status mon-app --json
+milk status https://sales.apps.example.org --json
+milk jobs https://sales.apps.example.org --verify --json
+milk status https://milk.example.org/apps/mon-app/preview/draft-b --json
+milk status 'https://milk.example.org/studio/mon-app?revision=draft-b' --json
+```
+
+Use the actual ID from Milk in place of `draft-b`. A slug or a verified
+app domain uses the server linked to this directory or the current connection.
+`milk status`, `milk jobs` and `milk jobs --verify` resolve a bare HTTPS
+app domain through that server. They never send your token to the domain.
+The `?v=` suffix from `milk share` refreshes the link preview and still
+selects the current release. For checkout, use the canonical command from
+`milk status`. For writes or real job tests, use the slug or canonical URL.
+A full Milk app or Studio URL uses credentials for its own Milk origin.
+Viewers can inspect the published app. Drafts, review
+details and checkout commands require an editor or owner.
+
+- A slug or a stable app URL selects the live revision when one exists.
+  `drafts` lists the open proposals based on that version. To continue one,
+  run `milk status` with its exact `url`, even if it is the only proposal.
+- Before first publication, a single draft is selected automatically. With
+  several drafts, `selectionRequired: true` means the command succeeded
+  without choosing a revision. Ask which proposal to use. Each option has
+  its own ID, creation time, changes, preview URL and checkout command.
+  Run the chosen option’s `statusCommand` to get its server review and link.
+- A preview URL selects exactly that open draft. A Studio review URL selects
+  the named draft or current live revision. A stale or discarded proposal
+  requires a fresh review. Milk never switches to a different draft.
+
+For a selected revision, check `revisionId`, `draft`, `version` and `url`.
+The published app keeps its own `liveRevisionId` and `stableUrl`. The
+`summary` counts errors and warnings and names blocked actions and exchanges.
+For a draft, `review.canPublish` reports whether the release checks pass.
+`review.canApprove` says whether this account can approve publication.
+For revisions with jobs, `jobTests` reports existing advisory results.
+Missing results appear under `unavailable`. These tests never grant approval
+or prove a scheduled run took place.
+Read `review.changes` and `next`, test the preview and send the owner the
+exact `reviewUrl` from Milk. Wait for approval before publishing.
+
+Run the returned `checkoutCommand` with an unused destination.
+
+```sh
+milk checkout https://milk.example.org/apps/mon-app/preview/draft-b --if-revision draft-b --into review
+```
+
+`--if-revision` checks the ID of the files returned by the server before
+creating any directories. It never selects a different revision. On a
+mismatch, `VERSION_CONFLICT` means you need to inspect the app again.
+An unguarded checkout by slug still follows the newest draft when no
+version is live. Use the complete preview URL to keep a proposal pinned.
+
 ## Propose and activate updates
 
 ```sh
@@ -607,7 +694,7 @@ destination. Check `milk status --json` before retrying a write after a network 
 | `UNAUTHORIZED`, `LOGIN_REQUIRED` | The token expired after 30 days, was revoked or is missing. A person creates one under **Jetons CLI** and runs `milk login` |
 | `FORBIDDEN` | Ask the owner for the editor role, or to promote the preview |
 | `NOT_FOUND` | Compare `milk whoami --json` and `milk apps --json` with the expected organization |
-| `VERSION_CONFLICT`, `CHECKOUT_REQUIRED` | Check out the live version in a new directory and reapply the edits |
+| `VERSION_CONFLICT`, `CHECKOUT_REQUIRED` | Run `milk status <slug> --json`, confirm the intended revision, then check it out in a new directory and reapply the edits |
 | `INCOMPATIBLE_SCHEMA` | Restore the published table or column named in the message and add new fields instead |
 | `REQUEST_FAILED` | Check the server address and the network. The message gives the cause |
 | `DOCKER_REQUIRED`, `DOCKER_NOT_RUNNING`, `COMPOSE_REQUIRED`, `PORT_IN_USE` | See [local development](development.md) |
@@ -642,8 +729,11 @@ local runtime.
 Avec la CLI 1.3, `milk deploy --draft --json` fonctionne dès le premier
 envoi. La version 0 réserve l’adresse. Ouvrez le lien d’aperçu pour
 essayer la base isolée. `milk create stock atelier --draft` fait de même
-pour un modèle. `milk checkout atelier` récupère le dernier brouillon si
-aucune version n’est en ligne. Les éditeurs peuvent proposer une révision.
+pour un modèle. Avant la première publication, `milk checkout atelier`
+récupère le dernier brouillon. Pour reprendre une proposition précise,
+utilisez `milk status atelier --json`, puis `milk status <url-du-brouillon> --json`
+et la commande `checkoutCommand` associée. Transmettez le lien `reviewUrl`
+au propriétaire. Les éditeurs peuvent proposer une révision.
 Seul le propriétaire peut la publier avec `milk promote <revisionId>`.
 
 Pour publier immédiatement le contenu local, le propriétaire utilise

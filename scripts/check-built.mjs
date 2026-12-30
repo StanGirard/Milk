@@ -9,7 +9,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 
 const specs = [
-  ...globSync("{apps,tests}/**/*.browser.{mjs,ts}").sort(),
+  ...globSync("{apps,packages,tests}/**/*.browser.{mjs,ts}").sort(),
   "packages/sdk/test/browser.mjs", "tests/runtime/browser.ts", "tests/runtime/services.mjs",
   "tests/dev/installed.mjs", "tests/distribution/notices.mjs", "tests/identity/smtp.mjs",
   "scripts/check-registry-roundtrip.mjs", "scripts/smoke.mjs",

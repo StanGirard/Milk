@@ -68,8 +68,21 @@ async function run(client: PoolClient, task: Task, trigger: JobRun["trigger"], n
       (app_id,name,version,trigger,scheduled_at,started_at,duration_ms,affected,error,diagnostic)
       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning ${fields}`,
   [appId, name, version, trigger, date, now, duration, affected, error, metadata]);
-  await client.query(`delete from milk.job_runs where id in (select id from milk.job_runs
-    where app_id=$1 order by started_at desc,id desc offset 200)`, [appId]);
+  // Keep the 200-row bound. A busy hourly source must not evict the last
+  // automatic run or the last successful delivery of a weekly sibling.
+  await client.query(`with receipts as (
+    select id,started_at,trigger,
+      row_number() over (partition by name,trigger order by scheduled_at desc,started_at desc,id desc) as latest,
+      row_number() over (partition by name,trigger,(error is null and affected>0)
+        order by scheduled_at desc,started_at desc,id desc) as latest_by_result,
+      error is null and affected>0 as delivered
+    from milk.job_runs r where app_id=$1 and version=$2 and trigger='schedule'
+      and exists (select from milk.jobs j where j.app_id=r.app_id and j.name=r.name)
+  ), expired as (
+    select id from milk.job_runs where app_id=$1
+    order by (id in (select id from receipts where latest=1 or (latest_by_result=1 and delivered))) desc,
+      started_at desc,id desc offset 200
+  ) delete from milk.job_runs where id in (select id from expired)`, [appId, version]);
   return entry(rows[0]);
 }
 

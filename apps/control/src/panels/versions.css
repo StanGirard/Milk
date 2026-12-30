@@ -1,0 +1,55 @@
+.draft-picker { max-width: 760px; }
+.draft-picker h1 { margin-bottom: 24px; }
+.draft-picker .versions { grid-template-columns: minmax(0, 1fr); }
+.browse-drafts {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 4px; margin-block: 16px 10px; border-radius: 14px; scroll-margin-top: 12px;
+  background: var(--accent-soft); color: var(--accent); font-size: 15px;
+}
+.browse-drafts .icon-button { min-width: 44px; min-height: 44px; color: inherit; }
+.browse-drafts .icon-button:hover { background: var(--surface); }
+.versions .proposal h3 { margin: 12px 0; overflow-wrap: anywhere; }
+.versions .proposal .actions { justify-content: flex-start; }
+.versions .proposal .actions > .primary:last-child { margin-left: auto; }
+.draft-tools {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 16px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.draft-tools details[open] { width: 100%; }
+.draft-tools .draft-dismiss { margin-left: auto; }
+.draft-tools summary { min-height: 40px; }
+.draft-comparison { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.draft-comparison .switcher { justify-self: start; max-width: 100%; }
+.draft-comparison .release-canvas {
+  aspect-ratio: 8 / 5;
+  width: 100%;
+  height: auto;
+  min-height: 270px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+}
+.draft-comparison .release-scene {
+  width: calc(100% / .75);
+  height: calc(100% / .75);
+  transform: translate(-50%, -50%) scale(.75);
+}
+.draft-comparison .text-link, .versions .release-summary > .text-link {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font-size: 14px;
+}
+.versions .release-summary .agent-copy { margin-block: 8px; }
+.review-verdict.warning { color: var(--warning); background: var(--warning-soft); }
+.workbench .review-summary .approval-note { margin: 8px 0 0; font-size: 14px; }
+.review-effects { background: var(--soft); padding: 14px 16px; border-radius: 12px; }
+.workbench .review-effects p { margin: 0; font-size: 14px; }
+.workbench .review-effects p + p { margin-top: 8px; }
+.review-effects .callout { color: var(--warning); }
+@media (max-width: 540px) {
+  .draft-comparison .switcher { justify-self: stretch; }
+  .draft-comparison .switcher button { font-size: 13px; padding-inline: 8px; flex: auto; }
+  .versions .proposal > .actions > .button { flex: 1 1 auto; }
+  .draft-tools summary { font-size: 13px; }
+}

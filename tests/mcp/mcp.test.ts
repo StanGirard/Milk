@@ -51,8 +51,9 @@ test("read_data forwards a page without inventing a total when the upstream coun
   const pool = new Pool();
   t.after(() => pool.end());
   const rows = [{ id: "3" }, { id: "4" }];
+  app.get("/api/apps/ventes", c => c.json({ version: 2, revisionId: "current" }));
   app.get("/api/apps/ventes/data/notes", c => {
-    assert.deepEqual({ ...c.req.query() }, { limit: "2", offset: "2", sort: "id", direction: "asc" });
+    assert.deepEqual({ ...c.req.query() }, { revisionId: "current", limit: "2", offset: "2", sort: "id", direction: "asc" });
     return c.json({ rows });
   });
   registerMcp(app, { pool, publicOrigin: origin,
@@ -503,6 +504,13 @@ test("check, draft with blockers, fix, publish and safely replace a live version
   const fixed = await other("update_app", { slug, files: corrected });
   assert.deepEqual(fixed.diagnostics, []);
   assert.equal((await other("list_apps")).apps[0].draftCount, 2);
+  assert.equal((await other("list_apps")).apps[0].url, origin + "/studio/" + slug);
+  const choice = await other("get_app", { slug });
+  assert.equal(choice.selectionRequired, true);
+  assert.equal(choice.revisionId, undefined);
+  assert.deepEqual(choice.drafts.map((d: { revisionId: string }) => d.revisionId).sort(), [draft.revisionId, fixed.revisionId].sort());
+  assert.match((await call("read_files", { slug })).error, /^AMBIGUOUS_DRAFT/);
+  assert.match((await call("read_data", { slug, table: "notes" })).error, /^AMBIGUOUS_DRAFT/);
   assert.match((await call("update_app", input)).error, /^AMBIGUOUS_DRAFT/);
   assert.match((await other("update_app", { slug, files: corrected })).error, /^AMBIGUOUS_DRAFT/);
   const target = await call("get_app", { slug, revisionId: draft.revisionId });
@@ -566,6 +574,11 @@ test("get_app exposes advisory results for an exact draft without supplying a di
   assert.deepEqual(after.jobTests.tests[0].result, { ok: true, rows: 1, columns: ["total"] });
   assert.doesNotMatch(JSON.stringify(after.jobTests), /"stamp"|"sample"|"target"/);
   assert.deepEqual(after.recentRuns, []);
+  assert.equal(after.jobHealth, undefined);
+  assert.equal((await call("publish_update", { slug, revisionId })).version, 1);
+  const published = await inspect();
+  assert.deepEqual(published.jobHealth.sources, [{ name: "daily", expected: true, status: "pending",
+    lastScheduled: null, lastSuccessAt: null }]);
 });
 
 test("agents can discover the team catalog before creation, declare an action, inspect app grants and fix mistakes", async t => {

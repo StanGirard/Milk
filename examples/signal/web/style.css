@@ -192,6 +192,26 @@ b {
 .journal {
   grid-area: 1/2;
 }
+.journal-heading,
+#pages:not([hidden]) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+#pages {
+  margin-top: 16px;
+  font-variant-numeric: tabular-nums;
+}
+#pages button {
+  min-width: 44px;
+  padding: 6px;
+  font-size: 20px;
+}
+#receipt {
+  color: var(--mint);
+}
 #stamp {
   margin: 10px 0 15px;
 }
@@ -216,6 +236,13 @@ li {
   padding: 12px 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+li[title]::before {
+  content: attr(title);
+  display: block;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 13px;
 }
 .table,
 .journal,

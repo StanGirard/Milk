@@ -155,11 +155,12 @@ Never return stored token hashes or encrypted credentials.
 |forgetEmail|DELETE /apps/:slug/email|{}|Ok|
 |configureStorage|PUT /apps/:slug/storage|{provider:"milk"} or {provider:"team",bucketId} or {provider:"s3",endpoint,bucket,region,(accessKeyId,secretAccessKey) or secret}|Ok|
 |forgetStorage|DELETE /apps/:slug/storage|{}|Ok|
-|jobs|GET /apps/:slug/jobs|{}|{jobs:JobStatus[],runs:JobRun[]}|
+|jobs|GET /apps/:slug/jobs|{}|{jobs:JobStatus[],runs:JobRun[],health?:JobHealth}|
 |scriptExample|POST /apps/:slug/script-example|{code,timezone,data? or rows?}|ScriptExampleOutput|
 |jobTests|GET /apps/:slug/job-tests/:revisionId|{}|JobTests|
 |testJob|POST /apps/:slug/job-tests/:revisionId/:job|{version,stamp,confirm:true,confirmPost?}|TestedJob|
 |toggleJob|PATCH /apps/:slug/jobs/:job|{version,enabled}|Ok|
+|monitorJob|PUT /apps/:slug/jobs/:job/monitor|{version,expected}|Ok|
 |runJob|POST /apps/:slug/jobs/:job/run|{version}|JobRun|
 |review|GET /apps/:slug/review/:revisionId|{}|RevisionReview|
 |discard|POST /apps/:slug/discard/:revisionId|{version}|Ok|
@@ -167,8 +168,8 @@ Never return stored token hashes or encrypted credentials.
 |checks|GET /apps/:slug/checks|{}|{checks:{revisionId,diagnostics:Diagnostic[]}[]}|
 |checkout|GET /apps/:slug/checkout|{}|Checkout|
 |checkoutDraft|GET /apps/:slug/checkout/:revisionId|{}|Checkout plus baseRevisionId|
-|promote|POST /revisions/:revisionId/promote|{version:number}|DeployResult|
-|rollback|POST /revisions/:revisionId/rollback|{version:number}|DeployResult|
+|promote|POST /revisions/:revisionId/promote|{version:number,expectedShareId?:uuid or null}|DeployResult|
+|rollback|POST /revisions/:revisionId/rollback|{version:number,expectedShareId?:uuid or null}|DeployResult|
 |catalog|GET /connectors|{}|{connectors:Connector[]}|
 |connections|GET /connections|{}|{connections:UserConnection[]}|
 |connect|PUT /connections/:connector|{credentials:Record<string,string>}|Ok|
@@ -428,6 +429,12 @@ WebP files up to 512 KiB and 2048 pixels per side are eligible. Without
 artwork Milk renders a 1200 × 630 PNG from public text and a hex theme color.
 It never executes an app, follows remote URLs or reads app tables for a card.
 
+For a browser promotion or rollback, refresh the visitor grant when
+opening confirmation. Send its UUID as `expectedShareId`, or null for a
+private site. The owner transaction checks the grant under the app lock.
+A password, column or link change invalidates the approval with HTTP 409.
+Older callers can omit this field.
+
 ## Manual editing in Studio
 
 The editor, editDraft and exchangeLayout operations require a same-origin
@@ -446,8 +453,11 @@ A save with invalid JS creates a draft with diagnostics. Publishing it fails.
 A directly served page can use the SDK's milk-trend element to read a numeric
 column (table, column) in descending creation order. It reads a server page
 of 2 to 90 rows, respecting the current viewer's scope. Optional attributes
-are label, points, tone and format. The analyzer checks static declarations
-and returns INVALID_TREND for invalid settings or a missing numeric column.
+include label, points, tone and format. Both `milk-trend` and `milk-metric`
+accept `job` on report tables and `stale-after` in minutes (also spelled
+`freshness`). The analyzer checks static declarations and returns
+INVALID_TREND or INVALID_METRIC for invalid settings or a missing numeric
+column.
 
 In createDraft, schemaChange accepts {type:"createTable",table,visibility,
 columns,examples?} or {type:"addColumns",table,columns}. Added columns are
@@ -637,7 +647,7 @@ Milk makes three POSTs to the same approved HTTPS endpoint. It sends
 (2025-11-25, 2025-06-18 or 2025-03-26), then sends `notifications/initialized`.
 It rechecks project access, the credential, release and job lease immediately
 before the single `tools/call`. Only Milk supplies the [protocol version and optional session ID](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports).
-The requests share one nine-second deadline. Each JSON or SSE response is
+The requests share one 30-second job deadline. Each JSON or SSE response is
 limited to 1 MiB. Only the matching tool response envelope reaches the job.
 At completion Milk destroys the HTTP client and discards the session ID.
 No DELETE is authorized on a POST-only route. The provider expires its own
@@ -732,6 +742,11 @@ require same-origin authentication. Manual production runs stay in Studio. A POS
 before dispatch. The final transaction updates this receipt. A lost lease
 never causes an automatic replay of that POST.
 
+The server allows 30 seconds for an HTTP job call, including an explicit
+test or manual run, within its 60-second lease. Interactive calls retain a
+nine-second limit, even on an action approved for both contexts. A timeout
+after a POST leaves the outcome unknown. Check the provider before retrying.
+
 A script job has `{type:"script", table, code, source?}`. The script is
 a strict synchronous JavaScript function body up to 16 KiB, parsed by
 Acorn before publication. Milk supplies `now` (ISO UTC), `today` (local
@@ -771,6 +786,40 @@ active app revision, schedule, action grant, enabled integration and
 credential revision before writing. A pause invalidates in-flight work
 even after a rapid resume. Approving a separate project has no effect. Publication, ownership change or a toggle cancels the lease.
 An expired worker cannot commit, even if its replacement has already finished.
+
+### Scheduled delivery
+
+On a published app, an editor or owner requesting `X-Milk-Job-Health: 1`
+on `jobs` also gets `health`. It contains `version`, `revisionId`,
+`checkedAt` and one `sources` entry per live job. The MCP `get_app` tool
+exposes these as `jobHealth` when inspecting that live revision. Never infer
+draft status from live deliveries. Older clients receive the original shape.
+
+Each source has `name`, `expected`, `status`, nullable `lastSuccessAt`
+and nullable `lastScheduled`. A scheduled receipt contains `scheduledAt`,
+`startedAt`, `rows`, an optional `running` flag and a nullable error code.
+Completed receipts include `durationMs` when available.
+It contains no payload. The worker commits the receipt with the data write.
+History pruning keeps the latest scheduled receipt and the last successful
+delivery of each current job within the 200 retained runs. A burst of manual
+runs cannot hide a weekly receipt behind the 40 most recent events.
+
+Only a scheduled occurrence of this version since the most recent activation
+can confirm that the schedule works. Check the previous slot in its own
+timezone. A live lease or a slot less than one minute overdue is `pending`.
+Missing or late deliveries can be `pending`, `stale` or `unknown`. Other
+states are `paused`, `unscheduled`, `denied`, `failed`, `empty` and
+`passed`. A scheduled append has to write a row to pass. `lastSuccessAt`
+can still show a delivery from before a pause in the same version. Neither
+tests nor manual runs satisfy a schedule.
+
+Append jobs start as expected sources, including when paused. `monitorJob`
+changes this preference independently of enablement and the next run. Local
+updates cannot be tracked as report sources. An unchanged definition keeps
+the preference on publication. A changed definition resets it. Only an
+owner may change it, using a trusted browser origin or a bearer token with
+`X-Milk-Job-Intent: track` or `untrack` matching `expected` and no cookies
+or browser origin. Stale versions are refused. Audit action `job.monitor`.
 
 ### Advisory job checks
 
@@ -950,8 +999,14 @@ PortRequest {id:string,op,args} is discriminated by op.
   for count or {op:sum|avg|min|max,column}), an optional groupBy, optional
   equality filters and an optional window {column,from,to} with an inclusive
   lower and exclusive upper bound. Increment takes increment {id,column,by,
-  min?,max?} and optionally columns. A bound that would be crossed leaves
-  the row unchanged. All actions return arrays of rows.
+  min?,max?,append?} and optionally columns. A bound that would be crossed
+  leaves the row unchanged. With append {table,values}, a counter change
+  also inserts one row in the same transaction, under the same actor,
+  revision and database role. The row follows normal insert rules, including
+  generated fields and visibility. Missing or invisible counters, unchanged
+  values and rejected bounds return no rows and insert nothing. An insert
+  failure rolls back the adjustment. On success both tables signal changes
+  and only the counter row is returned. All actions return arrays of rows.
 - `db.query` with `action:"describe"` takes only the table and returns one
   row with the current visibility and allowed model columns, without
   generated fields or row values. The SDK unwraps this with `describe()`.
@@ -961,12 +1016,19 @@ PortRequest {id:string,op,args} is discriminated by op.
   and returns at most limit + 1 rows. Sort and filter must be projected
   columns. Limit is 1–50, offset 0–10,000,000. The extra row indicates
   another page. Sorting uses an ID tie-breaker.
-- `action:"series"` takes `series:{mode,operation,column?,days?,compare?}`.
+- `action:"series"` takes `series:{mode,operation,column?,days?,compare?,points?,job?}`.
   Metric mode can count rows or take the latest, sum, avg, min or max of
   a numeric column. A comparison uses the preceding 7, 30 or 90 UTC days
   or the preceding observation for unbounded latest. Daily mode requires
-  a period and omits comparison. Results carry bucket, created_at and value.
-  Bucket 0 is the current period or today. Missing days have no row.
+  a period and omits comparison. Points mode takes `operation:"latest"`,
+  a numeric column and `points` (2–90), without days or comparison. It
+  returns the newest non-null observations in descending created_at and
+  id order. Results carry bucket, created_at and value. Bucket 0 is the
+  current period, today or the newest observation. Empty buckets have no row.
+  A bare job identifier is valid only on a readable report table. It
+  restricts all modes to `user_id = 'job/<name>'` before grouping, comparing
+  or limiting. It grants no access and never changes the viewer's identity.
+  A source with no matching observations returns an empty array.
   Both reads run under the same tenant role and row policies as selects.
   Public requests are restricted to the shared projection.
 

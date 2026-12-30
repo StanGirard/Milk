@@ -177,7 +177,7 @@ function Rotation({ sender, close, saved }: Setup & { sender: Sender }) {
 }
 
 export function TeamSenders({ admin }: { admin: boolean }) {
-  const { data, error, retry } = useLoad(signal => call("senders", {}, admin ? { manage: "1" } : {}, signal), { keep: true });
+  const { data, error, retry } = useLoad(signal => call("senders", {}, admin ? { manage: "1" } : {}, signal));
   const [dialog, setDialog] = useState<"new" | Sender>();
   const [notice, setNotice] = useState("");
   const setup = { close: () => setDialog(undefined), saved: (text: string) => {

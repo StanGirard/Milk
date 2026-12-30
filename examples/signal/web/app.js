@@ -7,26 +7,27 @@ const body = document.querySelector("tbody");
 const ranges = document.querySelectorAll("[data-hours]");
 const field = get("body");
 const drafts = new Map();
+const pageSize = 10;
+const addedAt = new Intl.DateTimeFormat("fr-FR", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "UTC",
+});
 let rows;
 let index;
-let observations = null;
+let selectedTime;
+let counts;
+let page = 0;
+let lastPage = 0;
+let request = 0;
+let writing = false;
 const hour = (row) => row.time.slice(11, 13) + " h";
 const stamp = (row) => row.time.slice(8, 10) + " mai · " + hour(row);
 const metres = (row) => row.height.toFixed(2).replace(".", ",");
-const entries = (row) => observations?.filter((entry) => entry.measured_at === row.time);
 function element(tag, value) {
   const node = document.createElement(tag);
   node.textContent = value;
   return node;
 }
 
-function journal() {
-  get("entries").replaceChildren();
-  const notes = entries(rows[index]);
-  if (!notes) return;
-  if (!notes.length) get("entries").append(element("li", "Aucune observation à cette heure."));
-  for (const note of notes) get("entries").append(element("li", note.body));
-}
 function plot() {
   draw(chart, rows, index);
 }
@@ -55,9 +56,18 @@ function select(next) {
   else if (selected.bottom > visibleBottom) scroll.scrollTop += selected.bottom - visibleBottom;
   field.value = drafts.get(row.time) ?? "";
   plot();
-  journal();
+  if (selectedTime !== row.time) {
+    selectedTime = row.time;
+    if (!writing) readJournal();
+  }
 }
 
+function showCounts() {
+  for (const [i, tr] of [...body.rows].entries()) {
+    const time = rows[rows.length - 1 - i].time;
+    tr.lastChild.textContent = counts ? counts.get(time) ?? 0 : "—";
+  }
+}
 function table() {
   body.replaceChildren();
   rows.forEach((row, i) => {
@@ -74,10 +84,11 @@ function table() {
       element("td", metres(row) + " m"),
       element("td", row.period + " s"),
       element("td", row.direction + "°"),
-      element("td", entries(row)?.length ?? "—"),
+      element("td", "—"),
     );
     body.prepend(tr);
   });
+  showCounts();
 }
 
 function range(hours) {
@@ -109,42 +120,101 @@ chart.onkeydown = (event) => {
     select(next);
   }
 };
-field.oninput = () => drafts.set(rows[index].time, field.value);
-
-async function sync(observation) {
-  get("save").disabled = field.disabled = true;
-  get("retry").hidden = true;
-  get("status").textContent = observation ? "Enregistrement…" : "Lecture du journal…";
-  let writing = Boolean(observation);
-  try {
-    if (observation) {
-      const result = await window.milk.from("observations").insert(observation);
-      if (result.error) throw new Error();
-      writing = false;
-      drafts.delete(observation.measured_at);
-      if (rows[index].time === observation.measured_at) field.value = "";
-    }
-    const { data, error } = await window.milk.from("observations").select("measured_at,body");
-    if (error || !data) throw new Error();
-    observations = data;
-    get("status").textContent = observation ? "Observation enregistrée." : "";
-    get("save").disabled = field.disabled = false;
-  } catch {
-    observations = null;
-    get("status").textContent = writing
-      ? "Ajout non confirmé. Rechargez le journal avant de réessayer."
-      : "Journal indisponible. Vérifiez la connexion.";
-    get("retry").hidden = false;
-  }
-  table();
-  select(index);
-}
-get("save").onclick = () => {
-  const text = field.value.trim();
-  if (!text) get("status").textContent = "Saisissez une observation.";
-  else sync({ measured_at: rows[index].time, body: text });
+field.oninput = () => {
+  drafts.set(selectedTime, field.value);
+  get("receipt").textContent = get("message").textContent = "";
 };
-get("retry").onclick = () => sync();
+
+function busy(message) {
+  get("save").disabled = field.disabled = get("refresh").disabled = true;
+  get("retry").hidden = get("pages").hidden = true;
+  get("entries").replaceChildren();
+  get("message").textContent = message;
+}
+function unavailable(message) {
+  counts = null;
+  showCounts();
+  get("pages").hidden = true;
+  get("message").textContent = message;
+  get("retry").hidden = false;
+}
+
+async function readJournal(next = 0) {
+  const current = ++request;
+  const offset = next * pageSize;
+  busy("Lecture du journal…");
+  try {
+    const journal = window.milk.from("observations");
+    const [summary, notes] = await Promise.all([
+      journal.aggregate({ total: "count" }, {
+        groupBy: "measured_at",
+        window: {
+          column: "measured_at", from: archive[0].time,
+          to: new Date(Date.parse(archive.at(-1).time) + 3600000).toISOString(),
+        },
+      }),
+      journal.select("body,created_at").eq("measured_at", selectedTime)
+        .order("created_at", { ascending: false }).range(offset, offset + pageSize - 1),
+    ]);
+    // A slower response for a previous hour must never replace this selection.
+    if (current !== request) return;
+    if (summary.error || notes.error) throw new Error();
+    counts = new Map(summary.data.map(({ group, total }) => [group, total]));
+    showCounts();
+    if (next && !notes.data.length) return readJournal();
+    page = next;
+    lastPage = Math.max(0, Math.ceil((counts.get(selectedTime) ?? 0) / pageSize) - 1);
+    get("first").disabled = get("newer").disabled = page === 0;
+    get("last").disabled = get("older").disabled = page >= lastPage;
+    get("page").textContent = (page + 1) + " / " + (lastPage + 1);
+    get("pages").hidden = !lastPage;
+    const entries = notes.data.map((note) => {
+      const item = element("li", note.body ?? "Texte indisponible.");
+      item.title = "Ajout du " + addedAt.format(new Date(note.created_at)) + " UTC";
+      return item;
+    });
+    if (!entries.length) entries.push(element("li", "Aucune observation à cette heure."));
+    get("entries").replaceChildren(...entries);
+    get("message").textContent = "";
+    get("save").disabled = field.disabled = get("refresh").disabled = false;
+  } catch {
+    if (current !== request) return;
+    unavailable(get("receipt").textContent
+      ? "Journal indisponible. Inutile de ressaisir l’observation."
+      : "Journal indisponible. Vérifiez la connexion.");
+  }
+}
+
+get("save").onclick = async () => {
+  const text = field.value.trim();
+  if (!text) {
+    get("message").textContent = "Saisissez une observation.";
+    return;
+  }
+  const row = rows[index];
+  writing = true;
+  get("receipt").textContent = "";
+  busy("Enregistrement…");
+  try {
+    const { data, error } = await window.milk.from("observations")
+      .insert({ measured_at: row.time, body: text });
+    if (error || data?.length !== 1) throw new Error();
+  } catch {
+    unavailable("Ajout non confirmé. Relisez le journal avant de réessayer.");
+    return;
+  } finally {
+    writing = false;
+  }
+  drafts.delete(row.time);
+  if (selectedTime === row.time) field.value = "";
+  get("receipt").textContent = "Observation enregistrée pour le " + stamp(row) + " UTC.";
+  await readJournal();
+};
+get("retry").onclick = get("refresh").onclick = () => readJournal();
+get("first").onclick = () => readJournal();
+get("newer").onclick = () => readJournal(page - 1);
+get("older").onclick = () => readJournal(page + 1);
+get("last").onclick = () => readJournal(lastPage);
 range(24);
 ranges.forEach((button) => (button.disabled = false));
 document.querySelector(".monitor").inert = false;
@@ -155,4 +225,3 @@ new ResizeObserver(() => {
   width = chart.clientWidth;
   requestAnimationFrame(plot);
 }).observe(chart);
-sync();

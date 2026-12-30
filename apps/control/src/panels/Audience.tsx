@@ -1,40 +1,45 @@
-import { AudienceSchema } from "../../../../packages/core/src/index.js";
-import { request, RequestError, useAction } from "../api.js";
-import { useOrganization } from "../organizations.js";
-import { Failure, Loading } from "../ui.js";
-import { useLoad } from "./api.js";
+import { Building2 } from "lucide-react";
+import type { Output } from "../../../../packages/core/src/index.js";
+import { CopyLine } from "../ui.js";
+import { call } from "./api.js";
+import { Confirm } from "./shared.js";
 
-export function Audience({ slug }: { slug: string }) {
-  const organization = useOrganization();
-  const path = "/apps/" + encodeURIComponent(slug) + "/audience";
-  const { data, error, retry } = useLoad(async (signal) => {
-    try {
-      return AudienceSchema.parse(await request(path, "GET", {}, signal));
-    } catch (reason) {
-      if (reason instanceof RequestError && reason.status === 404) return null;
-      throw reason;
-    }
-  });
-  const change = useAction();
-  if (data === null) return null;
-  if (!data) return <Loading error={error} retry={retry} />;
-  return (
-    <div className="sheet">
-      <div className="row flow">
-        <strong>Toute l’organisation · {organization?.name}</strong>
-        <button className={data.organization ? "button primary" : "button"} role="switch"
-          aria-label="Accès pour toute l’organisation" aria-checked={data.organization}
-          disabled={change.pending} onClick={() => change.run(async () => {
-            AudienceSchema.parse(await request(path, "PUT", { organization: !data.organization }));
-            retry();
-          }, "Impossible de modifier l’accès. Vérifiez vos droits.")}>
-          {data.organization ? "Accès activé" : "Accès désactivé"}
-        </button>
+type Props = {
+  slug: string;
+  name: string;
+  enabled: boolean;
+  url?: string;
+  visibility?: Output<"publicAccess"> | null;
+  refresh(text: string): void;
+};
+
+export function Audience({ slug, name, enabled, url, visibility, refresh }: Props) {
+  return <section className="sheet team-audience" aria-label="Accès collectif">
+    <div className="row flow">
+      <div>
+        <strong><Building2 /> Toute l’organisation · {name}</strong>
+        <small>{enabled
+          ? "Accès Utilisateur pour les membres actuels et futurs. Les rôles individuels restent en place."
+          : "Accès collectif désactivé. Vous pouvez choisir les membres un par un."}</small>
       </div>
-      <p>Les membres actuels et futurs pourront utiliser l’application, modifier les données partagées et lancer les actions autorisées.
-        Les accès individuels restent valables si vous désactivez cette option.
-        Seuls les éditeurs et le propriétaire ont accès au code.</p>
-      <Failure error={change.error} />
+      <Confirm label={enabled ? "Retirer l’accès collectif" : "Ouvrir à l’organisation"}
+        title={enabled ? "Retirer l’accès collectif ?" : "Autoriser toute l’organisation ?"}
+        danger={enabled} action={async () => {
+          const result = await call("setAudience", { slug }, { organization: !enabled });
+          refresh(result.organization ? "Accès collectif activé." : "Accès collectif retiré. Les autres accès restent en place.");
+        }}>
+        {enabled ? <p>Les membres de <strong>{name}</strong> sans rôle individuel perdront leur accès avec leur compte Milk.
+          Les rôles individuels, les accès invités et le lien visiteur restent inchangés.</p> :
+          <p>Chaque membre actuel ou futur de <strong>{name}</strong> pourra utiliser l’application en ligne,
+            modifier les données partagées et lancer les actions autorisées. Seuls les éditeurs et le propriétaire
+            ont accès au code et aux brouillons. Aucun e-mail ne sera envoyé.</p>}
+      </Confirm>
     </div>
-  );
+    {enabled && url && visibility && <>
+      <CopyLine value={url} label={visibility.shareId ? "le lien de l’application" : "le lien privé"} />
+      <small>Transmettez ce lien aux membres. Aucun e-mail envoyé par Milk.
+        {visibility.shareId && (visibility.passwordProtected ? " Il est aussi accessible aux visiteurs avec le mot de passe." :
+          " Il est aussi accessible aux visiteurs sans connexion.")}</small>
+    </>}
+  </section>;
 }

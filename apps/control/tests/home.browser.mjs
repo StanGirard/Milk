@@ -82,12 +82,14 @@ async function useEveryApp({ open, shot }) {
   await expect(lunch.getByText("Proposé par vous")).toBeVisible();
   await shot("dejeuner");
   const stock = await open("stock");
-  await expect(stock.getByRole("status")).toHaveText("2 pièces à commander");
+  await expect(stock.getByRole("status")).toHaveText("2 références à commander");
   for (const count of ["2", "1"]) {
     await stock.getByRole("button", { name: "Prendre une pièce : Huile de chaîne" }).click();
     await expect(stock.getByRole("listitem").filter({ hasText: "Huile de chaîne" }).locator(".step b")).toHaveText(count);
   }
-  await expect(stock.getByRole("status")).toHaveText("3 pièces à commander");
+  await expect(stock.getByRole("status")).toHaveText("3 références à commander");
+  await expect(stock.locator("#last")).toContainText("Vous avez pris 1 × huile de chaîne");
+  await expect(stock.locator("#movements li")).toHaveCount(3);
   await shot("stock");
 }
 
@@ -185,7 +187,7 @@ test("a fast scroll still opens the app it lands on", async t => {
   await expect(scene).toHaveAttribute("data-scene", "ready", { timeout: 30000 });
   await stage("stock").locator(".note").evaluate(note => note.scrollIntoView({ block: "end" }));
   await expect(stage("stock")).toHaveAttribute("data-full", "true");
-  await expect(page.frameLocator(".stage[data-demo=stock] iframe").getByRole("status")).toHaveText("2 pièces à commander");
+  await expect(page.frameLocator(".stage[data-demo=stock] iframe").getByRole("status")).toHaveText("2 références à commander");
 });
 
 test("reduced motion shows the apps at once in a still scene", async t => {

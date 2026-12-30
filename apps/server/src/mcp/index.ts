@@ -44,6 +44,7 @@ export function registerMcp(app: Hono, { pool, publicOrigin, requireActor }: Mcp
         headers: { Host: new URL(publicOrigin).host, Authorization: authorization, "Content-Type": "application/json", "X-Milk-Drafts": "1",
           "X-Milk-Visibility": "2", ...(policy && { "X-Milk-Schedules": policy }),
           ...((operation === "integrations" || operation === "appConfig") && { "X-Milk-Mcp-Tools": "1" }),
+          ...(operation === "jobs" && { "X-Milk-Job-Health": "1" }),
           ...((operation === "jobs" || operation === "jobTests") && { "X-Milk-Job-Diagnostics": "1" }) },
         ...(method !== "GET" && { body: JSON.stringify(input) }),
       });

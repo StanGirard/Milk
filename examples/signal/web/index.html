@@ -68,7 +68,10 @@
       </section>
       <div class="bottom">
         <section class="journal">
-          <small>Journal collectif</small>
+          <div class="journal-heading">
+            <small>Journal collectif</small>
+            <button type="button" id="refresh" disabled>Actualiser</button>
+          </div>
           <h2 id="stamp"></h2>
           <div role="group" aria-label="Nouvelle observation">
             <label for="body">Observation de l’équipe à cette heure</label>
@@ -82,9 +85,18 @@
             ></textarea>
             <button type="button" id="save" disabled>Ajouter au journal</button>
           </div>
-          <p id="status" role="status">Chargement du journal…</p>
-          <button hidden id="retry">Réessayer</button>
-          <ul id="entries"></ul>
+          <p id="status" role="status" aria-atomic="true">
+            <span id="receipt"></span> <span id="message">Chargement du journal…</span>
+          </p>
+          <button hidden id="retry">Relire le journal</button>
+          <div id="pages" role="group" aria-label="Pages du journal" hidden>
+            <button id="first" aria-label="Première page">«</button>
+            <button id="newer" aria-label="Page plus récente">‹</button>
+            <span id="page" role="status"></span>
+            <button id="older" aria-label="Page plus ancienne">›</button>
+            <button id="last" aria-label="Dernière page">»</button>
+          </div>
+          <ul id="entries" aria-label="Observations de cette heure, par ordre d’ajout décroissant"></ul>
         </section>
         <section class="table">
           <h2>Relevés horaires</h2>

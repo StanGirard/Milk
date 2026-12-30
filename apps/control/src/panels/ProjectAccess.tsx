@@ -20,14 +20,25 @@ export function ProjectPicker({ projects, allowed, change, linked, variable, api
   const [previous, remember] = useState<Choice>([]);
   const list = projects.filter(p => [p.slug, p.name, p.ownerName].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   const selected = new Set(allowed?.map(p => p.id));
+  const visible = new Set(list.map(p => p.id));
+  const hiddenCount = allowed?.filter(p => !visible.has(p.id)).length ?? 0;
+  const allVisible = list.length > 0 && list.every(p => selected.has(p.id));
+  function toggleVisible() {
+    const current = allowed ?? [];
+    if (allVisible) change(current.filter(p => !visible.has(p.id)));
+    else change([...current, ...list.filter(p => !selected.has(p.id)).map(({ id, ownerId }) => ({ id, ownerId }))]);
+  }
   return <fieldset className="resource-scope">
     <legend>Projets autorisés</legend>
     {api ? <div className="row flow">
-      <small>{allowed?.length || "Aucun"} projet{(allowed?.length ?? 0) > 1 ? "s" : ""} sur {projects.length}</small>
-      <button type="button" className="text-link" onClick={() => change(allowed?.length === projects.length ? [] :
-        projects.map(({ id, ownerId }) => ({ id, ownerId })))}>
-        {allowed?.length === projects.length ? "Tout désélectionner" : "Sélectionner les projets actuels"}
-      </button>
+      <small role="status">{allowed?.length || "Aucun"} projet{(allowed?.length ?? 0) > 1 ? "s" : ""} sur {projects.length}
+        {hiddenCount > 0 && <> · dont {hiddenCount} hors filtre</>}
+      </small>
+      {list.length > 0 && <button type="button" className="text-link" onClick={toggleVisible}>
+        {query.trim()
+          ? (allVisible ? "Désélectionner " : "Sélectionner ") + (list.length === 1 ? "ce résultat" : "les " + list.length + " résultats")
+          : allVisible ? "Tout désélectionner" : "Sélectionner les projets actuels"}
+      </button>}
     </div> : <div className="service-choice">
       <button type="button" aria-pressed={allowed !== null} onClick={() => change(allowed ?? previous)}>
         <FolderKey /> Sur sélection <small>{allowed?.length || "Aucun"} projet{(allowed?.length ?? 0) > 1 ? "s" : ""}</small>
@@ -53,7 +64,7 @@ export function ProjectPicker({ projects, allowed, change, linked, variable, api
           {linked?.includes(p.id) && <small className={on ? "" : "danger"}>{on ? "Relié" : "À déconnecter"}</small>}
         </label>;
       })}</div>}
-      {query && !list.length && <small>Aucun résultat pour cette recherche.</small>}
+      {query.trim() && !list.length && <small>Aucun résultat pour cette recherche.</small>}
     </>}
     <small>{allowed?.length === 0
       ? "Aucun projet n’aura accès à cette ressource. Vous pourrez en autoriser plus tard."
@@ -105,6 +116,7 @@ function AccessDialog({ projects, access, title, resource, close, saved }: Acces
       {removed.length > 0 && <div className="resource-removal" key={removed.join(",")}>
         <strong>Déconnexion immédiate</strong>
         <p>{removed.map(id => "/" + (projects.find(p => p.id === id)?.slug ?? "projet")).join(", ")} · {required}</p>
+        <small>Si vous rétablissez l’accès, chaque propriétaire devra reconnecter la ressource dans son projet.</small>
         <label><input type="checkbox" required /> Je confirme la déconnexion</label>
       </div>}
       <Failure error={error} />

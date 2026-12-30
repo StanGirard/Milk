@@ -86,6 +86,7 @@ test("Studio builds a JavaScript report, tries synthetic data and checks a draft
   await button("Exécuter maintenant").click();
   await modal.getByRole("button", { name: "Exécuter maintenant", exact: true }).click();
   await expect(page.locator(".job-history")).toContainText("1 ligne");
+  await button("Avancé").click();
   await button("Journal").click();
   await page.getByLabel("Filtrer le journal").selectOption("releases");
   await expect(page.getByText("Version 2 · Session web")).toBeVisible();
@@ -155,6 +156,8 @@ test("a real POST requires individual owner confirmation and an invalid result s
   await page.goto("/studio/atelier?revision=" + id);
   await button("Publier").click();
   await expect(modal.locator(".review-tests")).toContainText("Échec du test");
+  await expect(modal.locator(".review-verdict.warning")).toContainText("Publication possible · 1 tâche à vérifier");
+  await expect(modal.getByLabel("Autoriser aussi les requêtes POST", { exact: false })).not.toBeChecked();
   await expect(modal).toContainText("ne bloquent pas la publication");
   await expect(modal.getByRole("button", { name: "Publier", exact: true })).toBeEnabled();
   await shot("script-review-failed");
@@ -164,6 +167,12 @@ test("a real POST requires individual owner confirmation and an invalid result s
   await post("revisions/" + id + "/promote", { version: 1 });
   assert.equal(calls, 1);
   await page.goto("/studio/atelier#taches");
+  await button("Activer").click();
+  await expect(modal).toContainText("Autoriser les envois planifiés");
+  await expect(modal).toContainText("requête POST");
+  await button("Annuler").click();
+  await expect(button("Activer")).toBeVisible();
+  assert.equal(calls, 1);
   await button("Exécuter maintenant").click();
   await modal.getByRole("button", { name: "Exécuter maintenant", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("JOB_FIELDS");
@@ -205,6 +214,12 @@ test("convert an hourly sync into a script and check GET and local tasks togethe
   await add("send_report", { type: "script", table: "stats", code: "return { total: data.count };",
     source: { type: "api", api: "report", method: "POST" } }, "report");
   await page.goto("/studio/atelier?revision=" + id + "#taches");
+  for (const job of ["sync_invoices", "daily", "send_report"]) {
+    const card = page.locator(".job-card").filter({ hasText: job });
+    await card.getByText("Lire le dernier relevé", { exact: true }).click();
+    await expect(card.locator(".copy code:visible")).toHaveText(
+      `await milk.from("stats").select().eq("user_id", "job/${job}").order("created_at", { ascending: false }).range(0, 0)`);
+  }
   await button("Transformer avec JavaScript").click();
   await expect(modal.getByLabel("Nom de la tâche")).toHaveValue("sync_invoices");
   await expect(modal.getByLabel("Chemin de l’API")).toHaveValue("/invoices");

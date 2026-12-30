@@ -207,7 +207,7 @@ async function connected(ctx: ServiceContext, scope: Scope, call: ApiCall, mode:
         await recheck();
         await beforeSend?.();
         outcome = "unknown";
-      } : undefined);
+      } : undefined, mode === "interactive" ? "interactive" : "scheduled");
     } else problem(403, "API_NOT_CONNECTED");
     // A Slack response has already been reduced to a receipt. A change to
     // access while sending cannot undo it. Never encourage a duplicate send.

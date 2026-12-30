@@ -160,6 +160,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await expect(page.frameLocator("iframe").locator("main")).toHaveText("Simulation · 1 image");
   assert.equal(deliveries.length, 1);
   await page.goto("/studio/studio");
+  await version.getByRole("button", { name: "Examiner" }).click();
   await version.getByRole("button", { name: "Publier" }).click();
   await expect(modal.getByLabel("Activer les nouvelles tâches", { exact: false })).toBeChecked();
   await shot("schedule-release");
@@ -173,10 +174,11 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await expect(page.getByText(/Prochaine exécution/)).toBeVisible();
   await button("Exécuter maintenant").click();
   await modal.getByRole("button", { name: "Exécuter maintenant" }).click();
-  await expect(page.getByText("nouveau_jour · 1 ligne", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Exécution manuelle · nouveau_jour · 1 ligne");
   await shot("tasks");
   await button("Données").click();
   await expect(page.locator("table tbody")).toContainText("job/nouveau_jour");
+  await button("Avancé").click();
   await button("Domaines").click();
   await expect(page.getByRole("combobox", { name: "Domaine vérifié", exact: true })).toHaveValue("outils.example.org");
   await page.getByLabel("Nom de l’application").fill("rapport");
@@ -212,6 +214,9 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await modal.getByLabel("Adresse e-mail de l’invité").fill("guest@example.org");
   await button("Autoriser").click();
   await expect(page.getByText("guest@example.org", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Adresse autorisée. Aucun e-mail envoyé/)).toBeVisible();
+  await expect(page.locator(".guest-directory .copy code")).toHaveText(origin + "/acces/studio");
+  assert.equal(deliveries.length, 2);
   await shot("guests");
   const guest = await browser.newPage({ baseURL: origin, viewport: { width: 390, height: 844 } });
   guest.setDefaultTimeout(7500);
@@ -232,7 +237,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await expect(guest.getByRole("button", { name: "Se déconnecter" })).toBeVisible();
   await page.locator(".guest-directory").getByRole("button", { name: "Révoquer" }).click();
   await modal.getByRole("button", { name: "Révoquer" }).click();
-  await expect(page.getByText("Accès révoqué.")).toBeVisible();
+  await expect(page.getByText(/Accès invité révoqué/)).toBeVisible();
   await guest.reload();
   await expect(guest.getByRole("button", { name: "Recevoir mon lien" })).toBeVisible();
   assert.equal(deliveries.length, 3);
@@ -267,8 +272,22 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await shot("senders-mobile");
   await button("Remplacer la clé").click();
   await modal.getByLabel("Nouvelle clé API Resend").fill(key);
-  await modal.getByRole("button", { name: "Remplacer la clé" }).click();
-  await expect(page.getByText("Nouvelle clé active sur toutes les apps liées.")).toBeVisible();
+  // Hold the refreshed list after a successful save. Opening the previous
+  // revision's ACL here used to lose the dialog when the response arrived.
+  async function saveAndReload(path: string, save: () => Promise<void>) {
+    let release!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const matches = (url: URL) => url.pathname === "/api/" + path && url.searchParams.get("manage") === "1";
+    await page.route(matches, async route => { await waiting; await route.continue(); }, { times: 1 });
+    try {
+      await Promise.all([page.waitForRequest(req => matches(new URL(req.url()))), save()]);
+      await expect(button("Accès des projets")).toHaveCount(0);
+    } finally { release(); }
+  }
+  await saveAndReload("senders", async () => {
+    await modal.getByRole("button", { name: "Remplacer la clé" }).click();
+    await expect(page.getByText("Nouvelle clé active sur toutes les apps liées.")).toBeVisible();
+  });
   await button("Accès des projets").click();
   await expect(projectChoice).toBeChecked();
   await projectChoice.uncheck();
@@ -297,7 +316,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await modal.getByRole("button", { name: /Sur sélection/ }).click();
   await projectChoice.check();
   await shot("restricted-bucket");
-  await button("Enregistrer les accès").click();
+  await saveAndReload("buckets", () => button("Enregistrer les accès").click());
   await expect(page.getByText("1 projet autorisé", { exact: true })).toBeVisible();
   await page.goto("/studio/studio#services");
   await expect(button("Configurer Resend")).toBeVisible();

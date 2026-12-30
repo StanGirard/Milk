@@ -7,7 +7,7 @@ const measures = { latest: "Dernier relevé", sum: "Total", avg: "Moyenne", min:
 const numberChange = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" });
 
 // The editor can also use this view without a data client.
-export function trendView(host: HTMLElement, spec: Trend | Indicator, refresh?: () => void) {
+export function trendView(host: HTMLElement, spec: Trend | Indicator, refresh?: () => void, lifetime?: AbortSignal) {
   const metric = !("points" in spec);
   const { root, find, status, button } = panel(host, spec.label, spec.tone, `
     p{display:flex;align-items:baseline;gap:6px 12px;flex-wrap:wrap;margin:10px 0 2px}
@@ -46,21 +46,47 @@ export function trendView(host: HTMLElement, spec: Trend | Indicator, refresh?: 
   const stamp = (d: Date) => date.format(d) + (spec.days ? " UTC" : "");
   const period = spec.days ? spec.days + " jours · UTC" : "";
   find(".period").textContent = spec.operation ? measures[spec.operation] + (period ? (metric ? " · " : " par jour · ") + period : "") : "";
-  const time = find("time"), value = find("strong"), marker = find(".marker");
+  const time = find<HTMLTimeElement>("time"), value = find("strong"), marker = find(".marker");
   const plot = find(".plot"), change = find(".change");
+  let shown: Date | undefined;
+  let expiry: ReturnType<typeof setTimeout>;
+  function updateTime() {
+    clearTimeout(expiry);
+    const remaining = shown && spec.freshness ? shown.getTime() + spec.freshness * 60000 - Date.now() : undefined;
+    const stale = remaining !== undefined && remaining <= 0;
+    time.textContent = shown ? stamp(shown) + (stale ? " · Données anciennes" : "") : "";
+    time.toggleAttribute("data-stale", stale);
+    if (plot.role === "slider") plot.setAttribute("aria-valuetext", value.textContent + " · " + time.textContent);
+    // Recheck long thresholds in chunks. Never redraw a cached series here:
+    // the selected point, source or viewer's access may have changed.
+    if (lifetime && !lifetime.aborted && remaining !== undefined && remaining > 0) {
+      expiry = setTimeout(updateTime, Math.min(remaining, 2147483647));
+    }
+  }
+  if (spec.freshness && lifetime) {
+    document.addEventListener("visibilitychange", updateTime, { signal: lifetime });
+    lifetime.addEventListener("abort", () => clearTimeout(expiry), { once: true });
+  }
   function display(reading?: Reading) {
     value.textContent = reading ? number(reading.value) : "—";
-    time.textContent = reading ? stamp(reading.time) : "";
-    const stale = !!reading && !!spec.freshness && Date.now() - reading.time.getTime() > spec.freshness * 60000;
-    time.toggleAttribute("data-stale", stale);
-    if (stale) time.textContent += " · Données anciennes";
+    shown = reading?.time;
+    if (shown) time.dateTime = shown.toISOString();
+    else time.removeAttribute("datetime");
+    updateTime();
   }
   function show(readings: Reading[], message = "") {
     const first = readings[0], last = metric ? readings.find(p => p.bucket === 0) : readings.at(-1);
+    // A hidden plot must not retain values or the size of a previous series.
+    for (const attr of ["role", "tabindex", "aria-label", "aria-valuemin", "aria-valuemax", "aria-valuenow", "aria-valuetext"]) {
+      plot.removeAttribute(attr);
+    }
+    marker.removeAttribute("style");
+    find("summary").textContent = "";
     display(last);
-    const emptyCount = !last && metric && spec.operation === "count" && !message;
+    const emptyCount = !last && metric && spec.operation === "count" && !spec.job && !message;
     if (emptyCount) value.textContent = "0";
-    status.textContent = message || (last || emptyCount ? "" : "Aucune mesure disponible.");
+    const empty = spec.job ? (spec.days ? "Aucun relevé sur cette période." : "Aucun relevé pour cette source.") : "Aucune mesure disponible.";
+    status.textContent = message || (last || emptyCount ? "" : empty);
     const body = find<HTMLTableSectionElement>("tbody");
     const paths = find<SVGGElement>("g");
     body.replaceChildren();
@@ -136,7 +162,6 @@ export function trendView(host: HTMLElement, spec: Trend | Indicator, refresh?: 
       marker.style.setProperty("--y", pts[i].y / 1.3 + "%");
       display(readings[i]);
       plot.setAttribute("aria-valuenow", String(i + 1));
-      plot.setAttribute("aria-valuetext", value.textContent + " · " + time.textContent);
     }
     select(at, false);
     plot.onpointermove = event => {

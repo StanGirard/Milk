@@ -51,6 +51,8 @@ test("owner transfers to an active member and stays an editor", async (t) => {
   await button("Accès").click();
   await button("Transférer").click();
   const dialog = page.getByRole("dialog", { name: "Transférer la propriété" });
+  await expect(dialog).toContainText("supprime les accès invités et le lien visiteur");
+  await expect(dialog).toContainText("Les tâches seront suspendues");
   const target = dialog.getByLabel("Nouveau propriétaire");
   // Neither the current owner nor inactive members can be chosen.
   await expect(target.locator("option")).toHaveText(["Choisir un membre actif", "Léa Martin · lea@example.test"]);

@@ -2,7 +2,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { routes, SlugSchema, type ActionSignature, type DeployInput, type DeployResult, type SchedulePolicy } from "../../core/src/index.js";
-import { appUrl, defaultOrigin, originOf, request } from "./api.js";
+import { appUrl, defaultOrigin, originOf, request, reviewUrl } from "./api.js";
 import { apiSource } from "../../core/src/api-snapshot.js";
 import { blockers } from "../../core/src/analyze.js";
 import { migrationPlan } from "../../core/src/migration.js";
@@ -100,9 +100,9 @@ export async function integrations() {
   return { origin, actions, providers, next: "Declare actions in services.api and save a draft. Use milk jobs <slug> --json for hourly refresh. Manage keys in " + origin + "/variables and per-app grants in " + origin + "/connections#api." };
 }
 
-export async function jobs(value?: string) {
-  const target = !value ? project(manifestFrom().app) : SlugSchema.safeParse(value).success ?
-    { origin: currentOrigin(), slug: value } : appUrl(value);
+export async function jobs(value?: string, mode: "inspect" | "manage" = "inspect") {
+  const target = !value ? project(manifestFrom().app) :
+    mode === "manage" ? appTarget(value) : await inspectionAddress(value);
   const { origin, slug } = target;
   if (!SlugSchema.safeParse(slug).success) fail("INVALID_URL", "Expected an app slug or preview URL.");
   const requested = "previewId" in target ? target.previewId : "base" in target ? target.base?.previewId : undefined;
@@ -114,7 +114,8 @@ export async function jobs(value?: string) {
     requested ? request(origin, "review", {}, { slug, revisionId }) : undefined,
     request(origin, "jobTests", {}, { slug, revisionId }).catch(() => undefined),
   ]);
-  if (app.slug !== slug || (review && (review.revisionId !== revisionId || review.version !== app.version ||
+  if (app.slug !== slug || (tasks.health && (tasks.health.version !== app.version || tasks.health.revisionId !== app.revisionId)) ||
+      (review && (review.revisionId !== revisionId || review.version !== app.version ||
       (review.state !== "draft" && review.state !== "live"))) ||
       (report && (report.revisionId !== revisionId || report.version !== app.version))) {
     fail("VERSION_CONFLICT", "The selected revision changed. Run milk status before checking the jobs again.");
@@ -133,6 +134,7 @@ export async function jobs(value?: string) {
   });
   const missing = [...new Set(declared.filter(name => !actions.some(action => action.name === name && action.enabled && action.authorized)))];
   return { origin, slug, version: app.version, revisionId, draft, jobs, recentRuns: tasks.runs, actions, missing,
+    ...(!draft && tasks.health && { health: tasks.health }),
     ...(report ? { tests: report.tests } : { unavailable: ["tests"] }), advisory: true,
     studio: studio + "#taches", connections: studio + "#api", secrets: origin + "/variables",
     next: "Use api_snapshot or script in services.jobs. The owner can test a draft with --test <name> or in Studio → Tâches. " +
@@ -143,10 +145,144 @@ export async function jobs(value?: string) {
 export async function listApps() {
   const origin = currentOrigin();
   const { apps } = await request(origin, "apps", {});
-  return { origin, apps: apps.map(app => ({ ...app, url: origin + "/apps/" + app.slug + (app.version ? "" : "/preview/" + app.revisionId) })) };
+  return { origin, apps: apps.map(app => ({ ...app, url: !app.version && (app.draftCount ?? 0) > 1 ?
+    origin + "/studio/" + app.slug : origin + "/apps/" + app.slug + (app.version ? "" : "/preview/" + app.revisionId) })) };
 }
 
-export async function status() {
+type AppTarget = { origin: string; slug: string; previewId?: string; alias?: string };
+
+function appTarget(value: string): AppTarget {
+  const target = SlugSchema.safeParse(value).success ? { origin: currentOrigin(), slug: value } : appUrl(value);
+  const { origin, slug } = target;
+  if (!SlugSchema.safeParse(slug).success) fail("INVALID_URL", "The address does not end with a valid app slug.");
+  return { origin, slug, previewId: "previewId" in target ? target.previewId : undefined };
+}
+
+// Resolve a shared host only through the user's configured Milk installation.
+// Checkout, dispatch and configuration changes still require a canonical target.
+export async function inspectionAddress(value: string): Promise<AppTarget> {
+  const alias = /^https:\/\/([a-z0-9.-]{1,247})\/?$/i.exec(value);
+  if (alias) {
+    const origin = currentOrigin();
+    const host = alias[1].toLowerCase();
+    const { slug } = await request(origin, "resolveAppLink", { host });
+    return { origin, slug, alias: "https://" + host };
+  }
+  // ?v= refreshes link previews. It never pins an old release or a draft.
+  const shared = /^(https?:\/\/[^?#\s]+\/apps\/[a-z0-9-]+\/?)(?:\?(?:v=[1-9]\d{0,14}|visiteur))?#?$/.exec(value);
+  return appTarget(shared?.[1] ?? value);
+}
+
+const revisionPattern = /^[\w-]{1,128}$/;
+
+function commandUrl(url: string) {
+  // Only print copyable commands made of known-safe URL and ID characters.
+  // Quote IPv6 addresses so the brackets cannot expand as a shell glob.
+  if (!/^[\w.:\[\]/-]+$/.test(url)) fail("INVALID_ORIGIN", "Use a Milk server hostname or IP address.");
+  return url.includes("[") ? "'" + url + "'" : url;
+}
+
+function checkoutCommand(url: string, revisionId?: string) {
+  return "milk checkout " + commandUrl(url) + (revisionId ? " --if-revision " + revisionId : "");
+}
+
+async function remoteStatus(value: string) {
+  const studio = reviewUrl(value);
+  const { origin, slug, previewId, alias }: AppTarget = studio ?? await inspectionAddress(value);
+  if (!SlugSchema.safeParse(slug).success) fail("INVALID_URL", "Expected an app slug.");
+  const requested = previewId ?? studio?.revisionId;
+  const app = await request(origin, "detail", {}, slug);
+  const { role, version } = app;
+  if (app.slug !== slug || !revisionPattern.test(app.revisionId)) fail("BAD_RESPONSE", "Unexpected app or revision.");
+  if (alias && !version) fail("NOT_FOUND", "This host no longer points to a live app.");
+  const stable = origin + "/apps/" + slug;
+  const info = {
+    remote: true as const, origin, slug, version, published: version > 0, ...(alias && { alias }),
+    public: app.public, passwordProtected: app.passwordProtected,
+    liveRevisionId: version ? app.revisionId : null, stableUrl: version ? stable : undefined,
+  };
+  if (role === "viewer") {
+    if (requested || !version) fail("FORBIDDEN", "Ask the owner for editor access to inspect a revision.");
+    return { ...info, role, url: stable, revisionId: app.revisionId, draft: false,
+      next: "Open the live app. Ask the owner for editor access to make changes." };
+  }
+
+  const drafts = app.revisions.filter(r => r.preview && r.baseVersion === version).map(({ id, changes, createdAt }) => {
+    if (!revisionPattern.test(id) || (version && id === app.revisionId)) fail("BAD_RESPONSE", "Unexpected draft revision.");
+    const url = stable + "/preview/" + id;
+    return { revisionId: id, createdAt, changes, url,
+      statusCommand: "milk status " + commandUrl(url) + " --json", checkoutCommand: checkoutCommand(url, id) };
+  });
+  // At v0 the server pointer is the newest draft, not an instruction to edit it.
+  if (!version && !drafts.some(item => item.revisionId === app.revisionId)) {
+    fail("BAD_RESPONSE", "The current draft is missing from the app's revisions.");
+  }
+  if (!requested && !version && drafts.length > 1) {
+    return { ...info, role, drafts, selectionRequired: true as const,
+      next: "Confirm which draft to resume, then run milk status with its preview URL." };
+  }
+  const revisionId = requested ?? app.revisionId;
+  const draft = !!previewId || !version || revisionId !== app.revisionId;
+  const selected = drafts.find(item => item.revisionId === revisionId);
+  if (draft && !selected) {
+    fail("NOT_FOUND", "This is not a current draft. Run milk status " + slug + " --json and confirm the intended revision.");
+  }
+  const review = await request(origin, "review", {}, { slug, revisionId });
+  if (review.revisionId !== revisionId || review.version !== version || review.state !== (draft ? "draft" : "live") ||
+      (draft && review.baseVersion !== version) || (review.canApprove !== (role === "owner")) ||
+      (!requested && !version && review.otherDrafts > 0)) {
+    fail("VERSION_CONFLICT", "The revision, choices or access changed. Run milk status " + slug + " --json and review again.");
+  }
+  if (review.studioUrl !== origin + "/studio/" + slug + "?revision=" + revisionId) {
+    fail("BAD_RESPONSE", "The review link does not match the requested app and revision.");
+  }
+  const jobs = review.jobs.filter(item => item.after).map(item => item.name);
+  function optionalJobs(error: unknown) {
+    if (!(error instanceof CliError) || ["FORBIDDEN", "UNAUTHORIZED", "VERSION_CONFLICT"].includes(error.code)) throw error;
+    return undefined;
+  }
+  const [testReport, jobHealth] = await Promise.all([
+    jobs.length ? request(origin, "jobTests", {}, { slug, revisionId }).catch(optionalJobs) : undefined,
+    jobs.length && !draft ? request(origin, "jobs", {}, slug).then(data => data.health).catch(optionalJobs) : undefined,
+  ]);
+  if (jobHealth && (jobHealth.version !== version || jobHealth.revisionId !== revisionId ||
+      jobHealth.sources.length !== jobs.length || jobs.some(name => !jobHealth.sources.some(source => source.name === name)))) {
+    fail("VERSION_CONFLICT", "The scheduled sources changed. Review the live app again.");
+  }
+  if (testReport && (testReport.revisionId !== revisionId || testReport.version !== version || testReport.tests.length !== jobs.length ||
+      jobs.some(name => !testReport.tests.some(item => item.name === name)))) {
+    fail("VERSION_CONFLICT", "The revision changed while reading advisory tests. Review the app again.");
+  }
+  // Return the review decision without scripts, request bodies, member details
+  // or runtime error text. Tests and observations are not publication gates.
+  const { state, baseVersion, codeValid, canApprove, canPublish, otherDrafts, studioUrl, changes, diagnostics, preview } = review;
+  const summary = {
+    errors: diagnostics.filter(item => item.severity === "error").length,
+    warnings: diagnostics.filter(item => item.severity === "warning").length,
+    blockedActions: review.actions.filter(item => !["ready", "simulated"].includes(item.status)).map(item => item.name),
+    blockedExchanges: (review.exchanges ?? []).filter(item => !["ready", "simulated"].includes(item.status)).map(item => item.name),
+  };
+  return {
+    ...info, role, drafts, selectionRequired: false as const, revisionId, draft, url: selected?.url ?? stable,
+    checkoutCommand: selected?.checkoutCommand ?? checkoutCommand(stable, revisionId), reviewUrl: studioUrl,
+    summary, review: { revisionId, version, baseVersion, state, codeValid, canApprove, canPublish, otherDrafts,
+      studioUrl, changes, diagnostics, preview },
+    jobTests: testReport && { revisionId, version, advisory: true, tests: testReport.tests.map(({ name, status, at, result }) =>
+      ({ name, status, at, ...(result?.ok === false && { error: result.error }) })) },
+    jobHealth,
+    unavailable: jobs.length && (!testReport || (!draft && !jobHealth))
+      ? [...(!testReport ? ["jobTests"] : []), ...(!draft && !jobHealth ? ["jobHealth"] : [])] : undefined,
+    next: !draft ? drafts.length
+      ? "This checkout starts from the live version. To resume a draft, run milk status with its preview URL."
+      : "Use the pinned checkout command, then save edits with milk deploy --draft --json."
+      : !canPublish ? "Resolve the blocking checks or permissions, then review this draft again."
+      : canApprove ? "Test this preview and review the changes before deciding whether to publish."
+      : "Test this preview and send its review link to the owner for approval.",
+  };
+}
+
+export async function status(value?: string) {
+  if (value !== undefined) return remoteStatus(value);
   const { app: slug } = manifestFrom();
   const local = optional(stateFile) ? project(slug) : undefined;
   let origin: string;
@@ -182,6 +318,9 @@ export async function status() {
   ]);
   const upToDate = !!base && base.version === version && !base.needsCheckout &&
     (base.revisionId === revisionId || (!version && app.revisions.some(r => r.preview && r.id === base.previewId)));
+  if (tasks?.health && (tasks.health.revisionId !== revisionId || tasks.health.version !== version)) {
+    fail("VERSION_CONFLICT", "The live version changed while reading scheduled sources. Run milk status again.");
+  }
   const revisions = app.revisions.map(({ id, createdAt, authorName, preview, baseVersion, changes }) => ({
     revisionId: id, createdAt, authorName, changes,
     // A preview can only be promoted onto the version it was built from.
@@ -195,6 +334,7 @@ export async function status() {
       url: review.studioUrl + "#services", organization: origin + "/connections#s3",
     } }),
     upToDate, revisions, problems, checks, services, config, review, ...(unavailable.length && { unavailable: unavailable.sort() }), jobs: tasks?.jobs, recentRuns: tasks?.runs.slice(0, 12),
+    ...(!base?.previewId && tasks?.health && { jobHealth: tasks.health }),
     ...(jobTests && jobTests.revisionId === target && jobTests.version === version && { jobTests }),
     ...(tasks && { jobsUrl: origin + "/studio/" + slug + (base?.previewId ? "?revision=" + encodeURIComponent(target) : "") + "#taches" }),
     next: !base ? "This directory is not a checkout of the published app. " + refresh({ origin, slug })
@@ -246,20 +386,23 @@ export async function create(template: string, slug: string, draft = false,
   return { ...result, checkout: "milk checkout " + result.url };
 }
 
-export async function checkout(value: string, into?: string) {
-  const { origin, slug, previewId } = SlugSchema.safeParse(value).success
-    ? { origin: currentOrigin(), slug: value, previewId: undefined } : appUrl(value);
-  if (!SlugSchema.safeParse(slug).success) fail("INVALID_URL", "The address does not end with a valid app slug.");
+export async function checkout(value: string, into?: string, ifRevision?: string) {
+  const { origin, slug, previewId } = appTarget(value);
+  if (ifRevision !== undefined && !revisionPattern.test(ifRevision)) fail("USAGE", "Use --if-revision with a revision ID from milk status.");
+  const changed = () => fail("VERSION_CONFLICT", "The requested revision differs from the checkout. Run milk status " + slug + " --json and review again.");
+  if (ifRevision && previewId && ifRevision !== previewId) changed();
   const target = localRoot(into ?? slug);
   if (!target || (directory(dirname(target)) && inspect(target))) {
     const url = origin + "/apps/" + slug + (previewId ? "/preview/" + previewId : "");
     const suffix = previewId ? "-draft" : "-live";
-    fail("EXISTS", (into ?? "./" + slug) + " already exists. Name a new directory: milk checkout " + url + " --into " + slug + suffix);
+    fail("EXISTS", (into ?? "./" + slug) + " already exists. Name a new directory: " +
+      checkoutCommand(url, ifRevision) + " --into " + slug + suffix);
   }
   const result = previewId ? await request(origin, "checkoutDraft", {}, { slug, revisionId: previewId })
     : await request(origin, "checkout", {}, slug);
   const { manifest, source, revisionId, version } = result;
   if (manifest.app !== slug || (previewId && revisionId !== previewId)) fail("BAD_RESPONSE", "Unexpected checkout slug or revision.");
+  if (ifRevision && revisionId !== ifRevision) changed();
   const baseId = "baseRevisionId" in result && typeof result.baseRevisionId === "string" ? result.baseRevisionId : revisionId;
   const draft = !!previewId || version === 0;
   validateSource(manifest, source);

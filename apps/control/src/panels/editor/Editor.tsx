@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, CircleAlert, CodeXml, FileCheck2, PencilRuler,
   Redo2, Save, Undo2 } from "lucide-react";
 import { MAX_FILE_BYTES, MAX_SOURCE_BYTES, validateFiles, type DeployResult, type Output } from "../../../../../packages/core/src/index.js";
@@ -67,7 +67,7 @@ function failure(reason: unknown) {
 // Native dialogs block the shell's controls, but the browser can still leave
 // the document or step back to another route in the same history stack.
 function useProtection(dirty: boolean, confirm: () => void) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!dirty) return;
     const url = location.href;
     const state = history.state;

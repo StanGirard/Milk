@@ -1,10 +1,10 @@
 import "./shelf.css";
 import "./guide.css";
-import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Command, Eye, FilePenLine, LayoutGrid, List, LockKeyhole, Pin, Plus, Search, Settings, X } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Command, Eye, FilePenLine, LayoutGrid, List, LockKeyhole, Pin, Plus, Search, Settings, Trash2, X } from "lucide-react";
 import { request, useAction, useResource } from "./api.js";
 import { warm } from "./features.js";
-import { Canvas, ReleasePreview } from "./live-preview.js";
+import { Canvas, ReleasePreview, reviewPath, singleDraft } from "./live-preview.js";
 import { Poster } from "./art.js";
 import { navigate, useScrollRestoration } from "./navigation.js";
 import { useOrganization } from "./organizations.js";
@@ -12,6 +12,8 @@ import { demoTemplate } from "./routes.js";
 import { Starters } from "./starters.js";
 import type { AppSummary } from "../../../packages/core/src/index.js";
 import { CopyLine, Dialog, Failure, Loading } from "./ui.js";
+
+const DeleteApp = lazy(() => import("./panels/Lifecycle.js").then(m => ({ default: m.DeleteApp })));
 
 function Guide() {
   return (
@@ -73,12 +75,16 @@ function Guide() {
 const publicationDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" });
 const publicationTime = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "long" });
 
-function openPath(app: AppSummary) {
-  return "/apps/" + app.slug + (app.version ? "" : "/preview/" + encodeURIComponent(app.revisionId));
+function openPath(app: AppSummary, group: Filters["group"]) {
+  if (group === "drafts") return reviewPath(app);
+  const live = "/apps/" + encodeURIComponent(app.slug);
+  if (app.version) return live;
+  const draft = singleDraft(app);
+  return draft ? live + "/preview/" + encodeURIComponent(draft) : reviewPath(app);
 }
 
-function Card({ app, toggle, preview, live, userId }: {
-  app: AppSummary; toggle(): void; preview(): void; live?: "live" | "draft"; userId: string;
+function Card({ app, href, toggle, preview, remove, live, userId }: {
+  app: AppSummary; href: string; toggle(): void; preview(): void; remove(): void; live?: "live" | "draft"; userId: string;
 }) {
   const { pending, error, run } = useAction();
   const [showTime, setShowTime] = useState(false);
@@ -92,15 +98,15 @@ function Card({ app, toggle, preview, live, userId }: {
   }
   return (
     <article className="card" data-draft={!app.version || undefined}>
-      <a className="launch" aria-label={app.name} href={openPath(app)}>
+      <a className="launch" aria-label={app.name} href={href}>
         <span className="print">
           <Poster key={app.revisionId} app={app} />
         </span>
         <h2>{app.name} <ArrowUpRight aria-hidden="true" /></h2>
       </a>
-      {live && <Canvas app={app} userId={userId} draft={live === "draft"} thumbnail />}
-      {app.version > 0 && app.draftCount && (
-        <a className="draft-badge" href={"/studio/" + app.slug} title="Voir les brouillons">
+      {live && <Canvas app={app} userId={userId} preview={live === "draft" ? singleDraft(app) : undefined} thumbnail />}
+      {app.role !== "viewer" && app.draftCount && (
+        <a className="draft-badge" href={reviewPath(app)} title={app.draftCount > 1 ? "Choisir un brouillon" : "Examiner le brouillon"}>
           <FilePenLine />{app.draftCount} brouillon{app.draftCount > 1 ? "s" : ""}
         </a>
       )}
@@ -119,10 +125,10 @@ function Card({ app, toggle, preview, live, userId }: {
         <button type="button" className="icon-button peek" aria-haspopup="dialog" aria-label={`Aperçu de ${app.name}`}
           title="Aperçu en direct" onClick={preview}><Eye /></button>
         {app.role !== "viewer" && (
-          <a className="icon-button" href={`/studio/${app.slug}`} aria-label={`Réglages de ${app.name}`} title="Réglages"
+          <a className="icon-button manage" href={`/studio/${app.slug}`} aria-label={`Gérer ${app.name}`} title="Gérer dans le Studio"
             onPointerEnter={() => void warm("/studio/" + app.slug).catch(() => {})}
             onFocus={() => void warm("/studio/" + app.slug).catch(() => {})}>
-            <Settings />
+            <Settings />Gérer
           </a>
         )}
         <button
@@ -135,6 +141,12 @@ function Card({ app, toggle, preview, live, userId }: {
         >
           <Pin fill={app.favorite ? "currentColor" : "none"} />
         </button>
+        {app.role === "owner" && (
+          <button type="button" className="icon-button delete-app" aria-haspopup="dialog"
+            title="Supprimer l’application" aria-label={`Supprimer ${app.name} · ${app.slug}`} onClick={remove}>
+            <Trash2 />
+          </button>
+        )}
       </div>
       <Failure error={error} />
     </article>
@@ -171,6 +183,7 @@ const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "
 export function Shelf({ userId }: { userId: string }) {
   const { data, setData, error, retry } = useResource<{ apps: AppSummary[] }>("/apps", { keep: true, refreshMs: 5500 });
   const [peek, setPeek] = useState<string>();
+  const [deleting, setDeleting] = useState<AppSummary>();
   const organization = useOrganization();
   const [{ query, group, list }, setFilters] = useState(savedFilters);
   const setQuery = (query: string) => setFilters((filters) => ({ ...filters, query }));
@@ -221,10 +234,14 @@ export function Shelf({ userId }: { userId: string }) {
     return words.every((word) => text.includes(word));
   });
   const focused = apps.find(app => app.slug === peek);
+  const target = deleting && apps.find(app => app.slug === deleting.slug && app.role === "owner" &&
+    app.revisionId === deleting.revisionId);
   // Start at most one recently deployed frame, and only for its own author.
   // Shared apps and older releases stay static until the user asks for an aperçu.
-  const recent = !list && !guide && !focused ? results.flatMap(app => {
-    const draft = app.latestDraft;
+  const recent = !list && !guide && !focused && !target ? results.flatMap(app => {
+    const showDraft = group === "drafts" || !app.version;
+    if (showDraft && !singleDraft(app)) return [];
+    const draft = showDraft ? app.latestDraft : undefined;
     if (app.role === "viewer" || (draft ? !draft.own : !app.ownRelease)) return [];
     const at = Date.parse(draft?.createdAt ?? app.updatedAt);
     return Date.now() - at <= 15 * 60_000
@@ -275,7 +292,7 @@ export function Shelf({ userId }: { userId: string }) {
             onKeyDown={(event) => {
               if (event.key === "Escape") setQuery("");
               if (event.key === "Enter" && !event.nativeEvent.isComposing && results.length === 1) {
-                navigate(openPath(results[0]));
+                navigate(openPath(results[0], group));
               }
             }}
           />
@@ -306,11 +323,19 @@ export function Shelf({ userId }: { userId: string }) {
       </div>
       <div className={list ? "shelf list" : "shelf"}>
         {results.map((app) => (
-          <Card key={app.slug} app={app} userId={userId} toggle={() => updateFavorite(app.slug, !app.favorite)}
-            live={recent?.slug === app.slug ? recent.mode : undefined} preview={() => setPeek(app.slug)} />
+          <Card key={app.slug} app={app} href={openPath(app, group)} userId={userId} toggle={() => updateFavorite(app.slug, !app.favorite)}
+            live={recent?.slug === app.slug ? recent.mode : undefined} preview={() => setPeek(app.slug)} remove={() => setDeleting(app)} />
         ))}
       </div>
       {focused && <ReleasePreview app={focused} userId={userId} close={() => setPeek(undefined)} />}
+      {target && <Suspense fallback={<Loading error="" retry={() => {}} />}>
+        <DeleteApp app={target} close={() => setDeleting(undefined)} deleted={() => {
+          setDeleting(undefined);
+          setData(previous => previous && { apps: previous.apps.filter(app => app.slug !== target.slug) });
+          // Restart polling so a list request started before the deletion cannot bring the card back.
+          retry();
+        }} />
+      </Suspense>}
       {!results.length && (
         <div className="notice">
           <h2>{query ? "Aucun résultat" : group === "drafts" ? "Aucun brouillon en cours" : "Aucune application épinglée"}</h2>

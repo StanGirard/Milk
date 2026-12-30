@@ -11,6 +11,9 @@ Avec le MCP Milk, commence par `read_guide` et `list_blocks`. Utilise le paramè
 
 ## Choisir le point de départ
 
+Si `get_app` ou `milk status <url> --json` indique `selectionRequired`, demande quelle proposition examiner. Garde son `revisionId` pour les lectures, la modification et le lien d’examen.
+
+- **Lien sans projet local** — lance `milk status <url> --json` avec le lien de l’app, de l’aperçu ou de l’examen. Si `selectionRequired` est vrai, invite à choisir une proposition. Utilise `checkoutCommand` avec `--if-revision` et un dossier neuf. Conserve cet identifiant pour les contrôles suivants.
 - **Brouillon partagé** — utilise son `revisionId` pour `get_app`, `read_files` et `read_data`. Vérifie `review.actions`, les simulations, les incidents et les tâches à réactiver. Pour chaque accès manquant, propose le lien `approvalUrl` à l’administrateur. Réutilise `basedOn` et `expectedVersion` pour la correction. Un contrôle statique ou un appel SDK réussi ne prouve pas que le parcours fonctionne.
 - **Projet lié** — travaille dans le dossier de `milk.yaml`. Lance `milk status --json` pour savoir si une autre version est en ligne. Conserve `.milk/link.json`, les modifications locales, le schéma et les droits existants.
 - **Application publiée** — comme éditeur ou propriétaire, utilise l’URL stable fournie à la place de l’exemple. Depuis le parent, lance `milk checkout https://milk.example.org/apps/carnet --into revue`, puis `cd revue`. Choisis un dossier neuf.
@@ -102,6 +105,8 @@ Le lecteur isole la page. Ces usages échouent souvent sans message.
 Laisse chaque membre associer son propre compte dans **Connexions**. Limite les outils aux opérations demandées avec `identity: viewer`. Prévois l’état déconnecté et identifie les réponses fictives de `milk/fixtures.json` en local et en aperçu. Aucun jeton dans l’application.
 
 ## Services
+
+Réutilise une connexion de l’organisation quand son action convient. Pour un tableau de bord, relie chaque indicateur à sa tâche avec `job` et indique le retard toléré avec `stale-after` en minutes. Vérifie les sources attendues avec `milk jobs <slug> --verify --if-version <version> --expect <nom> --json` après l’échéance automatique. Distingue un test réussi, une mise à jour manuelle et une livraison planifiée.
 
 Consulte `milk integrations --json` ou `list_integrations` avant de proposer
 une API. Lis `get_app` pour les actions autorisées du projet. Les secrets

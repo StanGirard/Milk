@@ -134,7 +134,7 @@ export function Storage({ slug, close, saved, settings, preset, projects = [], r
 }
 
 export function TeamBuckets({ admin }: { admin: boolean }) {
-  const { data, error, retry } = useLoad(signal => call("buckets", {}, admin ? { manage: "1" } : {}, signal), { keep: true });
+  const { data, error, retry } = useLoad(signal => call("buckets", {}, admin ? { manage: "1" } : {}, signal));
   const [dialog, open] = useState<"new" | Bucket>();
   const [notice, setNotice] = useState("");
   const saved = (text: string) => { setNotice(text); open(undefined); retry(); };

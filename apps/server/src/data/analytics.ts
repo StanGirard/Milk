@@ -1,7 +1,7 @@
 import { escapeIdentifier as ident, type PoolClient } from "pg";
 import { DbQuerySchema, type DatabaseSchema, type DbQuery } from "../../../../packages/core/src/index.js";
 import { isPortJson } from "../../../../packages/core/src/records.js";
-import { DataError, invalid, maxRows, tooManyRows, validateValue } from "./validation.js";
+import { DataError, invalid, maxRows, tooManyRows, validateRow, validateValue, writableTable } from "./validation.js";
 import { browseSQL, seriesSQL } from "./blocks.js";
 
 type Resolved = { schema: DatabaseSchema; profile: string; role: string; actorId: string; visitor?: boolean };
@@ -27,12 +27,12 @@ export async function analytics(client: PoolClient, scope: Resolved, input: DbQu
 
   let sql: string;
   if (action === "series" && request.data.series) {
-    sql = seriesSQL(request.data.series, source, readable, bind);
+    sql = seriesSQL(request.data.series, source, readable, bind, scope.schema.tables[table].visibility);
   } else if (action === "browse" && request.data.browse) {
     sql = browseSQL(request.data.browse, source, readable, bind);
   } else if (action === "increment" && increment) {
-    if (scope.schema.tables[table].visibility === "report") throw new DataError(403, "READ_ONLY_REPORT", "Only a job can append to a report");
-    const { id, column, by, min, max } = increment;
+    writableTable(scope.schema, table);
+    const { id, column, by, min, max, append } = increment;
     if (fields[column] !== "number" || (min !== undefined && max !== undefined && max < min)) invalid();
     const selected = columns === undefined || columns.trim() === "*" ? Object.keys(readable) : columns.split(",").map(key => key.trim());
     if (selected.some(key => !Object.hasOwn(readable, key)) || (columns?.length ?? 0) > 8192) invalid();
@@ -40,8 +40,23 @@ export async function analytics(client: PoolClient, scope: Resolved, input: DbQu
     const where = ["id=" + bind(id)];
     if (min !== undefined) where.push(expression + ">=" + bind(min) + "::float8");
     if (max !== undefined) where.push(expression + "<=" + bind(max) + "::float8");
+    if (append) where.push(expression + "<>coalesce(" + ident(column) + ",0)");
     sql = "update " + source + " set " + ident(column) + "=" + expression + " where " +
       where.join(" and ") + " returning " + selected.map(ident).join(",");
+    if (append) {
+      const target = writableTable(scope.schema, append.table);
+      validateRow(target, append.values);
+      const keys = Object.keys(append.values);
+      const values = keys.map(key => {
+        const value = append.values[key];
+        return bind(target.columns[key] === "json" && value !== null ? JSON.stringify(value) : value);
+      });
+      // The update produces either one row or none. Derive the insert from
+      // that result so a rejected adjustment cannot leave an orphan entry.
+      sql = "with adjusted as (" + sql + "), appended as (insert into " +
+        ident(scope.profile) + "." + ident(append.table) + " (" + keys.map(ident).join(",") + ") " +
+        "select " + values.join(",") + " from adjusted) select * from adjusted";
+    }
   } else if (action === "aggregate" && metrics) {
     if ((filters?.length ?? 0) > 24) invalid();
     const conditions = (filters ?? []).map(({ column, value }) => {

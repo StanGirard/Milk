@@ -19,7 +19,7 @@ import { destroy, transfer } from "./lifecycle.js";
 import { access, actionTypes, activate, check, checkout, create, deploy, exchanges, integrations, jobs, link, listApps, status, templates, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
-const cli = new Command().name("milk").version("1.8.2").description("Author and publish private Milk apps")
+const cli = new Command().name("milk").version("1.10.1").description("Author and publish private Milk apps")
   .option("--json", "print one JSON object, also for errors").exitOverride()
   .configureOutput({ writeErr: () => {} }).configureHelp({ showGlobalOptions: true })
   .addHelpText("after", `
@@ -29,6 +29,7 @@ Check        milk check --json, or milk check --strict --json in CI
 Schedule     milk jobs [slug-or-preview-url] --test-all --json, milk jobs <slug> --verify --json
 Publish      milk deploy --dry-run --json, then milk deploy --json (needs milk login)
 Draft        milk deploy --draft --json, test the URL, then milk promote <revisionId>
+Resume       milk status <slug-or-preview-url> --json, then use the suggested checkout command
 Update       milk checkout <url>, edit, milk deploy --preview --json or milk deploy --publish --json
 Rules        milk guide explains the data model, the browser SDK and what an app cannot do
 
@@ -103,17 +104,20 @@ cli.command("create <template> <slug>").description("Start a private release or 
   .action((template, slug, options) => run(create(template, slug, !!options.draft, {
     balanceAction: options.balanceAction, slackAction: options.slackAction,
   })));
-cli.command("jobs [app]").description("List scheduled jobs, advisory tests and live runs for the current project, slug, app or preview URL")
+cli.command("jobs [app]").description("Inspect jobs for a project, slug, app domain or preview URL. Use a slug or canonical URL for changes and tests")
   .option("--enable <names...>", "enable the named schedules on the live version as its owner")
   .option("--disable <names...>", "pause the named schedules on the live version as its owner")
   .option("--test-all", "test read-only sources and local jobs once, skip external POSTs, never store rows")
   .option("--test <name>", "test a job with its real source without storing a report or changing its schedule")
   .option("--verify", "check the latest scheduled runs and count target rows on a live app, without running jobs")
+  .option("--expect <names...>", "with --verify, require these sources too, including a paused or removed job")
+  .option("--track <name>", "include a report source in health checks without changing its schedule (owner)")
+  .option("--untrack <name>", "remove a report source from expected coverage without pausing its schedule (owner)")
   .option("--confirm-post", "confirm that the selected POST operations can have external effects")
   .option("--if-version <integer>", "refuse to change, test or verify a different live version")
   .action((app, options) => run(Object.keys(options).length ? manageJobs(app, options) : jobs(app), view?.jobs));
-cli.command("status").description("Compare this directory with the live app, list revision IDs and errors met in browsers")
-  .action(() => run(status(), view?.status));
+cli.command("status [app]").description("Compare this directory with the live app, or inspect a slug, app domain, preview or review URL from anywhere")
+  .action(app => run(status(app), view?.status));
 cli.command("share [app]").description("Check a slug, live URL or app domain and get a fresh public preview link without changing access")
   .action(app => run(share(app), view?.share));
 cli.command("access [mode]").description("Show public visibility and change organization access (private or organization). Manage public access in Studio")
@@ -150,7 +154,8 @@ scheduleOptions(cli.command("deploy").description("Publish a new private app, sa
   .action(options => run(deploy(options), view?.deploy));
 cli.command("checkout <url>").description("Copy the source from a live URL, a current preview URL or an app slug to a new directory")
   .option("--into <directory>", "use a new directory instead of ./<slug>")
-  .action((url, options) => run(checkout(url, options.into)));
+  .option("--if-revision <id>", "refuse to write files if the returned revision differs from this ID")
+  .action((url, options) => run(checkout(url, options.into, options.ifRevision)));
 scheduleOptions(cli.command("promote <revision>").description("Put a proposed preview live, as the owner"))
   .action((id, options) => run(activate("promote", id, options), view?.promote));
 cli.command("rollback <revision>").description("Restore a previous live revision. Data stays. Changed schedules remain paused.")

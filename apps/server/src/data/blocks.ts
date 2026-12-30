@@ -1,5 +1,5 @@
 import { escapeIdentifier as ident } from "pg";
-import type { DbQuery } from "../../../../packages/core/src/index.js";
+import type { DatabaseSchema, DbQuery } from "../../../../packages/core/src/index.js";
 import { invalid } from "./validation.js";
 
 type Bind = (value: unknown) => string;
@@ -26,13 +26,19 @@ export function browseSQL(input: NonNullable<DbQuery["browse"]>, source: string,
 
 const aggregates = { count: "count(*)", sum: "sum(amount)", avg: "avg(amount)", min: "min(amount)", max: "max(amount)" };
 
-// bucket = age in UTC dates for daily series. For indicators, 0 means the
-// current period and 1 the previous period. Empty periods stay absent.
-export function seriesSQL(input: NonNullable<DbQuery["series"]>, source: string, fields: Fields, bind: Bind) {
-  const { column, operation, mode, days, compare } = input;
+// bucket = age in UTC dates for daily series, or position from the newest
+// reading for points. Empty periods stay absent.
+export function seriesSQL(input: NonNullable<DbQuery["series"]>, source: string, fields: Fields, bind: Bind,
+  visibility: DatabaseSchema["tables"][string]["visibility"]) {
+  const { column, operation, mode, days, compare, job } = input;
   if (column && (!Object.hasOwn(fields, column) || fields[column] !== "number")) invalid();
   const amount = column ? ident(column) : "1";
   const clauses = column ? [amount + " is not null"] : [];
+  if (job !== undefined) {
+    // Narrow the viewer's rows before ordering, limiting or aggregating.
+    if (visibility !== "report" || !Object.hasOwn(fields, "user_id")) invalid();
+    clauses.push("user_id=" + bind("job/" + job));
+  }
   const today = "(now() at time zone 'UTC')::date";
   let bucket = "0";
   if (days) {
@@ -44,8 +50,11 @@ export function seriesSQL(input: NonNullable<DbQuery["series"]>, source: string,
   }
   const from = " from " + source + (clauses.length ? " where " + clauses.join(" and ") : "");
   if (!days && operation === "latest") {
-    return "select (row_number() over (order by created_at desc,id desc)-1)::int as bucket,created_at," +
-      amount + " as value" + from + " order by created_at desc,id desc limit " + (compare ? 2 : 1);
+    // Limit before numbering so PostgreSQL can use a bounded top-N sort.
+    const order = "order by created_at desc,id desc";
+    const recent = "select id,created_at," + amount + " as value" + from + " " + order +
+      " limit " + bind(input.points ?? (compare ? 2 : 1));
+    return "select (row_number() over (" + order + ")-1)::int as bucket,created_at,value from (" + recent + ") recent " + order;
   }
   const points = "with points as (select id,created_at," + bucket + " as bucket," + amount + " as amount" + from + ") ";
   return points + (operation === "latest"

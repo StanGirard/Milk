@@ -51,6 +51,39 @@ async function player(t, mobile, history) {
   return f;
 }
 
+test("slow app entry keeps an accessible status without the Milk splash, including on reload", async t => {
+  const { page, state } = await player(t);
+  for (const [url, pending] of [
+    ["/apps/signal", "/api/me"],
+    ["/apps/signal", "/api/organizations"],
+    ["/apps/signal/preview/proposal", "/api/me"],
+    ["/apps/signal?visiteur", "/api/public/signal"],
+    ["/acces/signal", "/api/apps/signal/guest"],
+  ]) {
+    const gate = Promise.withResolvers();
+    const match = url => url.pathname === pending;
+    await page.route(match, async route => {
+      await gate.promise;
+      if (pending.endsWith("/guest")) return route.fulfill({ json: { session: null } });
+      return route.fallback();
+    }, { times: 1 });
+    const request = page.waitForRequest(req => match(new URL(req.url())));
+    if (pending === "/api/organizations") await page.reload();
+    else await page.goto(url);
+    await request;
+    try {
+      await expect(page.getByRole("status")).toContainText("Chargement");
+      await expect(page.locator(".splash svg")).toHaveCount(0);
+    } finally {
+      gate.resolve();
+    }
+    if (url.includes("visiteur")) await expect(page.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
+    else if (url.startsWith("/acces/")) await expect(page.getByRole("heading", { name: "Se connecter par e-mail" })).toBeVisible();
+    else await expect(page.frameLocator("iframe").locator("output")).toHaveText("Bonjour Lou Bernard");
+  }
+  expect(state.frames).toHaveLength(3);
+});
+
 for (const mobile of [false, true]) {
   test(
     "built SDK with one opaque port, frozen context, explicit shutdown " + (mobile ? "preview" : "live"),
@@ -194,7 +227,7 @@ test("reject unrelated, non-opaque and invalid ready events, never rebind a navi
   );
   await page.goto("/apps/signal");
   await page.getByRole("button", { name: "Options Milk" }).click();
-  await expect(page.getByText("En ligne · v2")).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("En ligne · v2");
   await page.evaluate(() => {
     const data = { type: "milk:ready", v: 1 };
     const source = document.querySelector("iframe").contentWindow;

@@ -6,7 +6,12 @@ export type JsonObject = Record<string, Json>;
 
 export type Metric = "count" | { op: "sum" | "avg" | "min" | "max"; column: string };
 export type ScopeOptions = { groupBy?: string; window?: { column: string; from: string | number; to: string | number } };
-export type CounterOptions = { id: string; min?: number; max?: number };
+export type CounterOptions = {
+  id: string;
+  min?: number;
+  max?: number;
+  append?: { table: string; values: JsonObject };
+};
 export type QueryArgs = ScopeOptions & {
   table: string;
   action: "select" | "insert" | "update" | "delete" | "increment" | "aggregate";

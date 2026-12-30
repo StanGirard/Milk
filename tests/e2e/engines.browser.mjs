@@ -80,6 +80,11 @@ test("signup, sign-in and writes work in " + engines.join(" and "), async t => {
       await page.locator("[name=password]").fill(password);
       await button("Se connecter").click();
       await expect(page.getByRole("link", { name: /Signal/ }).first()).toBeVisible();
+      await page.getByRole("button", { name: /^Supprimer / }).click();
+      await page.getByLabel("Saisissez " + slug + " pour confirmer").fill(slug);
+      await button("Supprimer définitivement").click();
+      await expect(page.getByRole("heading", { name: "Votre première application" })).toBeVisible();
+      assert.equal((await page.request.get("/api/apps/" + slug)).status(), 404);
     });
   }
 });

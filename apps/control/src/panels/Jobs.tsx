@@ -1,9 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import "./services.css";
 import { CalendarClock, CircleCheck, CircleX, CodeXml, Pause, Play, Plus, RefreshCw, Timer } from "lucide-react";
 import { apiSource } from "../../../../packages/core/src/api-snapshot.js";
-import type { JobRun, JobStatus, TestedJob } from "../../../../packages/core/src/index.js";
+import { latestReportRead } from "../../../../packages/core/src/report-query.js";
+import type { JobRun, JobStatus, SourceHealth, TestedJob } from "../../../../packages/core/src/index.js";
 import { JobExcerpt, TestBar, TestDialog, TestLine, useJobTests, type Choice } from "./JobTests.js";
+import { CompactSource, focusJob, SourceLine, SourceOverview } from "./JobHealth.js";
 import { describeFailure } from "./job-results.js";
 import { CopyLine, Failure, Loading } from "../ui.js";
 import { call, useLoad } from "./api.js";
@@ -11,6 +13,14 @@ import { type DraftProps, workingId } from "./Draft.js";
 import { Confirm, date, useMutation } from "./shared.js";
 
 const JobEditor = lazy(() => import("./JobEditor.js").then(m => ({ default: m.JobEditor })));
+
+function JobControls({ compact, testStatus, children }: { compact?: SourceHealth; testStatus?: string; children: ReactNode }) {
+  if (!compact) return children;
+  return <details className="source-controls">
+    <CompactSource source={compact} testStatus={testStatus} />
+    {children}
+  </details>;
+}
 
 function result(run: JobRun) {
   if (run.running) return "Exécution en cours…";
@@ -42,18 +52,33 @@ export function Jobs(props: DraftProps) {
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", resume); };
   }, [data]);
   const revisionId = workingId(app);
+  const loaded = !!data;
+  useEffect(() => {
+    const name = new URLSearchParams(location.search).get("job");
+    if (loaded && name && app.review?.state !== "draft") focusJob(name);
+  }, [loaded, revisionId]);
   const tests = useJobTests(slug, revisionId, version);
   const [choices, openTests] = useState<Choice[]>();
   const [latest, setLatest] = useState<Record<string, TestedJob>>({});
   const [edit, setEdit] = useState<JobStatus | { convert: JobStatus } | "create" | "api" | "script">();
-  const [notice, setNotice] = useState<{ message: string; failed?: boolean }>();
+  const [notice, setNotice] = useState<{
+    name: string; enabled: boolean; message: string; failed?: boolean; activated?: boolean;
+  }>();
   const change = useMutation();
   const converting = typeof edit === "object" && "convert" in edit;
   const current = typeof edit === "object" ? ("convert" in edit ? edit.convert : edit) : undefined;
   if (!data) return <Loading error={error} retry={retry} />;
   const preview = app.review?.state === "draft";
+  const health = preview ? undefined : data.health;
+  if (health && (health.version !== version || health.revisionId !== app.revisionId)) {
+    return <Loading error="La version en ligne a changé. Actualisez le Studio avant de modifier une tâche."
+      retry={() => location.reload()} />;
+  }
   const jobs: JobStatus[] = preview ? app.review!.jobs.flatMap(({ name, after }) =>
     after ? [{ name, enabled: false, nextRun: null, definition: after }] : []) : data.jobs;
+  // The refreshed receipt takes precedence over an earlier activation notice.
+  const showNotice = !preview && notice && jobs.some(job => job.name === notice.name && job.enabled === notice.enabled) &&
+    !(notice.activated && health?.sources.some(source => source.name === notice.name && source.lastScheduled));
   return (
     <div className="jobs">
       <div className="row flow">
@@ -67,10 +92,11 @@ export function Jobs(props: DraftProps) {
       <p>{preview ? "Testez ce brouillon avant publication. Les tâches automatiques restent désactivées dans l’aperçu." :
         "Les tâches s’exécutent sur le serveur, même quand l’app est fermée."}
         {app.role !== "owner" && " Seul le propriétaire peut les activer ou les exécuter."}</p>
-      {notice && <p role="status" data-failed={notice.failed}>{notice.message}</p>}
+      {showNotice && <p role="status" data-failed={notice.failed}>{notice.message}</p>}
       <Failure error={change.error} />
+      {health && jobs.some(job => job.definition.action.type !== "update") && <SourceOverview health={health} />}
       {jobs.length > 0 && (tests.data
-        ? <TestBar data={tests.data} jobs={jobs} open={openTests} refresh={tests.retry} />
+        ? <TestBar data={tests.data} jobs={jobs} open={openTests} refresh={tests.retry} live={!!health} />
         : tests.error ? <button className="text-link" onClick={tests.retry}>Tests indisponibles · Actualiser les résultats</button>
           : <small>Lecture des tests…</small>)}
       <div className="studio-grid">
@@ -88,11 +114,22 @@ export function Jobs(props: DraftProps) {
             const params = { slug, job: name };
             const request = apiSource(action);
             const test = tests.data?.tests.find(item => item.name === name);
-            return <article className="sheet job-card" key={name}>
-              <div className="row flow">
+            const source = health?.sources.find(item => item.name === name);
+            const compact = jobs.length > 3 && action.type !== "update" ? source : undefined;
+            async function toggle() {
+              await call("toggleJob", params, { version, enabled: !enabled });
+              setNotice({ name, enabled: !enabled, activated: !enabled,
+                message: name + (enabled ? " est en pause." : " est active. En attente de la première exécution planifiée.") });
+              retry();
+            }
+            return <article className={"sheet job-card" + (compact ? " job-short" : "")} key={name} id={"job-" + name} tabIndex={-1} aria-label={name}>
+              <JobControls compact={compact} testStatus={test?.status}>
+              {!compact && <div className="row flow">
                 <strong><Timer /> {name}</strong>
                 <span className={enabled ? "tag live" : "tag"}>{enabled ? "Active" : !version || preview ? "Brouillon" : "En pause"}</span>
-              </div>
+              </div>}
+              {health && source && action.type !== "update" && <SourceLine job={job} health={health} source={source}
+                slug={slug} owner={app.role === "owner"} refresh={retry} />}
               <p>{action.type === "app_snapshot" ? <>Indicateur partagé · <code>{action.app}</code> vers </> :
                 action.type === "script" ? <>JavaScript · {request ? request.method + " " + request.api :
                   action.source?.type === "rows" ? action.source.table : "Calcul"} vers </> :
@@ -104,9 +141,6 @@ export function Jobs(props: DraftProps) {
               {action.type === "api_snapshot" && <div className="snapshot-target">
                 <small>{Object.entries(action.fields).map(([field, path]) => path + " → " + field).join(" · ")}</small>
                 {action.method === "POST" && <small className="api-warning">POST peut modifier des données. Vérifiez la requête avant de l’activer.</small>}
-                <details><summary>Lire le dernier relevé</summary>
-                  <CopyLine label="la lecture du relevé" value={'await milk.from("' + action.table + '").select().order("created_at", { ascending: false }).limit(1)'} />
-                </details>
                 <button className="text-link convert-script" onClick={() => setEdit({ convert: job })}>
                   <CodeXml size={16} /> Transformer avec JavaScript
                 </button>
@@ -116,6 +150,10 @@ export function Jobs(props: DraftProps) {
                 {request?.method === "POST" && <small className="api-warning">POST peut modifier des données chez le fournisseur.</small>}
                 <details><summary>Voir le script</summary><pre>{action.code}</pre></details>
               </div>}
+              {action.type !== "update" && <details className="snapshot-target"><summary>Lire le dernier relevé</summary>
+                <small>Le serveur renvoie uniquement la dernière ligne de cette tâche, même si plusieurs sources partagent la table.</small>
+                <CopyLine label="la lecture du relevé" value={latestReportRead(action.table, name)} />
+              </details>}
               {job.nextRun && <p>Prochaine exécution · {date(job.nextRun)} <small>Heure de votre appareil</small></p>}
               <details><summary>Voir l’action</summary>
                 <CopyLine label="la définition" value={JSON.stringify(action, null, 2)} />
@@ -123,14 +161,19 @@ export function Jobs(props: DraftProps) {
               {test && <TestLine job={job} test={test} open={openTests} latest={latest[name]} />}
               <div className="actions">
                 {app.role === "owner" && version > 0 && !preview && <>
-                  <button className="button primary" disabled={change.busy} onClick={() => change.run(async () => {
-                    await call("toggleJob", params, { version, enabled: !enabled });
-                    setNotice({ message: name + (enabled ? " est en pause." : " est active.") });
-                    retry();
-                  })}>{enabled ? <><Pause /> Suspendre</> : <><Play /> Activer</>}</button>
+                  {!enabled && request?.method === "POST"
+                    ? <Confirm primary label="Activer" title="Autoriser les envois planifiés ?" action={toggle}>
+                        <p>La tâche <strong>{name}</strong> enverra une requête POST via <code>{request.api}</code> à chaque échéance.
+                          Ces requêtes peuvent modifier des données chez le fournisseur.</p>
+                        <p>Horaire · <code>{cron}</code> · {timezone ?? "UTC"}</p>
+                      </Confirm>
+                    : <button className="button primary" disabled={change.busy} onClick={() => change.run(toggle)}>
+                        {enabled ? <><Pause /> Suspendre</> : <><Play /> Activer</>}
+                      </button>}
                   <Confirm label="Exécuter maintenant" title="Exécuter cette tâche ?" action={async () => {
                     const run = await call("runJob", params, { version });
-                    setNotice({ failed: !!run.error, message: (run.error ? "Échec de " : "") + name + " · " + result(run) });
+                    setNotice({ name, enabled, failed: !!run.error, message: "Exécution manuelle · " + name + " · " + result(run) +
+                      (!enabled ? " · La tâche reste en pause." : "") });
                     retry();
                   }}>
                     {request && <p>Milk va envoyer une requête {request.method} via <code>{request.api}</code>.
@@ -147,6 +190,7 @@ export function Jobs(props: DraftProps) {
                   props.drafted("Brouillon créé. La tâche sera retirée à la publication.", revisionId);
                 }}><p>Milk préparera un brouillon sans la tâche <strong>{name}</strong>. Vous pouvez la suspendre dès maintenant si nécessaire.</p></Confirm>
               </div>
+              </JobControls>
             </article>;
           })}
         </div>

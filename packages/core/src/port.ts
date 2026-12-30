@@ -5,7 +5,7 @@ import { VariableNameSchema } from "./secrets.js";
 import { record, isPortJson, portData, portInput, portJsonError, portValues } from "./records.js";
 import { FileIdSchema, ListFilesSchema, SendEmailSchema, UploadSchema } from "./services.js";
 import { connectionAlias, identifier, toolName } from "./project.js";
-import { operations } from "./trends.js";
+import { isSeriesJob, operations } from "./trends.js";
 
 export const ReadySchema = z.strictObject({ type: z.literal("milk:ready"), v: z.literal(1) });
 export type Ready = z.infer<typeof ReadySchema>;
@@ -16,10 +16,14 @@ export const DbQuerySchema = z.strictObject({
   table: identifier,
   action: z.enum(["select", "insert", "update", "delete", "aggregate", "increment", "series", "browse", "describe"]),
   series: z.strictObject({
-    operation: z.enum(operations), column: identifier.optional(),
-    mode: z.enum(["metric", "daily"]), days: z.literal([7, 30, 90]).optional(), compare: z.boolean().optional(),
-  }).refine(s => (s.operation === "count" ? !s.column : !!s.column) &&
-    (s.mode === "daily" ? !!s.days && !s.compare : !s.compare || !!s.days || s.operation === "latest")).optional(),
+    operation: z.enum(operations), column: identifier.optional(), job: z.string().refine(isSeriesJob).optional(),
+    mode: z.enum(["metric", "daily", "points"]), days: z.literal([7, 30, 90]).optional(),
+    compare: z.boolean().optional(), points: z.int().min(2).max(90).optional(),
+  }).refine(s => {
+    if (s.mode === "points") return !!s.points && !!s.column && s.operation === "latest" && !s.days && s.compare === undefined;
+    return !s.points && (s.operation === "count" ? !s.column : !!s.column) &&
+      (s.mode === "daily" ? !!s.days && !s.compare : !s.compare || !!s.days || s.operation === "latest");
+  }).optional(),
   browse: z.strictObject({
     columns: z.array(identifier).min(1).max(12), includeId: z.boolean().optional(),
     offset: z.int().min(0).max(10_000_000), limit: z.int().min(1).max(50),
@@ -31,7 +35,10 @@ export const DbQuerySchema = z.strictObject({
     offset: z.int().min(0).max(10_000_000), limit: z.int().min(1).max(1000),
     order: z.array(z.strictObject({ column: identifier, ascending: z.boolean() })).max(8).optional(),
   }).optional(),
-  increment: z.strictObject({ id: z.uuid(), column: identifier, by: z.number(), min: z.number().optional(), max: z.number().optional() }).optional(),
+  increment: z.strictObject({
+    id: z.uuid(), column: identifier, by: z.number(), min: z.number().optional(), max: z.number().optional(),
+    append: z.strictObject({ table: identifier, values: portInput }).optional(),
+  }).optional(),
   metrics: record(identifier, z.union([z.literal("count"), z.strictObject({
     op: z.enum(["sum", "avg", "min", "max"]), column: identifier,
   })])).refine(metrics => Object.keys(metrics).length > 0 && Object.keys(metrics).length <= 16 &&

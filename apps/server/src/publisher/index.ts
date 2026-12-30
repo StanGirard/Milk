@@ -326,7 +326,8 @@ export function registerPublisher(app: Hono, deps: PublisherDependencies) {
       if (!parsed.success) fail(400, "INVALID_INPUT", "Expected live version");
       const revision = parameter(c, "revisionId");
       return c.json(await run(c, id, (client, organizationId) =>
-        activate({ ...deps, actor: id, organizationId, client, schedules: schedules(c), via: c.req.header("Authorization") ? "token" : "browser" }, action, revision, parsed.data.version)));
+        activate({ ...deps, actor: id, organizationId, client, schedules: schedules(c), via: c.req.header("Authorization") ? "token" : "browser" },
+          action, revision, parsed.data.version, parsed.data.expectedShareId)));
     });
   }
 }

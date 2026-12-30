@@ -17,7 +17,7 @@ const dated = (date: Date) => ({ month: iso(date).slice(0, 7), day: iso(date) })
 let sequence = 0;
 function row(user: string, values: Row, age = 0): Row {
   return {
-    id: "demo-" + ++sequence, user_id: user.toLowerCase(),
+    id: "00000000-0000-4000-8000-" + String(++sequence).padStart(12, "0"), user_id: user.toLowerCase(),
     created_at: new Date(Date.now() - age + sequence).toISOString(), ...values,
   };
 }
@@ -89,11 +89,22 @@ function ledger(rows: Row[], groupBy: string | undefined, window: DbQuery["windo
   return [...grouped.values()];
 }
 
-function query(tables: Tables, { table, action, columns, values, filters = [], page, groupBy, window }: DbQuery): Row[] {
+function query(tables: Tables, { table, action, columns, values, filters = [], page, groupBy, window, increment }: DbQuery): Row[] {
   const rows = tables[table];
   if (!Array.isArray(rows)) throw new Error();
   let found = rows.filter(item => filters.every(({ column, value }) => item[column] === value));
   if (action === "aggregate") return ledger(found, groupBy, window);
+  if (action === "increment") {
+    if (table !== "items" || increment?.column !== "quantity" || increment.append?.table !== "movements") throw new Error();
+    const { id, by, min, max, append } = increment;
+    const item = rows.find(row => row.id === id);
+    if (!item) return [];
+    const quantity = Number(item.quantity) + by;
+    if (quantity === item.quantity || (min !== undefined && quantity < min) || (max !== undefined && quantity > max)) return [];
+    tables.movements.push(row(visitor.id, append.values));
+    item.quantity = quantity;
+    found = [item];
+  }
   if (page) {
     found.sort((a, b) => {
       for (const { column, ascending } of page.order ?? []) {

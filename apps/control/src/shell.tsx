@@ -55,6 +55,10 @@ function Account({ user, isAdmin }: { user: Actor; isAdmin: boolean }) {
                 Changer mon mot de passe
               </button>
             )}
+            <a className="button" href="/connections#comptes">
+              <Plug />
+              Mes connexions personnelles
+            </a>
             <a className="button" href="/tokens">
               <Ticket />
               Jetons CLI

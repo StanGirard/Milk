@@ -7,7 +7,7 @@ import { kit } from "../../../../packages/kit/src/catalog.js";
 const modern = "2026-07-28";
 const legacy = ["2025-11-25", "2025-06-18"];
 const prefix = "io.modelcontextprotocol/";
-const serverInfo = { name: "milk", title: "Milk", version: "1.8.2" };
+const serverInfo = { name: "milk", title: "Milk", version: "1.10.1" };
 
 // Immutable files from this release only. URI lookup never touches the host filesystem.
 const files = kit.skills.map(({ frontmatter, text }) => {

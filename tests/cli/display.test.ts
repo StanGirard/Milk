@@ -105,8 +105,18 @@ test("scheduled results distinguish the live revision from a manual run and zero
   assert.match(output, /sync +active +— +1 row/);
   assert.match(output, /Cron +0 \* \* \* \* · UTC/);
   assert.doesNotMatch(output, /JOB_SIZE|JOB_AUTH|synthetic-private-data/);
+  const withHealth = (resumed: boolean) => plain.jobs({ ...app, draft: false, tests: [], jobs: [
+    { name: "sync", definition, enabled: true, nextRun: instant }], recentRuns: resumed ? [run] : [],
+    health: { version: 4, revisionId: app.revisionId, checkedAt: instant, sources: [
+      { name: "sync", expected: true, status: resumed ? "pending" : "passed",
+        lastScheduled: resumed ? null : run, lastSuccessAt: instant },
+    ] }, actions: [], missing: [], advisory: true, studio: hidden, connections: hidden, secrets: hidden, next: hidden });
+  assert.match(withHealth(false), /sync +active +— +1 row/);
+  assert.match(withHealth(true), /0\/1 expected sources up to date · sync \(pending\)/);
+  assert.doesNotMatch(withHealth(true), /1 row/);
   const items = { table: "history", nextRun: instant, lastScheduled: run };
   const checked = plain.jobs({ ...app, verified: false, checkedAt: instant, studio: hidden,
+    coverage: { expected: 3, passed: 0, missing: ["omitted"] },
     summary: { active: 2, passed: 0, pending: 0, paused: 1, unscheduled: 0, stale: 0, failed: 0, denied: 1, unknown: 0, empty: 1 },
     jobs: [
       { ...items, name: "denied", status: "denied", countStatus: "denied", tableRows: null },
@@ -114,6 +124,8 @@ test("scheduled results distinguish the live revision from a manual run and zero
       { ...items, name: "paused", status: "paused", countStatus: "unknown", tableRows: null, lastScheduled: null },
     ] });
   assert.match(checked, /0\/2 passed · 1 paused/);
+  assert.match(checked, /0\/3 expected sources up to date/);
+  assert.match(checked, /Missing jobs +omitted/);
   assert.match(checked, /denied +denied +1 +history +denied/);
   assert.match(checked, /empty +empty +1 +history +0/);
   assert.ok(!checked.includes(hidden));
@@ -122,8 +134,25 @@ test("scheduled results distinguish the live revision from a manual run and zero
 test("the CLI formats an actual PTY while preserving JSON through pipes and --json", async t => {
   const cwd = mkdtempSync(join(tmpdir(), "milk-terminal-"));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  let override = {};
   const server = serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
     const path = new URL(request.url).pathname;
+    if (path === "/api/apps/sales/job-tests/other-draft" && request.method === "GET" && !request.headers.has("X-Milk-Job-Intent")) {
+      return Response.json({ revisionId: "other-draft", version: 4, tests: [
+        { name: "daily", status: "failed", result: { ok: false, error: "JOB_ACCESS" },
+          stamp: "b".repeat(64), target: { method: "POST", url: hidden, stream: false } },
+      ] });
+    }
+    if (path === "/api/apps/sales/review/other-draft") {
+      return Response.json({ revisionId: "other-draft", state: "draft", version: 4, baseVersion: 4, codeValid: true,
+        canApprove: true, canPublish: false, otherDrafts: 0, audience: 1, organization: false, email: "off", storage: "off",
+        changes: ["+ api stats"], schema: null, preview: { openedAt: null, readyAt: null, usedAt: null },
+        actions: [{ name: "stats", status: "denied", fixture: "ready", label: hidden }],
+        jobs: [{ name: "daily", status: "start", after: { cron: "0 9 * * *",
+          action: { type: "script", table: "history", code: hidden } } }],
+        diagnostics: [{ severity: "warning", code: "MISSING_SDK", file: "index.html", line: 1, message: "Load the SDK" }],
+        studioUrl: new URL(request.url).origin + "/studio/sales?revision=other-draft", ...override });
+    }
     if (path === "/api/apps/sales") {
       const { origin, url, ...detail } = summary;
       return Response.json({ ...detail, database: "disabled", tables: [], connections: [], members: [], revisions: [
@@ -169,6 +198,36 @@ test("the CLI formats an actual PTY while preserving JSON through pipes and --js
   assert.match(state, /History +history-3/);
   assert.match(state, /Missing +checks/);
   assert.ok(!state.includes(hidden) && !state.includes("\x1b"));
+  const preview = origin + "/apps/sales/preview/other-draft";
+  const review = origin + "/studio/sales?revision=other-draft";
+  const remote = await pty("status " + preview, { TERM: "dumb" });
+  assert.match(remote, /Draft · based on v4/);
+  assert.ok(remote.includes(review));
+  assert.ok(remote.includes("milk checkout " + preview + " --if-revision other-draft"));
+  assert.match(remote, /Checks +blocked/);
+  assert.match(remote, /Access +Review stats/);
+  assert.match(remote, /daily +failed +JOB_ACCESS/);
+  assert.doesNotMatch(remote, /change-1|synthetic-private-data|milk promote/);
+  const json = await pty("status " + preview + " --json");
+  assert.equal(json.trim().split("\n").length, 1);
+  assert.ok(!json.includes(hidden));
+  assert.deepEqual(JSON.parse(json).jobTests, { revisionId: "other-draft", version: 4, advisory: true,
+    tests: [{ name: "daily", status: "failed", error: "JOB_ACCESS" }] });
+  assert.deepEqual(JSON.parse(json).summary, { errors: 0, warnings: 1, blockedActions: ["stats"], blockedExchanges: [] });
+  for (const [change, code] of [
+    [{ version: 5 }, "VERSION_CONFLICT"], [{ baseVersion: 3 }, "VERSION_CONFLICT"],
+    [{ revisionId: "change-1" }, "VERSION_CONFLICT"], [{ state: "live" }, "VERSION_CONFLICT"],
+    [{ studioUrl: review + "&token=" + hidden }, "BAD_RESPONSE"],
+    [{ studioUrl: "https://other.example/studio/sales?revision=other-draft" }, "BAD_RESPONSE"],
+  ] as const) {
+    override = change;
+    const result = await exec(env.NODE, ["--import", env.TSX, env.CLI, "status", preview, "--json"], { cwd, env })
+      .catch((e: { stdout: string; stderr: string; code: number }) => e);
+    assert.ok("code" in result && result.code === 1);
+    assert.equal(result.stderr, "");
+    assert.ok(!result.stdout.includes(hidden));
+    assert.equal(JSON.parse(result.stdout).error.code, code);
+  }
   assert.match(await pty("check", { TERM: "dumb" }), /Checks · passed/);
   assert.match(await pty("deploy --dry-run", { TERM: "dumb" }), /Dry run · passed/);
 });

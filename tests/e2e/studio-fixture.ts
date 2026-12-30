@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { getRequestListener } from "@hono/node-server";
-import { chromium, expect } from "@playwright/test";
+import { chromium, expect, type Browser } from "@playwright/test";
 import { compose } from "../../apps/server/src/composition/app.js";
 import { configuration } from "../../apps/server/src/composition/config.js";
 import {
@@ -15,9 +15,15 @@ import { cluster } from "../data/cluster.js";
 import { random } from "../tenant-runtime/fixture.js";
 
 export async function setupStudio(t: TestContext, providers: Parameters<typeof compose>[4] = {}) {
-  const { owner: pool, api, databaseUrl } = await cluster(t);
-  const server = createServer().listen(0, "127.0.0.1");
+  // node:test runs after hooks in registration order. A last Studio save
+  // can still be loading the new preview when the test returns. Close the
+  // browser before cutting off its SDK requests or shutting down Postgres.
+  let browser: Browser | undefined;
+  t.after(() => browser?.close());
+  const server = createServer();
   t.after(() => { server.closeAllConnections(); server.close(); });
+  const { owner: pool, api, databaseUrl } = await cluster(t);
+  server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const info = server.address();
   assert.ok(info && typeof info === "object");
@@ -27,8 +33,7 @@ export async function setupStudio(t: TestContext, providers: Parameters<typeof c
     DATABASE_URL: databaseUrl, PORT: String(info.port) });
   const app = compose(config, pool, api, undefined, providers);
   server.on("request", getRequestListener(app.fetch));
-  const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"] });
-  t.after(() => browser.close());
+  browser = await chromium.launch({ args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"] });
   const desktop = { width: 1360, height: 900 };
   const mobile = { width: 360, height: 800 };
   const page = await browser.newPage({ baseURL: origin, viewport: desktop, locale: "fr-FR", timezoneId: "Europe/Paris" });
@@ -83,5 +88,5 @@ export async function setupStudio(t: TestContext, providers: Parameters<typeof c
     }, assets: { "index.html": html } });
   }
   const result = modal.getByRole("status", { name: "Résultat de la simulation" });
-  return { page, browser, password, origin, modal, field, button, shot, save, post, review, deploy, desktop, mobile, requests, result };
+  return { page, browser, pool, password, origin, modal, field, button, shot, save, post, review, deploy, desktop, mobile, requests, result };
 }

@@ -1,6 +1,10 @@
 # Studio and app playback
 
-Open Studio from an app card. An editor can inspect live data, retrieve
+Select an app title to open it. Use **Gérer** on the app card for settings.
+The draft count opens the only draft or a list of proposals if several
+are waiting. **Versions**, **Accès** and **Tâches** come first. Use
+**Avancé** for domains, exchanges, the audit log, code and the editor.
+On a phone, choose a section in the grouped menu. An editor can inspect live data, retrieve
 editable sources and review previews. An owner can also change membership,
 read the audit log, publish a pending revision and restore an earlier
 publication. Workspace administration alone gives no app permissions.
@@ -13,11 +17,18 @@ The first draft holds the address at version zero. It has a preview URL.
 Its data and files are disposable. Open **Versions** to inspect the proposed
 changes, see checks and run the preview. Use **Reprendre ce brouillon avec
 un agent** to copy its checkout command, even when a newer draft exists.
-The first publication creates an empty production database at version one.
+**Demander une correction** copies the selected revision, a guarded checkout
+command and the instructions for returning another draft. Share the review
+link with the owner. After publication, choose **Accès**, grant a teammate
+access and copy the live app link. An individual role can coexist with
+organization access. Removing one does not remove the other. Authorizing
+a guest email does not send an invitation. Public links and password links
+are separate options for read-only access. The first publication creates a
+production database at version one.
 
 ## Edit directly
 
-Open **Modifier** in the player or **Éditeur** in Studio. Choose a text
+Open **Avancé → Éditeur** in Studio. Choose a text
 element or a palette color, or edit the application's files. Save and try
 the isolated draft. The [manual editor](editeur.md) needs no agent.
 
@@ -28,6 +39,11 @@ with a project. Its owner publishes a consuming draft. The [exchange
 guide](echanges.md) covers automatic cards, scheduled reads and revocation.
 
 ## Review a change
+
+When two drafts have the same author and data changes, use **Comparer les
+aperçus** to see how they look. The arrows load one read-only preview at a
+time. **Examiner** opens the exact proposal for review. Comparing alone
+neither publishes a version nor changes the selected revision.
 
 1. In **Code**, copy the login and checkout commands. Use a new directory
    for each checkout. Generate the typed client with `milk types` and run
@@ -60,11 +76,16 @@ must be fixed before publication.
   buttons to update the manifest. Choose an existing draft as the base
   to retain its pending changes. The app code calls the SDK. Neither
   keys nor provider endpoints go into the manifest.
-- In **Tâches**, create and publish a definition, then activate it after
-  checking its timezone and target rows. Only an owner can run it now.
-  Manual runs change live data even while scheduled runs are paused.
-- In **Accès**, manage members and guests of this app. A guest receives
-  a single-app link by email and has no access to the rest of the portal.
+- In **Tâches**, review the timezone, target, activation and pauses before
+  publishing. An owner can run a job manually even when its schedule is paused.
+  That changes live data. The source count advances only after a successful
+  scheduled report for this version. Select a delayed source to review it or
+  use **Diagnostic et suivi** to copy the details for an agent. The owner
+  can exclude an optional source from the count without changing its schedule.
+- In **Accès**, confirm a teammate's effective role before copying the link.
+  Organization access may survive removal of an individual grant. Authorizing
+  a guest email address does not send an invitation. Share the link separately.
+  Guests only have access to the authorized app.
 - In **Domaines**, select an organization suffix to assign a subdomain
   or connect an individual name. An administrator can prepare a root in
   **Connexions → Gérer les domaines** before the first app exists.
@@ -75,9 +96,12 @@ Publishing a code revision never restores old credentials.
 
 ## Hand over or delete
 
-**Accès → Propriété et suppression** is available to the owner. Transfer picks
-another active member and leaves you as an editor. Deletion asks you to type
-the app's slug, then removes the app, its history and its Milk-managed data.
+Owners can use the trash button on the app card in **Mes applications**, in
+both grid and list views. Studio also offers **Propriété et suppression**
+under **Accès** and below the draft picker before the first publication.
+Transfer picks another active member and leaves you as an editor. Deletion
+asks you to type the app's slug, then removes the app, all drafts, its
+history and its Milk-managed data.
 Files already written to a customer S3 bucket remain there. Transferring an
 app disconnects its credentials and pauses its schedules.
 
@@ -105,6 +129,11 @@ calls use no personal binding or provider network. Production ignores
 fixtures. The player keeps the label outside the SDK result.
 
 ## Connections
+
+Start with the organization's configured connections. Grant just the action
+the app uses. Create a project connection for a different account or endpoint.
+Keep raw secrets and public variables in their own settings. The owner can
+review the origin of each service before activating it.
 
 A member attaches their own token for a connector version in **Connexions**.
 Replacing or revoking it affects their apps using that version. An admin

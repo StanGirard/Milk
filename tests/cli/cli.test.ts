@@ -309,6 +309,16 @@ test("installed milk CLI against the HTTP contract", async t => {
     await run(root, ["checkout", origin + "/apps/unknown"], {
       vars: { MILK_TOKEN: token, MILK_ORIGIN: "https://elsewhere.example.org" }, error: "ORIGIN_MISMATCH",
     });
+    for (const path of ["/apps/unknown", "/apps/unknown/preview/a", "/studio/unknown?revision=a"]) {
+      await run(root, ["status", origin + path], {
+        vars: { MILK_TOKEN: token, MILK_ORIGIN: "https://elsewhere.example.org" }, error: "ORIGIN_MISMATCH",
+      });
+    }
+    for (const path of ["/apps/unknown/preview/a?token=", "/studio/unknown?revision=a&token=", "/apps/unknown#"]) {
+      await run(root, ["status", origin + path + token], { error: "INVALID_URL" });
+    }
+    await run(root, ["checkout", origin + "/apps/unknown/preview/a", "--if-revision", "b"], { error: "VERSION_CONFLICT" });
+    await run(root, ["checkout", "unknown", "--if-revision", "a; b"], { error: "USAGE" });
   });
 
   await t.test("hidden terminal input accepts the same token without echo", async () => {
@@ -331,7 +341,7 @@ test("installed milk CLI against the HTTP contract", async t => {
   });
 
   await t.test("named init isolates a new app and configures a public shadcn consumer", async () => {
-    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.8.2");
+    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.10.1");
     const parent = join(root, "parent");
     mkdirSync(parent);
     writeFileSync(join(parent, "milk.yaml"), "unrelated");

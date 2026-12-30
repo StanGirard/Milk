@@ -84,10 +84,13 @@ export async function joinWorkspace(site, browser, viewport, name, admin) {
   return { page, home, name, email, cli };
 }
 
-export function studioSection(page, section) {
-  return page.viewportSize().width <= 850
-    ? page.getByLabel("Section du Studio").selectOption(section)
-    : button(page, section).click();
+export async function studioSection(page, section) {
+  if (page.viewportSize().width <= 850) return page.getByLabel("Section du Studio").selectOption(section);
+  const menu = button(page, "Avancé");
+  if (await menu.getAttribute("aria-expanded") === "false" && !await button(page, section).isVisible()) {
+    await menu.click();
+  }
+  return button(page, section).click();
 }
 
 export async function grant(page, slug, member, role) {
@@ -95,7 +98,7 @@ export async function grant(page, slug, member, role) {
   await studioSection(page, "Accès");
   await field(page, "Membre").selectOption({ label: member.name + " · " + member.email });
   await field(page, "Rôle").selectOption(role);
-  await confirm(page, page, "Appliquer");
+  await confirm(page, page, "Accorder l’accès");
   await expect(page.getByText("Accès mis à jour.")).toBeVisible();
   const row = page.getByRole("listitem").filter({ hasText: member.email });
   await expect(row).toContainText(role === "editor" ? "Éditeur" : "Utilisateur");

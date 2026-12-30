@@ -54,7 +54,14 @@ export function validateValue(columns: Table["columns"], key: string, value: unk
   if (value !== null && type !== "json" && typeof value !== (type === "text" ? "string" : type)) invalid();
 }
 
-function validateRow(table: Table, row: Record<string, unknown>) {
+export function writableTable(schema: DatabaseSchema, table: string) {
+  if (!Object.hasOwn(schema.tables, table)) invalid();
+  const target = schema.tables[table];
+  if (target.visibility === "report") throw new DataError(403, "READ_ONLY_REPORT", "Only a job can append to a report");
+  return target;
+}
+
+export function validateRow(table: Table, row: Record<string, unknown>) {
   if (!Object.keys(row).length) invalid();
   for (const [key, value] of Object.entries(row)) validateValue(table.columns, key, value);
 }
@@ -90,8 +97,7 @@ export function requestFor(schema: DatabaseSchema, input: DbQuery, visitor = fal
   const { table, action, columns, values, filters = [], page } = parsed.data;
   if (action === "aggregate" || action === "increment" || action === "series" || action === "browse" || action === "describe") invalid();
   if (!Object.hasOwn(schema.tables, table)) invalid();
-  const target = schema.tables[table];
-  if (target.visibility === "report" && action !== "select") throw new DataError(403, "READ_ONLY_REPORT", "Only a job can append to a report");
+  const target = action === "select" ? schema.tables[table] : writableTable(schema, table);
   const readable = { ...(visitor ? { id: "text", created_at: "text" } as const : generated), ...target.columns };
   // Never pass a wildcard to the server. A later release may have added fields.
   if (columns) checkTarget(columns);

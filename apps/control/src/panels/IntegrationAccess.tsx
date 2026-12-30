@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, KeyRound, ListChecks, LockKeyhole, Settings2, Users } from "lucide-react";
+import { ArrowLeft, Check, KeyRound, ListChecks, LockKeyhole, Settings2, Users } from "lucide-react";
 import {
   isStripePreset, providerOf, type ApiCatalog, type Connector, type Integration, type IntegrationInfo,
 } from "../../../../packages/core/src/index.js";
@@ -47,7 +47,11 @@ function Grant({ service, apps, initial, saved, close, request }: Setup & {
   const app = apps.find(a => a.id === id);
   const existing = service.grants.find(g => g.appId === id)?.allow ?? [];
   const [selected, setSelected] = useState<string[]>(initial ? existing : []);
-  const changed = selected.length !== existing.length || selected.some(name => !existing.includes(name));
+  const removed = existing.filter(name => !selected.includes(name));
+  const added = selected.filter(name => !existing.includes(name));
+  const changed = request ? added.length > 0 : !!(removed.length || added.length);
+  const revokeAll = removed.length > 0 && selected.length === 0;
+  const choices = service.definition.actions.filter(action => !request || request.names.includes(action.name));
   const label = (target: TeamApp) => target.name + " · /" + target.slug;
   return <Dialog title={"Accès à " + service.label} close={close} busy={busy}>
     {apps.length === 0 ? <p>Créez un premier brouillon pour pouvoir lui accorder l’accès.</p> :
@@ -57,16 +61,15 @@ function Grant({ service, apps, initial, saved, close, request }: Setup & {
       void run(async () => {
         await call("grantApi", { integration: service.id, slug: app.slug },
           { appId: app.id, allow: selected, revision: service.revision,
-            ...(request && { request: { revisionId: request.revisionId, name: request.names[0] } }) });
+            ...(request && { request: { revisionId: request.revisionId, name: added[0] } }) });
         saved(selected.length ? "Accès mis à jour pour " + app.name + "." : "Accès retiré pour " + app.name + ".");
       });
     }}>
       {request ? <div>
-        <strong>{request.app.name}</strong> · {request.live ? "En ligne" : "Brouillon"} · <code>{request.revisionId.slice(0, 8)}</code>
-        <small>Demandé pour cette révision · {request.names.join(", ")}</small>
-        <small>L’autorisation reste attachée au projet pour les versions qui déclarent ces actions.</small>
+        <strong>{label(request.app)}</strong> · {request.live ? "En ligne" : "Brouillon"} · <code>{request.revisionId.slice(0, 8)}</code>
+        <small>Cochez les actions à autoriser pour ce projet. L’accès s’applique à toutes ses versions qui les déclarent.</small>
       </div> : <label>Application
-        <select data-autofocus value={id} required onChange={event => {
+        <select data-autofocus value={id} required disabled={busy} onChange={event => {
           const value = event.target.value;
           select(value);
           setSelected(service.grants.find(g => g.appId === value)?.allow ?? []);
@@ -80,24 +83,32 @@ function Grant({ service, apps, initial, saved, close, request }: Setup & {
           <Users />
           <div><strong>{app.audience} membre{app.audience > 1 ? "s" : ""} {app.organization ? "· toute l’organisation" : "avec accès"}</strong>
             <small>Propriétaire · {app.ownerName}</small>
-            <small>Les futurs membres de l’app auront aussi accès. Les invités sont exclus.</small>
+            <small>Les actions utilisables dans l’app seront aussi accessibles aux futurs membres. Les invités et le public sont exclus.</small>
           </div>
         </div>
         <div className="api-checks">
-          {service.definition.actions.map(action => <label key={action.name}>
-            <input type="checkbox" checked={selected.includes(action.name)} onChange={event =>
+          {choices.map(action => <label key={action.name}>
+            <input type="checkbox" disabled={busy} checked={selected.includes(action.name)} onChange={event =>
               setSelected(event.target.checked ? [...selected, action.name] : selected.filter(n => n !== action.name))} />
             <span>{action.title}<small>{target(action)}</small>
-              <small><code>{action.name}</code>{(request?.names ?? app.requested).includes(action.name) && " · demandé par l’app"}</small></span>
+              <small><code>{action.name}</code>{(request?.names ?? app.requested).includes(action.name) && " · demandée par l’app"}</small></span>
           </label>)}
         </div>
-        {selected.some(name => service.definition.actions.some(a => a.name === name && ["POST", "SLACK"].includes(a.method))) &&
-          <small className="api-warning">Les membres autorisés pourront envoyer des données à ce service.</small>}
-        {existing.length > 0 && <button className="text-link" type="button" onClick={() => setSelected([])}>Tout retirer</button>}
+        {choices.some(action => selected.includes(action.name) && ["POST", "SLACK"].includes(action.method)) &&
+          <small className="api-warning">Ces actions peuvent envoyer des données ou les modifier chez le fournisseur.</small>}
+        {request && existing.length > 0 && <small>Accès conservés · <code>{existing.join(", ")}</code></small>}
+        {!request && existing.length > 0 && <button className="text-link" type="button" disabled={busy} onClick={() => setSelected([])}>Tout retirer</button>}
+        {removed.length > 0 && <div className="api-warning" role="status">
+          <strong>Retrait immédiat pour /{app.slug}</strong>
+          <p>Les prochains appels à <code>{removed.join(", ")}</code> seront bloqués, y compris dans les tâches.
+            La connexion et les accès des autres apps seront conservés.</p>
+        </div>}
         <small>{!service.enabled ? "La connexion reste en pause." :
-          "Seules les actions déclarées dans la version publiée seront utilisables. Le retrait prend effet immédiatement."}</small>
+          "Seules les actions déclarées dans la version publiée peuvent être utilisées. La clé reste sur le serveur."}</small>
         <Failure error={error} />
-        <button className="button primary" disabled={!changed || busy}><Check />{busy ? "Enregistrement…" : selected.length ? "Enregistrer les accès" : "Retirer les accès"}</button>
+        <button className={revokeAll ? "button destructive" : "button primary"} disabled={!changed || busy}>
+          <Check />{busy ? "Enregistrement…" : revokeAll ? "Retirer les accès" : "Enregistrer les accès"}
+        </button>
       </>}
     </form>}
   </Dialog>;
@@ -144,18 +155,22 @@ function pending(management: NonNullable<ApiCatalog["management"]>): Request[] {
 export function Requests({ management, saved }: { management: NonNullable<ApiCatalog["management"]>; saved(message: string): void }) {
   const items = pending(management);
   const [query] = useState(() => new URL(location.href).searchParams);
-  const match = items.find(row => row.app.slug === query.get("app") && row.revisionId === query.get("revision") &&
-    row.names.includes(query.get("action") ?? ""));
-  const [dialog, open] = useState<Request | undefined>(() => match && { ...match,
-    names: [...match.names].sort((a, b) => Number(b === query.get("action")) - Number(a === query.get("action"))) });
+  const name = query.get("action") ?? "";
+  const match = items.find(row => row.app.slug === query.get("app") && row.revisionId === query.get("revision") && row.names.includes(name));
+  const [dialog, open] = useState<Request | undefined>(() => match && { ...match, names: [name] });
+  const [back, setBack] = useState(() => ({ slug: query.get("app"), revision: query.get("revision") }));
+  const project = management.apps.find(app => app.slug === back.slug && app.requests.some(r => r.revisionId === back.revision));
   const [resolved, finish] = useState(false);
   const close = () => {
     open(undefined);
     if (query.has("revision")) history.replaceState(history.state, "", location.pathname + "#api");
   };
-  if (!items.length && !query.has("revision")) return null;
+  if (!items.length && !query.has("revision") && !project) return null;
   return <section className="api-requests">
     {query.has("revision") && !match && !resolved && <p>Cette demande a déjà été traitée ou n’est plus disponible dans l’organisation active.</p>}
+    {project && back.revision && <a className="text-link" href={"/studio/" + encodeURIComponent(project.slug) + "?revision=" + encodeURIComponent(back.revision)}>
+      <ArrowLeft /> Revenir à la révision
+    </a>}
     {items.length > 0 && <h2><ListChecks /> Accès à examiner · {items.length}</h2>}
     {items.map(item => <div className="api-pending row flow" key={item.service.id + item.revisionId}>
       <div><strong>{item.app.name} · {item.service.label}</strong>
@@ -165,14 +180,11 @@ export function Requests({ management, saved }: { management: NonNullable<ApiCat
     </div>)}
     {dialog && <Grant request={dialog} initial={dialog.app} service={dialog.service} apps={[dialog.app]} close={close}
       saved={message => {
+        setBack({ slug: dialog.app.slug, revision: dialog.revisionId });
         close();
         finish(true);
         saved(message);
       }} />}
-    {resolved && query.has("revision") && match === undefined && management.apps.find(app => app.slug === query.get("app"))?.requests.some(r => r.revisionId === query.get("revision")) &&
-      <a className="text-link" href={"/studio/" + encodeURIComponent(query.get("app")!) + "?revision=" + encodeURIComponent(query.get("revision")!)}>
-        Revenir à la révision
-      </a>}
   </section>;
 }
 
@@ -228,8 +240,10 @@ export function IntegrationCard({ service, apps, connectors, slug, saved }: Card
           await call("changeIntegration", { integration: id }, { revision, enabled: !enabled, ...scope });
           saved(enabled ? "Connexion suspendue." : "Connexion réactivée.");
         }}>
-        <p>{enabled ? "Les appels seront bloqués immédiatement. Les autorisations seront conservées."
-          : "Les applications autorisées pourront de nouveau appeler le service."}</p>
+        <p>{enabled
+          ? (slug ? "Les appels de cette app" : "Les appels de toutes les apps liées") +
+            " seront bloqués immédiatement. Les autorisations et la clé seront conservées."
+          : "Les appels autorisés pourront reprendre. Vérifiez les horaires des tâches restées en pause."}</p>
       </Confirm>
       <Confirm label="Supprimer" danger title={"Supprimer " + service.label + " ?"} action={async () => {
         await call("removeIntegration", { integration: id }, { revision, ...scope });

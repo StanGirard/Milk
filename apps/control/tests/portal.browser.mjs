@@ -228,7 +228,10 @@ test("Control Center browser contract", async (t) => {
   await field("Mot de passe").fill(state.password);
   await button("Se connecter").click();
   await expect(link("Signal")).toBeVisible();
-  await expect(link("Réglages de Pistes")).toHaveCount(0);
+  await expect(page.locator('a[href^="/studio/pistes"]')).toHaveCount(0);
+  // An organization admin can only delete their own apps from the library.
+  await expect(page.getByRole("button", { name: /^Supprimer / })).toHaveCount(1);
+  await expect(button("Supprimer Point du matin · point-du-matin")).toBeVisible();
   await screenshot("shelf");
   await button("Afficher en liste").click();
   await expect(page.locator(".shelf.list article")).toHaveCount(3);
@@ -284,9 +287,10 @@ test("Control Center browser contract", async (t) => {
   await link("Pistes").click();
   await expect(page.frameLocator("iframe").locator("body")).toHaveText("Pistes");
   await expect(page.getByRole("banner")).toHaveCount(0);
-  await expect(link("Réglages de Pistes")).toHaveCount(0);
+  await expect(page.locator('a[href^="/studio/pistes"]')).toHaveCount(0);
   await link("Milk").click();
-  await link("Réglages de Signal").click();
+  await expect(link("Gérer Signal")).toHaveAttribute("href", "/studio/signal");
+  await link("Gérer Signal").click();
   await page.waitForURL("**/studio/signal");
   await expect(link("Voir l’aperçu")).toHaveAttribute("href", "/apps/signal/preview/r-1");
   await expect(button("Publier")).toHaveCount(0);

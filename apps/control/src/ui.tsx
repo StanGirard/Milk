@@ -1,5 +1,7 @@
 import { Component, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Check, Copy, Eye, EyeOff, X } from "lucide-react";
+import { currentPath } from "./navigation.js";
+import { appRoute } from "./routes.js";
 
 export function Drop() {
   return (
@@ -44,6 +46,11 @@ export function Loading({ error, retry, page = false }: { error: string; retry: 
         </button>
       </div>
     );
+  // Session, organization, guest and public access checks can each render
+  // this fallback before the frame opens. Keep the player free of the logo.
+  if (page && (appRoute(currentPath())?.panel === "player" || currentPath().startsWith("/acces/"))) {
+    return <div className="player-loading" role="status">Chargement…</div>;
+  }
   return (
     <div className={page ? "splash" : "panel notice loading"} role="status">
       {page && <Drop />}

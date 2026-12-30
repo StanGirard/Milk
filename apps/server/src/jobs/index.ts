@@ -13,6 +13,7 @@ import { organization } from "../runtime/organization.js";
 import type { ServiceContext } from "../services/common.js";
 import { scriptExample } from "./example.js";
 import { inspectJobs } from "./checks.js";
+import { health } from "./health.js";
 import { reserveTest, finishTest } from "./test-run.js";
 import { begin, finish, history, type Task } from "./runner.js";
 
@@ -54,9 +55,11 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
         c.req.header("Cookie") !== undefined) return;
     return c.req.header("X-Milk-Job-Intent");
   }
-  async function scoped<T>(c: Context, write: boolean, work: (client: PoolClient, app: Access) => Promise<T>) {
+  async function scoped<T>(c: Context, write: boolean, work: (client: PoolClient, app: Access) => Promise<T>,
+    monitoring?: { version: number; expected: boolean }) {
     const intent = ownerIntent(c);
     const cli = c.req.method === "PATCH" ? ["enable", "enable-post", "disable"].includes(intent ?? "") :
+      c.req.method === "PUT" ? intent === "track" || intent === "untrack" :
       !!c.req.param("revisionId") && intent === "test";
     if (write && !cli) requireBrowser(c, deps.publicOrigin);
     const { id } = await deps.requireActor(c);
@@ -70,8 +73,8 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
       authorize(app.role, write ? "owner" : "editor");
       const result = await work(client, app);
       if (write) await client.query("insert into milk.audit(app_id,actor_id,action,details) values ($1,$2,$3,$4)",
-        [app.id, id, c.req.method === "PATCH" ? "job.toggle" : c.req.param("revisionId") ? "job.test" : "job.run",
-          { job: param(c, "job"), revisionId: c.req.param("revisionId"), ...(cli && { via: "cli", intent }) }]);
+        [app.id, id, c.req.method === "PUT" ? "job.monitor" : c.req.method === "PATCH" ? "job.toggle" : c.req.param("revisionId") ? "job.test" : "job.run",
+          { job: param(c, "job"), revisionId: c.req.param("revisionId"), ...monitoring, ...(cli && { via: "cli", intent }) }]);
       return result;
     });
   }
@@ -83,8 +86,13 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
     return { ...job, version };
   }
   app.get(routes.jobs.path, async c => {
-    const { jobs, runs } = await scoped(c, false, listJobs);
-    return c.json({ jobs, runs: runs.map(run => runFor(c, run)) });
+    const includeHealth = c.req.header("X-Milk-Job-Health") === "1";
+    const result = await scoped(c, false, async (db, app) => {
+      const { jobs, runs } = await listJobs(db, app);
+      return { jobs, runs: runs.map(run => runFor(c, run)),
+        ...(includeHealth && app.version > 0 && { health: await health(db, app, jobs) }) };
+    });
+    return c.json(result);
   });
   const limitExamples = attemptLimit();
   app.post(routes.scriptExample.path, async c => {
@@ -110,6 +118,18 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
       return c.json({ test, sample: [] });
     }
     return c.json(result);
+  });
+  app.put(routes.monitorJob.path, async c => {
+    const { version, expected } = await body(c, routes.monitorJob.input);
+    const name = param(c, "job");
+    return c.json(await scoped(c, true, async (client, app) => {
+      const intent = ownerIntent(c);
+      if (intent && intent !== (expected ? "track" : "untrack")) fail(403, "FORBIDDEN", "Confirm the source monitoring change.");
+      const current = await task(client, app, version, name);
+      if (current.definition.action.type === "update") fail(400, "INVALID_JOB", "Choose a task that appends a report.");
+      await client.query("update milk.jobs set expected=$3 where app_id=$1 and name=$2", [app.id, name, expected]);
+      return { ok: true };
+    }, { version, expected }));
   });
   app.patch(routes.toggleJob.path, async c => {
     const { version, enabled } = await body(c, routes.toggleJob.input);
@@ -144,7 +164,8 @@ export function registerJobs(app: Hono, deps: Pick<PublisherDependencies, "pool"
       }
       const next = enabled ? schedule(current.definition).nextRun() : null;
       if (enabled && !next) fail(409, "INVALID_JOB", "No upcoming run");
-      await client.query("update milk.jobs set enabled=$3,next_run=$4,claim=null,claim_until=null where app_id=$1 and name=$2 and enabled<>$3",
+      await client.query(`update milk.jobs set enabled=$3,next_run=$4,claim=null,claim_until=null,
+        resumed_at=case when $3 then clock_timestamp() else resumed_at end where app_id=$1 and name=$2 and enabled<>$3`,
         [app.id, name, enabled, next]);
       return { ok: true };
     }));

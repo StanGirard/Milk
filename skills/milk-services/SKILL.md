@@ -28,7 +28,23 @@ services:
 3. Listen for `milk-upload` after a successful import and `milk-file` for an explicit selection. Both events carry metadata including `detail.id`. To attach a selected file, write only its ID into an authorized record. For example `await milk.from("dossiers").update({fichier: event.detail.id}).eq("id", selectedId).select("id").single()`. Check the returned error and retain the selection for retry. Never upload twice because linking failed.
 4. Custom UI can call `milk.storage.list({limit:20})` and page with `before` set to the last file ID. Use `upload(file)`, `image(id)` or `download(id)`. The maximum is 5 MiB. Display text with `textContent`. Download returns a Blob inside the player. Browser file downloads, external viewers and embedded PDF frames are blocked. Only offer supported previews.
 
+## Read a scheduled report
+
+Use the job name from `services.jobs` and its table. For `sync_stats` writing to `traffic`:
+
+```js
+const { data, error } = await milk.from("traffic").select()
+  .eq("user_id", "job/sync_stats").order("created_at", { ascending: false }).range(0, 0)
+```
+
+Handle the error, an empty result and a stale timestamp separately. Keep the last known reading dated.
+Server pagination keeps this working past 1,000 matching rows. A different job may write to the same table.
+
+For a dashboard, bind `<milk-metric table="traffic" column="visitors" operation="latest" job="sync_stats" stale-after="90"></milk-metric>` and `milk-trend` to the same job. Adapt the column and the delay in minutes to the real schema and cadence. These elements subscribe automatically. Keep zero, missing, delayed and failed states distinct. Confirm the schedule separately through `get_app.jobHealth` or `milk jobs <slug> --verify --expect sync_stats --json`.
+
 ## Team actions
+
+Look up existing organization actions before creating credentials. Ask for the specific app grant when the connection exists. Keep a project override for a distinct account or policy.
 
 Declare action names under `services.api`. Call `milk.api.call(name, input, {method:"GET"})` with the documented method. Use provider-approved inputs and response shapes. An action marked for scheduled use belongs in a job. Record test output separately from live results. Direct provider requests from the page are blocked. For a missing grant, provide the returned approval URL and expected scope. For a missing credential use Variables or Connexions at organization or project scope. Read only public variables with `milk.env.get`.
 

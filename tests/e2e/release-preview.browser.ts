@@ -33,7 +33,7 @@ test("the library follows a draft and its release with an isolated, read-only re
   const frame = page.frameLocator(".release-scene iframe");
   await expect(frame.locator("#write")).toHaveText("Lecture seule");
   await expect(frame.locator("milk-metric strong")).toHaveText("0");
-  await expect(page.getByRole("link", { name: "Réglages de Météo" })).toHaveAttribute("href", "/studio/studio-meteo");
+  await expect(page.getByRole("link", { name: "Gérer Météo" })).toHaveAttribute("href", "/studio/studio-meteo");
   await shot("library-release");
   await button("Aperçu de Météo").click();
   await expect(frame.locator("h1")).toHaveText("Soleil");

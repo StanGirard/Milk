@@ -65,7 +65,7 @@ export async function install(client: PoolClient, appId: string, services: Manif
     const changed = await client.query(`insert into milk.jobs(app_id,name,definition,exchange_id,enabled,next_run)
       values($1,$2,$3,$4,$5,$6)
       on conflict (app_id,name) do update set definition=excluded.definition,exchange_id=excluded.exchange_id,
-        enabled=excluded.enabled,next_run=excluded.next_run
+        enabled=excluded.enabled,next_run=excluded.next_run,expected=true,resumed_at=null
       where milk.jobs.definition is distinct from excluded.definition
         or milk.jobs.exchange_id is distinct from excluded.exchange_id`,
     [appId, name, job, jobContract(job, services?.imports), !!next, next]);

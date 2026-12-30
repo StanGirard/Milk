@@ -4,7 +4,7 @@ import { posix } from "node:path";
 import { parse, type AnyNode, type CallExpression, type Node } from "acorn";
 import { ancestor } from "acorn-walk";
 import { Parser } from "htmlparser2";
-import { parseDocuments, parseGrid, parseMetric, parseTrend } from "./trends.js";
+import { measurementIssue, parseDocuments, parseGrid, parseMetric, parseTrend } from "./trends.js";
 import type { DeployInput, Diagnostic } from "./api.js";
 import { dynamic, inputIssue, standardAction } from "./actions.js";
 import { sensitiveVariable, type ActionSignature } from "./integrations.js";
@@ -40,6 +40,17 @@ function fields(node?: AnyNode): [string, AnyNode][] {
     const key = field.key.type === "Identifier" ? field.key.name : literal(field.key);
     return key ? [[key, field.value] as [string, AnyNode]] : [];
   });
+}
+
+// A later spread or computed property can replace a literal destination.
+// Only block writes to reports when the final table is known.
+function fixedField(node: AnyNode | undefined, key: string) {
+  if (node?.type !== "ObjectExpression") return;
+  for (let i = node.properties.length - 1; i >= 0; i--) {
+    const field = node.properties[i];
+    if (field.type !== "Property" || field.computed) return;
+    if ((field.key.type === "Identifier" ? field.key.name : literal(field.key)) === key) return field.value;
+  }
 }
 
 const tableMethods = ["select", "insert", "update", "delete", "aggregate", "increment", "subscribe", "describe"];
@@ -88,9 +99,13 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     const issue = exportIssue(operation, schema);
     if (issue) errors.push({ file: "milk.yaml", line: 1, severity: "error", code: "INVALID_EXPORT", message: name + " · " + issue });
   }
+  const reportSources = new Map<string, string[]>();
   for (const [name, job] of Object.entries(manifest.services?.jobs ?? {})) {
     let issue = jobIssue(job, schema) ?? appJobIssue(job, manifest.services?.imports);
     const { action } = job;
+    if (action.type !== "update") {
+      reportSources.set(action.table, [...reportSources.get(action.table) ?? [], name]);
+    }
     if (!issue && action.type === "script") issue = scriptIssue(action.code);
     const request = apiSource(action);
     if (!issue && request) {
@@ -173,22 +188,30 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
       if (name === "template" || name === "noscript") ignored++;
       if (ignored) return;
       const at = { file: entry.file, line: lineAt(html.startIndex) };
-      if (name === "milk-trend") {
+      if (name === "milk-trend" || name === "milk-metric") {
         usesSdk ??= at;
-        const spec = parseTrend(attrs);
+        const trend = name === "milk-trend";
+        const code = trend ? "INVALID_TREND" : "INVALID_METRIC";
+        const spec = trend ? parseTrend(attrs) : parseMetric(attrs);
         if (!spec) {
-          report(at, "INVALID_TREND", "Set table and numeric column on <milk-trend>. Choose 2–90 points or a daily period (7d, 30d, 90d) with latest, sum, avg, min or max.", "error");
-        } else if (!schema || !Object.hasOwn(schema.tables, spec.table) || schema.tables[spec.table].columns[spec.column] !== "number") {
-          report(at, "INVALID_TREND", "Choose a declared numeric column for <milk-trend>. Check " + spec.table + "." + spec.column + ".", "error");
-        }
-      } else if (name === "milk-metric") {
-        usesSdk ??= at;
-        const spec = parseMetric(attrs);
-        if (!spec) {
-          report(at, "INVALID_METRIC", "Choose operation latest, sum, avg, min, max or count (no column). For compare use latest or a 7d, 30d or 90d period.", "error");
+          report(at, code, measurementIssue(attrs) ?? (trend
+            ? "Set table and numeric column on <milk-trend>. Choose 2–90 points or a daily period (7d, 30d, 90d) with latest, sum, avg, min or max."
+            : "Choose operation latest, sum, avg, min, max or count (no column). For compare use latest or a 7d, 30d or 90d period."), "error");
         } else if (!schema || !Object.hasOwn(schema.tables, spec.table) ||
             (spec.column && schema.tables[spec.table].columns[spec.column] !== "number")) {
-          report(at, "INVALID_METRIC", "Check the declared table and numeric column for " + spec.table + (spec.column ? "." + spec.column : "") + ".", "error");
+          report(at, code, "Check the declared table and numeric column for " + spec.table + (spec.column ? "." + spec.column : "") + ".", "error");
+        } else if (spec.job && schema.tables[spec.table].visibility !== "report") {
+          report(at, code, "Use job only with a report table.", "error");
+        } else if (schema.tables[spec.table].visibility === "report") {
+          // A dashboard can intentionally retain a retired source's history.
+          const sources = reportSources.get(spec.table) ?? [];
+          if (spec.job && !sources.includes(spec.job)) {
+            report(at, "REPORT_SOURCE", "No current job named " + spec.job + " writes to " + spec.table +
+              ". Check services.jobs or confirm you want historical readings only.");
+          } else if (!spec.job && sources.length > 1) {
+            report(at, "REPORT_SOURCE", "Several jobs write to " + spec.table +
+              '. Set job="' + sources[0] + '" with the intended name to isolate one source.');
+          }
         }
       } else if (name === "milk-documents") {
         usesSdk ??= at;
@@ -251,6 +274,12 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     sdk = true;
     queue.push({ file: sourceModule.file, type: "module", line: 1, inline: sourceModule.code });
   } else html.end(page);
+
+  function checkTable(at: Location, name: string | undefined, source: string) {
+    if (name !== undefined && !Object.hasOwn(schema?.tables ?? {}, name)) {
+      report(at, "UNKNOWN_TABLE", "Declare " + JSON.stringify(name.slice(0, 80)) + " in the database schema or correct " + source + ".");
+    }
+  }
 
   function inspectCall(call: CallExpression, at: Location) {
     const target = call.callee;
@@ -354,21 +383,18 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     }
     if (milk(target.object)) {
       usesSdk ??= at;
-      if (method === "from") {
-        const table = literal(call.arguments[0]);
-        if (table && !Object.hasOwn(schema?.tables ?? {}, table)) {
-          report(at, "UNKNOWN_TABLE", "Declare " + JSON.stringify(table.slice(0, 80)) + " in the database schema or correct milk.from().");
-        }
-      }
+      if (method === "from") checkTable(at, literal(call.arguments[0]), "milk.from()");
     }
     if (!method) return;
     const chain = query(target.object);
     if (!chain) return;
     const { table, methods } = chain;
-    if (table && !methods.length && schema?.tables[table]?.visibility === "report" &&
-        ["insert", "update", "delete", "increment"].includes(method)) {
-      report(at, "READ_ONLY_REPORT", "Only scheduled jobs can append report rows. Use select(), aggregate() or subscribe() here.", "error");
+    function checkWritable(name?: string) {
+      if (name && schema?.tables[name]?.visibility === "report") {
+        report(at, "READ_ONLY_REPORT", "Only scheduled jobs can append report rows. Use select(), aggregate() or subscribe() here.", "error");
+      }
     }
+    if (!methods.length && ["insert", "update", "delete", "increment"].includes(method)) checkWritable(table);
     const first = call.arguments[0];
     const action = methods[0];
     if (methods.length === 0 && !tableMethods.includes(method)) {
@@ -388,26 +414,46 @@ export function analyze({ assets, manifest }: Pick<DeployInput, "assets" | "mani
     if ((method === "limit" && methods.includes("range")) || (method === "range" && methods.includes("limit"))) {
       report(at, "INVALID_RANGE", "Use range(first, last) or limit(count) separately.");
     }
-    if (!schema || !table || !Object.hasOwn(schema.tables, table)) return;
-    const columns = schema.tables[table].columns;
-    function column(key?: string, mode: "write" | "number" | "read" = "read") {
-      if (!key || key === "*" || (mode === "read" && ["id", "created_at", "user_id"].includes(key))) return;
-      if (!Object.hasOwn(columns, key)) {
-        report(at, "UNKNOWN_COLUMN", "Check " + table + "." + key.slice(0, 64) + " against the schema. Never write generated columns.");
-      } else if (mode === "number" && columns[key] !== "number") {
-        report(at, "NUMBER_REQUIRED", "Choose a numeric column for this operation. " + table + "." + key + " has type " + columns[key] + ".");
-      }
+    if (method === "limit" && action === "select" && table && schema?.tables[table]?.visibility === "report" &&
+        !methods.some(name => ["range", "single", "maybeSingle", "then"].includes(name))) {
+      report(at, "REPORT_PAGING", "limit() runs after download and can fail after 1,000 matches. " +
+        "Use range(0, 0) for one row or range(0, count - 1) for a page. Filter by job on shared reports.");
     }
-    if (method === "insert" || method === "update") {
-      const rows = first?.type === "ArrayExpression" ? first.elements.slice(0, 100) : [first];
-      for (const row of rows) for (const [key, value] of fields(row ?? undefined)) {
-        column(key, "write");
-        if (value.type !== "Literal" || value.value === null || !Object.hasOwn(columns, key)) continue;
-        const expected = columns[key] === "text" ? "string" : columns[key];
+    function column(key?: string, mode: "write" | "number" | "read" = "read", name = table) {
+      if (!schema || !name || !Object.hasOwn(schema.tables, name) || !key ||
+          (mode === "read" && ["*", "id", "created_at", "user_id"].includes(key))) return;
+      const columns = schema.tables[name].columns;
+      if (!Object.hasOwn(columns, key)) {
+        report(at, "UNKNOWN_COLUMN", "Check " + name + "." + key.slice(0, 64) + " against the schema. Never write generated columns.");
+        return;
+      }
+      if (mode === "number" && columns[key] !== "number") {
+        report(at, "NUMBER_REQUIRED", "Choose a numeric column for this operation. " + name + "." + key + " has type " + columns[key] + ".");
+      }
+      return columns[key];
+    }
+    function checkRow(name: string, row?: AnyNode) {
+      for (const [key, value] of fields(row)) {
+        const type = column(key, "write", name);
+        if (!type || value.type !== "Literal" || value.value === null) continue;
+        const expected = type === "text" ? "string" : type;
         if (expected !== "json" && typeof value.value !== expected) {
-          report(at, "COLUMN_TYPE", "Use a " + expected + " value for " + table + "." + key + ".");
+          report(at, "COLUMN_TYPE", "Use a " + expected + " value for " + name + "." + key + ".");
         }
       }
+    }
+    if (!methods.length && method === "increment") {
+      // The appended row belongs to its own table, even when the counter table is dynamic.
+      const append = fixedField(call.arguments[2], "append");
+      const name = literal(fixedField(append, "table"));
+      checkTable(at, name, "append.table");
+      checkWritable(name);
+      if (name) checkRow(name, fixedField(append, "values"));
+    }
+    if (!schema || !table || !Object.hasOwn(schema.tables, table)) return;
+    if (method === "insert" || method === "update") {
+      const rows = first?.type === "ArrayExpression" ? first.elements.slice(0, 100) : [first];
+      for (const row of rows) checkRow(table, row ?? undefined);
     } else if (method === "aggregate") {
       for (const [, metric] of fields(first)) {
         for (const [key, value] of fields(metric)) if (key === "column") column(literal(value), "number");

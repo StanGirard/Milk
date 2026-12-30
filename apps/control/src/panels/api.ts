@@ -61,6 +61,7 @@ export async function call<K extends Operation>(
     redirect: "error",
     headers: {
       ...scope,
+      ...(operation === "jobs" && { "X-Milk-Job-Health": "1" }),
       ...(["jobs", "runJob", "jobTests", "testJob", "scriptExample"].includes(operation) && { "X-Milk-Job-Diagnostics": "1" }),
       ...((operation === "appConfig" || operation === "detail" || operation === "publicAccess" ||
         operation === "setPublicAccess" || operation === "publicApp") && { "X-Milk-Visibility": "2" }),

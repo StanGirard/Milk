@@ -13,6 +13,7 @@ test("generated client compiles standalone and rejects each invalid usage", (t) 
   const source = generateClient(
     {
       history: { visibility: "report", columns: { minor: "number", currency: "text" } },
+      changes: { visibility: "team", columns: { delta: "number", label: "text" } },
       notes: {
         columns: {
           texte: "text",
@@ -92,6 +93,14 @@ async function report() {
   }
   await notes.select("texte").order("score").range(0,49);
   await notes.increment("score",1,{ id:"x" }).single();
+  await notes.increment("score",1,{ id:"x", append: { table:"notes", values:{ texte:"Added" } } }).single();
+  const change: Values<"changes"> = { delta: 1, label: null };
+  const updated = await notes.increment("score",1,{ id:"x", append:{ table:"changes", values:change } })
+    .select("score").maybeSingle();
+  updated.data?.score?.toFixed();
+  await notes.increment("score", 1, { id: "x", append: target });
+  // @ts-expect-error only jobs can append report rows
+  await notes.increment("score",1,{id:"x",append:{table:"history",values:{minor:1}}});
   await notes.aggregate({ rows:"count" }, { window:{ column:"score", from:0, to:1 } });
   // @ts-expect-error JSON values cannot be grouped
   await notes.aggregate({ rows:"count" }, { groupBy:"meta" });
@@ -116,6 +125,10 @@ const withId = {...row, id:"x"};
 declare const mixed: typeof withId | typeof row;
 const withOwner = {...row, user_id:"u"};
 const withDate = {...row, created_at:"now"};
+const unknownChange = {delta:1, extra:"unknown"};
+const otherTable = {delta:1, score:1};
+declare const target: { table:"notes"; values:typeof row } | { table:"changes"; values:{delta:number} };
+declare const wrongTarget: typeof target | { table:"changes"; values:typeof otherTable };
 const input = {deadline_within_days:7};
 async function check() {
   const user = await milk.auth.getUser();
@@ -175,6 +188,15 @@ async function check() {
     'notes.select().then(r=>r.data?.[0].done.valueOf());',
     'notes.select().eq("id",null);',
     'notes.insert({});',
+    'notes.increment("score",1,{id:"x",append:{table:"notes",values:withOwner}});',
+    'notes.increment("score",1,{id:"x",append:{table:"notes",values:mixed}});',
+    'notes.increment("score",1,{id:"x",append:{table:"notes",values:{...row,user_id:undefined}}});',
+    'notes.increment("score",1,{id:"x",append:{table:"changes",values:unknownChange}});',
+    'notes.increment("score",1,{id:"x",append:{table:"changes",values:otherTable}});',
+    'notes.increment("score",1,{id:"x",append:wrongTarget});',
+    'notes.increment("score",1,{id:"x",append:{table:"notes",values:{score:"x"}}});',
+    'notes.increment("score",1,{id:"x",append:{table:"notes",values:{}}});',
+    'notes.increment("score",1,{id:"x",append:{table:"notes",values:[row]}});',
     'notes.insert([]);',
     'notes.insert([row,{}]);',
     'notes.insert({texte:"hi",wrong:true});',

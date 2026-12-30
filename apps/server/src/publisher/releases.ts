@@ -255,7 +255,8 @@ async function candidate(client: PoolClient, app: Access, id: string) {
   return revision;
 }
 
-export async function activate(ctx: Context, action: "promote" | "rollback", id: string, version: number) {
+export async function activate(ctx: Context, action: "promote" | "rollback", id: string, version: number,
+  expectedShareId?: string | null) {
   const { client, publicOrigin } = ctx;
   const app = await revisionForOwner(ctx, id);
   const revision = await candidate(client, app, id);
@@ -270,6 +271,14 @@ export async function activate(ctx: Context, action: "promote" | "rollback", id:
     if (revision.activated) conflict();
   } else if (!revision.activated || app.revision_id === id) conflict();
   if (app.version !== version) conflict();
+
+  // The visitor grant can change without a new release. publicAccess holds
+  // the same app lock and rotates the id on any password or column change.
+  if (expectedShareId !== undefined) {
+    const { rows: [grant] } = await client.query<{ share_id: string }>(
+      "select share_id from milk.visitor_grants where app_id=$1", [app.id]);
+    if ((grant?.share_id ?? null) !== expectedShareId) conflict();
+  }
 
   const { manifest, source } = revision;
   const db = database(manifest, source);
