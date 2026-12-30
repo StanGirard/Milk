@@ -229,6 +229,9 @@ test("Control Center browser contract", async (t) => {
   await button("Se connecter").click();
   await expect(link("Signal")).toBeVisible();
   await expect(page.locator('a[href^="/studio/pistes"]')).toHaveCount(0);
+  // An organization admin can only delete their own apps from the library.
+  await expect(page.getByRole("button", { name: /^Supprimer / })).toHaveCount(1);
+  await expect(button("Supprimer Point du matin · point-du-matin")).toBeVisible();
   await screenshot("shelf");
   await button("Afficher en liste").click();
   await expect(page.locator(".shelf.list article")).toHaveCount(3);

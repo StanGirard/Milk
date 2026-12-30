@@ -85,6 +85,22 @@ test("a cold sign-in and library only load their own scripts and reuse immutable
   const warm = await resources(page);
   assert.ok(warm.some(r => r.name === "shelf" && r.cached));
   assert.equal(summarize(t, "Library (warm)", warm), 0);
+
+  // The player can reuse its scripts while the server checks the current
+  // session and issues a new frame for every visit.
+  const frames = [];
+  page.on("response", r => {
+    if (r.url().endsWith("/api/apps/conges/frame")) frames.push(r.status());
+  });
+  await page.goto("/apps/conges");
+  await expect(page.frameLocator("iframe").locator("body")).toBeVisible();
+  await page.reload();
+  await expect(page.frameLocator("iframe").locator("body")).toBeVisible();
+  const player = await resources(page);
+  assert.ok(player.some(r => r.name === "Player" && r.cached));
+  assert.equal(summarize(t, "Player (warm)", player), 0);
+  assert.deepEqual(frames, [200, 200]);
+
   await page.goto("/studio/conges");
   await expect(page.getByRole("button", { name: "Services", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Services", exact: true }).click();
