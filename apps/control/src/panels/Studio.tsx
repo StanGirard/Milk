@@ -202,6 +202,7 @@ export function Studio({ slug, user, isAdmin }: StudioProps) {
     {notice && <p role="status">{notice}</p>}
     <div className="section-body">
       <Versions app={app} refresh={transferred} choose={choose} admin={isAdmin} userId={user.id} />
+      {(owner || app.ownerDisabled) && <Lifecycle app={app} owner={owner ? user.id : undefined} transferred={transferred} />}
     </div>
   </section>;
   return (

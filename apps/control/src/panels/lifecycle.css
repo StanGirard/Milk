@@ -1,3 +1,4 @@
 /* A long member name or address must not widen the dialog. */
 .workbench dialog label:has(select) { grid-template-columns: minmax(0, 1fr); }
 .workbench dialog select { width: 100%; min-height: 48px; font-size: 16px; }
+.delete-slug { user-select: all; font-weight: 700; }

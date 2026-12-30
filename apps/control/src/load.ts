@@ -27,6 +27,7 @@ const details: Record<string, string> = {
   JOB_BUSY: "Un relevé est en cours. Consultez le journal dans quelques instants.",
   API_CONTRACT_CHANGED: "La destination ou les paramètres d’une action ont changé. Vérifiez le nouveau contrat et préparez un brouillon.",
   LAST_DRAFT: "Gardez ce dernier brouillon ou supprimez le projet entier depuis Accès.",
+  DELETE_FAILED: "Impossible de supprimer la base de données. L’application est conservée. Réessayez dans un instant.",
   API_NOT_CONNECTED: "Une action requise attend une autorisation. Ouvrez Connexions dans le Studio et vérifiez les accès de l’équipe.",
   API_KEY: "Vérifiez le format du jeton de service.",
   API_KEY_REQUIRED: "Le service ou l’en-tête change. Ajoutez une nouvelle clé pour confirmer cette destination.",

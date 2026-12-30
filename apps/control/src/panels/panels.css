@@ -59,7 +59,11 @@
   top: 20px;
   max-height: calc(100dvh - 40px);
   overflow: auto;
-  overscroll-behavior: contain;
+}
+/* If the expanded menu is taller than the window, scroll it with the page.
+   The Studio heading can otherwise leave the end of the menu below the fold. */
+@media (max-height: 780px) {
+  .workbench .sections { position: static; max-height: none; overflow: visible; }
 }
 .sections .section-group + .section-group { padding-top: 12px; border-top: 1px solid var(--line); }
 .sections .group-label { padding: 2px 12px 8px; color: var(--muted); font-weight: 620; font-size: 13px; }

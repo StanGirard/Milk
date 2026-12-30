@@ -96,9 +96,12 @@ Publishing a code revision never restores old credentials.
 
 ## Hand over or delete
 
-**Accès → Propriété et suppression** is available to the owner. Transfer picks
-another active member and leaves you as an editor. Deletion asks you to type
-the app's slug, then removes the app, its history and its Milk-managed data.
+Owners can use the trash button on the app card in **Mes applications**, in
+both grid and list views. Studio also offers **Propriété et suppression**
+under **Accès** and below the draft picker before the first publication.
+Transfer picks another active member and leaves you as an editor. Deletion
+asks you to type the app's slug, then removes the app, all drafts, its
+history and its Milk-managed data.
 Files already written to a customer S3 bucket remain there. Transferring an
 app disconnects its credentials and pauses its schedules.
 
