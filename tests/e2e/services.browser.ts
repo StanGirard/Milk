@@ -272,8 +272,22 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await shot("senders-mobile");
   await button("Remplacer la clé").click();
   await modal.getByLabel("Nouvelle clé API Resend").fill(key);
-  await modal.getByRole("button", { name: "Remplacer la clé" }).click();
-  await expect(page.getByText("Nouvelle clé active sur toutes les apps liées.")).toBeVisible();
+  // Hold the refreshed list after a successful save. Opening the previous
+  // revision's ACL here used to lose the dialog when the response arrived.
+  async function saveAndReload(path: string, save: () => Promise<void>) {
+    let release!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const matches = (url: URL) => url.pathname === "/api/" + path && url.searchParams.get("manage") === "1";
+    await page.route(matches, async route => { await waiting; await route.continue(); }, { times: 1 });
+    try {
+      await Promise.all([page.waitForRequest(req => matches(new URL(req.url()))), save()]);
+      await expect(button("Accès des projets")).toHaveCount(0);
+    } finally { release(); }
+  }
+  await saveAndReload("senders", async () => {
+    await modal.getByRole("button", { name: "Remplacer la clé" }).click();
+    await expect(page.getByText("Nouvelle clé active sur toutes les apps liées.")).toBeVisible();
+  });
   await button("Accès des projets").click();
   await expect(projectChoice).toBeChecked();
   await projectChoice.uncheck();
@@ -302,7 +316,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await modal.getByRole("button", { name: /Sur sélection/ }).click();
   await projectChoice.check();
   await shot("restricted-bucket");
-  await button("Enregistrer les accès").click();
+  await saveAndReload("buckets", () => button("Enregistrer les accès").click());
   await expect(page.getByText("1 projet autorisé", { exact: true })).toBeVisible();
   await page.goto("/studio/studio#services");
   await expect(button("Configurer Resend")).toBeVisible();

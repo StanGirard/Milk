@@ -109,12 +109,17 @@ export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, { keep = f
   const [data, setData] = useState<T>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  function retry() {
+    // Drop stale actions in the same commit that announces a saved change.
+    // Clearing them in the fetch effect leaves the old revision clickable.
+    if (!keep) setData(undefined);
+    setError("");
+    setAttempt(n => n + 1);
+  }
   // Consumers remount with their resource (route, table or revision).
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setError("");
-    if (!keep) setData(undefined);
     load(signal).then(
       (result) => {
         if (!signal.aborted) setData(result);
@@ -127,5 +132,5 @@ export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, { keep = f
     );
     return () => controller.abort();
   }, [attempt]);
-  return { data, error, retry: () => setAttempt((n) => n + 1) };
+  return { data, error, retry };
 }
