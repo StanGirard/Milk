@@ -9,7 +9,7 @@ import {
 } from "./transport.js";
 import { subscribe } from "./subscribe.js";
 import { services } from "./services.js";
-import { filterValue, toolInput, writable } from "./values.js";
+import { filterValue, toolInput, writable, writableRow } from "./values.js";
 
 type Row = Record<string, unknown>;
 export type QueryError = { code: string; message: string };
@@ -239,9 +239,17 @@ export function createClient(transport: Transport) {
         aggregate: (metrics: Record<string, Metric>, options: ScopeOptions = {}) => query(transport, {
           args: { ...options, table, action: "aggregate", metrics }, order: [],
         }),
-        increment: (column: string, by: number, options: CounterOptions) => query(transport, {
-          args: { table, action: "increment", increment: { ...options, column, by } }, order: [],
-        }),
+        increment(column: string, by: number, options: CounterOptions) {
+          const args: QueryArgs = { table, action: "increment" };
+          try {
+            const increment = { ...options, column, by };
+            const { append } = increment;
+            if (append !== undefined) increment.append = { ...append, values: writableRow(append?.values) };
+            return query(transport, { args: { ...args, increment }, order: [] });
+          } catch (error) {
+            return query(transport, { args, order: [], problem: error as MilkError });
+          }
+        },
         select: (columns?: string) => start(table, "select").select(columns),
         insert: (values: JsonObject | JsonObject[]) => start(table, "insert", values),
         update: (values: JsonObject) => start(table, "update", values),

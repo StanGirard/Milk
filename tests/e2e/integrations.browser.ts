@@ -249,7 +249,7 @@ test("organization Stripe + app Slack and public values from Studio to an isolat
   assert.equal(calls.length, 4);
   await button("Exécuter maintenant").click();
   await modal.getByRole("button", { name: "Exécuter maintenant" }).click();
-  await expect(page.getByText("matin · 1 ligne", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Exécution manuelle · matin · 1 ligne · La tâche reste en pause.");
   assert.equal(calls[4], "/v1/balance");
   const history = await (await page.request.get("/api/apps/finance/data/balances?limit=10")).json();
   assert.equal(history.total, 1);

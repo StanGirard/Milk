@@ -174,7 +174,7 @@ test("Studio connects providers and a wildcard domain, clones a version, schedul
   await expect(page.getByText(/Prochaine exécution/)).toBeVisible();
   await button("Exécuter maintenant").click();
   await modal.getByRole("button", { name: "Exécuter maintenant" }).click();
-  await expect(page.getByText("nouveau_jour · 1 ligne", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Exécution manuelle · nouveau_jour · 1 ligne");
   await shot("tasks");
   await button("Données").click();
   await expect(page.locator("table tbody")).toContainText("job/nouveau_jour");

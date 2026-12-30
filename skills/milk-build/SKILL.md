@@ -9,6 +9,8 @@ Start from the user’s goal, the action the screen must support and the intende
 
 ## Choose a path
 
+If `get_app` returns `selectionRequired`, confirm the intended proposal and pass that exact `revisionId` to `get_app`, `read_files` and `read_data`. Use it as `basedOn` when checking and saving edits.
+
 - With Milk MCP use `read_guide` for this instance, `list_apps` for the organization, and `list_blocks` for examples. The CLI is optional. Ask `read_guide` with a `skill` of `milk-design`, `milk-data`, `milk-services` or `milk-verify` when needed.
 - For an existing app run `get_app`. For `/apps/slug/preview/id` pass that exact `revisionId` to `get_app`, `read_files` and `read_data`. Inspect `review`, `frontend`, `servedOnly` and `DESIGN.md`. Reuse this ID as `basedOn` and the current version as `expectedVersion` for the update. Never silently switch to another draft.
 - For a new app, prefer editable HTML, local CSS and ES modules. A private case tracker can start from `create_app` with `template: "dossiers"`. For a tailored design send `files` as objects containing `path` and `content`. Omitting `milk.yaml` uses `web/` and an optional `milk/schema.js`, `milk/schema.ts` or `milk/schema.yaml`. Explicitly declare storage, APIs and schedules in the manifest.

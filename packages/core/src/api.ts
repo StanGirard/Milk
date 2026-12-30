@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { JobDiagnosticSchema, JobTestsSchema, ScriptExampleOutput, ScriptExampleSchema, TestedJobSchema, TestJobInput } from "./job-tests.js";
+import { JobDiagnosticSchema, JobProblemSchema, JobTestsSchema, ScriptExampleOutput, ScriptExampleSchema, TestedJobSchema, TestJobInput } from "./job-tests.js";
 import { metricFormats } from "./trends.js";
 import { SchemaChangeSchema } from "./schema-change.js";
 import {
@@ -205,6 +205,21 @@ export type JobRun = z.infer<typeof JobRunSchema>;
 export const JobStatusSchema = z.strictObject({ name: identifier, definition: JobSchema,
   enabled: z.boolean(), nextRun: time.nullable() });
 export type JobStatus = z.infer<typeof JobStatusSchema>;
+export const ScheduledReceiptSchema = z.strictObject({
+  scheduledAt: time, startedAt: time, rows: z.int().nonnegative(), running: z.literal(true).optional(),
+  error: z.union([JobProblemSchema, z.literal("UNKNOWN_ERROR")]).nullable(),
+});
+export type ScheduledReceipt = z.infer<typeof ScheduledReceiptSchema>;
+export const SourceHealthSchema = z.strictObject({
+  name: identifier, expected: z.boolean(),
+  status: z.enum(["paused", "unscheduled", "pending", "passed", "stale", "failed", "denied", "unknown", "empty"]),
+  lastScheduled: ScheduledReceiptSchema.nullable(), lastSuccessAt: time.nullable(),
+});
+export type SourceHealth = z.infer<typeof SourceHealthSchema>;
+export const JobHealthSchema = z.strictObject({
+  version: z.int().positive(), revisionId: id, checkedAt: time, sources: z.array(SourceHealthSchema).max(12),
+});
+export type JobHealth = z.infer<typeof JobHealthSchema>;
 const discovery = z.strictObject({
   url: z.url({ protocol: /^https$/ }).refine((url) => {
     const parsed = URL.parse(url);
@@ -409,12 +424,13 @@ export const routes = {
   configureStorage: route("PUT", "/api/apps/:slug/storage", ConfigureStorageSchema, OkSchema),
   forgetStorage: route("DELETE", "/api/apps/:slug/storage", empty, OkSchema),
   jobs: route("GET", "/api/apps/:slug/jobs", empty, z.strictObject({
-    jobs: z.array(JobStatusSchema), runs: z.array(JobRunSchema),
+    jobs: z.array(JobStatusSchema), runs: z.array(JobRunSchema), health: JobHealthSchema.optional(),
   })),
   scriptExample: route("POST", "/api/apps/:slug/script-example", ScriptExampleSchema, ScriptExampleOutput),
   jobTests: route("GET", "/api/apps/:slug/job-tests/:revisionId", empty, JobTestsSchema),
   testJob: route("POST", "/api/apps/:slug/job-tests/:revisionId/:job", TestJobInput, TestedJobSchema),
   toggleJob: route("PATCH", "/api/apps/:slug/jobs/:job", change.extend({ enabled: z.boolean() }), OkSchema),
+  monitorJob: route("PUT", "/api/apps/:slug/jobs/:job/monitor", change.extend({ expected: z.boolean() }), OkSchema),
   runJob: route("POST", "/api/apps/:slug/jobs/:job/run", change, JobRunSchema),
   review: route("GET", "/api/apps/:slug/review/:revisionId", empty, RevisionReviewSchema),
   discard: route("POST", "/api/apps/:slug/discard/:revisionId", z.strictObject({ version }), OkSchema),

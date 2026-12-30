@@ -105,11 +105,35 @@ counts rows affected by that run. `tableRows` counts all visible rows in the
 table and stays null if access is denied or the count is unknown. A manual run
 cannot validate a schedule. `pending` means the first run is still awaited or
 the current slot is less than a minute overdue. `stale` signals a missed slot.
-If the latest 40 runs across the app do not cover a job, its status may be
-`unknown`. Exit 0 requires at least one active schedule and all active checks
-passing. Paused and unscheduled jobs are reported separately. Exit 1 includes
-the summary for `JOBS_UNVERIFIED` or `NO_ACTIVE_JOBS`. A version or role change
-discards the report. Check `milk jobs sales --json` before verifying again.
+An owner can change which reports the team expects without changing the schedule.
+For example, the following commands track an existing report, check both required
+names and finally remove an optional report from monitoring.
+
+```sh
+milk jobs sales --track invoices --if-version 4
+milk jobs sales --verify --if-version 4 --expect revenue invoices --json
+milk jobs sales --untrack legacy_sample --if-version 4
+```
+
+Milk 1.10 tracks every job that appends a report by default. A paused source
+remains expected. Tests and manual refreshes leave the schedule unverified.
+For a quick read outside the checkout, `milk status sales --json` returns
+`jobHealth.sources` on a live app with jobs. `milk jobs sales --json` adds
+the definitions and recent history and uses `health.sources`. An absent
+health report never means that the schedule passed.
+After resuming, wait for a scheduled delivery from that activation. The CLI
+reports `coverage.passed` out of `coverage.expected` and lists absent names
+in `coverage.missing`. `--expect` adds requirements for this check alone.
+Use it to detect a job removed from the manifest. For example, two successful
+schedules and a third expected but paused source produce 2 of 3 and exit 1.
+
+Exit 0 requires at least one active schedule, every active check passing and
+all expected reports delivered. Removing a source from monitoring preserves
+checks of its active schedule. Exit 1 includes the summary for `JOBS_UNVERIFIED`
+or `NO_ACTIVE_JOBS`. This check is advisory for publication. A version or role
+change discards the report. Older servers lack per-source receipts. On those
+servers the CLI checks active schedules plus `--expect` against the latest
+40 runs and may report `unknown` when that history is incomplete.
 
 ## Check a shared link
 

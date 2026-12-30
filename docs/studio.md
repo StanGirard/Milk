@@ -71,11 +71,16 @@ must be fixed before publication.
   buttons to update the manifest. Choose an existing draft as the base
   to retain its pending changes. The app code calls the SDK. Neither
   keys nor provider endpoints go into the manifest.
-- In **Tâches**, create and publish a definition, then activate it after
-  checking its timezone and target rows. Only an owner can run it now.
-  Manual runs change live data even while scheduled runs are paused.
-- In **Accès**, manage members and guests of this app. A guest receives
-  a single-app link by email and has no access to the rest of the portal.
+- In **Tâches**, review the timezone, target, activation and pauses before
+  publishing. An owner can run a job manually even when its schedule is paused.
+  That changes live data. The source count advances only after a successful
+  scheduled report for this version. Select a delayed source to review it or
+  use **Diagnostic et suivi** to copy the details for an agent. The owner
+  can exclude an optional source from the count without changing its schedule.
+- In **Accès**, confirm a teammate's effective role before copying the link.
+  Organization access may survive removal of an individual grant. Authorizing
+  a guest email address does not send an invitation. Share the link separately.
+  Guests only have access to the authorized app.
 - In **Domaines**, select an organization suffix to assign a subdomain
   or connect an individual name. An administrator can prepare a root in
   **Connexions → Gérer les domaines** before the first app exists.
@@ -116,6 +121,11 @@ calls use no personal binding or provider network. Production ignores
 fixtures. The player keeps the label outside the SDK result.
 
 ## Connections
+
+Start with the organization's configured connections. Grant just the action
+the app uses. Create a project connection for a different account or endpoint.
+Keep raw secrets and public variables in their own settings. The owner can
+review the origin of each service before activating it.
 
 A member attaches their own token for a connector version in **Connexions**.
 Replacing or revoking it affects their apps using that version. An admin

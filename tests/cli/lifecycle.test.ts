@@ -91,6 +91,9 @@ test("milk status, checkout, transfer and delete against the publisher", async t
     assert.deepEqual(choice.drafts.map((d: { url: string }) => d.url).sort(), [first.url, second.url].sort());
     for (const key of ["revisionId", "url", "checkoutCommand", "review", "reviewUrl"]) assert.ok(!(key in choice));
     assert.deepEqual(requests, ["GET /api/apps/atelier"]);
+    const apps = await owner.milk(root, ["apps"]);
+    assert.equal(apps.apps.find((item: { slug: string }) => item.slug === slug).url, publicOrigin + "/studio/" + slug);
+    requests.length = 0;
 
     const option = choice.drafts.find((d: { url: string }) => d.url === first.url);
     assert.equal(option.statusCommand, "milk status " + first.url + " --json");

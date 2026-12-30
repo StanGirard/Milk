@@ -77,7 +77,12 @@ Milk contrôle les fichiers, le schéma et les droits. Ouvrez l’aperçu pour e
 | `rollback_app` | Revenir à une version déjà publiée, sans toucher aux données | propriétaire |
 | `share_app` | Ouvrir à l’organisation, ou régler l’accès d’un membre | propriétaire |
 
-`get_app`, `read_files` et `read_data` acceptent `revisionId` pour travailler sur le même brouillon. `read_data` accepte `limit` (50 par défaut, 500 au maximum), `offset` (0 au départ), `sort` et `direction`. Si la réponse omet `total`, continuez par pas de `limit` tant que la page est pleine. Une page partielle ou vide marque la fin des résultats.
+`get_app`, `read_files` et `read_data` acceptent `revisionId` pour travailler sur le même brouillon. Avant la première publication, si plusieurs brouillons sont disponibles, `get_app` renvoie `selectionRequired: true`. Demandez lequel examiner et reprenez son identifiant exact. `read_data` accepte `limit` (50 par défaut, 500 au maximum), `offset` (0 au départ), `sort` et `direction`. Si la réponse omet `total`, continuez par pas de `limit` tant que la page est pleine. Une page partielle ou vide marque la fin des résultats.
+
+Pour la version en ligne, les responsables peuvent lire `get_app.jobHealth.sources`.
+Comptez les sources avec `expected`, y compris les pauses. Vérifiez le statut
+`passed` et le dernier passage automatique de chacune avant d’annoncer la reprise.
+Les résultats `jobTests` du brouillon restent indicatifs.
 
 Si l’application est compilée, avec Vite par exemple, l’agent doit envoyer les sources et le dossier produit. Milk ne lance aucune compilation. Pour un projet de ce type, la [CLI](cli.md) est plus pratique.
 

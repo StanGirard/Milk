@@ -16,15 +16,20 @@
       </header>
       <ul id="items"></ul>
       <footer>
-        <p id="last"></p>
-        <button id="open" aria-expanded="false" aria-controls="add" disabled>Ajouter une pièce</button>
-        <button id="retry" hidden>Actualiser</button>
+        <details id="history" hidden>
+          <summary><span id="last"></span><span id="heading"></span></summary>
+          <ol id="movements"></ol>
+        </details>
+        <button type="button" id="open" aria-expanded="false" aria-controls="add" disabled>Ajouter une pièce</button>
+        <button type="button" id="retry" hidden>Actualiser</button>
       </footer>
       <div id="add" hidden>
-        <label>Nom<input id="name" maxlength="60" autocomplete="off" /></label>
+        <label>Nom<input id="name" maxlength="60" autocomplete="off" required /></label>
         <label>Rangement<input id="place" maxlength="30" autocomplete="off" /></label>
-        <label>Minimum<input id="minimum" type="number" min="0" max="999" value="2" /></label>
-        <button id="save">Enregistrer</button>
+        <label>Quantité de départ<input id="quantity" type="number" inputmode="numeric" min="0" max="9007199254740991" step="1" value="0" required aria-describedby="hint" /></label>
+        <label>Minimum<input id="minimum" type="number" inputmode="numeric" min="0" max="999" step="1" value="2" required /></label>
+        <p id="hint">La quantité de départ correspond aux pièces déjà en rayon. Elle ne crée aucun mouvement.</p>
+        <button type="button" id="save">Enregistrer</button>
       </div>
     </main>
   </body>

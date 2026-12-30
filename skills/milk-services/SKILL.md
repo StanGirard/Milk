@@ -40,7 +40,11 @@ const { data, error } = await milk.from("traffic").select()
 Handle the error, an empty result and a stale timestamp separately. Keep the last known reading dated.
 Server pagination keeps this working past 1,000 matching rows. A different job may write to the same table.
 
+For a dashboard, bind `<milk-metric table="traffic" column="visitors" operation="latest" job="sync_stats" stale-after="90"></milk-metric>` and `milk-trend` to the same job. Adapt the column and the delay in minutes to the real schema and cadence. These elements subscribe automatically. Keep zero, missing, delayed and failed states distinct. Confirm the schedule separately through `get_app.jobHealth` or `milk jobs <slug> --verify --expect sync_stats --json`.
+
 ## Team actions
+
+Look up existing organization actions before creating credentials. Ask for the specific app grant when the connection exists. Keep a project override for a distinct account or policy.
 
 Declare action names under `services.api`. Call `milk.api.call(name, input, {method:"GET"})` with the documented method. Use provider-approved inputs and response shapes. An action marked for scheduled use belongs in a job. Record test output separately from live results. Direct provider requests from the page are blocked. For a missing grant, provide the returned approval URL and expected scope. For a missing credential use Variables or Connexions at organization or project scope. Read only public variables with `milk.env.get`.
 

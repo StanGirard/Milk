@@ -12,7 +12,8 @@ type PanelProps = {
 };
 type TableProps = PanelProps & { table: string; live?: boolean };
 type Period = "7d" | "30d" | "90d";
-type Measurement = TableProps & { format?: "number" | "eur" | "cents" | "percent"; freshness?: number };
+type Measurement = TableProps & { format?: "number" | "eur" | "cents" | "percent"; job?: string } &
+  ({ staleAfter?: number; freshness?: never } | { staleAfter?: never; freshness?: number });
 type Operation = "sum" | "avg" | "min" | "max" | "latest";
 export type MilkMetricProps = Measurement & (
   { column: string; operation: "latest"; period?: Period; compare?: boolean } |
@@ -35,11 +36,16 @@ export type MilkDocumentsProps = PanelProps & {
   onUpload?: (event: CustomEvent<MilkFile>) => void;
 };
 
+// React omits false boolean attributes on custom elements. A scoped job is
+// live by default, so an explicit opt-out must reach the SDK as a string.
+function measurementProps({ staleAfter, live, ...props }: MilkMetricProps | MilkTrendProps) {
+  return { ...props, "stale-after": staleAfter, live: live === false ? "false" : live };
+}
 export function MilkMetric(props: MilkMetricProps): ReactElement {
-  return createElement<MilkMetricProps>("milk-metric", props);
+  return createElement<ReturnType<typeof measurementProps>>("milk-metric", measurementProps(props));
 }
 export function MilkTrend(props: MilkTrendProps): ReactElement {
-  return createElement<MilkTrendProps>("milk-trend", props);
+  return createElement<ReturnType<typeof measurementProps>>("milk-trend", measurementProps(props));
 }
 export function MilkTable({ pageSize, rowAction, onRow, ...props }: MilkTableProps): ReactElement {
   return createElement("milk-table", { ...props, "page-size": pageSize,

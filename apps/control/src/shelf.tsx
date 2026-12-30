@@ -123,7 +123,7 @@ function Card({ app, href, toggle, preview, live, userId }: {
         <button type="button" className="icon-button peek" aria-haspopup="dialog" aria-label={`Aperçu de ${app.name}`}
           title="Aperçu en direct" onClick={preview}><Eye /></button>
         {app.role !== "viewer" && (
-          <a className="icon-button manage" href={`/studio/${app.slug}`} aria-label={`Réglages de ${app.name} · Gérer`} title="Gérer dans le Studio"
+          <a className="icon-button manage" href={`/studio/${app.slug}`} aria-label={`Gérer ${app.name}`} title="Gérer dans le Studio"
             onPointerEnter={() => void warm("/studio/" + app.slug).catch(() => {})}
             onFocus={() => void warm("/studio/" + app.slug).catch(() => {})}>
             <Settings />Gérer

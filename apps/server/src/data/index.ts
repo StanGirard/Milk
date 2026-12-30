@@ -120,14 +120,19 @@ export async function startData(options: {
         throw new DataError(403, "FORBIDDEN", "Public access is read-only");
       }
       if (request.query.action === "increment" || readSummary) {
-        const { rows, event } = await new MetadataStore(pool).transaction(async client => {
+        const { rows, events } = await new MetadataStore(pool).transaction(async client => {
           const scope = await resolveScope(client, request, true);
           const rows = await analytics(client, scope, request.query);
-          if (!rows.length || request.query.action !== "increment") return { rows };
+          if (!rows.length || request.query.action !== "increment") return { rows, events: [] };
           await client.query("set local role none");
-          return { rows, event: await changed(client, scope, request.query.table) };
+          const tables = new Set([request.query.table]);
+          if (request.query.increment?.append) tables.add(request.query.increment.append.table);
+          const events = [];
+          // Take the change cursor locks in the same order for either pair.
+          for (const table of [...tables].sort()) events.push(await changed(client, scope, table));
+          return { rows, events };
         });
-        if (event) feed.notify(event);
+        events.forEach(feed.notify);
         return rows;
       }
       const { actorId, profile, role, schema, visitor } = await resolveScope(pool, request);

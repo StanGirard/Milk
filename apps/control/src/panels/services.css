@@ -9,6 +9,8 @@
 .service-grid .sheet > details { border-top: 1px solid var(--line); padding-top: 10px; }
 .service-grid details > summary { font-weight: 580; }
 .service-grid .actions { justify-content: flex-start; }
+.service-grid .service-shared { flex-basis: 100%; color: var(--success); margin-bottom: 4px; }
+.service-page .service-links { margin-top: 20px; justify-content: flex-start; }
 .service-grid .service-icon {
   display: grid;
   place-items: center;
@@ -96,7 +98,8 @@
 .job-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 12px; align-items: end; }
 .job-field + .job-field { margin-top: 14px; }
 .job-field > label { gap: 4px; }
-.service-grid details > .button { margin-block: 6px; color: var(--accent); }
+.service-add { margin-top: 16px; }
+.service-add > .button { color: var(--accent); margin-bottom: 6px; }
 @media (max-width: 550px) {
   .job-pair, .job-field { grid-template-columns: minmax(0,1fr); gap: 10px; }
 }

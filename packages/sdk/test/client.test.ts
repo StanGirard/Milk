@@ -65,6 +65,31 @@ test("queries send the exact operation, preserve filters, and execute each write
   );
 });
 
+test("a counter and its optional row travel once in the same validated request", async t => {
+  const { client, parent } = setup(t);
+  const received: unknown[] = [];
+  parent.onmessage = ({ data: { id, args } }) => {
+    received.push(args);
+    parent.postMessage({ id, ok: true, data: [{ quantity: 6 }] });
+  };
+  const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const items = client.from("items");
+  const values = { item: id, change: -1 };
+  const append = { table: "movements", values };
+  const update = items.increment("quantity", -1, { id, min: 0, append }).select("quantity");
+  values.change = 5;
+  assert.deepEqual((await update).data, [{ quantity: 6 }]);
+  assert.deepEqual((await update).data, [{ quantity: 6 }]);
+  for (const bad of [{}, { change: NaN }, [values], null]) {
+    const result = await items.increment("quantity", -1, { id, append: { ...append, values: bad as typeof values } });
+    assert.equal(result.error?.code, "INVALID_VALUE");
+  }
+  assert.deepEqual(received, [{
+    table: "items", action: "increment", columns: "quantity",
+    increment: { column: "quantity", id, min: 0, by: -1, append: { table: "movements", values: { item: id, change: -1 } } },
+  }]);
+});
+
 test("unfiltered writes never dispatch and database failures resolve as results", async (t) => {
   const { client, parent } = setup(t);
   const error = { code: "DENIED", message: "No access" };

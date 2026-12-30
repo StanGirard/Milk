@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { JobProblemSchema, SlugSchema, type AppDetail, type JobRun, type JobStatus } from "../../core/src/index.js";
-import { schedule } from "../../core/src/schedules.js";
+import { identifier, JobProblemSchema, SlugSchema, type AppDetail } from "../../core/src/index.js";
+import { scheduleStatus } from "../../core/src/job-health.js";
 import { appUrl, request } from "./api.js";
 import { CliError, fail } from "./errors.js";
 import { currentOrigin } from "./workflow.js";
@@ -36,32 +36,11 @@ async function count(origin: string, app: AppDetail, table: string): Promise<Cou
   }
 }
 
-function status(job: JobStatus, last: JobRun | undefined, count: Count, now: number, truncated: boolean) {
-  if (!job.enabled) return "paused";
-  if (!job.nextRun) return "unscheduled";
-  if (last?.running) return "pending";
-  if (last && last.error !== null) {
-    if (last.error === "JOB_AUTH" || last.error === "JOB_ACCESS") return "denied";
-    return last.error === "JOB_OUTCOME_UNKNOWN" ? "unknown" : "failed";
+export async function verifyJobs(value: string | undefined, pin?: string, requireNames: string[] = []) {
+  const required = new Set(requireNames.flatMap(name => name.split(",")));
+  if (required.size > 12 || [...required].some(name => !identifier.safeParse(name).success)) {
+    fail("INVALID_JOB", "Specify up to 12 expected job names.");
   }
-  const next = Date.parse(job.nextRun);
-  // A worker can still be collecting a scheduled reading for up to a minute.
-  if (next <= now) return now - next >= 60_000 ? "stale" : "pending";
-  if (!last) return truncated ? "unknown" : "pending";
-  // Compare scheduled slots in the job's own timezone. Starting a worker
-  // late or manually rerunning yesterday's job cannot make a reading fresh.
-  try {
-    const previous = schedule(job.definition).previousRuns(1, new Date(next))[0];
-    const slot = Date.parse(last.scheduledAt);
-    if (!previous || slot > now || slot >= next) return "unknown";
-    if (slot < previous.getTime()) return "stale";
-  } catch { return "unknown"; }
-  if (count.countStatus !== "ok") return count.countStatus;
-  if (job.definition.action.type !== "update" && (!last.rows || !count.tableRows)) return "empty";
-  return "passed";
-}
-
-export async function verifyJobs(value: string | undefined, pin?: string) {
   if (!value || (pin !== undefined && (!/^[1-9]\d*$/.test(pin) || !Number.isSafeInteger(Number(pin))))) {
     fail("USAGE", "Use milk jobs <slug> --verify [--if-version <positive integer>].");
   }
@@ -86,7 +65,13 @@ export async function verifyJobs(value: string | undefined, pin?: string) {
   if (snapshot.jobs.length > 12 || new Set(snapshot.jobs.map(job => job.name)).size !== snapshot.jobs.length) {
     fail("BAD_RESPONSE", "Unexpected list of schedules.");
   }
-  const now = Date.now();
+  const { health } = snapshot;
+  if (health && (health.version !== version || health.revisionId !== revisionId)) changed();
+  const sources = new Map(health?.sources.map(source => [source.name, source]));
+  if (health && (sources.size !== health.sources.length || sources.size !== snapshot.jobs.length ||
+      snapshot.jobs.some(job => !sources.has(job.name)))) fail("BAD_RESPONSE", "Incomplete source status.");
+  for (const source of sources.values()) if (source.expected) required.add(source.name);
+  const now = health ? Date.parse(health.checkedAt) : Date.now();
   const tables = new Set(snapshot.jobs.map(job => job.definition.action.table));
   const counts = new Map(await Promise.all([...tables].map(async table => [table, await count(origin, app, table)] as const)));
   // A promotion, rollback or permission change can race an otherwise valid
@@ -105,22 +90,32 @@ export async function verifyJobs(value: string | undefined, pin?: string) {
     const { name, nextRun } = job;
     const table = job.definition.action.table;
     const rows = counts.get(table)!;
-    const last = runs.find(run => run.name === name);
-    const state = status(job, last, rows, now, truncated);
+    const source = sources.get(name);
+    // A null receipt after reactivation is intentional. Do not fall back
+    // to the old run history in that case.
+    const last = source ? source.lastScheduled ?? undefined : runs.find(run => run.name === name);
+    const slot = scheduleStatus(job, last, now, !source && truncated);
+    const state = slot !== "passed" ? slot : rows.countStatus !== "ok" ? rows.countStatus :
+      job.definition.action.type !== "update" && !rows.tableRows ? "empty" as const : "passed" as const;
     summary[state]++;
     if (state !== "paused" && state !== "unscheduled") summary.active++;
-    return { name, table, status: state, nextRun, ...rows, lastScheduled: last ? {
+    return { name, table, status: state, nextRun, ...rows,
+      ...((source || required.size) && { expected: required.has(name), lastSuccessAt: source?.lastSuccessAt }),
+      lastScheduled: last ? {
       scheduledAt: last.scheduledAt, startedAt: last.startedAt, rows: last.rows,
       ...(last.running && { running: true }),
       error: last.error === null || last.running ? null : JobProblemSchema.safeParse(last.error).data ?? "UNKNOWN_ERROR",
     } : null };
   });
-  const verified = summary.active > 0 && summary.passed === summary.active;
+  const missing = [...required].filter(name => !jobs.some(job => job.name === name));
+  const delivered = jobs.filter(job => required.has(job.name) && job.status === "passed").length;
+  const coverage = health || required.size ? { expected: required.size, passed: delivered, missing } : undefined;
+  const verified = summary.active > 0 && summary.passed === summary.active && delivered === required.size;
   const studio = origin + "/studio/" + slug + "#taches";
   if (!verified) process.exitCode = 1;
-  return { origin, slug, version, revisionId, checkedAt: new Date(now).toISOString(), verified, summary, jobs, studio,
+  return { origin, slug, version, revisionId, checkedAt: new Date(now).toISOString(), verified, summary, jobs, studio, ...(coverage && { coverage }),
     ...(!verified && { error: summary.active ? {
-      code: "JOBS_UNVERIFIED", message: "Some schedules are unverified. Review the latest scheduled runs in " + studio + ".",
+      code: "JOBS_UNVERIFIED", message: "Some active schedules or expected sources are unverified. Review " + studio + ".",
     } : { code: "NO_ACTIVE_JOBS", message: "There are no active schedules to verify. Review " + studio + "." } }),
   };
 }

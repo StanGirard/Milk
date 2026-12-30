@@ -79,7 +79,17 @@ After `npm run build`, the following subset also runs inside the built suite.
 node --import tsx --test --test-concurrency=2 tests/e2e/loading.browser.mjs tests/e2e/comptoir.browser.mjs tests/e2e/services.browser.ts
 node --import tsx --test --test-concurrency=2 tests/e2e/editor.browser.ts tests/e2e/backend-editor.browser.ts tests/e2e/exchanges.browser.ts
 node --import tsx --test --test-concurrency=2 tests/e2e/api-jobs.browser.ts tests/e2e/script-jobs.browser.ts
+node --import tsx --test --test-concurrency=2 tests/e2e/draft-review.browser.ts tests/e2e/sharing.browser.ts tests/e2e/project-connections.browser.ts
+node --import tsx --test --test-concurrency=2 tests/e2e/job-health.browser.ts tests/e2e/stock.browser.ts packages/sdk/test/charts.browser.ts
 ```
+
+- Select between two drafts, hand off the chosen revision, review access
+  again if sharing changes, and grant a teammate the intended role.
+- Follow a paused source on mobile. Check that the summary stays at two
+  of three after a test and a manual run. Run the actual local worker to
+  verify recovery. Inspect per-source dates and expired access in the SDK.
+- Have two accounts record and observe one stock withdrawal. Check the
+  movement, the remaining balance and the reorder amount after reload.
 
 - The loading budget uses cold Chromium contexts for sign-in and the
   library, then reloads the populated library to verify immutable scripts.

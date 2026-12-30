@@ -114,7 +114,8 @@ export async function jobs(value?: string) {
     requested ? request(origin, "review", {}, { slug, revisionId }) : undefined,
     request(origin, "jobTests", {}, { slug, revisionId }).catch(() => undefined),
   ]);
-  if (app.slug !== slug || (review && (review.revisionId !== revisionId || review.version !== app.version ||
+  if (app.slug !== slug || (tasks.health && (tasks.health.version !== app.version || tasks.health.revisionId !== app.revisionId)) ||
+      (review && (review.revisionId !== revisionId || review.version !== app.version ||
       (review.state !== "draft" && review.state !== "live"))) ||
       (report && (report.revisionId !== revisionId || report.version !== app.version))) {
     fail("VERSION_CONFLICT", "The selected revision changed. Run milk status before checking the jobs again.");
@@ -133,6 +134,7 @@ export async function jobs(value?: string) {
   });
   const missing = [...new Set(declared.filter(name => !actions.some(action => action.name === name && action.enabled && action.authorized)))];
   return { origin, slug, version: app.version, revisionId, draft, jobs, recentRuns: tasks.runs, actions, missing,
+    ...(!draft && tasks.health && { health: tasks.health }),
     ...(report ? { tests: report.tests } : { unavailable: ["tests"] }), advisory: true,
     studio: studio + "#taches", connections: studio + "#api", secrets: origin + "/variables",
     next: "Use api_snapshot or script in services.jobs. The owner can test a draft with --test <name> or in Studio → Tâches. " +
@@ -143,7 +145,8 @@ export async function jobs(value?: string) {
 export async function listApps() {
   const origin = currentOrigin();
   const { apps } = await request(origin, "apps", {});
-  return { origin, apps: apps.map(app => ({ ...app, url: origin + "/apps/" + app.slug + (app.version ? "" : "/preview/" + app.revisionId) })) };
+  return { origin, apps: apps.map(app => ({ ...app, url: !app.version && (app.draftCount ?? 0) > 1 ?
+    origin + "/studio/" + app.slug : origin + "/apps/" + app.slug + (app.version ? "" : "/preview/" + app.revisionId) })) };
 }
 
 function appTarget(value: string, operation: "status" | "checkout") {
@@ -215,10 +218,18 @@ async function remoteStatus(value: string) {
     fail("BAD_RESPONSE", "The review link does not match the requested app and revision.");
   }
   const jobs = review.jobs.filter(item => item.after).map(item => item.name);
-  const testReport = jobs.length ? await request(origin, "jobTests", {}, { slug, revisionId }).catch((error: unknown) => {
+  function optionalJobs(error: unknown) {
     if (!(error instanceof CliError) || ["FORBIDDEN", "UNAUTHORIZED", "VERSION_CONFLICT"].includes(error.code)) throw error;
     return undefined;
-  }) : undefined;
+  }
+  const [testReport, jobHealth] = await Promise.all([
+    jobs.length ? request(origin, "jobTests", {}, { slug, revisionId }).catch(optionalJobs) : undefined,
+    jobs.length && !draft ? request(origin, "jobs", {}, slug).then(data => data.health).catch(optionalJobs) : undefined,
+  ]);
+  if (jobHealth && (jobHealth.version !== version || jobHealth.revisionId !== revisionId ||
+      jobHealth.sources.length !== jobs.length || jobs.some(name => !jobHealth.sources.some(source => source.name === name)))) {
+    fail("VERSION_CONFLICT", "The scheduled sources changed. Review the live app again.");
+  }
   if (testReport && (testReport.revisionId !== revisionId || testReport.version !== version || testReport.tests.length !== jobs.length ||
       jobs.some(name => !testReport.tests.some(item => item.name === name)))) {
     fail("VERSION_CONFLICT", "The revision changed while reading advisory tests. Review the app again.");
@@ -239,7 +250,9 @@ async function remoteStatus(value: string) {
       studioUrl, changes, diagnostics, preview },
     jobTests: testReport && { revisionId, version, advisory: true, tests: testReport.tests.map(({ name, status, at, result }) =>
       ({ name, status, at, ...(result?.ok === false && { error: result.error }) })) },
-    unavailable: jobs.length && !testReport ? ["jobTests"] : undefined,
+    jobHealth,
+    unavailable: jobs.length && (!testReport || (!draft && !jobHealth))
+      ? [...(!testReport ? ["jobTests"] : []), ...(!draft && !jobHealth ? ["jobHealth"] : [])] : undefined,
     next: !draft ? drafts.length
       ? "This checkout starts from the live version. To resume a draft, run milk status with its preview URL."
       : "Use the pinned checkout command, then save edits with milk deploy --draft --json."
@@ -286,6 +299,9 @@ export async function status(value?: string) {
   ]);
   const upToDate = !!base && base.version === version && !base.needsCheckout &&
     (base.revisionId === revisionId || (!version && app.revisions.some(r => r.preview && r.id === base.previewId)));
+  if (tasks?.health && (tasks.health.revisionId !== revisionId || tasks.health.version !== version)) {
+    fail("VERSION_CONFLICT", "The live version changed while reading scheduled sources. Run milk status again.");
+  }
   const revisions = app.revisions.map(({ id, createdAt, authorName, preview, baseVersion, changes }) => ({
     revisionId: id, createdAt, authorName, changes,
     // A preview can only be promoted onto the version it was built from.
@@ -299,6 +315,7 @@ export async function status(value?: string) {
       url: review.studioUrl + "#services", organization: origin + "/connections#s3",
     } }),
     upToDate, revisions, problems, checks, services, config, review, ...(unavailable.length && { unavailable: unavailable.sort() }), jobs: tasks?.jobs, recentRuns: tasks?.runs.slice(0, 12),
+    ...(!base?.previewId && tasks?.health && { jobHealth: tasks.health }),
     ...(jobTests && jobTests.revisionId === target && jobTests.version === version && { jobTests }),
     ...(tasks && { jobsUrl: origin + "/studio/" + slug + (base?.previewId ? "?revision=" + encodeURIComponent(target) : "") + "#taches" }),
     next: !base ? "This directory is not a checkout of the published app. " + refresh({ origin, slug })

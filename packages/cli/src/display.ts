@@ -1,7 +1,7 @@
 import { stripVTControlCharacters } from "node:util";
 import { hasArchiveCredential } from "../../core/src/credential.js";
 import { JobProblemSchema, type AppSummary, type DeployResult, type Diagnostic, type JobDiagnostic,
-  type JobRun, type JobTest, type ReleaseSchedule } from "../../core/src/index.js";
+  type JobHealth, type JobRun, type JobTest, type ReleaseSchedule } from "../../core/src/index.js";
 import type { listBlocks } from "../../kit/src/catalog.js";
 import type { share } from "./share.js";
 import type { verifyJobs } from "./verify-jobs.js";
@@ -167,15 +167,28 @@ export function terminal(columns = 80, env: NodeJS.ProcessEnv = process.env) {
     ])), ...notes);
   }
 
+  function coverageLine(health?: JobHealth) {
+    const sources = health?.sources.filter(source => source.expected);
+    if (!sources?.length) return "";
+    const pending = sources.filter(source => source.status !== "passed");
+    return field("Sources", (sources.length - pending.length) + "/" + sources.length + " expected sources up to date" +
+      (pending.length ? " · " + pending.map(source => source.name + " (" + source.status + ")").join(", ") : ""));
+  }
+
   function scheduled(active: { name: string; enabled: boolean; nextRun: string | null }[], runs: JobRun[], version: number,
-    draft: boolean, results: Test[] = []) {
+    draft: boolean, results: Test[] = [], health?: JobHealth) {
     const issues: string[] = [];
     const compact = width < 68;
     const records = active.map(job => {
       const test = results.find(item => item.name === job.name);
-      const run = draft ? undefined : runs.find(r => r.name === job.name && r.version === version && r.trigger === "schedule");
+      const source = health?.sources.find(item => item.name === job.name);
+      const recent = runs.find(r => r.name === job.name && r.version === version && r.trigger === "schedule");
+      const run = draft ? undefined : source ? source.lastScheduled : recent;
       if (test?.result?.ok === false) issues.push(clean(job.name + " · test  " + issue(test.result)));
-      if (run?.error && !run.running) issues.push(clean(job.name + " · schedule  " + issue(run)));
+      if (run?.error && !run.running) {
+        const detail = recent?.startedAt === run.startedAt && recent.error === run.error ? recent : run;
+        issues.push(clean(job.name + " · schedule  " + issue(detail)));
+      }
       const last = !run ? "—" : run.running ? "running" : run.error ? "failed" : rows(run.rows);
       return [job.name, draft ? "draft" : job.enabled ? "active" : "paused", test?.status ?? "—",
         ...(draft ? [] : [last, ...(!compact ? [instant(job.nextRun)] : [])])];
@@ -193,7 +206,7 @@ export function terminal(columns = 80, env: NodeJS.ProcessEnv = process.env) {
     const studio = origin + "/studio/" + slug + (id ? "?revision=" + id : "");
     const settings = studio + "#taches";
     if ("verified" in report) {
-      const { summary, verified } = report;
+      const { summary, verified, coverage } = report;
       const compact = width < 68;
       const notices = report.jobs.flatMap(job => job.lastScheduled?.error ? [
         clean(job.name + "  " + issue(job.lastScheduled)),
@@ -201,11 +214,17 @@ export function terminal(columns = 80, env: NodeJS.ProcessEnv = process.env) {
       return join(heading, app, field("Checks", (verified ? "Verified" : summary.active ? "Incomplete" : "No active jobs") +
         " · " + summary.passed + "/" + summary.active + " passed · " + summary.paused + " paused" +
         (summary.unscheduled ? " · " + summary.unscheduled + " unscheduled" : "")),
+        coverage && !!coverage.expected && field("Sources", coverage.passed + "/" + coverage.expected + " expected sources up to date"),
+        coverage && !!coverage.missing.length && field("Missing jobs", coverage.missing.join(", ")),
+        coverage && coverage.expected > coverage.passed && field("Review",
+          [...report.jobs.filter(job => job.expected && job.status !== "passed").map(job => job.name), ...coverage.missing].join(", ")),
         table(["Job", "Status", "Rows", ...(!compact ? ["Table"] : []), "Total", ...(!compact ? ["Next UTC"] : [])],
           report.jobs.map(job => [job.name, job.lastScheduled?.running ? "running" : job.status,
             job.lastScheduled && !job.lastScheduled.running ? String(job.lastScheduled.rows) : "—",
             ...(!compact ? [job.table] : []), String(job.tableRows ?? job.countStatus), ...(!compact ? [instant(job.nextRun)] : [])])),
-        ...notices, next(verified ? "Open " + link(origin, slug) : summary.active && summary.pending + summary.passed === summary.active
+        ...notices, next(verified ? "Open " + link(origin, slug) : summary.active && summary.pending &&
+          !coverage?.missing.length && !report.jobs.some(job => job.expected && !["pending", "passed"].includes(job.status)) &&
+          summary.pending + summary.passed === summary.active
           ? "After the next run, " + verify : "Review " + settings));
     }
     if ("schedules" in report) {
@@ -222,7 +241,8 @@ export function terminal(columns = 80, env: NodeJS.ProcessEnv = process.env) {
     const clocks = new Set(report.jobs.map(({ definition }) => definition.cron + " · " + (definition.timezone ?? "UTC")));
     return join(heading, app, !report.jobs.length && "No jobs declared in this revision.",
       clocks.size === 1 && field("Cron", [...clocks][0]),
-      scheduled(report.jobs, report.recentRuns, version, draft, results),
+      coverageLine(report.health),
+      scheduled(report.jobs, report.recentRuns, version, draft, results, report.health),
       !!report.missing.length && field("Missing", report.missing.join(", ")),
       !results && "Job test results unavailable.",
       next(report.missing.length ? "Review " + studio + "#api" : !report.jobs.length ? "Declare services.jobs in milk.yaml and run milk check." :
@@ -255,7 +275,9 @@ export function terminal(columns = 80, env: NodeJS.ProcessEnv = process.env) {
       notices(review),
       report.jobTests && table(["Job", "Advisory test", "Error"], report.jobTests.tests.map(item =>
         [item.name, item.status, item.error ?? "—"])),
-      report.unavailable && "Advisory job tests unavailable.",
+      coverageLine(report.jobHealth),
+      report.unavailable?.includes("jobTests") && "Advisory job tests unavailable.",
+      report.unavailable?.includes("jobHealth") && "Scheduled deliveries unavailable. Check milk jobs " + slug + " --verify.",
       field("Checkout", report.checkoutCommand), drafts, next(report.next));
   }
 
@@ -319,7 +341,8 @@ export function terminal(columns = 80, env: NodeJS.ProcessEnv = process.env) {
         report.storageSetup && "Production storage disabled. Review app settings.",
         !!report.unavailable?.length && field("Missing", report.unavailable.join(", ")),
         notices({ diagnostics }),
-        entries && !draft && scheduled(entries, report.recentRuns ?? [], version, false, report.jobTests?.tests),
+        !draft && coverageLine(report.jobHealth),
+        entries && !draft && scheduled(entries, report.recentRuns ?? [], version, false, report.jobTests?.tests, report.jobHealth),
         draft && report.jobTests && tests(report.jobTests.tests), next(action));
     },
     blocks(report: Report<typeof listBlocks>) {

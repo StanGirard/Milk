@@ -524,6 +524,7 @@ const events: Record<string, string> = {
   "exchange.grant": "Partage avec une application modifié",
   "exchange.access": "Autorisation d’échange modifiée",
   "job.toggle": "Planification modifiée",
+  "job.monitor": "Suivi de la source modifié",
   "job.run": "Exécution manuelle",
   "job.test": "Test d’une tâche",
   "service.toggle.patch": "Activation d’un service modifiée",

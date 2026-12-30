@@ -75,10 +75,30 @@
 .api-choice { display: flex; flex-direction: column; align-items: flex-start; }
 .api-choice h3 { margin-bottom: 0; }
 .api-choice .button { margin-top: auto; }
-.api-actions .text-link { font-size: 14px; display: inline-flex; align-items: center; gap: 4px; }
-.api-actions .text-link svg { width: 15px; }
-.api-actions > p + small { padding: 14px 16px; background: var(--soft); border-radius: 12px; }
-.api-actions .search { margin-bottom: 18px; }
+.api-actions .text-link, .api-back, .api-requests > .text-link {
+  font-size: 14px; display: inline-flex; align-items: center; gap: 5px;
+}
+.api-actions .text-link svg, .api-back svg { width: 15px; }
+.api-requests > .text-link { min-height: 40px; margin-bottom: 8px; }
+.api-actions > p:last-child { margin-bottom: 0; }
+.api-actions .api-directory-link { min-height: 40px; margin-top: 6px; }
+.api-actions h4 {
+  font-size: 14px; font-weight: 650; color: var(--muted);
+  margin: 22px 0 0; padding-block: 9px; border-bottom: 1px solid var(--line);
+}
+.api-actions h4 + .api-line { margin-top: 0; border-top: 0; }
+.api-actions .api-line + .api-line { margin-top: 10px; }
+.api-actions .api-line details { margin-top: 4px; }
+.api-line > small, .api-private > small { margin-top: 10px; }
+.api-line > .text-link { min-height: 38px; }
+.api-project .api-line .button { background: var(--accent-soft); color: var(--accent); border-color: transparent; box-shadow: none; }
+.api-project .api-line .button:hover { background: var(--accent); color: var(--contrast); }
+.api-filters .search { flex: 1 1 215px; max-width: 310px; }
+.api-reuse .api-brand { background: var(--soft); padding: 12px; border-radius: 12px; }
+.api-reuse select { width: 100%; }
+.api-reuse label { min-width: 0; }
+.api-grant .api-warning { overflow-wrap: anywhere; }
+.workbench .api-grant .api-warning p { color: inherit; margin-top: 4px; font-size: 14px; }
 .workbench dialog:has(.api-editor, .api-choose) { width: min(660px, 100% - 28px); }
 .workbench dialog:has(.api-grant) { width: min(540px, 100% - 28px); }
 .api-choose .api-picks { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; gap: 10px; }
@@ -129,6 +149,21 @@
   .api-route { padding: 10px; }
   .api-route input, .api-route select { padding-inline: 8px; }
   .api-jump { text-align: left; }
+  .api-project > .row { gap: 2px 12px; }
+  .api-project > .row + .sheet { margin-top: 8px; }
+  .api-actions > .row { gap: 2px 12px; }
+  .api-actions > .row > .text-link { min-height: 40px; }
+  .api-actions > p { font-size: 14px; margin-block: 8px 14px; }
+  .api-actions h4 { margin-top: 12px; }
+  .api-filters .search { max-width: none; }
+  .api-filters .switcher { width: 100%; }
+  .api-filters .switcher button { flex: 1 0 auto; padding: 8px 5px; font-size: 13px; min-height: 40px; }
+  .api-line .actions { width: 100%; }
+  .api-project .api-line .button { margin-left: auto; }
+  .api-line > .text-link, .api-back, .api-actions summary { min-height: 40px; }
+}
+@media (max-width: 450px) {
+  .api-project .api-line .button, .api-private > .row > .button { width: 100%; min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .api-picks button:hover > svg { transform: none; }

@@ -52,17 +52,17 @@ function needsAttention(tests: JobTest[]) {
   return tests.filter(test => test.status === "failed" || test.status === "unknown").length;
 }
 
-function Summary({ data: { tests } }: { data: JobTests }) {
+function Summary({ data: { tests }, live }: { data: JobTests; live?: boolean }) {
   const passed = tests.filter(t => t.status === "passed").length;
   const failed = needsAttention(tests);
   const running = tests.filter(t => t.status === "running").length;
   const rest = tests.length - passed - failed - running;
   return <div className="job-counts" aria-live="polite">
-    <strong>Tests des tâches</strong>
+    <strong>{live ? "Tests manuels facultatifs" : "Tests des tâches"}</strong>
     <div>
       {!!passed && <span className="passed-total"><CircleCheck />{passed} réussi{passed > 1 ? "s" : ""}</span>}
       {!!failed && <span className="danger"><TriangleAlert />{failed} à vérifier</span>}
-      {!!running && <span>{running} en cours</span>}{!!rest && <span>{rest} à tester</span>}
+      {!!running && <span>{running} en cours</span>}{!!rest && !live && <span>{rest} à tester</span>}
     </div>
   </div>;
 }
@@ -96,8 +96,8 @@ export function ReviewTests({ slug, revisionId, version, close, verdict }: {
 }
 
 export type Choice = { job: JobStatus; test: JobTest };
-export function TestBar({ data, jobs, open, refresh }: {
-  data: JobTests; jobs: JobStatus[]; open(items: Choice[]): void; refresh(): void;
+export function TestBar({ data, jobs, open, refresh, live }: {
+  data: JobTests; jobs: JobStatus[]; open(items: Choice[]): void; refresh(): void; live: boolean;
 }) {
   const reads = data.tests.flatMap(test => {
     const job = jobs.find(job => job.name === test.name);
@@ -105,7 +105,7 @@ export function TestBar({ data, jobs, open, refresh }: {
       ? [{ job, test }] : [];
   });
   return <div className="job-test-bar">
-    <div><Summary data={data} /><small>Un test ne modifie pas les tables de l’app.
+    <div><Summary data={data} live={live} /><small>Un test ne modifie pas les tables de l’app.
       {jobs.some(job => apiSource(job.definition.action) ||
         ["stripe_balance", "app_snapshot"].includes(job.definition.action.type)) && " Les appels aux services sont réels."}</small></div>
     <div>

@@ -167,7 +167,7 @@ test("share two operations, try them on a private draft, publish the cards and r
   await modal.getByRole("button", { name: "Fermer", exact: true }).click();
   await button("Exécuter maintenant").click();
   await modal.getByRole("button", { name: "Exécuter maintenant" }).click();
-  await expect(page.getByText("releve_ventes_magasin · 1 ligne", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Exécution manuelle · releve_ventes_magasin · 1 ligne");
   const snapshots = await (await page.request.get("/api/apps/equipe/data/historique_ventes")).json();
   assert.equal(snapshots.rows.length, 1);
   assert.equal(snapshots.rows[0].valeur, 720);

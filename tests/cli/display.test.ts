@@ -105,8 +105,18 @@ test("scheduled results distinguish the live revision from a manual run and zero
   assert.match(output, /sync +active +— +1 row/);
   assert.match(output, /Cron +0 \* \* \* \* · UTC/);
   assert.doesNotMatch(output, /JOB_SIZE|JOB_AUTH|synthetic-private-data/);
+  const withHealth = (resumed: boolean) => plain.jobs({ ...app, draft: false, tests: [], jobs: [
+    { name: "sync", definition, enabled: true, nextRun: instant }], recentRuns: resumed ? [run] : [],
+    health: { version: 4, revisionId: app.revisionId, checkedAt: instant, sources: [
+      { name: "sync", expected: true, status: resumed ? "pending" : "passed",
+        lastScheduled: resumed ? null : run, lastSuccessAt: instant },
+    ] }, actions: [], missing: [], advisory: true, studio: hidden, connections: hidden, secrets: hidden, next: hidden });
+  assert.match(withHealth(false), /sync +active +— +1 row/);
+  assert.match(withHealth(true), /0\/1 expected sources up to date · sync \(pending\)/);
+  assert.doesNotMatch(withHealth(true), /1 row/);
   const items = { table: "history", nextRun: instant, lastScheduled: run };
   const checked = plain.jobs({ ...app, verified: false, checkedAt: instant, studio: hidden,
+    coverage: { expected: 3, passed: 0, missing: ["omitted"] },
     summary: { active: 2, passed: 0, pending: 0, paused: 1, unscheduled: 0, stale: 0, failed: 0, denied: 1, unknown: 0, empty: 1 },
     jobs: [
       { ...items, name: "denied", status: "denied", countStatus: "denied", tableRows: null },
@@ -114,6 +124,8 @@ test("scheduled results distinguish the live revision from a manual run and zero
       { ...items, name: "paused", status: "paused", countStatus: "unknown", tableRows: null, lastScheduled: null },
     ] });
   assert.match(checked, /0\/2 passed · 1 paused/);
+  assert.match(checked, /0\/3 expected sources up to date/);
+  assert.match(checked, /Missing jobs +omitted/);
   assert.match(checked, /denied +denied +1 +history +denied/);
   assert.match(checked, /empty +empty +1 +history +0/);
   assert.ok(!checked.includes(hidden));

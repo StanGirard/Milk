@@ -12,6 +12,8 @@ export const serviceGuide = `## Large tables and live dashboards
   returns rows with group, n and total. Optional window is {column, from, to} with an exclusive upper bound.
 - \`await milk.from("stock").increment("quantity", -1, { id, min: 0 }).maybeSingle()\` changes the
   row atomically. No match or a bound violation leaves the value untouched and returns null.
+  Add \`append: { table: "movements", values: { item: id, change: -1 } }\` to those options
+  to record the movement in the same transaction. Reread before retrying an uncertain result.
 - \`const stop = milk.from("orders").subscribe(refresh, onError)\` calls refresh once and after
   visible changes. Query inside refresh to get current rows. Call stop() on teardown.
 
@@ -111,7 +113,10 @@ Substitute the exact job name and its destination table. Filter by job even when
 two sources share a table. Use range(0, 0) to page on the server. With limit(1)
 the read fails once more than 1,000 rows match. Check error before using data[0].
 Show the timestamp, a stale indicator and a genuine empty state until the first success.
-For live updates, subscribe to the report table. Avoid simulated production numbers.
+For live updates, subscribe to the report table. The dashboard components can do this for you.
+Use \`<milk-metric table="traffic" job="sync_stats" column="visitors" operation="latest" stale-after="90"></milk-metric>\`
+or milk-trend with the same job. Match the column to your schema and the delay in minutes to the cadence.
+Avoid simulated production numbers.
 
 For a fixed action pass only its allowed fields in input. For a flexible read-only GraphQL
 query, select a POST action explicitly approved for tasks and supply e.g.
@@ -140,6 +145,9 @@ or changed append jobs by default, keeping existing pauses. Use \`--jobs paused\
 Provider POSTs require \`--confirm-post\` for new or changed jobs. Local updates need manual
 activation. Always review schedules in the response. After the first slot, run
 \`milk jobs <slug> --verify --if-version <version> --json\` to check scheduled rows.
+Add \`--expect <job1> <job2>\` to detect a missing job. Compare coverage.passed with
+coverage.expected or inspect get_app.jobHealth.sources on the live revision. Paused sources
+remain expected. Only a scheduled receipt for this release since activation confirms recovery.
 
 ## JavaScript jobs
 

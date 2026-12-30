@@ -12,6 +12,29 @@ Une application créée depuis un modèle est une copie indépendante. Elle ne s
 pas les versions suivantes du modèle. Pour y reporter une colonne ajoutée ici,
 remplissez-la d’abord dans les lignes existantes, sinon l’écran les ignore.
 
+## Essai à deux sur quatre semaines
+
+Proposez à cinq équipes volontaires de tester trois tableaux de bord et
+deux registres de stock. Chaque binôme réunit un créateur et un collègue
+qui découvre l’app. Utilisez deux comptes, deux brouillons et des données
+fictives dans une app privée pour la première séance.
+
+1. Observez pendant quinze minutes. Le créateur choisit le bon brouillon,
+   le publie et partage l’app. Relevez la première hésitation. En cas de
+   blocage, donnez seulement le bon accès et le bon lien, puis réessayez.
+2. Sur un tableau, le collègue explique quel chiffre utiliser aujourd’hui
+   si l’autre date d’hier. Sur Stock, partez de sept pièces pour un minimum
+   de dix. Après une sortie et un rechargement, chacun doit voir six pièces,
+   quatre à commander et une seule sortie.
+3. En fin de deuxième semaine, changez les données et visez quatre réussites
+   sans aide sur cinq. Vérifiez le refus d’accès avec un compte extérieur.
+   Suspendez l’élargissement en cas de publication ou d’exposition involontaire.
+4. En semaines trois et quatre, vérifiez après coup si le même collègue
+   a refait le travail chaque semaine, sans rappel ni double saisie. Visez
+   trois équipes sur cinq, abandons compris. Un aperçu ou une ouverture
+   seule ne compte pas. Demandez un exemple et une trace autorisée, sans
+   consigner son contenu. Ces seuils servent à décider de la suite de l’essai.
+
 ## Dossiers
 
 Lancez `milk create dossiers mon-atelier --draft --json` ou ouvrez le [modèle](../examples/dossiers/) depuis le portail. Le brouillon contient six dossiers fictifs. Essayez le filtre par client, la modification du budget et le rattachement d’un document personnel. Ajoutez une colonne dans `milk/schema.ts` pour obtenir un nouveau champ sans modifier le HTML. Voir [le parcours de bout en bout](front.md).
@@ -39,11 +62,35 @@ premier vote, le dernier compte.
 
 ## Stock de l’atelier
 
-Dans `examples/stock`, **−** et **+** changent la quantité de la pièce dans
-`items`, à condition qu’elle soit encore celle affichée. Si une autre personne
-s’est servie entre-temps, l’application relit la quantité et recommence. Chaque
-geste ajoute une ligne datée dans `movements`, pour savoir qui a pris quoi. Sous
-le minimum, les cases vides indiquent combien commander.
+Dans `examples/stock`, ajoutez une pièce avec **7** en quantité de départ et
+**10** en minimum. Demandez à un collègue d’appuyer une fois sur **−**. Après
+rechargement, il reste **6** pièces et **4 à commander**. Dépliez le dernier
+geste pour vérifier qu’il n’y a qu’une sortie. Le bandeau compte les références
+à compléter et les cases vides montrent les pièces manquantes.
+
+Le stock initial est enregistré dans `items.quantity` sans mouvement.
+Ensuite, **−** et **+** utilisent [`increment` avec `append`](sdk.md) pour
+modifier la quantité et ajouter une ligne datée dans `movements` en une
+seule transaction. Deux personnes peuvent se servir en même temps. Si une
+seule pièce reste, une seule sortie est acceptée. Une erreur d’écriture
+dans l’historique annule le décompte. Si la réponse se perd, choisissez
+**Actualiser** et vérifiez le stock avant toute nouvelle saisie.
+
+L’application lit les références par pages de 1 000 et affiche les vingt
+derniers mouvements du jour. Les autres restent en base. Une copie existante
+conserve ses données et son code. Pour l’adapter sur une version de Milk
+compatible avec `append`, testez les fichiers de `web/` dans un brouillon.
+Le schéma ne change pas.
+
+Après `npm run build`, lancez le test de concurrence et le parcours Chromium
+à deux comptes fictifs sur une base locale éphémère. Le premier provoque
+aussi un refus d’insertion dans PostgreSQL pour vérifier l’annulation du
+décompte. Les [prérequis de test](verification.md) s’appliquent.
+
+```sh
+node --import tsx --test tests/tenant-runtime/stock.test.ts
+node --import tsx --test tests/e2e/stock.browser.ts
+```
 
 ## Trésorerie
 

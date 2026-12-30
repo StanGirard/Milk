@@ -88,7 +88,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       await expect(reader.getByRole("navigation", { name: "Studio" })).toHaveCount(0);
       await reader.goto("/");
       await expect(reader.getByRole("article")).toHaveCount(3);
-      await expect(link(reader, "Réglages de Pistes · Gérer")).toHaveCount(0);
+      await expect(link(reader, "Gérer Pistes")).toHaveCount(0);
       await capture(reader, "shelf");
 
       step("Read and save a private note with Crispy disconnected");

@@ -19,7 +19,7 @@ import { destroy, transfer } from "./lifecycle.js";
 import { access, actionTypes, activate, check, checkout, create, deploy, exchanges, integrations, jobs, link, listApps, status, templates, whoami } from "./workflow.js";
 
 const json = process.argv.slice(2).includes("--json");
-const cli = new Command().name("milk").version("1.9.0").description("Author and publish private Milk apps")
+const cli = new Command().name("milk").version("1.10.0").description("Author and publish private Milk apps")
   .option("--json", "print one JSON object, also for errors").exitOverride()
   .configureOutput({ writeErr: () => {} }).configureHelp({ showGlobalOptions: true })
   .addHelpText("after", `
@@ -110,6 +110,9 @@ cli.command("jobs [app]").description("List scheduled jobs, advisory tests and l
   .option("--test-all", "test read-only sources and local jobs once, skip external POSTs, never store rows")
   .option("--test <name>", "test a job with its real source without storing a report or changing its schedule")
   .option("--verify", "check the latest scheduled runs and count target rows on a live app, without running jobs")
+  .option("--expect <names...>", "with --verify, require these sources too, including a paused or removed job")
+  .option("--track <name>", "include a report source in health checks without changing its schedule (owner)")
+  .option("--untrack <name>", "remove a report source from expected coverage without pausing its schedule (owner)")
   .option("--confirm-post", "confirm that the selected POST operations can have external effects")
   .option("--if-version <integer>", "refuse to change, test or verify a different live version")
   .action((app, options) => run(Object.keys(options).length ? manageJobs(app, options) : jobs(app), view?.jobs));

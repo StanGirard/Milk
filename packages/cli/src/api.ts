@@ -177,11 +177,11 @@ function advice(origin: string, operation: Endpoint, status: number, code: unkno
 
 type Endpoint = "runtime" | "newIntegration" | "connectionTarget" | "resolveAppLink" |
   "detail" | "me" | "deploy" | "checkout" | "checkoutDraft" | "promote" | "rollback" | "schema" | "schemaPlan" |
-  "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp" | "problems" | "checks" | "review" | "services" | "jobs" | "jobTests" | "toggleJob" | "testJob" | "integrations" | "appConfig" | "exchanges";
+  "context" | "apps" | "audience" | "setAudience" | "starter" | "members" | "transfer" | "deleteApp" | "problems" | "checks" | "review" | "services" | "jobs" | "jobTests" | "toggleJob" | "monitorJob" | "testJob" | "integrations" | "appConfig" | "exchanges";
 export async function request<K extends Endpoint>(
   origin: string, operation: K, input: Input<K>, id: string | { slug: string; revisionId: string; job?: string } = "", token = tokenFor(origin),
   { intent, liveVersion, schedules }: {
-    intent?: "test" | "enable" | "enable-post" | "disable"; liveVersion?: number; schedules?: SchedulePolicy;
+    intent?: "test" | "enable" | "enable-post" | "disable" | "track" | "untrack"; liveVersion?: number; schedules?: SchedulePolicy;
   } = {},
 ): Promise<Output<K>> {
   if (!/^[!-~]{1,8192}$/.test(token)) fail("INVALID_TOKEN", "Expected one token without spaces or line breaks. " + signIn(origin));
@@ -210,6 +210,7 @@ export async function request<K extends Endpoint>(
           "X-Milk-Version": String(liveVersion), "X-Milk-Environment": "production",
         }),
         ...(["integrations", "appConfig"].includes(operation) && { "X-Milk-Mcp-Tools": "1" }),
+        ...(operation === "jobs" && { "X-Milk-Job-Health": "1" }),
         ...(["jobs", "jobTests", "testJob"].includes(operation) && { "X-Milk-Job-Diagnostics": "1" }) },
     });
     let size = 0;

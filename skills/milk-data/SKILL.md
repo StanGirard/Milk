@@ -51,6 +51,8 @@ Read one row by ID before mounting the form. Define the UI callbacks, disable re
 
 ## Correct totals
 
+For a stock movement use `await milk.from("stock").increment("quantity", -1, { id, min: 0, append: { table: "movements", values: { item: id, change: -1 } } }).maybeSingle()`. Adapt both tables and the movement fields to the schema. The change and the movement commit together. Handle a bound failure and reread after an uncertain result before allowing another withdrawal.
+
 Use `latest` for snapshots and balances, `sum` for flows, `avg`, `min` or `max` for numeric readings. `milk-metric` also supports `operation="count"` without a column. `period` is `7d`, `30d` or `90d` using UTC creation dates through today, including the partial day. `compare` uses the previous period or the previous reading for unbounded latest. `freshness` is minutes since a record was created. Daily charts leave gaps. Without a period, omit operation and use 2–90 points. Formats are `number`, `eur`, `cents` and `percent`. Percent inputs are percentage points.
 
 For business dates use explicit ranges and `aggregate`. Page large lists with `order` and inclusive `range`. Never total one page. Live subscriptions call refresh initially and after changes. Keep and invoke the returned unsubscribe function.

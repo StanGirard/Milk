@@ -6,7 +6,7 @@ export const operations = ["latest", "sum", "avg", "min", "max", "count"] as con
 export type Operation = typeof operations[number];
 type Attributes = Record<string, string | undefined>;
 type Base = { table: string; label: string; tone: keyof typeof tones; live?: boolean };
-type Measurement = Base & { format: MetricFormat; days?: 7 | 30 | 90; freshness?: number };
+type Measurement = Base & { format: MetricFormat; days?: 7 | 30 | 90; freshness?: number; job?: string };
 export type Trend = Measurement & { column: string; points: number; operation?: Operation };
 export type Indicator = Measurement & { column?: string; operation: Operation; compare: boolean };
 export type Grid = Base & { columns: string[]; labels: string[]; size: number; detail?: string[]; action?: string };
@@ -15,6 +15,7 @@ export type Documents = {
 };
 
 const identifier = /^[a-z][a-z0-9_]{0,62}$/;
+export const isSeriesJob = (name: string) => identifier.test(name) && name !== "constructor" && name !== "prototype";
 const title = (label: string) => !!label.trim() && label.length <= 80 && !/[\x00-\x1f\x7f]/.test(label);
 const flag = (value?: string) => value === undefined || value === "" || value === "true" || value === "false";
 
@@ -24,13 +25,24 @@ function base(attrs: Attributes, fallback?: string): Base | undefined {
   return { table, label: label.trim(), tone: tone as Base["tone"], ...(live !== undefined && live !== "false" && { live: true }) };
 }
 
+export function measurementIssue(attrs: Attributes) {
+  if (attrs.job !== undefined && !isSeriesJob(attrs.job)) return 'Use the bare job name, for example job="sync_stats".';
+  const freshness = attrs["stale-after"] ?? attrs.freshness;
+  if (freshness !== undefined && (!/^[1-9]\d{0,5}$/.test(freshness) ||
+      (attrs.freshness !== undefined && freshness !== attrs.freshness))) {
+    return "Set stale-after or freshness to one whole number of minutes from 1 to 999999.";
+  }
+}
+
 function measurement(attrs: Attributes): Measurement | undefined {
-  const { column, format = "number", period, freshness, operation } = attrs;
+  const { column, format = "number", period, job, operation } = attrs;
+  const freshness = attrs["stale-after"] ?? attrs.freshness;
   const shared = base(attrs, column ?? attrs.table);
-  if (!shared || !metricFormats.some(f => f === format) || (operation !== undefined && !operations.some(o => o === operation)) ||
-      (period !== undefined && !/^(?:7|30|90)d$/.test(period)) ||
-      (freshness !== undefined && !/^[1-9]\d{0,5}$/.test(freshness))) return;
+  if (!shared || measurementIssue(attrs) || !metricFormats.some(f => f === format) ||
+      (operation !== undefined && !operations.some(o => o === operation)) ||
+      (period !== undefined && !/^(?:7|30|90)d$/.test(period))) return;
   return { ...shared, format: format as MetricFormat,
+    ...(job && { job }), ...(job && attrs.live === undefined && { live: true }),
     ...(period && { days: parseInt(period, 10) as 7 | 30 | 90 }), ...(freshness && { freshness: Number(freshness) }) };
 }
 

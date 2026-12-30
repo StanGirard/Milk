@@ -5,10 +5,10 @@ Le registre shadcn distribue des fichiers modifiables dans `src/milk-ui/`. Les b
 | Entrée | Fichiers copiés | Usage |
 |---|---|---|
 | `@milk/record-form` | `record-form.js`, `record-form.css` | Transformer les colonnes d’une table en formulaire et obtenir les modifications validées. |
-| `@milk/data-table` | `data-table.js`, `data-table.css` | Rechercher, trier et paginer les données. |
+| `@milk/data-table` | `data-table.js`, `data-table.css` | Rechercher, trier et paginer localement un ensemble borné. |
 | `@milk/kanban` | `kanban.js`, `kanban.css` | Déplacer une tâche après enregistrement. |
 | `@milk/comparison` | `comparison.js`, `comparison.css` | Comparer deux périodes et visualiser une répartition. |
-| `@milk/dashboard` | `dashboard.js`, `dashboard.css` | Explorer des indicateurs quotidiens. |
+| `@milk/dashboard` | `dashboard.js`, `dashboard.css` | Additionner les flux quotidiens sur une période. |
 | `@milk/agent-chat` | `agent-chat.js`, `agent-chat.css` | Dialoguer avec une fonction de réponse locale ou distante. |
 | `@milk/pivot` | `pivot.js`, `pivot.css` | Croiser deux axes et explorer les écarts par cellule. |
 | `@milk/media-library` | `media-library.js`, `media-library.css` | Choisir, ajouter et consulter des images privées. |
@@ -25,6 +25,79 @@ Seuls `brief` et `triage` dépendent de `@milk/deadlines`. Chaque autre bloc fon
 La CLI contient les fichiers de cette version. `milk blocks --json` présente aussi les quatre éléments intégrés au SDK. `milk add record-form table --dry-run` donne la liste des fichiers puis `milk add record-form table` les ajoute. En HTML, les styles et le SDK sont référencés dans `index.html`. Pour un projet compilé, utilisez `--compiled` et reprenez les imports JS et CSS indiqués. Avec MCP, `list_blocks` fournit les exemples et la révision à épingler.
 
 Pour une fiche dynamique, appelez `recordForm({columns, row, labels, required, omit})` avec les colonnes renvoyées par `describe()` et la ligne ouverte. `choices` configure des listes, `multiline` les textes longs. `changes()` rend un objet limité aux modifications ou `null` si un champ est invalide. `isDirty()` aide à prévenir la perte de données à la fermeture. Le [modèle Dossiers](front.md) illustre la lecture et l’écriture.
+
+## Choisir une lecture
+
+| Besoin | Lecture |
+|---|---|
+| Retrouver une commande parmi toutes les lignes accessibles | `<milk-table>` recherche, trie et pagine côté serveur. |
+| Personnaliser une liste des 50 dernières commandes | `dataTable` trie et filtre uniquement les lignes chargées. Indiquer cette limite dans le titre visible. |
+| Compter les commandes ou additionner les ventes | `aggregate()` calcule le résultat côté serveur sur toutes les lignes correspondantes. Une page de détail ne suffit pas pour le total. |
+| Afficher un solde ou un niveau de stock | Lire le dernier relevé avec sa date. Sur une table de relevés, `<milk-metric operation="latest" job="sync_solde" stale-after="90">` isole une tâche et signale un retard après 90 minutes. Vérifier que cette tâche utilise une seule devise. |
+
+Le même filtre `job` fonctionne sur `<milk-trend>`. Utilisez le nom déclaré
+dans `services.jobs`. Les deux composants partagent leur abonnement à la
+table. Voir [le relevé et son historique](sdk.md#read-one-source-from-a-shared-report).
+
+Pour parcourir toutes les commandes, charger le [SDK](sdk.md#connected-components) et utiliser son tableau directement.
+
+```html
+<script src="/sdk.js"></script>
+<milk-table table="commandes" columns="produit,quantite" label="Commandes"
+            page-size="10" detail="auto" live></milk-table>
+```
+
+Avec `dataTable`, `pageSize` règle seulement le nombre de lignes affichées à la fois. Borner la requête avec `.order("created_at", { ascending: false }).range(0, 49)`. Les deux bornes sont incluses. Un `.limit(50)` local peut échouer dès que la requête correspond à plus de 1 000 lignes.
+
+Pour préparer les points de `dashboard`, regrouper les commandes par jour métier (`jour` au format `AAAA-MM-JJ`). La vue par défaut couvre 14 jours. Pour afficher les commandes du 1er au 14 mars inclus, fixer la borne de fin au 15 mars, qui est exclu. Dans le module qui importe `dashboard` et `connectionState`, placer les deux vues dans un élément `main`.
+
+```js
+const results = document.createElement("div")
+const orders = connectionState({
+  label: "Commandes du 1er au 14 mars",
+  async onConnect() {
+    results.replaceChildren()
+    const { data, error } = await milk.from("commandes").aggregate(
+      { volume: "count" },
+      { groupBy: "jour", window: { column: "jour", from: "2026-03-01", to: "2026-03-15" } }
+    )
+    if (error) throw error
+    if (data.length) results.append(dashboard({
+      label: "Commandes du 1er au 14 mars",
+      metrics: { volume: "Commandes" },
+      points: data.map(row => ({ date: row.group, values: { volume: row.volume } }))
+    }))
+    return data
+  }
+})
+document.querySelector("main").append(orders, results)
+```
+
+Quand plusieurs tâches alimentent la même table de rapports, filtrer la tâche et la devise **avant** de lire le dernier relevé. Dans cet exemple, le montant est en centimes et `created_at` date la collecte. Afficher séparément la période métier si elle diffère. Adapter `job/matin` au nom de la tâche déclarée.
+
+```js
+const balance = document.createElement("output")
+const euros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" })
+const balanceState = connectionState({
+  label: "Solde en euros",
+  async onConnect() {
+    balance.textContent = ""
+    const { data, error } = await milk.from("releves").select("centimes,created_at")
+      .eq("user_id", "job/matin").eq("devise", "eur")
+      .order("created_at", { ascending: false }).range(0, 0)
+    if (error) throw error
+    if (data.length) {
+      const { centimes, created_at } = data[0]
+      if (!Number.isFinite(centimes) || !Number.isFinite(Date.parse(created_at))) throw new Error()
+      balance.textContent = euros.format(centimes / 100) + " · " + new Date(created_at).toLocaleString("fr-FR")
+    }
+    return data
+  }
+})
+document.querySelector("main").append(balanceState, balance)
+```
+
+`connectionState` distingue le chargement, la réponse vide, la déconnexion et l’erreur avec nouvelle tentative. Un solde nul s’affiche comme 0,00 €. Une lecture vide laisse le montant absent. Après une écriture confirmée, effacer le brouillon, conserver la confirmation et proposer uniquement de relire les données si cette lecture échoue. Le [journal de Signal](../examples/signal/web/app.js) applique cette règle.
 
 ## Générer et servir le catalogue
 
@@ -160,8 +233,8 @@ Chaque fonction renvoie un élément HTML. Ce composant l’insère et le retire
 
 ```tsx
 import { useEffect, useRef } from "react"
-import { milk } from "../milk/client"
-import { dataTable } from "./milk-ui/data-table"
+import { milk } from "../milk/client.js"
+import { dataTable } from "./milk-ui/data-table.js"
 import "./milk-ui/data-table.css"
 
 function Block({ create }: { create: () => HTMLElement }) {
@@ -175,13 +248,14 @@ function Block({ create }: { create: () => HTMLElement }) {
 }
 
 const notes = () => dataTable({
-  label: "Notes",
+  label: "50 dernières notes",
   columns: { texte: "Texte" },
-  load: () => milk.from("notes").select("id, texte").order("created_at")
+  load: () => milk.from("notes").select("id, texte")
+    .order("created_at", { ascending: false }).range(0, 49)
 })
 
 export default function App() {
-  return <main><h1>Mes notes</h1><Block create={notes} /></main>
+  return <main><h1>50 dernières notes</h1><Block create={notes} /></main>
 }
 ```
 
@@ -193,15 +267,16 @@ Dans une application Milk disposant d’une table `notes`, charger `/sdk.js` ava
 
 ```html
 <link rel="stylesheet" href="./src/milk-ui/data-table.css">
-<main id="notes"></main>
+<main id="notes"><h1>50 dernières notes</h1></main>
 <script src="/sdk.js"></script>
 <script type="module">
   import { dataTable } from "./src/milk-ui/data-table.js"
   document.querySelector("#notes").append(dataTable({
-    label: "Notes",
+    label: "50 dernières notes",
     columns: { texte: "Texte" },
     pageSize: 5,
     load: () => window.milk.from("notes").select("id, texte")
+      .order("created_at", { ascending: false }).range(0, 49)
   }))
 </script>
 ```

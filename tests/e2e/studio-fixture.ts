@@ -83,5 +83,5 @@ export async function setupStudio(t: TestContext, providers: Parameters<typeof c
     }, assets: { "index.html": html } });
   }
   const result = modal.getByRole("status", { name: "Résultat de la simulation" });
-  return { page, browser, password, origin, modal, field, button, shot, save, post, review, deploy, desktop, mobile, requests, result };
+  return { page, browser, pool, password, origin, modal, field, button, shot, save, post, review, deploy, desktop, mobile, requests, result };
 }

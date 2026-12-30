@@ -99,8 +99,8 @@
     {
       "name": "data-table",
       "type": "registry:block",
-      "title": "Table de données",
-      "description": "Recherche, tri et pagination avec chargement facultatif depuis le SDK.",
+      "title": "Table de données locale",
+      "description": "Recherche, tri et pagination sur un jeu de lignes borné. Pour parcourir une table qui grandit, utiliser milk-table avec sa pagination serveur.",
       "files": [
         {
           "type": "registry:file",
@@ -169,7 +169,7 @@
       "name": "dashboard",
       "type": "registry:block",
       "title": "Tableau de bord",
-      "description": "Compare les totaux et les tendances quotidiennes sur 7, 14 ou 30 jours.",
+      "description": "Additionne les flux quotidiens sur 7, 14 ou 30 jours. Pour un solde, afficher le dernier relevé daté avec milk-metric et latest.",
       "files": [
         {
           "type": "registry:file",

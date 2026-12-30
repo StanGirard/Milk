@@ -168,6 +168,41 @@ test("report tables block known browser mutations and keep reads available", () 
     assert.match(blockers(scan(write)), /READ_ONLY_REPORT/);
   }
   assert.equal(blockers(scan("select()")), "");
+  const risky = scan('select().order("created_at", { ascending: false }).limit(1)');
+  assert.deepEqual(risky.map(d => [d.code, d.severity]), [["REPORT_PAGING", "warning"]]);
+  assert.match(risky[0].message, /range\(0, 0\)/);
+  assert.deepEqual(scan('select().eq("user_id", "job/sales").order("created_at", { ascending: false }).range(0, 0)'), []);
+});
+
+test("increments check literal appended rows against the destination schema", () => {
+  const schema = { tables: {
+    items: { visibility: "team", columns: { quantity: "number", name: "text" } },
+    movements: { visibility: "personal", columns: { change: "number", label: "text" } },
+    reports: { visibility: "report", columns: { change: "number" } },
+  } } as const;
+  const scan = (append: string, source = '"items"', column = "quantity") => {
+    const code = '<script src="/sdk.js"></script><script>\n' +
+      'milk.from(' + source + ').increment("' + column + '", -1, { id, append: ' + append + ' }).select("quantity");</script>';
+    return analyze({ assets: { "index.html": Buffer.from(code).toString("base64") },
+      manifest: { app: "acme", frontend: "web" } }, schema);
+  };
+  assert.deepEqual(scan('{table:"movements", values:{ change:-1, label:null }}'), []);
+  assert.deepEqual(scan('{table:target, values:{ change:delta }}'), []);
+  assert.deepEqual(scan('{table:"reports", ...destination}'), []);
+  assert.deepEqual(scan('{table:"reports", [field]:target, values:row}'), []);
+  assert.deepEqual(scan('entry'), []);
+  assert.match(blockers(scan('{...destination, table:"reports", values:row}', "source")), /READ_ONLY_REPORT/);
+  const [missing] = scan('{table:"missing", values:row}');
+  assert.equal(missing.code, "UNKNOWN_TABLE");
+  assert.match(missing.message, /missing.*append\.table/);
+  const issues = scan('{table:"movements", values:{quantity:1, user_id:"u", change:"one"}}', '"items"', "name");
+  assert.deepEqual(issues.map(({ code, line }) => [code, line]), [
+    ["UNKNOWN_COLUMN", 2], ["UNKNOWN_COLUMN", 2], ["COLUMN_TYPE", 2], ["NUMBER_REQUIRED", 2],
+  ]);
+  assert.match(issues[0].message, /movements\.quantity/);
+  assert.match(issues[1].message, /movements\.user_id/);
+  assert.match(issues[2].message, /movements\.change/);
+  assert.match(issues[3].message, /items\.name/);
 });
 
 test("expected API methods keep a proposed Slack notification tied to the selected provider", () => {

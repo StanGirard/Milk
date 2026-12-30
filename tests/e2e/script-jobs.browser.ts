@@ -167,6 +167,12 @@ test("a real POST requires individual owner confirmation and an invalid result s
   await post("revisions/" + id + "/promote", { version: 1 });
   assert.equal(calls, 1);
   await page.goto("/studio/atelier#taches");
+  await button("Activer").click();
+  await expect(modal).toContainText("Autoriser les envois planifiés");
+  await expect(modal).toContainText("requête POST");
+  await button("Annuler").click();
+  await expect(button("Activer")).toBeVisible();
+  assert.equal(calls, 1);
   await button("Exécuter maintenant").click();
   await modal.getByRole("button", { name: "Exécuter maintenant", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("JOB_FIELDS");

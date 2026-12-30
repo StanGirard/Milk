@@ -6,6 +6,7 @@ import { organizations } from "../../migrations/002_organizations.js";
 import { lifecycle } from "../../migrations/003_lifecycle.js";
 import { jobTests } from "../../migrations/023_job_tests.js";
 import { jobDiagnostics } from "../../migrations/025_job_diagnostics.js";
+import { jobHealth } from "../../migrations/026_job_health.js";
 import { teamVariables } from "../../migrations/022_team_variables.js";
 import { protectedApps } from "../../migrations/024_protected_apps.js";
 import { publicApps } from "../../migrations/021_public_apps.js";
@@ -105,7 +106,7 @@ export async function migrate(pool: Pool): Promise<void> {
   const migrations = [
     await readFile("apps/server/migrations/001_metadata.sql", "utf8"),
     organizations, lifecycle, appProblems, drafts, zones, services, jobs, changes, guests, revisionMetadata, teamSenders, integrations, teamStorage, secrets, reviews, diagnostics, jobClaims, resourceGrants, appExchanges, publicApps, teamVariables, jobTests, protectedApps,
-    jobDiagnostics,
+    jobDiagnostics, jobHealth,
   ];
   const applied = createHash("sha256").update(migrations.join("\0")).digest("hex");
   await new MetadataStore(pool).transaction(async (client) => {

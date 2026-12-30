@@ -37,7 +37,7 @@ function fields(value: Record<string, unknown>, prefix: string, path: object[] =
   return Object.fromEntries(entries.map(([key, item]) => [key, normalize(item, prefix + key, path)]));
 }
 
-function row(value: unknown): JsonObject {
+export function writableRow(value: unknown): JsonObject {
   if (!isRecord(value)) throw problem("the row", "expected an object of columns.");
   const result = fields(value, "") as JsonObject;
   if (!Object.keys(result).length) throw problem("the row", "provide at least one column.");
@@ -45,9 +45,9 @@ function row(value: unknown): JsonObject {
 }
 
 export function writable(values: unknown): JsonObject | JsonObject[] {
-  if (!Array.isArray(values)) return row(values);
+  if (!Array.isArray(values)) return writableRow(values);
   if (!values.length) throw problem("the batch", "provide at least one row.");
-  return Array.from(values, row);
+  return Array.from(values, writableRow);
 }
 
 export function toolInput(value: unknown): JsonObject {

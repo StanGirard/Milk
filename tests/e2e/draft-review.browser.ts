@@ -29,7 +29,7 @@ test("library links, search and Enter use the only draft or offer a choice witho
   const launch = page.locator("article.card a.launch");
   const badge = page.locator("article.card a.draft-badge");
   await expect(launch).toHaveAttribute("href", live);
-  await expect(page.getByRole("link", { name: "Réglages de Atelier démo · Gérer" })).toHaveText("Gérer");
+  await expect(page.getByRole("link", { name: "Gérer Atelier démo" })).toHaveText("Gérer");
   await expect(badge).toHaveAttribute("href", url(first));
   await button("Brouillons").click();
   await expect(launch).toHaveAttribute("href", url(first));
