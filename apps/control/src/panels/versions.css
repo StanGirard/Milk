@@ -1,6 +1,13 @@
 .draft-picker { max-width: 760px; }
 .draft-picker h1 { margin-bottom: 24px; }
 .draft-picker .versions { grid-template-columns: minmax(0, 1fr); }
+.browse-drafts {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 4px; margin-block: 16px 10px; border-radius: 14px; scroll-margin-top: 12px;
+  background: var(--accent-soft); color: var(--accent); font-size: 15px;
+}
+.browse-drafts .icon-button { min-width: 44px; min-height: 44px; color: inherit; }
+.browse-drafts .icon-button:hover { background: var(--surface); }
 .versions .proposal h3 { margin: 12px 0; overflow-wrap: anywhere; }
 .versions .proposal .actions { justify-content: flex-start; }
 .versions .proposal .actions > .primary:last-child { margin-left: auto; }

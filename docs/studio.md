@@ -40,6 +40,11 @@ guide](echanges.md) covers automatic cards, scheduled reads and revocation.
 
 ## Review a change
 
+When two drafts have the same author and data changes, use **Comparer les
+aperçus** to see how they look. The arrows load one read-only preview at a
+time. **Examiner** opens the exact proposal for review. Comparing alone
+neither publishes a version nor changes the selected revision.
+
 1. In **Code**, copy the login and checkout commands. Use a new directory
    for each checkout. Generate the typed client with `milk types` and run
    `milk dev`. Load `/sdk.js` before importing the generated module.

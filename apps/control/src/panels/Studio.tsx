@@ -1,6 +1,6 @@
 import "./panels.css";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, ChevronDown, Database, Globe, History, ListChecks, CircleCheck, FilePenLine, ShieldAlert, RefreshCw, Clock3, Blocks, Terminal, KeyRound, LockKeyhole, Users, Plug, PencilRuler, ArrowLeftRight } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Database, Globe, History, ListChecks, CircleCheck, FilePenLine, ShieldAlert, RefreshCw, Clock3, Blocks, Terminal, KeyRound, LockKeyhole, Users, Plug, PencilRuler, ArrowLeftRight } from "lucide-react";
 import type { AppDetail, Diagnostic, Problem, RevisionSummary } from "../../../../packages/core/src/index.js";
 import type { StudioProps } from "../features.js";
 import { Poster } from "../art.js";
@@ -340,6 +340,7 @@ function Versions({ app, refresh, choose, admin, userId }: ChangesProps & {
   choose(id: string): void; admin: boolean; userId: string;
 }) {
   const [compare, setCompare] = useState(false);
+  const [peek, setPeek] = useState<string>();
   const report = useLoad((signal) => call("checks", { slug: app.slug }, {}, signal));
   const diagnostics = (id: string) => app.review?.revisionId === id ? app.review.diagnostics : report.data?.checks.find(c => c.revisionId === id)?.diagnostics;
   // Optional: the page stays complete if this list cannot load.
@@ -351,6 +352,19 @@ function Versions({ app, refresh, choose, admin, userId }: ChangesProps & {
   const stale = previews.filter(r => r.baseVersion !== app.version);
   const live = "/apps/" + encodeURIComponent(app.slug);
   const selecting = pending.length > 1 && app.review?.state !== "draft";
+  // Two proposals can have identical metadata and differ only on screen.
+  // Browsing previews must never select a revision for publication.
+  const index = selecting ? pending.findIndex(r => r.id === peek) : -1;
+  const browsing = index >= 0;
+  const browser = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!browsing || !browser.current) return;
+    browser.current.focus({ preventScroll: true });
+    const top = browser.current.getBoundingClientRect().top;
+    if (top + 600 > window.innerHeight) browser.current.scrollIntoView({ block: "start" });
+  }, [browsing]);
+  const proposals = browsing ? [pending[index]] : [...pending].sort((a, b) =>
+    Number(b.id === app.review?.revisionId) - Number(a.id === app.review?.revisionId));
   const preview = (revision: RevisionSummary) =>
     live + "/preview/" + encodeURIComponent(revision.id);
   function activate(revision: RevisionSummary) {
@@ -364,6 +378,10 @@ function Versions({ app, refresh, choose, admin, userId }: ChangesProps & {
       <div>
         <div className="row flow">
           <h2>{selecting ? "Choisir un brouillon" : "Brouillons"} <span className="count">{pending.length}</span></h2>
+          {selecting && <button className="button" aria-expanded={browsing}
+            onClick={() => setPeek(browsing ? undefined : pending[0].id)}>
+            <ArrowLeftRight />{browsing ? "Revenir à la liste" : "Comparer les aperçus"}
+          </button>}
           {app.version > 0 && !pending.length && app.role === "owner" &&
             <a className="button primary" href="#acces"><Users />Partager</a>}
         </div>
@@ -377,7 +395,14 @@ function Versions({ app, refresh, choose, admin, userId }: ChangesProps & {
             <p>Pour préparer un brouillon, transmettez la version en ligne à votre agent avec votre demande.</p>
           </div>
         )}
-        {[...pending].sort((a, b) => Number(b.id === app.review?.revisionId) - Number(a.id === app.review?.revisionId)).map(r => {
+        {browsing && <div ref={browser} tabIndex={-1} className="browse-drafts" role="group" aria-label="Parcourir les brouillons">
+          <button className="icon-button" aria-label="Brouillon précédent"
+            onClick={() => setPeek(pending[(index + pending.length - 1) % pending.length].id)}><ChevronLeft /></button>
+          <strong aria-live="polite">Aperçu {index + 1} sur {pending.length}</strong>
+          <button className="icon-button" aria-label="Brouillon suivant"
+            onClick={() => setPeek(pending[(index + 1) % pending.length].id)}><ChevronRight /></button>
+        </div>}
+        {proposals.map(r => {
           const focused = app.review?.revisionId === r.id;
           const comparing = focused && compare;
           return (
@@ -389,8 +414,8 @@ function Versions({ app, refresh, choose, admin, userId }: ChangesProps & {
                 <small>{date(r.createdAt)}</small>
               </div>
               <h3>{r.authorName} · <code title={r.id}>{r.id.slice(0, 8)}</code></h3>
-              {focused && <div className="draft-comparison">
-                {app.version > 0 && <div className="switcher" role="group" aria-label="Version à comparer">
+              {(focused || browsing) && <div className="draft-comparison">
+                {focused && app.version > 0 && <div className="switcher" role="group" aria-label="Version à comparer">
                   <button aria-pressed={comparing} onClick={() => setCompare(true)}>En ligne · v{app.version}</button>
                   <button aria-pressed={!comparing} onClick={() => setCompare(false)}>Brouillon · {r.id.slice(0, 8)}</button>
                 </div>}
@@ -399,6 +424,7 @@ function Versions({ app, refresh, choose, admin, userId }: ChangesProps & {
                   <small>Lecture seule · {comparing ? "Données en ligne" : "Données de test"}</small>
                   {comparing ? <button className="text-link" onClick={() => setCompare(false)}>Revenir au brouillon</button>
                     : <a className="text-link" href={preview(r)}>Voir l’aperçu <ArrowUpRight /></a>}
+                  {browsing && <button className="button primary" onClick={() => choose(r.id)}>Examiner</button>}
                 </div>
               </div>}
               {!comparing && <>
@@ -409,8 +435,8 @@ function Versions({ app, refresh, choose, admin, userId }: ChangesProps & {
                 <div className="actions">
                   <AgentCopy slug={app.slug} revision={r.id} version={app.version} draft diagnostics={diagnostics(r.id)}
                     incidents={problems?.filter(problem => problem.revisionId === r.id).length} />
-                  {!focused && <a className="button" href={preview(r)}>Voir l’aperçu <ArrowUpRight /></a>}
-                  {!focused && <button className={pending.length > 1 ? "button primary" : "button"} onClick={() => choose(r.id)}>Examiner</button>}
+                  {!focused && !browsing && <a className="button" href={preview(r)}>Voir l’aperçu <ArrowUpRight /></a>}
+                  {!focused && !browsing && <button className={pending.length > 1 ? "button primary" : "button"} onClick={() => choose(r.id)}>Examiner</button>}
                   {(focused || pending.length === 1) && activate(r)}
                 </div>
                 {focused && <CopyLine label="le lien d’examen" shown="Lien d’examen · équipe d’édition" value={reviewLink(app, r.id)} />}
@@ -422,7 +448,7 @@ function Versions({ app, refresh, choose, admin, userId }: ChangesProps & {
                   <CopyLine label="la commande du brouillon" value={"milk checkout " + location.origin + preview(r) +
                     " --if-revision " + r.id + " --into " + app.slug + "-" + r.id.slice(0, 8).replace(/[^a-zA-Z0-9_-]/g, "")} />
                 </details>
-                {!comparing && app.role === "owner" && (!!app.version || pending.length > 1) && <div className="draft-dismiss">
+                {!browsing && !comparing && app.role === "owner" && (!!app.version || pending.length > 1) && <div className="draft-dismiss">
                   <Confirm danger label="Écarter" title="Écarter ce brouillon ?" action={async () => {
                     await call("discard", { slug: app.slug, revisionId: r.id }, { version: app.version });
                     refresh("Brouillon écarté.", focused ? undefined : app.review?.revisionId);
