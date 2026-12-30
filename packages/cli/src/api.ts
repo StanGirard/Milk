@@ -34,7 +34,8 @@ export function appUrl(value: string) {
 // A Studio link may name the live release or a draft. Keep that distinction
 // until detail confirms the revision. Do not accept arbitrary query strings.
 export function reviewUrl(value: string) {
-  const parts = /^(https?:\/\/[^/?#@\s\\]+)\/studio\/([a-z0-9-]+)\?revision=([\w-]{1,128})$/.exec(value);
+  const parts = /^(https?:\/\/[^/?#@\s\\]+)\/studio\/([a-z0-9-]+)(?:\?revision=([\w-]{1,128}))?(?:#(?:taches|acces|api))?$/.exec(value)
+    ?? /^(https?:\/\/[^/?#@\s\\]+)\/studio\/([a-z0-9-]+)\?job=[a-z][a-z0-9_]{0,62}#taches$/.exec(value);
   if (parts) return { origin: originOf(parts[1]), slug: parts[2], revisionId: parts[3] };
 }
 

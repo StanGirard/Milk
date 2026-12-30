@@ -62,11 +62,14 @@ test("two of three expected reports, a safe handoff, and an actual automatic rec
   }
   await local("Activer").click();
   await expect(card.locator(".source-stamp")).toContainText("En attente");
+  const waiting = page.getByText("facturation est active. En attente de la première exécution planifiée.");
+  await expect(waiting).toBeVisible();
   await expect(panel).toContainText("2 sources à jour sur 3");
   await pool.query("update milk.jobs set next_run=now()-interval '2 days' where name='facturation'");
   assert.equal((await runDue(pool))?.rows, 1);
   await button("Rafraîchir").click();
   await expect(panel).toContainText("3 sources à jour sur 3");
+  await expect(waiting).toHaveCount(0);
   await expect(card.locator(".source-stamp")).toContainText("Dernier relevé automatique");
   if (!await local("Copier le diagnostic").isVisible()) await card.getByText("Diagnostic et suivi").click();
   await expect(card.locator(".source-detail")).toContainText(/1 ligne · \d+ ms/);

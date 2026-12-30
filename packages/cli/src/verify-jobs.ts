@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { identifier, JobProblemSchema, SlugSchema, type AppDetail } from "../../core/src/index.js";
 import { scheduleStatus } from "../../core/src/job-health.js";
-import { appUrl, request } from "./api.js";
+import { request } from "./api.js";
 import { CliError, fail } from "./errors.js";
-import { currentOrigin } from "./workflow.js";
+import { inspectionAddress } from "./workflow.js";
 
 type Count = { countStatus: "ok"; tableRows: number } | { countStatus: "denied" | "unknown"; tableRows: null };
 const aggregate = z.tuple([z.strictObject({ total: z.int().nonnegative() })]);
@@ -44,8 +44,8 @@ export async function verifyJobs(value: string | undefined, pin?: string, requir
   if (!value || (pin !== undefined && (!/^[1-9]\d*$/.test(pin) || !Number.isSafeInteger(Number(pin))))) {
     fail("USAGE", "Use milk jobs <slug> --verify [--if-version <positive integer>].");
   }
-  const target = SlugSchema.safeParse(value).success ? { origin: currentOrigin(), slug: value } : appUrl(value);
-  if ("previewId" in target && target.previewId) fail("DRAFT_ONLY", "Only a live app has scheduled runs. Pass its slug.");
+  const target = await inspectionAddress(value);
+  if (target.previewId) fail("DRAFT_ONLY", "Only a live app has scheduled runs. Pass its slug.");
   const { origin, slug } = target;
   if (!SlugSchema.safeParse(slug).success) fail("INVALID_SLUG", "Use the live app slug.");
   async function live() {

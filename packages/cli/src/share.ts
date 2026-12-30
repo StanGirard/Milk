@@ -1,8 +1,8 @@
 import { routes, SlugSchema } from "../../core/src/index.js";
-import { appUrl, request } from "./api.js";
+import { request } from "./api.js";
 import { CliError, fail } from "./errors.js";
 import { manifestFrom } from "./project.js";
-import { currentOrigin } from "./workflow.js";
+import { currentOrigin, inspectionAddress } from "./workflow.js";
 
 async function anonymous(url: string, method: "HEAD" | "GET") {
   return fetch(url, { method, redirect: "error", credentials: "omit", signal: AbortSignal.timeout(15000) });
@@ -10,20 +10,10 @@ async function anonymous(url: string, method: "HEAD" | "GET") {
 
 async function targetApp(origin: string, value?: string): Promise<{ slug: string; alias?: string }> {
   if (value === undefined) return { slug: manifestFrom().app };
-  if (SlugSchema.safeParse(value).success) return { slug: value };
-  // The token is always sent to the configured server. Do not visit an
-  // arbitrary input URL, follow redirects or pass user query strings on.
-  const alias = /^https:\/\/([a-z0-9.-]{1,247})\/?$/i.exec(value);
-  if (alias) {
-    const host = alias[1].toLowerCase();
-    const { slug } = await request(origin, "resolveAppLink", { host });
-    return { slug, alias: "https://" + host };
-  }
-  const central = /^(https?:\/\/[^?#\s]+\/apps\/[a-z0-9-]+\/?)(?:\?(?:v=[1-9]\d{0,14}|visiteur))?#?$/.exec(value);
-  const target = appUrl(central?.[1] ?? value);
+  const target = await inspectionAddress(value);
   if (target.previewId) fail("DRAFT_ONLY", "A draft is private. Share a live app slug after publication.");
   if (target.origin !== origin) fail("WRONG_SERVER", "Choose a live app on the current Milk server.");
-  return { slug: target.slug };
+  return { slug: target.slug, alias: target.alias };
 }
 
 // Read the live audience as a member, then inspect exactly what a messaging

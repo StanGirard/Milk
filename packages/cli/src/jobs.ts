@@ -20,7 +20,7 @@ export async function manageJobs(app: string | undefined, options: Options) {
   if (!testAll && (!names.length || names.length > 12 || names.some(name => !identifier.safeParse(name).success))) {
     fail("INVALID_JOB", "Choose up to 12 existing job names. List them with milk jobs <slug> --json.");
   }
-  const state = await jobs(app);
+  const state = await jobs(app, "manage");
   const { origin, slug, version, revisionId } = state;
   if (pin !== undefined && pin !== String(version)) fail("VERSION_CONFLICT", "The live version changed. Review milk jobs again.");
   if (testAll) return testReadOnly(state);
@@ -36,7 +36,7 @@ export async function manageJobs(app: string | undefined, options: Options) {
     }
     await request(origin, "monitorJob", { version, expected: !!track }, { slug, revisionId, job: monitor }, undefined,
       { intent: track ? "track" : "untrack" });
-    const updated = await jobs(app);
+    const updated = await jobs(app, "manage");
     if (updated.version !== version || updated.revisionId !== revisionId ||
         updated.health?.sources.find(item => item.name === monitor)?.expected !== !!track) {
       fail("VERSION_CONFLICT", "The monitored sources changed. Review milk jobs again.");

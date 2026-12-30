@@ -100,9 +100,9 @@ export async function integrations() {
   return { origin, actions, providers, next: "Declare actions in services.api and save a draft. Use milk jobs <slug> --json for hourly refresh. Manage keys in " + origin + "/variables and per-app grants in " + origin + "/connections#api." };
 }
 
-export async function jobs(value?: string) {
-  const target = !value ? project(manifestFrom().app) : SlugSchema.safeParse(value).success ?
-    { origin: currentOrigin(), slug: value } : appUrl(value);
+export async function jobs(value?: string, mode: "inspect" | "manage" = "inspect") {
+  const target = !value ? project(manifestFrom().app) :
+    mode === "manage" ? appTarget(value) : await inspectionAddress(value);
   const { origin, slug } = target;
   if (!SlugSchema.safeParse(slug).success) fail("INVALID_URL", "Expected an app slug or preview URL.");
   const requested = "previewId" in target ? target.previewId : "base" in target ? target.base?.previewId : undefined;
@@ -149,12 +149,28 @@ export async function listApps() {
     origin + "/studio/" + app.slug : origin + "/apps/" + app.slug + (app.version ? "" : "/preview/" + app.revisionId) })) };
 }
 
-function appTarget(value: string, operation: "status" | "checkout") {
-  const studio = operation === "status" ? reviewUrl(value) : undefined;
-  const target = studio ?? (SlugSchema.safeParse(value).success ? { origin: currentOrigin(), slug: value } : appUrl(value));
+type AppTarget = { origin: string; slug: string; previewId?: string; alias?: string };
+
+function appTarget(value: string): AppTarget {
+  const target = SlugSchema.safeParse(value).success ? { origin: currentOrigin(), slug: value } : appUrl(value);
   const { origin, slug } = target;
   if (!SlugSchema.safeParse(slug).success) fail("INVALID_URL", "The address does not end with a valid app slug.");
-  return { origin, slug, previewId: "previewId" in target ? target.previewId : undefined, reviewId: studio?.revisionId };
+  return { origin, slug, previewId: "previewId" in target ? target.previewId : undefined };
+}
+
+// Resolve a shared host only through the user's configured Milk installation.
+// Checkout, dispatch and configuration changes still require a canonical target.
+export async function inspectionAddress(value: string): Promise<AppTarget> {
+  const alias = /^https:\/\/([a-z0-9.-]{1,247})\/?$/i.exec(value);
+  if (alias) {
+    const origin = currentOrigin();
+    const host = alias[1].toLowerCase();
+    const { slug } = await request(origin, "resolveAppLink", { host });
+    return { origin, slug, alias: "https://" + host };
+  }
+  // ?v= refreshes link previews. It never pins an old release or a draft.
+  const shared = /^(https?:\/\/[^?#\s]+\/apps\/[a-z0-9-]+\/?)(?:\?(?:v=[1-9]\d{0,14}|visiteur))?#?$/.exec(value);
+  return appTarget(shared?.[1] ?? value);
 }
 
 const revisionPattern = /^[\w-]{1,128}$/;
@@ -171,14 +187,17 @@ function checkoutCommand(url: string, revisionId?: string) {
 }
 
 async function remoteStatus(value: string) {
-  const { origin, slug, previewId, reviewId } = appTarget(value, "status");
-  const requested = previewId ?? reviewId;
+  const studio = reviewUrl(value);
+  const { origin, slug, previewId, alias }: AppTarget = studio ?? await inspectionAddress(value);
+  if (!SlugSchema.safeParse(slug).success) fail("INVALID_URL", "Expected an app slug.");
+  const requested = previewId ?? studio?.revisionId;
   const app = await request(origin, "detail", {}, slug);
   const { role, version } = app;
   if (app.slug !== slug || !revisionPattern.test(app.revisionId)) fail("BAD_RESPONSE", "Unexpected app or revision.");
+  if (alias && !version) fail("NOT_FOUND", "This host no longer points to a live app.");
   const stable = origin + "/apps/" + slug;
   const info = {
-    remote: true as const, origin, slug, version, published: version > 0,
+    remote: true as const, origin, slug, version, published: version > 0, ...(alias && { alias }),
     public: app.public, passwordProtected: app.passwordProtected,
     liveRevisionId: version ? app.revisionId : null, stableUrl: version ? stable : undefined,
   };
@@ -368,7 +387,7 @@ export async function create(template: string, slug: string, draft = false,
 }
 
 export async function checkout(value: string, into?: string, ifRevision?: string) {
-  const { origin, slug, previewId } = appTarget(value, "checkout");
+  const { origin, slug, previewId } = appTarget(value);
   if (ifRevision !== undefined && !revisionPattern.test(ifRevision)) fail("USAGE", "Use --if-revision with a revision ID from milk status.");
   const changed = () => fail("VERSION_CONFLICT", "The requested revision differs from the checkout. Run milk status " + slug + " --json and review again.");
   if (ifRevision && previewId && ifRevision !== previewId) changed();

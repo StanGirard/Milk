@@ -540,13 +540,21 @@ still compares the local project with its server and reports browser problems.
 
 ```sh
 milk status mon-app --json
+milk status https://sales.apps.example.org --json
+milk jobs https://sales.apps.example.org --verify --json
 milk status https://milk.example.org/apps/mon-app/preview/draft-b --json
 milk status 'https://milk.example.org/studio/mon-app?revision=draft-b' --json
 ```
 
-Use the actual ID from Milk in place of `draft-b`. A slug uses the server
-linked to this directory or the current connection. A URL uses credentials
-for its own origin. Viewers can inspect the published app. Drafts, review
+Use the actual ID from Milk in place of `draft-b`. A slug or a verified
+app domain uses the server linked to this directory or the current connection.
+`milk status`, `milk jobs` and `milk jobs --verify` resolve a bare HTTPS
+app domain through that server. They never send your token to the domain.
+The `?v=` suffix from `milk share` refreshes the link preview and still
+selects the current release. For checkout, use the canonical command from
+`milk status`. For writes or real job tests, use the slug or canonical URL.
+A full Milk app or Studio URL uses credentials for its own Milk origin.
+Viewers can inspect the published app. Drafts, review
 details and checkout commands require an editor or owner.
 
 - A slug or a stable app URL selects the live revision when one exists.

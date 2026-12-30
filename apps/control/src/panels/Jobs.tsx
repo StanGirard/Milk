@@ -61,7 +61,9 @@ export function Jobs(props: DraftProps) {
   const [choices, openTests] = useState<Choice[]>();
   const [latest, setLatest] = useState<Record<string, TestedJob>>({});
   const [edit, setEdit] = useState<JobStatus | { convert: JobStatus } | "create" | "api" | "script">();
-  const [notice, setNotice] = useState<{ message: string; failed?: boolean }>();
+  const [notice, setNotice] = useState<{
+    name: string; enabled: boolean; message: string; failed?: boolean; activated?: boolean;
+  }>();
   const change = useMutation();
   const converting = typeof edit === "object" && "convert" in edit;
   const current = typeof edit === "object" ? ("convert" in edit ? edit.convert : edit) : undefined;
@@ -74,6 +76,9 @@ export function Jobs(props: DraftProps) {
   }
   const jobs: JobStatus[] = preview ? app.review!.jobs.flatMap(({ name, after }) =>
     after ? [{ name, enabled: false, nextRun: null, definition: after }] : []) : data.jobs;
+  // The refreshed receipt takes precedence over an earlier activation notice.
+  const showNotice = !preview && notice && jobs.some(job => job.name === notice.name && job.enabled === notice.enabled) &&
+    !(notice.activated && health?.sources.some(source => source.name === notice.name && source.lastScheduled));
   return (
     <div className="jobs">
       <div className="row flow">
@@ -87,7 +92,7 @@ export function Jobs(props: DraftProps) {
       <p>{preview ? "Testez ce brouillon avant publication. Les tâches automatiques restent désactivées dans l’aperçu." :
         "Les tâches s’exécutent sur le serveur, même quand l’app est fermée."}
         {app.role !== "owner" && " Seul le propriétaire peut les activer ou les exécuter."}</p>
-      {notice && <p role="status" data-failed={notice.failed}>{notice.message}</p>}
+      {showNotice && <p role="status" data-failed={notice.failed}>{notice.message}</p>}
       <Failure error={change.error} />
       {health && jobs.some(job => job.definition.action.type !== "update") && <SourceOverview health={health} />}
       {jobs.length > 0 && (tests.data
@@ -113,7 +118,8 @@ export function Jobs(props: DraftProps) {
             const compact = jobs.length > 3 && action.type !== "update" ? source : undefined;
             async function toggle() {
               await call("toggleJob", params, { version, enabled: !enabled });
-              setNotice({ message: name + (enabled ? " est en pause." : " est active. En attente de la première exécution planifiée.") });
+              setNotice({ name, enabled: !enabled, activated: !enabled,
+                message: name + (enabled ? " est en pause." : " est active. En attente de la première exécution planifiée.") });
               retry();
             }
             return <article className={"sheet job-card" + (compact ? " job-short" : "")} key={name} id={"job-" + name} tabIndex={-1} aria-label={name}>
@@ -166,7 +172,7 @@ export function Jobs(props: DraftProps) {
                       </button>}
                   <Confirm label="Exécuter maintenant" title="Exécuter cette tâche ?" action={async () => {
                     const run = await call("runJob", params, { version });
-                    setNotice({ failed: !!run.error, message: "Exécution manuelle · " + name + " · " + result(run) +
+                    setNotice({ name, enabled, failed: !!run.error, message: "Exécution manuelle · " + name + " · " + result(run) +
                       (!enabled ? " · La tâche reste en pause." : "") });
                     retry();
                   }}>
