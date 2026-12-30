@@ -169,6 +169,9 @@ export function compose(config: Config, pool: Pool, data: PortalData, resolver?:
   registerMcp(app, { pool, publicOrigin, requireActor });
   registerGallery(app);
   const services = registerServices(app, { pool, publicOrigin, secret, requireActor, mcp: connections.shared, ...providers });
-  registerRuntime(app, { pool, publicOrigin, secret, requireActor, query: data.query, watch: data.watch, connections, services });
+  registerRuntime(app, {
+    pool, publicOrigin, secret, requireActor, signup: options.signup,
+    query: data.query, watch: data.watch, connections, services,
+  });
   return app;
 }

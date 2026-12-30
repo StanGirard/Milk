@@ -23,7 +23,7 @@ function fixtures(origin) {
     role,
     version: i + 1,
     description: "",
-    updatedAt: now,
+    updatedAt: new Date(Date.parse(now) - (2 - i) * 86400000).toISOString(),
     revisionId: String(i),
     favorite: i === 0,
     ...(i === 1 && { draftCount: 1 }),
@@ -230,6 +230,15 @@ test("Control Center browser contract", async (t) => {
   await expect(link("Signal")).toBeVisible();
   await expect(link("Réglages de Pistes")).toHaveCount(0);
   await screenshot("shelf");
+  const sort = field("Trier les applications");
+  const appNames = page.locator(".shelf .launch h2");
+  await expect(button("Toutes")).toContainText("3");
+  await expect(button("Brouillons")).toContainText("1");
+  await expect(button("Épinglées")).toContainText("1");
+  await sort.selectOption("name");
+  await expect(appNames).toHaveText(["Pistes", "Point du matin", "Signal"]);
+  await sort.selectOption("date");
+  await expect(appNames).toHaveText(["Pistes", "Signal", "Point du matin"]);
   await button("Afficher en liste").click();
   await expect(page.locator(".shelf.list article")).toHaveCount(3);
   await screenshot("shelf-list");
@@ -238,9 +247,12 @@ test("Control Center browser contract", async (t) => {
   await expect(page.getByRole("article")).toHaveCount(1);
   await page.reload();
   await expect(button("Afficher en liste")).toHaveAttribute("aria-pressed", "true");
+  await expect(sort).toHaveValue("date");
   await expect(link("Signal")).toBeVisible();
   await expect(link("Pistes")).toHaveCount(0);
   await button("Toutes").click();
+  await sort.selectOption("pinned");
+  await expect(appNames).toHaveText(["Point du matin", "Signal", "Pistes"]);
   await button("Afficher en grille").click();
   await button("Créer une application").click();
   // A v1 instance without organizations still gets the local CLI guide.

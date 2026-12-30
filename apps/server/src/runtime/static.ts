@@ -1,6 +1,8 @@
 import { readFile, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
+import { getSessionCookie } from "better-auth/cookies";
 import type { Context, Hono } from "hono";
+import { html } from "hono/html";
 import type { Pool } from "pg";
 import { routes } from "../../../../packages/core/src/index.js";
 import { requireBrowser } from "../auth/http.js";
@@ -66,11 +68,24 @@ async function shell(c: Context, origin?: string, previews?: ReturnType<typeof l
       .replace(/\s*<title>[^<]*<\/title>/, "")
       .replace(/<meta charset="utf-8"\s*\/?>/, match => match + "\n    " + head));
   }
-  const image = `<meta property="og:image" content="${new URL(origin).origin}/preview.jpg" />`;
+  const image = html`<meta property="og:image" content="${new URL(origin).origin}/preview.jpg" />`;
   return c.body((await response.text()).replace("</head>", () => image + "\n  </head>"));
 }
 
-export function registerStatic(app: Hono, origin?: string, pool?: Pool) {
+// A credential is only a reason to use the usual portal shell. The API still
+// authenticates it. The public document contains no request or session data.
+async function home(c: Context, origin: string) {
+  if (c.req.header("Authorization") !== undefined || getSessionCookie(c.req.raw)) return;
+  const page = await read("dist/web/home.html");
+  if (!page) return;
+  const address = String(html`${new URL(origin).origin}`);
+  const body = page.toString().replaceAll("__MILK_ORIGIN__", () => address);
+  const type = "text/html; charset=utf-8";
+  c.header("Content-Type", type);
+  return publicFile(c, type, Buffer.from(body));
+}
+
+export function registerStatic(app: Hono, origin?: string, pool?: Pool, signup = false) {
   const previews = pool && origin ? linkPreviews(pool, new URL(origin).origin) : undefined;
   app.get(routes.publicCard.path, async c => {
     c.header("Cache-Control", "private, no-store");
@@ -127,10 +142,17 @@ export function registerStatic(app: Hono, origin?: string, pool?: Pool) {
     response.headers.set("Cache-Control", "public, max-age=31536000, immutable");
     return response;
   });
-  for (const path of ["/", "/login", "/register", "/join", "/reset", "/members", "/tokens", "/connections", "/variables",
+  app.get("/", async c => {
+    const landing = signup && origin ? await home(c, origin) : undefined;
+    const response = landing ?? await shell(c, origin, previews);
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("Vary", "Cookie, Authorization, Accept-Encoding");
+    return response;
+  });
+  for (const path of ["/login", "/register", "/join", "/reset", "/members", "/tokens", "/connections", "/variables",
     "/acces/:slug", "/studio/:slug", "/apps/:slug", "/apps/:slug/preview/:revisionId"]) {
     app.get(path, c => shell(c, origin, previews));
-    if (path !== "/") app.get(path + "/", c => shell(c, origin, previews));
+    app.get(path + "/", c => shell(c, origin, previews));
   }
   app.get("/preview.jpg", c => sendFile(c, "dist/web/preview.jpg"));
 }

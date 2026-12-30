@@ -9,6 +9,53 @@ import { create } from "tar";
 import { encoding, representations } from "../../apps/server/src/runtime/representations.js";
 import { missingPage, registerStatic } from "../../apps/server/src/runtime/static.js";
 
+test("only an open portal without session credentials serves the public home", async t => {
+  const cwd = process.cwd();
+  const root = mkdtempSync(join(tmpdir(), "milk-home-"));
+  t.after(() => {
+    process.chdir(cwd);
+    rmSync(root, { recursive: true, force: true });
+  });
+  process.chdir(root);
+  mkdirSync("dist/web", { recursive: true });
+  writeFileSync("dist/web/index.html", '<head></head><body><div id="root"></div></body>');
+  const origin = "https://milk.example.org";
+  const open = new Hono(), closed = new Hono();
+  registerStatic(open, origin, undefined, true);
+  registerStatic(closed, origin);
+  const shell = await (await closed.request("/")).text();
+  assert.match(shell, /<div id="root"><\/div>/);
+  assert.equal(await (await open.request("/")).text(), shell);
+  const page = '<link rel="canonical" href="__MILK_ORIGIN__/" /><h1>Milk</h1>' +
+    "<code>__MILK_ORIGIN__/downloads/milk-cli.tgz</code>" + "Milk ".repeat(512);
+  writeFileSync("dist/web/home.html", page);
+  const landing = await open.request("/?source=ignored", { headers: {
+    "X-Forwarded-Host": "invalid.example.org", cookie: "theme=light", "Accept-Encoding": "br",
+  } });
+  assert.equal(landing.status, 200);
+  assert.equal(landing.headers.get("content-type"), "text/html; charset=utf-8");
+  assert.equal(landing.headers.get("cache-control"), "private, no-store");
+  assert.equal(landing.headers.get("vary"), "Cookie, Authorization, Accept-Encoding");
+  assert.equal(landing.headers.get("content-encoding"), "br");
+  assert.equal(brotliDecompressSync(Buffer.from(await landing.arrayBuffer())).toString(), page.replaceAll("__MILK_ORIGIN__", origin));
+  assert.equal(await (await closed.request("/")).text(), shell);
+  const credentials: HeadersInit[] = [
+    { cookie: "better-auth.session_token=synthetic" },
+    { cookie: "theme=light; __Secure-better-auth.session_token=synthetic" },
+    { authorization: "Bearer synthetic" },
+  ];
+  for (const headers of credentials) {
+    const response = await open.request("/", { headers });
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    assert.equal(await response.text(), shell);
+  }
+  for (const path of ["/login", "/register", "/join", "/reset", "/members", "/tokens", "/connections",
+    "/variables", "/acces/demo", "/studio/demo", "/apps/demo", "/apps/demo/preview/draft"]) {
+    assert.equal(await (await open.request(path)).text(), shell, path);
+  }
+  assert.equal((await open.request("/home.html")).status, 404);
+});
+
 test("public file allowlist and CLI archive delivery from a clean deployment root", async t => {
   const cwd = process.cwd();
   const root = mkdtempSync(join(tmpdir(), "milk-files-"));

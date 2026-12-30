@@ -20,6 +20,7 @@ import { registerStatic } from "./static.js";
 export type RuntimeDeps = {
   pool: Pool;
   publicOrigin: string;
+  signup?: boolean;
   secret: string;
   requireActor(c: Context): Promise<Actor>;
   query(input: Scope & { query: DbQuery }): Promise<Record<string, unknown>[]>;
@@ -101,7 +102,7 @@ export function registerRuntime(app: Hono, deps: RuntimeDeps) {
   const origin = new URL(deps.publicOrigin).origin;
   const frameURL = registerAssets(app, deps.pool, origin, deps.secret);
   registerDemos(app, origin);
-  registerStatic(app, origin, deps.pool);
+  registerStatic(app, origin, deps.pool, deps.signup);
   registerProblems(app, deps.pool, deps.requireActor);
   async function principal(c: Context) {
     if (c.req.header("X-Milk-Guest") === "1") {
