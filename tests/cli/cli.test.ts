@@ -331,7 +331,7 @@ test("installed milk CLI against the HTTP contract", async t => {
   });
 
   await t.test("named init isolates a new app and configures a public shadcn consumer", async () => {
-    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.8.2");
+    assert.equal((await execute(milk, ["--version"], { env, cwd: root })).stdout.trim(), "1.8.3");
     const parent = join(root, "parent");
     mkdirSync(parent);
     writeFileSync(join(parent, "milk.yaml"), "unrelated");

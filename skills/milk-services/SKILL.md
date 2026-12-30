@@ -28,6 +28,18 @@ services:
 3. Listen for `milk-upload` after a successful import and `milk-file` for an explicit selection. Both events carry metadata including `detail.id`. To attach a selected file, write only its ID into an authorized record. For example `await milk.from("dossiers").update({fichier: event.detail.id}).eq("id", selectedId).select("id").single()`. Check the returned error and retain the selection for retry. Never upload twice because linking failed.
 4. Custom UI can call `milk.storage.list({limit:20})` and page with `before` set to the last file ID. Use `upload(file)`, `image(id)` or `download(id)`. The maximum is 5 MiB. Display text with `textContent`. Download returns a Blob inside the player. Browser file downloads, external viewers and embedded PDF frames are blocked. Only offer supported previews.
 
+## Read a scheduled report
+
+Use the job name from `services.jobs` and its table. For `sync_stats` writing to `traffic`:
+
+```js
+const { data, error } = await milk.from("traffic").select()
+  .eq("user_id", "job/sync_stats").order("created_at", { ascending: false }).range(0, 0)
+```
+
+Handle the error, an empty result and a stale timestamp separately. Keep the last known reading dated.
+Server pagination keeps this working past 1,000 matching rows. A different job may write to the same table.
+
 ## Team actions
 
 Declare action names under `services.api`. Call `milk.api.call(name, input, {method:"GET"})` with the documented method. Use provider-approved inputs and response shapes. An action marked for scheduled use belongs in a job. Record test output separately from live results. Direct provider requests from the page are blocked. For a missing grant, provide the returned approval URL and expected scope. For a missing credential use Variables or Connexions at organization or project scope. Read only public variables with `milk.env.get`.

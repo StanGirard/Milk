@@ -34,7 +34,7 @@ try {
     "",
   ].join("\n"));
   await writeFile(join(dir, "package.json"), JSON.stringify({
-    name: "@milk/vite", version: "1.8.2", private: true, type: "module",
+    name: "@milk/vite", version: "1.8.3", private: true, type: "module",
     engines: { node: "^22.22.0 || ^24.0.0" },
     exports: {
       ".": { types: "./index.d.mts", import: "./index.mjs" },

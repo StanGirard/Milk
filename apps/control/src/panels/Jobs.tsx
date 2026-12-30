@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import "./services.css";
 import { CalendarClock, CircleCheck, CircleX, CodeXml, Pause, Play, Plus, RefreshCw, Timer } from "lucide-react";
 import { apiSource } from "../../../../packages/core/src/api-snapshot.js";
+import { latestReportRead } from "../../../../packages/core/src/report-query.js";
 import type { JobRun, JobStatus, TestedJob } from "../../../../packages/core/src/index.js";
 import { JobExcerpt, TestBar, TestDialog, TestLine, useJobTests, type Choice } from "./JobTests.js";
 import { describeFailure } from "./job-results.js";
@@ -104,9 +105,6 @@ export function Jobs(props: DraftProps) {
               {action.type === "api_snapshot" && <div className="snapshot-target">
                 <small>{Object.entries(action.fields).map(([field, path]) => path + " → " + field).join(" · ")}</small>
                 {action.method === "POST" && <small className="api-warning">POST peut modifier des données. Vérifiez la requête avant de l’activer.</small>}
-                <details><summary>Lire le dernier relevé</summary>
-                  <CopyLine label="la lecture du relevé" value={'await milk.from("' + action.table + '").select().order("created_at", { ascending: false }).limit(1)'} />
-                </details>
                 <button className="text-link convert-script" onClick={() => setEdit({ convert: job })}>
                   <CodeXml size={16} /> Transformer avec JavaScript
                 </button>
@@ -116,6 +114,10 @@ export function Jobs(props: DraftProps) {
                 {request?.method === "POST" && <small className="api-warning">POST peut modifier des données chez le fournisseur.</small>}
                 <details><summary>Voir le script</summary><pre>{action.code}</pre></details>
               </div>}
+              {action.type !== "update" && <details className="snapshot-target"><summary>Lire le dernier relevé</summary>
+                <small>Le serveur renvoie uniquement la dernière ligne de cette tâche, même si plusieurs sources partagent la table.</small>
+                <CopyLine label="la lecture du relevé" value={latestReportRead(action.table, name)} />
+              </details>}
               {job.nextRun && <p>Prochaine exécution · {date(job.nextRun)} <small>Heure de votre appareil</small></p>}
               <details><summary>Voir l’action</summary>
                 <CopyLine label="la définition" value={JSON.stringify(action, null, 2)} />

@@ -1,3 +1,5 @@
+import { latestReportRead } from "./report-query.js";
+
 // Shared by the agent-facing CLI and MCP guides.
 export const serviceGuide = `## Large tables and live dashboards
 
@@ -104,7 +106,10 @@ tables:
 Use the actual contract and real response shape, including zero-based array indexes.
 A path of $ selects the full value. Missing, null, oversized or mistyped results never
 replace the last good reading. The report row limit is 64 KiB. Read the newest row with
-\`await milk.from("traffic").select().order("created_at", { ascending: false }).limit(1)\`.
+\`${latestReportRead("traffic", "sync_stats")}\`.
+Substitute the exact job name and its destination table. Filter by job even when
+two sources share a table. Use range(0, 0) to page on the server. With limit(1)
+the read fails once more than 1,000 rows match. Check error before using data[0].
 Show the timestamp, a stale indicator and a genuine empty state until the first success.
 For live updates, subscribe to the report table. Avoid simulated production numbers.
 

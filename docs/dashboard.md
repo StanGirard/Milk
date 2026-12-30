@@ -361,14 +361,18 @@ return { total_ht_centimes, factures: data.items.length }
 ## Afficher le dernier relevé
 
 Ajoutez `<p id="releve" aria-live="polite"></p>` dans l’app. Après le
-chargement du SDK et de cet élément, abonnez la vue à la table. Le premier
-affichage et chaque nouveau relevé utilisent la ligne la plus récente.
+chargement du SDK et de cet élément, abonnez la vue à la table. Le filtre
+`job/sync_stats` cible cette tâche, même si d’autres écrivent dans la même
+table. Adaptez-le au nom déclaré dans `services.jobs`. Utilisez `range(0, 0)`
+pour demander une seule ligne au serveur. Avec `limit(1)` le SDK découpe
+après réception et la lecture échoue au-delà de 1 000 lignes correspondantes.
 
 ```js
 async function afficherReleve(sortie) {
   const { data, error } = await milk.from("releves_stats")
     .select("visiteurs, vues, created_at")
-    .order("created_at", { ascending: false }).limit(1);
+    .eq("user_id", "job/sync_stats")
+    .order("created_at", { ascending: false }).range(0, 0);
   if (error) {
     sortie.textContent = "Lecture indisponible";
     return;

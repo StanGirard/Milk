@@ -205,6 +205,12 @@ test("convert an hourly sync into a script and check GET and local tasks togethe
   await add("send_report", { type: "script", table: "stats", code: "return { total: data.count };",
     source: { type: "api", api: "report", method: "POST" } }, "report");
   await page.goto("/studio/atelier?revision=" + id + "#taches");
+  for (const job of ["sync_invoices", "daily", "send_report"]) {
+    const card = page.locator(".job-card").filter({ hasText: job });
+    await card.getByText("Lire le dernier relevé", { exact: true }).click();
+    await expect(card.locator(".copy code:visible")).toHaveText(
+      `await milk.from("stats").select().eq("user_id", "job/${job}").order("created_at", { ascending: false }).range(0, 0)`);
+  }
   await button("Transformer avec JavaScript").click();
   await expect(modal.getByLabel("Nom de la tâche")).toHaveValue("sync_invoices");
   await expect(modal.getByLabel("Chemin de l’API")).toHaveValue("/invoices");
