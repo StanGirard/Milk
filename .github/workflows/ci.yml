@@ -49,7 +49,8 @@ jobs:
       - run: npx -y shadcn@4.24.1 --version
         env:
           SHADCN_TELEMETRY_DISABLED: "1"
-      - run: node scripts/check-built.mjs
+      # Repeat failures at the end so their assertions survive truncated job logs.
+      - run: node scripts/check-built.mjs --test-reporter=spec
 
   image:
     name: Image, install and recovery
