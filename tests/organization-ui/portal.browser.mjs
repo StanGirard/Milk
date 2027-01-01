@@ -179,12 +179,17 @@ async function fixture(t, mobile = false) {
       const box = await brand.boundingBox();
       expect(box.height).toBeLessThan(45);
       const switcher = page.locator(".top .organization");
-      const end = await brand.evaluate(el => {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        return range.getBoundingClientRect().right;
-      });
-      if (await switcher.count()) expect(end).toBeLessThanOrEqual((await switcher.boundingBox()).x);
+      if (await switcher.count()) {
+        const logo = await brand.evaluate(el => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const { right, bottom } = range.getBoundingClientRect();
+          return { right, bottom };
+        });
+        const org = await switcher.boundingBox();
+        // The logo precedes the switcher in the header or sits above it in the sidebar.
+        expect(logo.right <= org.x || logo.bottom <= org.y, "Milk logo overlaps the organization switcher").toBe(true);
+      }
     }
     const dir = process.env.CONTROL_SCREENSHOTS;
     if (!dir) return;
