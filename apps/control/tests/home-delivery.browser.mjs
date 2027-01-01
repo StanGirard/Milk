@@ -45,7 +45,8 @@ test("the built portal serves a readable public home and hydrates it in place", 
   assert.ok(!requests.some(path => path.startsWith("/demo/")));
   chunk.resolve();
   const calendar = page.frameLocator(".stage[data-demo=conges] iframe");
-  await expect(calendar.getByRole("status")).toHaveText("Cliquez sur vos jours d’absence.");
+  // Software rendering of the first 3D frame can delay the calendar's modules on CI.
+  await expect(calendar.getByRole("status")).toHaveText("Cliquez sur vos jours d’absence.", { timeout: 20000 });
   await calendar.getByRole("button", { name: "Mois suivant" }).click();
   assert.ok(await headline.evaluate(node => node === document.querySelector("h1")));
   await expect(page.locator("head title")).toHaveCount(1);
