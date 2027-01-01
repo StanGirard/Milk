@@ -70,7 +70,7 @@ const packed = {
 
 if (existsSync("apps/control/index.html")) {
   const { build: viteBuild } = await import("vite");
-  await viteBuild({
+  const { output } = await viteBuild({
     root: "apps/control",
     plugins: [portalNotices, packed],
     build: {
@@ -90,6 +90,10 @@ if (existsSync("apps/control/index.html")) {
       },
     },
   });
+  if (existsSync("apps/control/src/home/index.tsx")) {
+    const { prerenderHome } = await import("./prerender-home.mjs");
+    await prerenderHome(output);
+  }
 }
 
 for (const script of ["packages/vite/build.mjs", "packages/cli/build.mjs", "examples/registry/build.mjs"]) {

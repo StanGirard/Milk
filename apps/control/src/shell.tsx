@@ -87,7 +87,7 @@ function prefetch(event: { target: EventTarget }) {
 
 function Header({ user, isAdmin, path }: { user: Actor; isAdmin: boolean; path: string }) {
   return (
-    <header className="top">
+    <header className="top" data-sidebar={!appRoute(path) || undefined}>
       <div className="wrap">
         <a href="/" aria-label="Accueil Milk">
           <Brand />
@@ -115,7 +115,7 @@ function Header({ user, isAdmin, path }: { user: Actor; isAdmin: boolean; path: 
           )}
         </nav>
         <a className="icon-button components" title="Catalogue de composants" aria-label="Catalogue de composants" href="/registry/">
-          <BookOpen />
+          <BookOpen /><span>Composants</span>
         </a>
         <Account key={path} user={user} isAdmin={isAdmin} />
       </div>

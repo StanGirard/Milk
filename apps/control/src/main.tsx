@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
 import { loadOptions, useOptions } from "./options.js";
 import { googleFailed, resumeGoogle } from "./google.js";
 import { appRoute, demoQuery } from "./routes.js";
@@ -8,6 +8,7 @@ import { currentPath } from "./navigation.js";
 import { Boundary, Brand, Entry, Loading } from "./ui.js";
 import type { Me } from "./model.js";
 import "@fontsource-variable/dm-sans/wght.css";
+import "@fontsource-variable/bricolage-grotesque/wght.css";
 import "./style.css";
 import "./entry.css";
 
@@ -58,7 +59,7 @@ function Welcome({ children }: { children: ReactNode }) {
   const options = useOptions();
   const wait = <Loading page error="" retry={() => {}} />;
   if (options === undefined) return wait;
-  return options?.signup ? <Suspense fallback={wait}><Home /></Suspense> : children;
+  return options?.signup ? <Suspense fallback={wait}><Home deferPoster /></Suspense> : children;
 }
 
 function Portal({ invitation }: { invitation?: string }) {
@@ -108,14 +109,16 @@ function Portal({ invitation }: { invitation?: string }) {
   return <Shell user={user} isAdmin={isAdmin} />;
 }
 
-if (authPage || entry === "/join" || entry === "/") void loadOptions();
+const container = document.getElementById("root")!;
+const publicHome = entry === "/" && container.hasAttribute("data-home");
+if (authPage || entry === "/join" || (entry === "/" && !publicHome)) void loadOptions();
 // Overlap known page chunks with session and organization resolution.
 if (authPage || entry === "/join") void import("./auth.js").catch(() => {});
 else if (appRoute(entry) || ["/connections", "/variables", "/members", "/tokens"].includes(entry)) {
   void import("./shell.js").catch(() => {});
   void import("./features.js").then(m => m.warm(entry)).catch(() => {});
 }
-const root = createRoot(document.getElementById("root")!);
+let root: ReturnType<typeof createRoot>;
 let visit = 0;
 function show(page: ReactNode) {
   root.render(<Boundary key={visit++}>
@@ -143,5 +146,13 @@ function renderVisit() {
   show(<Portal invitation={captureInvitation()} />);
 }
 
-if (entry === "/join" || entry === "/reset" || guestSlug) window.addEventListener("hashchange", renderVisit);
-renderVisit();
+if (publicHome) {
+  // Keep the prerendered page readable even if the home chunk never loads.
+  void import("./home/index.js").then(({ default: Home }) => {
+    hydrateRoot(container, <Boundary><Home /></Boundary>);
+  }, () => {});
+} else {
+  root = createRoot(container);
+  if (entry === "/join" || entry === "/reset" || guestSlug) window.addEventListener("hashchange", renderVisit);
+  renderVisit();
+}

@@ -1,7 +1,7 @@
 import "./shelf.css";
 import "./guide.css";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Command, Eye, FilePenLine, LayoutGrid, List, LockKeyhole, Pin, Plus, Search, Settings, X } from "lucide-react";
+import { ArrowUpDown, ArrowUpRight, Command, Eye, FilePenLine, LayoutGrid, List, LockKeyhole, Pin, Plus, Search, Settings, X } from "lucide-react";
 import { request, useAction, useResource } from "./api.js";
 import { warm } from "./features.js";
 import { Canvas, ReleasePreview } from "./live-preview.js";
@@ -92,14 +92,14 @@ function Card({ app, toggle, preview, live, userId }: {
   }
   return (
     <article className="card" data-draft={!app.version || undefined}>
-      <a className="launch" aria-label={app.name} href={openPath(app)}>
+      <a className="launch" href={openPath(app)}>
         <span className="print">
           <Poster key={app.revisionId} app={app} />
         </span>
         <h2>{app.name} <ArrowUpRight aria-hidden="true" /></h2>
       </a>
       {live && <Canvas app={app} userId={userId} draft={live === "draft"} thumbnail />}
-      {app.version > 0 && app.draftCount && (
+      {!!app.version && !!app.draftCount && (
         <a className="draft-badge" href={"/studio/" + app.slug} title="Voir les brouillons">
           <FilePenLine />{app.draftCount} brouillon{app.draftCount > 1 ? "s" : ""}
         </a>
@@ -146,11 +146,13 @@ interface Filters {
   query: string;
   group: "all" | "favorites" | "drafts";
   list: boolean;
+  sort: "pinned" | "name" | "date";
 }
 
 function savedFilters(): Filters {
-  const { query, group, list } = Object(history.state?.filters);
+  const { query, group, list, sort } = Object(history.state?.filters);
   return { query: typeof query === "string" ? query : "",
+    sort: sort === "date" || sort === "name" ? sort : "pinned",
     group: group === "favorites" || group === "drafts" ? group : "all", list: list === true };
 }
 
@@ -166,13 +168,15 @@ function Placeholder() {
   );
 }
 
+const byName = new Intl.Collator("fr", { numeric: true, sensitivity: "base" });
+const hasDraft = (app: AppSummary) => !!app.draftCount || !app.version;
 const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 export function Shelf({ userId }: { userId: string }) {
   const { data, setData, error, retry } = useResource<{ apps: AppSummary[] }>("/apps", { keep: true, refreshMs: 5500 });
   const [peek, setPeek] = useState<string>();
   const organization = useOrganization();
-  const [{ query, group, list }, setFilters] = useState(savedFilters);
+  const [{ query, group, list, sort }, setFilters] = useState(savedFilters);
   const setQuery = (query: string) => setFilters((filters) => ({ ...filters, query }));
   const setGroup = (group: Filters["group"]) => setFilters(filters => ({ ...filters, group }));
   const setList = (list: boolean) => setFilters(filters => ({ ...filters, list }));
@@ -193,8 +197,8 @@ export function Shelf({ userId }: { userId: string }) {
   }, [guide]);
 
   useEffect(() => {
-    history.replaceState({ ...history.state, filters: { query, group, list } }, "");
-  }, [query, group, list]);
+    history.replaceState({ ...history.state, filters: { query, group, list, sort } }, "");
+  }, [query, group, list, sort]);
   useScrollRestoration(!!data);
 
   if (error) return <Loading error={error} retry={retry} />;
@@ -216,10 +220,12 @@ export function Shelf({ userId }: { userId: string }) {
   const words = normalize(query).split(/\s+/).filter(Boolean);
   const results = apps.filter((app) => {
     if (group === "favorites" && !app.favorite) return false;
-    if (group === "drafts" && !app.draftCount && app.version) return false;
+    if (group === "drafts" && !hasDraft(app)) return false;
     const text = normalize([app.name, app.slug, app.description, app.ownerName].join(" "));
     return words.every((word) => text.includes(word));
   });
+  if (sort === "name") results.sort((a, b) => byName.compare(a.name, b.name));
+  if (sort === "date") results.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   const focused = apps.find(app => app.slug === peek);
   // Start at most one recently deployed frame, and only for its own author.
   // Shared apps and older releases stay static until the user asks for an aperçu.
@@ -241,8 +247,8 @@ export function Shelf({ userId }: { userId: string }) {
   return (
     <div className="panel library">
       <div className="row heading">
-        <h1>Mes applications <span className="count" aria-hidden="true">{apps.length}</span></h1>
-        <button className="button primary" onClick={() => setGuide(true)} aria-haspopup="dialog">
+        <h1>Mes applications</h1>
+        <button className="button primary" onClick={() => setGuide(true)} aria-haspopup="dialog" aria-label="Créer une application">
           <Plus />
           <span className="publish-label">
             Créer<span> une application</span>
@@ -250,17 +256,17 @@ export function Shelf({ userId }: { userId: string }) {
         </button>
       </div>
       <div className="row filters">
-        <div className="switcher" role="group" aria-label="Filtrer les applications">
+        <div className="categories" role="group" aria-label="Filtrer les applications">
           <button aria-pressed={group === "all"} onClick={() => setGroup("all")}>
-            Toutes
+            Toutes <span aria-hidden="true">{apps.length}</span>
           </button>
           <button aria-pressed={group === "favorites"} onClick={() => setGroup("favorites")}>
             <Pin />
-            Épinglées
+            Épinglées <span aria-hidden="true">{apps.filter(app => app.favorite).length}</span>
           </button>
           <button aria-pressed={group === "drafts"} onClick={() => setGroup("drafts")}>
             <FilePenLine />
-            Brouillons
+            Brouillons <span aria-hidden="true">{apps.filter(hasDraft).length}</span>
           </button>
         </div>
         <div className="search">
@@ -296,6 +302,17 @@ export function Shelf({ userId }: { userId: string }) {
             </kbd>
           )}
         </div>
+        <label className="sort">
+          <ArrowUpDown />
+          <select aria-label="Trier les applications" value={sort} onChange={event => {
+            const value = event.currentTarget.value;
+            setFilters(filters => ({ ...filters, sort: value === "date" || value === "name" ? value : "pinned" }));
+          }}>
+            <option value="pinned">Par défaut</option>
+            <option value="name">Nom (A–Z)</option>
+            <option value="date">Récentes</option>
+          </select>
+        </label>
         <div className="switcher layout" role="group" aria-label="Affichage">
           <button aria-label="Afficher en grille" title="Grille" aria-pressed={!list} onClick={() => setList(false)}><LayoutGrid /></button>
           <button aria-label="Afficher en liste" title="Liste" aria-pressed={list} onClick={() => setList(true)}><List /></button>
@@ -323,7 +340,7 @@ export function Shelf({ userId }: { userId: string }) {
           <button
             className="button"
             onClick={() => {
-              setFilters({ query: "", group: "all", list });
+              setFilters({ query: "", group: "all", list, sort });
               search.current?.focus();
             }}
           >

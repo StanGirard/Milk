@@ -103,11 +103,15 @@ export function Stage({ demo, index, name, said, scene, studio }: {
   const [full, setFull] = useState(index === 0);
   const words = said.split(" ");
 
-  // Bind once per iframe. The hero is already active when the intersection
-  // observer first reports it, and its SDK retains the original message port.
+  // Start the SDK only after hydration installs its listener. A slow first
+  // script must not use up the demo's request timeout on an unbound frame.
   const active = isNear || index === 0;
   useLayoutEffect(() => {
-    if (active) return serve(frame.current!, demo);
+    if (!active) return;
+    const element = frame.current!;
+    const stop = serve(element, demo);
+    element.src = `/demo/${demo}/index.html`;
+    return stop;
   }, [active, demo]);
 
   useEffect(() => {
@@ -156,7 +160,7 @@ export function Stage({ demo, index, name, said, scene, studio }: {
       <div className="pane" ref={pane}>
         <iframe
           ref={frame} title={name + ", démonstration"} sandbox="allow-scripts" referrerPolicy="no-referrer"
-          src={active ? `/demo/${demo}/index.html` : undefined} inert={!full} tabIndex={full ? 0 : -1}
+          inert={!full} tabIndex={full ? 0 : -1}
         />
       </div>
       <button

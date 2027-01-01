@@ -115,6 +115,12 @@ for (const size of ["desktop", "phone"]) {
     await expect.poll(() => page.locator("figure img").evaluate(image => image.complete && image.naturalWidth)).toBe(1888);
     await shot("begin");
 
+    const data = page.locator("#services details").filter({ hasText: "Données et stockage" });
+    await expect(data.locator("dl")).toBeHidden();
+    await data.locator("summary").press("Enter");
+    await expect(data.locator("dl")).toBeVisible();
+    await expect(data.locator("dt")).toHaveCount(3);
+
     await page.evaluate(() => scrollTo(0, 0));
     await link("Se connecter").first().click();
     await expect(page.getByRole("heading", { name: "Se connecter" })).toBeVisible();
